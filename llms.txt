@@ -40,6 +40,7 @@ Source: https://github.com/jgillick/genesis-forge
 - [TorqueActionManager](https://docs.genesisforge.io/en/latest/api/managers/action/torque.md)
 - [VelocityActionManager](https://docs.genesisforge.io/en/latest/api/managers/action/velocity.md)
 - [Command](https://docs.genesisforge.io/en/latest/api/managers/command/index.md)
+- [AttitudeCommandManager](https://docs.genesisforge.io/en/latest/api/managers/command/attitude.md)
 - [CommandManager](https://docs.genesisforge.io/en/latest/api/managers/command/command.md)
 - [Pose2dCommand](https://docs.genesisforge.io/en/latest/api/managers/command/pose_2d.md)
 - [VelocityCommandManager](https://docs.genesisforge.io/en/latest/api/managers/command/velocity.md)
@@ -52,6 +53,7 @@ Source: https://github.com/jgillick/genesis-forge
 - [Reset](https://docs.genesisforge.io/en/latest/api/mdp/reset.md)
 - [Rewards](https://docs.genesisforge.io/en/latest/api/mdp/rewards.md)
 - [Terminations](https://docs.genesisforge.io/en/latest/api/mdp/terminations.md)
+- [Types](https://docs.genesisforge.io/en/latest/api/mdp/types.md)
 
 ## Wrappers
 

@@ -1094,6 +1094,10 @@ def step(
         event_manager.step()
     self.scene.step()
 
+    # Save the DOF forces of the step, which Genesis >= 1.5 stops reporting after a reset
+    for actuator_manager in self.managers["actuator"]:
+        actuator_manager.step()
+
     # Update entity managers
     for entity_manager in self.managers["entity"]:
         entity_manager.step()
@@ -1308,6 +1312,19 @@ def build(self):
                 break
     self._dofs_idx_tensor = torch.tensor(
         self.dofs_idx, dtype=gs.tc_int, device=gs.device
+    )
+
+    # The DOF forces of the last step (see `step`), one column per DOF of this manager
+    self._last_dofs_force = torch.zeros(
+        (self.env.num_envs, self.num_dofs), device=gs.device
+    )
+    self._last_dofs_control_force = torch.zeros_like(self._last_dofs_force)
+    # The column of each robot DOF index in the last forces, -1 for a DOF not in this manager
+    self._last_force_col = torch.full(
+        (max(self.dofs_idx, default=-1) + 1,), -1, dtype=gs.tc_int, device=gs.device
+    )
+    self._last_force_col[self._dofs_idx_tensor] = torch.arange(
+        self.num_dofs, dtype=gs.tc_int, device=gs.device
     )
 
     # Default DOF positions
@@ -1588,6 +1605,9 @@ def get_dofs_control_force(
     """
     dofs_idx = dofs_idx if dofs_idx is not None else self._dofs_idx_tensor
     force = self._robot.get_dofs_control_force(dofs_idx)
+    if force is None:
+        # Genesis >= 1.5 reports no force after a reset, until the next step
+        force = self._last_dofs_control_force[:, self._last_force_col[dofs_idx]]
     if noise > 0.0:
         force = self._add_random_noise(force, noise)
     if clip_to_max_force:
@@ -1639,6 +1659,9 @@ def get_dofs_force(
     """
     dofs_idx = dofs_idx if dofs_idx is not None else self._dofs_idx_tensor
     force = self._robot.get_dofs_force(dofs_idx)
+    if force is None:
+        # Genesis >= 1.5 reports no force after a reset, until the next step
+        force = self._last_dofs_force[:, self._last_force_col[dofs_idx]]
     if noise > 0.0:
         force = self._add_random_noise(force, noise)
     if clip_to_max_force:
@@ -1924,6 +1947,11 @@ def reset(
         return
     dofs_idx = self.dofs_idx
 
+    # No step has applied a force to the reset environments yet
+    reset_envs = envs_idx if envs_idx is not None else slice(None)
+    self._last_dofs_force[reset_envs] = 0.0
+    self._last_dofs_control_force[reset_envs] = 0.0
+
     # Set actuator controller values, on the DOFs each one defines
     for name, (setter, _) in self._sim_accessors.items():
         if name == "armature" and not self._batch_dofs_enabled:
@@ -2069,13 +2097,28 @@ def set_dofs_position(
 
 ## `step()`
 
-Called when the environment is stepped
+Save the DOF forces of the step that just ran.
 
-Source code in `packages/genesis-forge/genesis_forge/managers/base.py`
+Genesis >= 1.5 reports no DOF force after a reset changes the state, until the next step. The force getters return these saved forces instead.
+
+Source code in `packages/genesis-forge/genesis_forge/managers/actuator/actuator_manager.py`
 
 ```
 def step(self):
-    """Called when the environment is stepped"""
+    """
+    Save the DOF forces of the step that just ran.
+
+    Genesis >= 1.5 reports no DOF force after a reset changes the state, until the next
+    step. The force getters return these saved forces instead.
+    """
+    if not self.enabled:
+        return
+    force = self._robot.get_dofs_force(self._dofs_idx_tensor)
+    if force is not None:
+        self._last_dofs_force[:] = force
+    control_force = self._robot.get_dofs_control_force(self._dofs_idx_tensor)
+    if control_force is not None:
+        self._last_dofs_control_force[:] = control_force
 ```
 
 # Contact
@@ -2647,6 +2690,8 @@ def __init__(
         (env.num_envs, 3), device=gs.device, dtype=gs.tc_float
     )
     self._angular_velocity = torch.zeros_like(self._linear_velocity)
+    self._heading_linear_velocity = torch.zeros_like(self._linear_velocity)
+    self._heading_angular_velocity = torch.zeros_like(self._linear_velocity)
     self._projected_gravity = torch.zeros_like(self._linear_velocity)
 ```
 
@@ -2690,33 +2735,61 @@ def build(self):
         cfg.build(entity=self.entity)
 ```
 
-## `get_angular_velocity()`
+## `get_angular_velocity(frame='base')`
 
-The angular velocity of the entity's base link, in the entity's local frame. Cached once per step -- see `_cached_calcs()`.
+The angular velocity of the entity's base link, in the frame `frame` names. Cached once per step -- see `_cached_calcs()`.
+
+Parameters:
+
+| Name    | Type            | Description                                                                                                                      | Default  |
+| ------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| `frame` | `VelocityFrame` | "base" for the base link's own frame, or "heading" for one that turns with the entity's heading but stays level with the ground. | `'base'` |
 
 Source code in `packages/genesis-forge/genesis_forge/managers/entity_manager.py`
 
 ```
-def get_angular_velocity(self) -> torch.Tensor:
+def get_angular_velocity(self, frame: VelocityFrame = "base") -> torch.Tensor:
     """
-    The angular velocity of the entity's base link, in the entity's local frame.
+    The angular velocity of the entity's base link, in the frame `frame` names.
     Cached once per step -- see `_cached_calcs()`.
+
+    Args:
+        frame: `"base"` for the base link's own frame, or `"heading"` for one that
+               turns with the entity's heading but stays level with the ground.
     """
+    if frame == "heading":
+        return self._heading_angular_velocity
+    if frame != "base":
+        raise ValueError(f"Unknown velocity frame: {frame!r}")
     return self._angular_velocity
 ```
 
-## `get_linear_velocity()`
+## `get_linear_velocity(frame='base')`
 
-The linear velocity of the entity's base link, in the entity's local frame. Cached once per step -- see `_cached_calcs()`.
+The linear velocity of the entity's base link, in the frame `frame` names. Cached once per step -- see `_cached_calcs()`.
+
+Parameters:
+
+| Name    | Type            | Description                                                                                                                      | Default  |
+| ------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| `frame` | `VelocityFrame` | "base" for the base link's own frame, or "heading" for one that turns with the entity's heading but stays level with the ground. | `'base'` |
 
 Source code in `packages/genesis-forge/genesis_forge/managers/entity_manager.py`
 
 ```
-def get_linear_velocity(self) -> torch.Tensor:
+def get_linear_velocity(self, frame: VelocityFrame = "base") -> torch.Tensor:
     """
-    The linear velocity of the entity's base link, in the entity's local frame.
+    The linear velocity of the entity's base link, in the frame `frame` names.
     Cached once per step -- see `_cached_calcs()`.
+
+    Args:
+        frame: `"base"` for the base link's own frame, or `"heading"` for one that
+               turns with the entity's heading but stays level with the ground.
     """
+    if frame == "heading":
+        return self._heading_linear_velocity
+    if frame != "base":
+        raise ValueError(f"Unknown velocity frame: {frame!r}")
     return self._linear_velocity
 ```
 
@@ -2990,15 +3063,7 @@ How long the event lasts, rounded to whole steps. A (min, max) tuple is sampled 
 
 ## `fn`
 
-What to do when the event fires: a constructed EventMdpFn or DurationEventMdpFn, or a plain function.
-
-Parameters:
-
-| Name       | Type | Description                                                                   | Default    |
-| ---------- | ---- | ----------------------------------------------------------------------------- | ---------- |
-| `env`      |      | The environment instance.                                                     | *required* |
-| `envs_idx` |      | The environment ids the event fired for.                                      | *required* |
-| `**params` |      | Additional parameters to pass to a plain function from the params dictionary. | *required* |
+What to do when the event fires: a constructed EventMdpFn or DurationEventMdpFn, or a plain function. A plain function is called as `fn(env, envs_idx, **params)`, where `envs_idx` holds the ids of the environments the event fired for and `params` comes from the item's params dictionary.
 
 ## `interval_range_s`
 
@@ -3078,14 +3143,14 @@ Prepare the function or MdpFn class for training.
 
 Parameters:
 
-| Name       | Type | Description                                                                                                        | Default |
-| ---------- | ---- | ------------------------------------------------------------------------------------------------------------------ | ------- |
-| `**kwargs` |      | Additional context injected by the manager to any MdpFn class. For example, the entity manager passes entity here. | `{}`    |
+| Name       | Type  | Description                                                                                                        | Default |
+| ---------- | ----- | ------------------------------------------------------------------------------------------------------------------ | ------- |
+| `**kwargs` | `Any` | Additional context injected by the manager to any MdpFn class. For example, the entity manager passes entity here. | `{}`    |
 
 Source code in `packages/genesis-forge/genesis_forge/managers/config/config_item.py`
 
 ```
-def build(self, **kwargs):
+def build(self, **kwargs: Any):
     """
     Prepare the function or MdpFn class for training.
 
@@ -3120,20 +3185,20 @@ Call the function, passing along the build-time context and params.
 
 Parameters:
 
-| Name       | Type | Description                                                                                               | Default |
-| ---------- | ---- | --------------------------------------------------------------------------------------------------------- | ------- |
-| `**kwargs` |      | Additional per-call arguments. For example, the entity manager passes envs_idx here for a reset function. | `{}`    |
+| Name       | Type  | Description                                                                                               | Default |
+| ---------- | ----- | --------------------------------------------------------------------------------------------------------- | ------- |
+| `**kwargs` | `Any` | Additional per-call arguments. For example, the entity manager passes envs_idx here for a reset function. | `{}`    |
 
 Returns:
 
-| Type | Description                    |
-| ---- | ------------------------------ |
-|      | Whatever the function returns. |
+| Type  | Description                    |
+| ----- | ------------------------------ |
+| `Any` | Whatever the function returns. |
 
 Source code in `packages/genesis-forge/genesis_forge/managers/config/config_item.py`
 
 ```
-def execute(self, **kwargs):
+def execute(self, **kwargs: Any) -> Any:
     """
     Call the function, passing along the build-time context and params.
 
@@ -9248,6 +9313,622 @@ def step(self, actions: torch.Tensor) -> None:
 
 Sends regular commands, such as a velocity direction, to your robot
 
+# AttitudeCommandManager
+
+Bases: `CommandManager`
+
+Generates a pitch and roll command for the robot's base from a uniform distribution, for robots that lean on purpose, like a quadruped bowing or leaning into a turn.
+
+The angles are in radians, and follow the right-hand rule about the base's y and x axes, as in Genesis's `quat_to_xyz(quat, rpy=True)`. With x forward and y left, a positive pitch tips the nose down, and a positive roll tips the right side down.
+
+Use it with the `rewards.command_tracking_attitude` reward. While the robot leans, the velocity rewards should measure in the heading frame (`frame="heading"`), so the lean isn't counted as motion along the wrong axis.
+
+Parameters:
+
+| Name                | Type                   | Description                                                                                 | Default                                                                            |
+| ------------------- | ---------------------- | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `env`               | `GenesisEnv`           | The environment to control                                                                  | *required*                                                                         |
+| `range`             | `AttitudeCommandRange` | The ranges of pitch and roll, in radians                                                    | *required*                                                                         |
+| `resample_time_sec` | \`float                | None\`                                                                                      | The time interval between changing the command, or None to only change it on reset |
+| `level_probability` | `float`                | The probability of an environment being commanded to stay level (0.0 = never, 1.0 = always) | `0.0`                                                                              |
+
+Example::
+
+```
+class MyEnv(ManagedEnvironment):
+    def config(self):
+        self.attitude_command = AttitudeCommandManager(
+            self,
+            range={
+                "pitch": (-0.3, 0.3),
+                "roll": (-0.2, 0.2),
+            },
+            level_probability=0.2,
+        )
+
+        RewardManager(
+            self,
+            cfg={
+                "tracking_attitude": {
+                    "weight": 1.0,
+                    "fn": rewards.command_tracking_attitude(
+                        attitude_command=self.attitude_command,
+                        entity_manager=self.robot_manager,
+                    ),
+                },
+                # ... other rewards ...
+            },
+        )
+
+        ObservationManager(
+            self,
+            cfg={
+                "attitude_cmd": {"fn": self.attitude_command.observation},
+                # ... other observations ...
+            },
+        )
+```
+
+Source code in `packages/genesis-forge/genesis_forge/managers/command/attitude_command.py`
+
+```
+def __init__(
+    self,
+    env: GenesisEnv,
+    range: AttitudeCommandRange,
+    resample_time_sec: float | None = 5.0,
+    level_probability: float = 0.0,
+):
+    # Ensure the dict is ordered correctly with the expected keys
+    # The resulting tensor is created in this order
+    ordered = self.ordered_range(range, ["pitch", "roll"])
+
+    super().__init__(env, range=ordered, resample_time_sec=resample_time_sec)
+    self.level_probability = level_probability
+```
+
+## `command`
+
+The desired command value. Shape is (num_envs, num_ranges).
+
+## `enabled = True`
+
+## `env = env`
+
+## `level_probability = level_probability`
+
+## `pitch`
+
+The commanded pitch, in radians. Shape is (num_envs,).
+
+## `range`
+
+The pitch and roll range dict, in radians.
+
+## `resample_time_sec`
+
+The time interval (in seconds) between changing the command for each environment, or None to only change it on reset.
+
+## `roll`
+
+The commanded roll, in radians. Shape is (num_envs,).
+
+## `type = type`
+
+## `build()`
+
+Called when the scene is built
+
+Source code in `packages/genesis-forge/genesis_forge/managers/base.py`
+
+```
+def build(self):
+    """Called when the scene is built"""
+```
+
+## `get_command(range_key)`
+
+If the range is a dict, get the command values for the given key.
+
+Source code in `packages/genesis-forge/genesis_forge/managers/command/command_manager.py`
+
+```
+def get_command(self, range_key: str) -> torch.Tensor:
+    """
+    If the range is a dict, get the command values for the given key.
+    """
+    if not isinstance(self._range, dict):
+        raise TypeError("The range is not a dict")
+    return self._command[:, self._range_idx[range_key]]
+```
+
+## `get_command_idx(key)`
+
+If the range is a dict, get the command index for the given key.
+
+Source code in `packages/genesis-forge/genesis_forge/managers/command/command_manager.py`
+
+```
+def get_command_idx(self, key: str) -> int:
+    """
+    If the range is a dict, get the command index for the given key.
+    """
+    if not isinstance(self._range, dict):
+        raise TypeError("The range is not a dict")
+    return self._range_idx[key]
+```
+
+## `increment_range(range_key, increment, limit=None)`
+
+Increment a command range target values by the given amount, with an optional limit.
+
+Both increment and limit can be passed as a single float or a tuple of two floats. When they are tuples, they represent the increment and limit for both min and max. When they are a single float, they will be applied to both min and max as (-value, +value).
+
+Example::
+
+# Increment the range by 0.5 (+/-) for both min and max
+
+command_manager.increment_range("height", 0.5)
+
+```
+# Increment the range min by -0.25 and max by 1.0
+command_manager.increment_range("height", (-0.25, 1.0))
+
+# Increment the range by (-0.25, 1.0) and keep min above -0.5 and max below 2.0
+command_manager.increment_range("height", (-0.25, 1.0), (-0.5, 2.0))
+```
+
+Parameters:
+
+| Name        | Type    | Description                                | Default                                                                                                                                                                                                                     |
+| ----------- | ------- | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `range_key` | `str`   | The key of the command range to increment. | *required*                                                                                                                                                                                                                  |
+| `increment` | \`float | tuple[float, float]\`                      | The amount to increment the min & max range values by (+/-). If this is a tuple, it will be: (min_increment, max_increment). If this is a single float, it will be applied to both min and max as (-increment, +increment). |
+| `limit`     | \`float | tuple[float, float]                        | None\`                                                                                                                                                                                                                      |
+
+Source code in `packages/genesis-forge/genesis_forge/managers/command/command_manager.py`
+
+```
+def increment_range(
+    self,
+    range_key: str,
+    increment: float | tuple[float, float],
+    limit: float | tuple[float, float] | None = None,
+):
+    """
+    Increment a command range target values by the given amount, with an optional limit.
+
+    Both increment and limit can be passed as a single float or a tuple of two floats.
+    When they are tuples, they represent the increment and limit for both min and max.
+    When they are a single float, they will be applied to both min and max as (-value, +value).
+
+    Example::
+        # Increment the range by 0.5 (+/-) for both min and max
+        command_manager.increment_range("height", 0.5)
+
+        # Increment the range min by -0.25 and max by 1.0
+        command_manager.increment_range("height", (-0.25, 1.0))
+
+        # Increment the range by (-0.25, 1.0) and keep min above -0.5 and max below 2.0
+        command_manager.increment_range("height", (-0.25, 1.0), (-0.5, 2.0))
+
+    Args:
+        range_key: The key of the command range to increment.
+        increment: The amount to increment the min & max range values by (+/-).
+                   If this is a tuple, it will be: `(min_increment, max_increment)`.
+                   If this is a single float, it will be applied to both min and max as (-increment, +increment).
+        limit: Do not set the values beyond this limit range.
+               This is a tuple of `(min_limit, max_limit)`.
+    """
+    # Get the range to increment, and ensure it is a list, not a tuple (tuples are immutable)
+    if not isinstance(self.range, dict):
+        raise TypeError("Cannot increment a non-dict range item")
+    range_item = self._range.get(range_key, None)
+    if range_item is None:
+        raise ValueError(f"Range item {range_key} not found")
+    range_item = list[float](range_item)  # Ensure it's a list, not a tuple
+
+    # Expand single increment/limit values to tuples
+    if not isinstance(increment, (list, tuple)):
+        increment = (-increment, increment)
+    if limit is not None and not isinstance(limit, (list, tuple)):
+        limit = (-limit, limit)
+
+    # Increment the range values
+    for i, value in enumerate(range_item):
+        value += increment[i]
+        if limit is not None:
+            if increment[i] > 0:
+                value = min(value, limit[i])
+            else:
+                value = max(value, limit[i])
+        range_item[i] = value
+    self._range[range_key] = range_item
+```
+
+## `level_envs(threshold=0.01)`
+
+The environments commanded to stay level: both pitch and roll are within `threshold` radians of zero.
+
+Parameters:
+
+| Name        | Type    | Description                                            | Default |
+| ----------- | ------- | ------------------------------------------------------ | ------- |
+| `threshold` | `float` | The largest angle, in radians, still counted as level. | `0.01`  |
+
+Returns:
+
+| Type     | Description                       |
+| -------- | --------------------------------- |
+| `Tensor` | Boolean tensor, shape (num_envs,) |
+
+Source code in `packages/genesis-forge/genesis_forge/managers/command/attitude_command.py`
+
+```
+def level_envs(self, threshold: float = 0.01) -> torch.Tensor:
+    """
+    The environments commanded to stay level: both pitch and roll are within
+    `threshold` radians of zero.
+
+    Args:
+        threshold: The largest angle, in radians, still counted as level.
+
+    Returns:
+        Boolean tensor, shape (num_envs,)
+    """
+    return torch.all(torch.abs(self.command) <= threshold, dim=1)
+```
+
+## `observation(env)`
+
+Function that returns the current command for each environment.
+
+Source code in `packages/genesis-forge/genesis_forge/managers/command/command_manager.py`
+
+```
+def observation(self, env: GenesisEnv) -> torch.Tensor:
+    """Function that returns the current command for each environment."""
+    return self.command
+```
+
+## `ordered_range(range, keys)`
+
+Put a range dict in the given key order. The ranges are sampled into command columns in dict order, so a command manager that reads its command by column can use this to fix the order, whatever order the dict was written in.
+
+Parameters:
+
+| Name    | Type                   | Description                                          | Default    |
+| ------- | ---------------------- | ---------------------------------------------------- | ---------- |
+| `range` | `Mapping[str, object]` | The range dict to order.                             | *required* |
+| `keys`  | `Sequence[str]`        | Every key of the range, in the order they should be. | *required* |
+
+Raises:
+
+| Type         | Description                              |
+| ------------ | ---------------------------------------- |
+| `ValueError` | If the range's keys aren't exactly keys. |
+
+Example::
+
+```
+range = CommandManager.ordered_range(range, ["lin_vel_x", "lin_vel_y", "ang_vel_z"])
+```
+
+Source code in `packages/genesis-forge/genesis_forge/managers/command/command_manager.py`
+
+```
+@staticmethod
+def ordered_range(
+    range: Mapping[str, object], keys: Sequence[str]
+) -> dict[str, CommandRangeValue]:
+    """
+    Put a range dict in the given key order. The ranges are sampled into command
+    columns in dict order, so a command manager that reads its command by column
+    can use this to fix the order, whatever order the dict was written in.
+
+    Args:
+        range: The range dict to order.
+        keys: Every key of the range, in the order they should be.
+
+    Raises:
+        ValueError: If the range's keys aren't exactly `keys`.
+
+    Example::
+
+        range = CommandManager.ordered_range(range, ["lin_vel_x", "lin_vel_y", "ang_vel_z"])
+    """
+    if set(range) != set(keys):
+        raise ValueError(f"Expected the range keys {list(keys)}, got {list(range)}")
+    # Mapping[str, object] so a TypedDict range can be passed in
+    return {key: cast(CommandRangeValue, range[key]) for key in keys}
+```
+
+## `resample_command(env_ids)`
+
+Resample the command, then level the environments picked by `level_probability`.
+
+Source code in `packages/genesis-forge/genesis_forge/managers/command/attitude_command.py`
+
+```
+def resample_command(self, env_ids: torch.Tensor):
+    """Resample the command, then level the environments picked by `level_probability`."""
+    super().resample_command(env_ids)
+    if not self.enabled:
+        return
+
+    # torch.rand samples [0, 1), so `<` makes 0.0 never level an environment and 1.0
+    # always level it
+    env_ids = torch.as_tensor(env_ids, dtype=torch.long, device=gs.device)
+    level = torch.rand(len(env_ids), device=gs.device) < self.level_probability
+    self._command[env_ids[level], :] = 0.0
+```
+
+## `reset(env_ids=None)`
+
+One or more environments have been reset
+
+Source code in `packages/genesis-forge/genesis_forge/managers/command/command_manager.py`
+
+```
+def reset(self, env_ids: torch.Tensor | None = None):
+    """One or more environments have been reset"""
+    if not self.enabled:
+        return
+    if env_ids is None:
+        env_ids = self.env.all_envs_idx
+    self.resample_command(env_ids)
+```
+
+## `set_command(range_key, value, envs_idx=None)`
+
+Update a command value for selected environments.
+
+Source code in `packages/genesis-forge/genesis_forge/managers/command/command_manager.py`
+
+```
+def set_command(
+    self,
+    range_key: str,
+    value: torch.Tensor,
+    envs_idx: torch.Tensor | Sequence[int] | None = None,
+):
+    """
+    Update a command value for selected environments.
+    """
+    if not isinstance(self._range, dict):
+        raise TypeError("The range is not a dict")
+    if envs_idx is None:
+        self._command[:, self._range_idx[range_key]] = value
+    else:
+        self._command[envs_idx, self._range_idx[range_key]] = value
+```
+
+## `step()`
+
+Resample the command if necessary
+
+Source code in `packages/genesis-forge/genesis_forge/managers/command/command_manager.py`
+
+```
+def step(self):
+    """Resample the command if necessary"""
+    if not self.enabled or self._external_controller is not None:
+        return
+
+    # No timer: the command only changes on reset
+    if self._resample_steps <= 0:
+        return
+
+    resample_command_envs = (
+        (self.env.episode_length % self._resample_steps == 0)
+        .nonzero(as_tuple=False)
+        .reshape((-1,))
+    )
+    self.resample_command(resample_command_envs)
+```
+
+## `use_external_controller(controller)`
+
+Bypass the internal command controller, and generate the command values with an external control function. This can be used to connect a gamepad, joystick, or other external controller to the command manager.
+
+Parameters:
+
+| Name         | Type                            | Description                                                                                                        | Default    |
+| ------------ | ------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ---------- |
+| `controller` | `Callable[[int], CommandRange]` | A function that takes the step index and returns a tensor of command values with the shape (num_envs, num_ranges). | *required* |
+
+Example::
+
+```
+N_ENVS = 1
+MIN_HEIGHT = 0.1
+MAX_HEIGHT = 0.2
+
+# Create environment
+class MyEnv(GenesisEnv):
+    def config(self):
+        self.height_command = CommandManager(self, range=(MIN_HEIGHT, MAX_HEIGHT))
+    # ...
+
+# Setup gamepad
+gamepad = Gamepad(GAMEPAD_PRODUCT)
+cmd_buffer = torch.zeros((N_ENVS, 1), device=gs.device)
+def gamepad_controller(_step):
+    a_pressed = "a" in gamepad.state.buttons
+    cmd_buffer[:, 0] = MAX_HEIGHT if a_pressed else MIN_HEIGHT
+    return cmd_buffer
+
+# Create environment & connect gamepad
+env = MyEnv(num_envs=N_ENVS)
+env.build()
+env.command_manager.use_external_controller(gamepad_controller)
+```
+
+Source code in `packages/genesis-forge/genesis_forge/managers/command/command_manager.py`
+
+```
+def use_external_controller(self, controller: Callable[[int], CommandRange]):
+    """
+    Bypass the internal command controller, and generate the command values with an external control function.
+    This can be used to connect a gamepad, joystick, or other external controller to the command manager.
+
+    Args:
+        controller: A function that takes the step index and returns a tensor of command values with the shape (num_envs, num_ranges).
+
+    Example::
+
+        N_ENVS = 1
+        MIN_HEIGHT = 0.1
+        MAX_HEIGHT = 0.2
+
+        # Create environment
+        class MyEnv(GenesisEnv):
+            def config(self):
+                self.height_command = CommandManager(self, range=(MIN_HEIGHT, MAX_HEIGHT))
+            # ...
+
+        # Setup gamepad
+        gamepad = Gamepad(GAMEPAD_PRODUCT)
+        cmd_buffer = torch.zeros((N_ENVS, 1), device=gs.device)
+        def gamepad_controller(_step):
+            a_pressed = "a" in gamepad.state.buttons
+            cmd_buffer[:, 0] = MAX_HEIGHT if a_pressed else MIN_HEIGHT
+            return cmd_buffer
+
+        # Create environment & connect gamepad
+        env = MyEnv(num_envs=N_ENVS)
+        env.build()
+        env.command_manager.use_external_controller(gamepad_controller)
+    """
+    self._external_controller = controller
+```
+
+## `use_gamepad(gamepad, pitch_axis=None, roll_axis=None)`
+
+Use a connected gamepad to control the command.
+
+Pushing the pitch stick forward tips the nose down, and pushing the roll stick right tips the right side down. Set an axis to `None` if that angle should not be controlled by the gamepad. It's then held at zero, or the closest value to zero within its range.
+
+Parameters:
+
+| Name         | Type      | Description         | Default                                   |
+| ------------ | --------- | ------------------- | ----------------------------------------- |
+| `gamepad`    | `Gamepad` | The gamepad to use. | *required*                                |
+| `pitch_axis` | \`int     | None\`              | Map this gamepad axis index to the pitch. |
+| `roll_axis`  | \`int     | None\`              | Map this gamepad axis index to the roll.  |
+
+Example::
+
+```
+# Pitch on the right stick's vertical axis, and roll on its horizontal axis
+env.attitude_command.use_gamepad(gamepad, pitch_axis=3, roll_axis=2)
+```
+
+Source code in `packages/genesis-forge/genesis_forge/managers/command/attitude_command.py`
+
+```
+def use_gamepad(  # pyright: ignore[reportIncompatibleMethodOverride]
+    self,
+    gamepad: Gamepad,
+    pitch_axis: int | None = None,
+    roll_axis: int | None = None,
+):
+    """
+    Use a connected gamepad to control the command.
+
+    Pushing the pitch stick forward tips the nose down, and pushing the roll stick
+    right tips the right side down. Set an axis to `None` if that angle should not
+    be controlled by the gamepad. It's then held at zero, or the closest value to
+    zero within its range.
+
+    Args:
+        gamepad: The gamepad to use.
+        pitch_axis: Map this gamepad axis index to the pitch.
+        roll_axis: Map this gamepad axis index to the roll.
+
+    Example::
+
+        # Pitch on the right stick's vertical axis, and roll on its horizontal axis
+        env.attitude_command.use_gamepad(gamepad, pitch_axis=3, roll_axis=2)
+    """
+    super().use_gamepad(
+        gamepad,
+        range_axis={"pitch": pitch_axis, "roll": roll_axis},
+        # A stick reads -1 when pushed forward, which should be the most nose-down pitch
+        invert_axis={"pitch": True},
+    )
+```
+
+## `when_level(threshold=0.01)`
+
+Returns a `when` function for reward and termination items. It is True wherever the command asks the robot to stay level.
+
+Example::
+
+```
+"flat_orientation": {
+    "fn": rewards.flat_orientation_l2(entity_manager=self.robot_manager),
+    "weight": -5.0,
+    "when": self.attitude_command.when_level(),
+},
+```
+
+Parameters:
+
+| Name        | Type    | Description                                            | Default |
+| ----------- | ------- | ------------------------------------------------------ | ------- |
+| `threshold` | `float` | The largest angle, in radians, still counted as level. | `0.01`  |
+
+Source code in `packages/genesis-forge/genesis_forge/managers/command/attitude_command.py`
+
+```
+def when_level(
+    self, threshold: float = 0.01
+) -> Callable[[GenesisEnv], torch.Tensor]:
+    """
+    Returns a `when` function for reward and termination items. It is True wherever
+    the command asks the robot to stay level.
+
+    Example::
+
+        "flat_orientation": {
+            "fn": rewards.flat_orientation_l2(entity_manager=self.robot_manager),
+            "weight": -5.0,
+            "when": self.attitude_command.when_level(),
+        },
+
+    Args:
+        threshold: The largest angle, in radians, still counted as level.
+    """
+    return lambda env: self.level_envs(threshold)
+```
+
+## `when_tilted(threshold=0.01)`
+
+Returns a `when` function for reward and termination items. It is True wherever the command asks the robot to pitch or roll.
+
+Parameters:
+
+| Name        | Type    | Description                                            | Default |
+| ----------- | ------- | ------------------------------------------------------ | ------- |
+| `threshold` | `float` | The largest angle, in radians, still counted as level. | `0.01`  |
+
+Source code in `packages/genesis-forge/genesis_forge/managers/command/attitude_command.py`
+
+```
+def when_tilted(
+    self, threshold: float = 0.01
+) -> Callable[[GenesisEnv], torch.Tensor]:
+    """
+    Returns a `when` function for reward and termination items. It is True wherever
+    the command asks the robot to pitch or roll.
+
+    Args:
+        threshold: The largest angle, in radians, still counted as level.
+    """
+    return lambda env: ~self.level_envs(threshold)
+```
+
 # CommandManager
 
 Bases: `BaseManager`
@@ -9479,6 +10160,58 @@ Source code in `packages/genesis-forge/genesis_forge/managers/command/command_ma
 def observation(self, env: GenesisEnv) -> torch.Tensor:
     """Function that returns the current command for each environment."""
     return self.command
+```
+
+## `ordered_range(range, keys)`
+
+Put a range dict in the given key order. The ranges are sampled into command columns in dict order, so a command manager that reads its command by column can use this to fix the order, whatever order the dict was written in.
+
+Parameters:
+
+| Name    | Type                   | Description                                          | Default    |
+| ------- | ---------------------- | ---------------------------------------------------- | ---------- |
+| `range` | `Mapping[str, object]` | The range dict to order.                             | *required* |
+| `keys`  | `Sequence[str]`        | Every key of the range, in the order they should be. | *required* |
+
+Raises:
+
+| Type         | Description                              |
+| ------------ | ---------------------------------------- |
+| `ValueError` | If the range's keys aren't exactly keys. |
+
+Example::
+
+```
+range = CommandManager.ordered_range(range, ["lin_vel_x", "lin_vel_y", "ang_vel_z"])
+```
+
+Source code in `packages/genesis-forge/genesis_forge/managers/command/command_manager.py`
+
+```
+@staticmethod
+def ordered_range(
+    range: Mapping[str, object], keys: Sequence[str]
+) -> dict[str, CommandRangeValue]:
+    """
+    Put a range dict in the given key order. The ranges are sampled into command
+    columns in dict order, so a command manager that reads its command by column
+    can use this to fix the order, whatever order the dict was written in.
+
+    Args:
+        range: The range dict to order.
+        keys: Every key of the range, in the order they should be.
+
+    Raises:
+        ValueError: If the range's keys aren't exactly `keys`.
+
+    Example::
+
+        range = CommandManager.ordered_range(range, ["lin_vel_x", "lin_vel_y", "ang_vel_z"])
+    """
+    if set(range) != set(keys):
+        raise ValueError(f"Expected the range keys {list(keys)}, got {list(range)}")
+    # Mapping[str, object] so a TypedDict range can be passed in
+    return {key: cast(CommandRangeValue, range[key]) for key in keys}
 ```
 
 ## `resample_command(env_ids)`
@@ -10249,6 +10982,58 @@ def observation(self, env: GenesisEnv) -> torch.Tensor:
     return obs
 ```
 
+## `ordered_range(range, keys)`
+
+Put a range dict in the given key order. The ranges are sampled into command columns in dict order, so a command manager that reads its command by column can use this to fix the order, whatever order the dict was written in.
+
+Parameters:
+
+| Name    | Type                   | Description                                          | Default    |
+| ------- | ---------------------- | ---------------------------------------------------- | ---------- |
+| `range` | `Mapping[str, object]` | The range dict to order.                             | *required* |
+| `keys`  | `Sequence[str]`        | Every key of the range, in the order they should be. | *required* |
+
+Raises:
+
+| Type         | Description                              |
+| ------------ | ---------------------------------------- |
+| `ValueError` | If the range's keys aren't exactly keys. |
+
+Example::
+
+```
+range = CommandManager.ordered_range(range, ["lin_vel_x", "lin_vel_y", "ang_vel_z"])
+```
+
+Source code in `packages/genesis-forge/genesis_forge/managers/command/command_manager.py`
+
+```
+@staticmethod
+def ordered_range(
+    range: Mapping[str, object], keys: Sequence[str]
+) -> dict[str, CommandRangeValue]:
+    """
+    Put a range dict in the given key order. The ranges are sampled into command
+    columns in dict order, so a command manager that reads its command by column
+    can use this to fix the order, whatever order the dict was written in.
+
+    Args:
+        range: The range dict to order.
+        keys: Every key of the range, in the order they should be.
+
+    Raises:
+        ValueError: If the range's keys aren't exactly `keys`.
+
+    Example::
+
+        range = CommandManager.ordered_range(range, ["lin_vel_x", "lin_vel_y", "ang_vel_z"])
+    """
+    if set(range) != set(keys):
+        raise ValueError(f"Expected the range keys {list(keys)}, got {list(range)}")
+    # Mapping[str, object] so a TypedDict range can be passed in
+    return {key: cast(CommandRangeValue, range[key]) for key in keys}
+```
+
 ## `resample_command(env_ids)`
 
 Draw new goal poses for the given environment ids.
@@ -10679,11 +11464,10 @@ def __init__(
     debug_visualizer: bool = False,
     debug_visualizer_cfg: VelocityDebugVisualizerConfig | None = None,
 ):
-    super().__init__(
-        env,
-        range=range,
-        resample_time_sec=resample_time_sec,
-    )
+    # Ensure the dict is ordered correctly with the expected keys
+    # The resulting tensor is created in this order
+    ordered = self.ordered_range(range, ["lin_vel_x", "lin_vel_y", "ang_vel_z"])
+    super().__init__(env, range=ordered, resample_time_sec=resample_time_sec)
 
     self.stopped_probability = stopped_probability or standing_probability
     self.debug_visualizer = debug_visualizer
@@ -10928,6 +11712,58 @@ Source code in `packages/genesis-forge/genesis_forge/managers/command/command_ma
 def observation(self, env: GenesisEnv) -> torch.Tensor:
     """Function that returns the current command for each environment."""
     return self.command
+```
+
+## `ordered_range(range, keys)`
+
+Put a range dict in the given key order. The ranges are sampled into command columns in dict order, so a command manager that reads its command by column can use this to fix the order, whatever order the dict was written in.
+
+Parameters:
+
+| Name    | Type                   | Description                                          | Default    |
+| ------- | ---------------------- | ---------------------------------------------------- | ---------- |
+| `range` | `Mapping[str, object]` | The range dict to order.                             | *required* |
+| `keys`  | `Sequence[str]`        | Every key of the range, in the order they should be. | *required* |
+
+Raises:
+
+| Type         | Description                              |
+| ------------ | ---------------------------------------- |
+| `ValueError` | If the range's keys aren't exactly keys. |
+
+Example::
+
+```
+range = CommandManager.ordered_range(range, ["lin_vel_x", "lin_vel_y", "ang_vel_z"])
+```
+
+Source code in `packages/genesis-forge/genesis_forge/managers/command/command_manager.py`
+
+```
+@staticmethod
+def ordered_range(
+    range: Mapping[str, object], keys: Sequence[str]
+) -> dict[str, CommandRangeValue]:
+    """
+    Put a range dict in the given key order. The ranges are sampled into command
+    columns in dict order, so a command manager that reads its command by column
+    can use this to fix the order, whatever order the dict was written in.
+
+    Args:
+        range: The range dict to order.
+        keys: Every key of the range, in the order they should be.
+
+    Raises:
+        ValueError: If the range's keys aren't exactly `keys`.
+
+    Example::
+
+        range = CommandManager.ordered_range(range, ["lin_vel_x", "lin_vel_y", "ang_vel_z"])
+    """
+    if set(range) != set(keys):
+        raise ValueError(f"Expected the range keys {list(keys)}, got {list(range)}")
+    # Mapping[str, object] so a TypedDict range can be passed in
+    return {key: cast(CommandRangeValue, range[key]) for key in keys}
 ```
 
 ## `resample_command(env_ids)`
@@ -11440,7 +12276,7 @@ def debug_draw(self, envs_idx: torch.Tensor) -> list[Any]:
         radius=style["arrow_radius"],
         color=style["color"],
     )
-    return [scene.draw_debug_mesh(mesh) for mesh in meshes]
+    return [draw_debug_mesh(scene, mesh) for mesh in meshes]
 ```
 
 ### `reset(envs_idx)`
@@ -11661,7 +12497,7 @@ def debug_draw(self, envs_idx: torch.Tensor) -> list[Any]:
         radius=style["arrow_radius"],
         color=style["color"],
     )
-    return [scene.draw_debug_mesh(mesh) for mesh in meshes]
+    return [draw_debug_mesh(scene, mesh) for mesh in meshes]
 ```
 
 ### `end(envs_idx)`
@@ -11933,7 +12769,7 @@ def debug_draw(self, envs_idx: torch.Tensor) -> list[Any]:
         radius=style["arrow_radius"],
         color=style["color"],
     )
-    return [scene.draw_debug_mesh(mesh) for mesh in meshes]
+    return [draw_debug_mesh(scene, mesh) for mesh in meshes]
 ```
 
 ### `reset(envs_idx)`
@@ -12671,6 +13507,8 @@ def update(self, **params: Any) -> None:
 Bases: `MdpFn`
 
 The DOF's force being experienced.
+
+Genesis >= 1.5 reports no force after a reset, in any environment, until the next step. The `actuator_manager` saves the force of each step, so pass it on Genesis >= 1.5.
 
 Parameters:
 
@@ -15793,7 +16631,7 @@ def update(self, **params: Any) -> None:
         self.safe_build()
 ```
 
-## `ang_vel_xy_l2(*, entity=None, entity_manager=None)`
+## `ang_vel_xy_l2(*, entity=None, entity_manager=None, frame='base')`
 
 Bases: `MdpFn`
 
@@ -15801,10 +16639,11 @@ Penalize xy-axis base angular velocity using L2 squared kernel.
 
 Parameters:
 
-| Name             | Type            | Description | Default                                                                                                                                     |
-| ---------------- | --------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `entity_manager` | \`EntityManager | None\`      | The entity manager for the robot/entity the reward is being computed for. This is slightly more performant than using the entity parameter. |
-| `entity`         | \`RigidEntity   | None\`      | The entity to compute the reward for. Defaults to env.robot. This isn't necessary if entity_manager is provided.                            |
+| Name             | Type            | Description                                                                                                                                                                               | Default                                                                                                                                     |
+| ---------------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `entity_manager` | \`EntityManager | None\`                                                                                                                                                                                    | The entity manager for the robot/entity the reward is being computed for. This is slightly more performant than using the entity parameter. |
+| `entity`         | \`RigidEntity   | None\`                                                                                                                                                                                    | The entity to compute the reward for. Defaults to env.robot. This isn't necessary if entity_manager is provided.                            |
+| `frame`          | `VelocityFrame` | The frame the velocity is measured in. "base" tilts with the robot. Use "heading" when the robot pitches or rolls on purpose, so the tilt doesn't leak motion from one axis into another. | `'base'`                                                                                                                                    |
 
 Returns:
 
@@ -15819,6 +16658,8 @@ Returns:
 ### `env`
 
 The environment this function is bound to.
+
+### `frame = 'base'`
 
 ### `build()`
 
@@ -16444,7 +17285,7 @@ def update(self, **params: Any) -> None:
         self.safe_build()
 ```
 
-## `command_tracking_ang_vel(*, commanded_ang_vel=None, vel_cmd_manager=None, sensitivity=None, entity=None, entity_manager=None)`
+## `command_tracking_ang_vel(*, commanded_ang_vel=None, vel_cmd_manager=None, sensitivity=None, entity=None, entity_manager=None, frame='base')`
 
 Bases: `MdpFn`
 
@@ -16452,13 +17293,14 @@ Reward for tracking commanded angular velocity (yaw)
 
 Parameters:
 
-| Name                | Type                     | Description | Default                                                                                                                                                                                                                                                                               |
-| ------------------- | ------------------------ | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `commanded_ang_vel` | \`Tensor                 | None\`      | The commanded angular velocity in the shape (num_envs, 1)                                                                                                                                                                                                                             |
-| `vel_cmd_manager`   | \`VelocityCommandManager | None\`      | The velocity command manager                                                                                                                                                                                                                                                          |
-| `sensitivity`       | \`float                  | None\`      | A lower value means the reward is more sensitive to the error If not defined, the sensitivity will be derived from the command manager's range on every step using the formulation: (0.5 * max_command) \*\* 2, where max_command is the largest absolute value of the command range. |
-| `entity_manager`    | \`EntityManager          | None\`      | The entity manager for the robot/entity the reward is being computed for. This is slightly more performant than using the entity parameter.                                                                                                                                           |
-| `entity`            | \`RigidEntity            | None\`      | The entity to compute the reward for. Defaults to env.robot. This isn't necessary if entity_manager is provided.                                                                                                                                                                      |
+| Name                | Type                     | Description                                                                                                                                                                               | Default                                                                                                                                                                                                                                                                               |
+| ------------------- | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `commanded_ang_vel` | \`Tensor                 | None\`                                                                                                                                                                                    | The commanded angular velocity in the shape (num_envs, 1)                                                                                                                                                                                                                             |
+| `vel_cmd_manager`   | \`VelocityCommandManager | None\`                                                                                                                                                                                    | The velocity command manager                                                                                                                                                                                                                                                          |
+| `sensitivity`       | \`float                  | None\`                                                                                                                                                                                    | A lower value means the reward is more sensitive to the error If not defined, the sensitivity will be derived from the command manager's range on every step using the formulation: (0.5 * max_command) \*\* 2, where max_command is the largest absolute value of the command range. |
+| `entity_manager`    | \`EntityManager          | None\`                                                                                                                                                                                    | The entity manager for the robot/entity the reward is being computed for. This is slightly more performant than using the entity parameter.                                                                                                                                           |
+| `entity`            | \`RigidEntity            | None\`                                                                                                                                                                                    | The entity to compute the reward for. Defaults to env.robot. This isn't necessary if entity_manager is provided.                                                                                                                                                                      |
+| `frame`             | `VelocityFrame`          | The frame the velocity is measured in. "base" tilts with the robot. Use "heading" when the robot pitches or rolls on purpose, so the tilt doesn't leak motion from one axis into another. | `'base'`                                                                                                                                                                                                                                                                              |
 
 Returns:
 
@@ -16475,6 +17317,8 @@ Returns:
 ### `env`
 
 The environment this function is bound to.
+
+### `frame = 'base'`
 
 ### `sensitivity = None`
 
@@ -16607,7 +17451,171 @@ def update(self, **params: Any) -> None:
         self.safe_build()
 ```
 
-## `command_tracking_lin_vel(*, command=None, vel_cmd_manager=None, sensitivity=None, entity=None, entity_manager=None)`
+## `command_tracking_attitude(*, attitude_command=None, entity=None, entity_manager=None, sensitivity=None)`
+
+Bases: `flat_orientation_l2`
+
+Reward for tracking the commanded pitch and roll of the base, using the exponential kernel: 1 at the target, falling toward 0 as the base tilts away from it.
+
+The error is measured on the projected gravity vector, like :class:`flat_orientation_l2`, which is close to the squared angle error for small errors.
+
+Far from the target, the reward is close to 0 and gives little signal. If your robot starts far from the command, like lying on the ground, pair it with :class:`flat_orientation_l2` and a negative weight, which keeps pulling at any distance.
+
+Parameters:
+
+| Name               | Type                     | Description | Default                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ------------------ | ------------------------ | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `attitude_command` | \`AttitudeCommandManager | None\`      | The attitude command manager to get the target pitch and roll from. Without one, the target is level.                                                                                                                                                                                                                                                                                                                                |
+| `sensitivity`      | \`float                  | None\`      | A lower value means the reward is more sensitive to the error. If not defined, it's derived from the command manager's range on every step using the formulation: (0.5 * max_command) \*\* 2, where max_command is the largest tilt the range allows (the norm of the largest absolute pitch and roll values), and never less than 0.2 radians. So it's at least 0.01, which decays the reward to 1/e at about 0.1 radians of error. |
+| `entity_manager`   | \`EntityManager          | None\`      | The entity manager for the robot/entity the reward is being computed for. This is slightly more performant than using the entity parameter.                                                                                                                                                                                                                                                                                          |
+| `entity`           | \`RigidEntity            | None\`      | The entity to compute the reward for. Defaults to env.robot. This isn't necessary if entity_manager is provided.                                                                                                                                                                                                                                                                                                                     |
+
+Returns:
+
+| Type | Description                                                    |
+| ---- | -------------------------------------------------------------- |
+|      | torch.Tensor: Reward for tracking the commanded pitch and roll |
+
+### `attitude_command = None`
+
+### `entity = None`
+
+### `entity_manager = None`
+
+### `env`
+
+The environment this function is bound to.
+
+### `sensitivity = None`
+
+### `build()`
+
+Source code in `packages/genesis-forge/genesis_forge/mdp/rewards.py`
+
+```
+def build(self):
+    self._level_gravity = torch.tensor(
+        [0.0, 0.0, -1.0], device=gs.device, dtype=gs.tc_float
+    )
+```
+
+### `context(env)`
+
+Store the environment this function is bound to.
+
+Called by the manager during the environment build phase.
+
+Override to store additional values -- see :meth:`ResetMdpFn.context`, which also stores `entity`.
+
+Source code in `packages/genesis-forge/genesis_forge/managers/config/mdp_fn.py`
+
+```
+def context(self, env: GenesisEnv) -> None:
+    """
+    Store the environment this function is bound to.
+
+    Called by the manager during the environment build phase.
+
+    Override to store additional values -- see :meth:`ResetMdpFn.context`, which
+    also stores ``entity``.
+    """
+    object.__setattr__(self, "_env", env)
+```
+
+### `reset(envs_idx)`
+
+Called every time one or more environments reset.
+
+Parameters:
+
+| Name       | Type     | Description                      | Default    |
+| ---------- | -------- | -------------------------------- | ---------- |
+| `envs_idx` | `Tensor` | The environment ids being reset. | *required* |
+
+Source code in `packages/genesis-forge/genesis_forge/managers/config/mdp_fn.py`
+
+```
+def reset(self, envs_idx: torch.Tensor) -> None:
+    """
+    Called every time one or more environments reset.
+
+    Args:
+        envs_idx: The environment ids being reset.
+    """
+```
+
+### `safe_build()`
+
+Run :meth:`build` with re-entrancy guarded, so a build that assigns one of its own declared fields does not create an infinite build loop.
+
+Source code in `packages/genesis-forge/genesis_forge/managers/config/mdp_fn.py`
+
+```
+def safe_build(self) -> None:
+    """
+    Run :meth:`build` with re-entrancy guarded, so a build that assigns one of its
+    own declared fields does not create an infinite build loop.
+    """
+    object.__setattr__(self, "_building", True)
+    try:
+        self.build()
+    finally:
+        object.__setattr__(self, "_building", False)
+    object.__setattr__(self, "_can_build", True)
+```
+
+### `update(**params)`
+
+Change several params at once, rebuilding only once.
+
+Assigning params one at a time rebuilds once per assignment and exposes :meth:`build` to a partially updated param set. Use this when a curriculum changes more than one param together.
+
+Parameters:
+
+| Name       | Type  | Description                                | Default |
+| ---------- | ----- | ------------------------------------------ | ------- |
+| `**params` | `Any` | Declared param names and their new values. | `{}`    |
+
+Raises:
+
+| Type             | Description                        |
+| ---------------- | ---------------------------------- |
+| `AttributeError` | If a name is not a declared param. |
+
+Source code in `packages/genesis-forge/genesis_forge/managers/config/mdp_fn.py`
+
+```
+def update(self, **params: Any) -> None:
+    """
+    Change several params at once, rebuilding only once.
+
+    Assigning params one at a time rebuilds once per assignment and exposes
+    :meth:`build` to a partially updated param set. Use this when a curriculum
+    changes more than one param together.
+
+    Args:
+        **params: Declared param names and their new values.
+
+    Raises:
+        AttributeError: If a name is not a declared param.
+    """
+    if not params:
+        return
+
+    # Check if we're trying to set unknown params
+    unknown = sorted(set(params) - self._param_names())
+    if unknown:
+        raise AttributeError(f"{type(self).__name__} has no param(s) {unknown!r}. ")
+
+    # Set the param values, bypassing the rebuild hook for each value, and then rebuild once at the end
+    for name, value in params.items():
+        object.__setattr__(self, name, value)
+
+    if self._can_build:
+        self.safe_build()
+```
+
+## `command_tracking_lin_vel(*, command=None, vel_cmd_manager=None, sensitivity=None, entity=None, entity_manager=None, frame='base')`
 
 Bases: `MdpFn`
 
@@ -16615,13 +17623,14 @@ Reward for tracking commanded linear velocity (xy axes)
 
 Parameters:
 
-| Name              | Type                     | Description | Default                                                                                                                                                                                                                                                                                                                                              |
-| ----------------- | ------------------------ | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `command`         | \`Tensor                 | None\`      | The commanded XY linear velocity in the shape (num_envs, 2)                                                                                                                                                                                                                                                                                          |
-| `vel_cmd_manager` | \`VelocityCommandManager | None\`      | The velocity command manager                                                                                                                                                                                                                                                                                                                         |
-| `sensitivity`     | \`float                  | None\`      | A lower value means the reward is more sensitive to the error If not defined, the sensitivity will be derived from the command manager's range on every step using the formulation: (0.5 * max_command) \*\* 2, where max_command is the largest commanded speed the range allows (the norm of the largest absolute lin_vel_x and lin_vel_y values). |
-| `entity_manager`  | \`EntityManager          | None\`      | The entity manager for the robot/entity the reward is being computed for. This is slightly more performant than using the entity parameter.                                                                                                                                                                                                          |
-| `entity`          | \`RigidEntity            | None\`      | The entity to compute the reward for. Defaults to env.robot. This isn't necessary if entity_manager is provided.                                                                                                                                                                                                                                     |
+| Name              | Type                     | Description                                                                                                                                                                               | Default                                                                                                                                                                                                                                                                                                                                              |
+| ----------------- | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `command`         | \`Tensor                 | None\`                                                                                                                                                                                    | The commanded XY linear velocity in the shape (num_envs, 2)                                                                                                                                                                                                                                                                                          |
+| `vel_cmd_manager` | \`VelocityCommandManager | None\`                                                                                                                                                                                    | The velocity command manager                                                                                                                                                                                                                                                                                                                         |
+| `sensitivity`     | \`float                  | None\`                                                                                                                                                                                    | A lower value means the reward is more sensitive to the error If not defined, the sensitivity will be derived from the command manager's range on every step using the formulation: (0.5 * max_command) \*\* 2, where max_command is the largest commanded speed the range allows (the norm of the largest absolute lin_vel_x and lin_vel_y values). |
+| `entity_manager`  | \`EntityManager          | None\`                                                                                                                                                                                    | The entity manager for the robot/entity the reward is being computed for. This is slightly more performant than using the entity parameter.                                                                                                                                                                                                          |
+| `entity`          | \`RigidEntity            | None\`                                                                                                                                                                                    | The entity to compute the reward for. Defaults to env.robot. This isn't necessary if entity_manager is provided.                                                                                                                                                                                                                                     |
+| `frame`           | `VelocityFrame`          | The frame the velocity is measured in. "base" tilts with the robot. Use "heading" when the robot pitches or rolls on purpose, so the tilt doesn't leak motion from one axis into another. | `'base'`                                                                                                                                                                                                                                                                                                                                             |
 
 Returns:
 
@@ -16638,6 +17647,8 @@ Returns:
 ### `env`
 
 The environment this function is bound to.
+
+### `frame = 'base'`
 
 ### `sensitivity = None`
 
@@ -18396,24 +19407,29 @@ def update(self, **params: Any) -> None:
         self.safe_build()
 ```
 
-## `flat_orientation_l2(*, entity=None, entity_manager=None)`
+## `flat_orientation_l2(*, attitude_command=None, entity=None, entity_manager=None)`
 
 Bases: `MdpFn`
 
-Penalize non-flat base orientation using L2 squared kernel. This is computed by penalizing the xy-components of the projected gravity vector.
+Penalize the base tilting away from level, or from the pitch and roll an attitude command asks for, using an L2 squared kernel. This is computed by comparing the projected gravity vector to the one the target orientation would produce.
+
+The penalty is `2 * (1 - cos(angle))`, where `angle` is the angle between the measured and target gravity. That's close to the squared angle for small errors, and keeps growing all the way to 4 for a robot upside down from its target.
 
 Parameters:
 
-| Name             | Type            | Description | Default                                                                                                                                     |
-| ---------------- | --------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `entity_manager` | \`EntityManager | None\`      | The entity manager for the robot/entity the reward is being computed for. This is slightly more performant than using the entity parameter. |
-| `entity`         | \`RigidEntity   | None\`      | The entity to compute the reward for. Defaults to env.robot. This isn't necessary if entity_manager is provided.                            |
+| Name               | Type                     | Description | Default                                                                                                                                     |
+| ------------------ | ------------------------ | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `attitude_command` | \`AttitudeCommandManager | None\`      | Get the target pitch and roll from an attitude command manager. Without one, the target is level.                                           |
+| `entity_manager`   | \`EntityManager          | None\`      | The entity manager for the robot/entity the reward is being computed for. This is slightly more performant than using the entity parameter. |
+| `entity`           | \`RigidEntity            | None\`      | The entity to compute the reward for. Defaults to env.robot. This isn't necessary if entity_manager is provided.                            |
 
 Returns:
 
-| Type | Description                                         |
-| ---- | --------------------------------------------------- |
-|      | torch.Tensor: Penalty for non-flat base orientation |
+| Type | Description                                                                 |
+| ---- | --------------------------------------------------------------------------- |
+|      | torch.Tensor: Penalty for the base tilting away from the target orientation |
+
+### `attitude_command = None`
 
 ### `entity = None`
 
@@ -18425,21 +19441,13 @@ The environment this function is bound to.
 
 ### `build()`
 
-Build/rebuild any state or buffers necessary for the function call.
-
-Called once by the manager during the environment build phase, and again after any param is changed. Must be idempotent -- it is safe to call any number of times, and re-deriving from scratch is the expected implementation.
-
-Source code in `packages/genesis-forge/genesis_forge/managers/config/mdp_fn.py`
+Source code in `packages/genesis-forge/genesis_forge/mdp/rewards.py`
 
 ```
-def build(self) -> None:
-    """
-    Build/rebuild any state or buffers necessary for the function call.
-
-    Called once by the manager during the environment build phase, and again after
-    any param is changed. Must be idempotent -- it is safe to call any number of
-    times, and re-deriving from scratch is the expected implementation.
-    """
+def build(self):
+    self._level_gravity = torch.tensor(
+        [0.0, 0.0, -1.0], device=gs.device, dtype=gs.tc_float
+    )
 ```
 
 ### `context(env)`
@@ -19190,7 +20198,7 @@ def update(self, **params: Any) -> None:
         self.safe_build()
 ```
 
-## `lin_vel_xy_l2(*, entity=None, entity_manager=None)`
+## `lin_vel_xy_l2(*, entity=None, entity_manager=None, frame='base')`
 
 Bases: `MdpFn`
 
@@ -19198,10 +20206,11 @@ Penalize horizontal base linear velocity.
 
 Parameters:
 
-| Name             | Type            | Description | Default                                                                                                          |
-| ---------------- | --------------- | ----------- | ---------------------------------------------------------------------------------------------------------------- |
-| `entity_manager` | \`EntityManager | None\`      | The entity manager for the robot/entity the reward is being computed for.                                        |
-| `entity`         | \`RigidEntity   | None\`      | The entity to compute the reward for. Defaults to env.robot. This isn't necessary if entity_manager is provided. |
+| Name             | Type            | Description                                                                                                                                                                               | Default                                                                                                          |
+| ---------------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `entity_manager` | \`EntityManager | None\`                                                                                                                                                                                    | The entity manager for the robot/entity the reward is being computed for.                                        |
+| `entity`         | \`RigidEntity   | None\`                                                                                                                                                                                    | The entity to compute the reward for. Defaults to env.robot. This isn't necessary if entity_manager is provided. |
+| `frame`          | `VelocityFrame` | The frame the velocity is measured in. "base" tilts with the robot. Use "heading" when the robot pitches or rolls on purpose, so the tilt doesn't leak motion from one axis into another. | `'base'`                                                                                                         |
 
 Returns:
 
@@ -19216,6 +20225,8 @@ Returns:
 ### `env`
 
 The environment this function is bound to.
+
+### `frame = 'base'`
 
 ### `build()`
 
@@ -19352,7 +20363,7 @@ def update(self, **params: Any) -> None:
         self.safe_build()
 ```
 
-## `lin_vel_z_l2(*, entity=None, entity_manager=None)`
+## `lin_vel_z_l2(*, entity=None, entity_manager=None, frame='base')`
 
 Bases: `MdpFn`
 
@@ -19360,10 +20371,11 @@ Penalize z axis base linear velocity
 
 Parameters:
 
-| Name             | Type            | Description | Default                                                                                                                                     |
-| ---------------- | --------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `entity_manager` | \`EntityManager | None\`      | The entity manager for the robot/entity the reward is being computed for. This is slightly more performant than using the entity parameter. |
-| `entity`         | \`RigidEntity   | None\`      | The entity to compute the reward for. Defaults to env.robot. This isn't necessary if entity_manager is provided.                            |
+| Name             | Type            | Description                                                                                                                                                                               | Default                                                                                                                                     |
+| ---------------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `entity_manager` | \`EntityManager | None\`                                                                                                                                                                                    | The entity manager for the robot/entity the reward is being computed for. This is slightly more performant than using the entity parameter. |
+| `entity`         | \`RigidEntity   | None\`                                                                                                                                                                                    | The entity to compute the reward for. Defaults to env.robot. This isn't necessary if entity_manager is provided.                            |
+| `frame`          | `VelocityFrame` | The frame the velocity is measured in. "base" tilts with the robot. Use "heading" when the robot pitches or rolls on purpose, so the tilt doesn't leak motion from one axis into another. | `'base'`                                                                                                                                    |
 
 Returns:
 
@@ -19378,6 +20390,8 @@ Returns:
 ### `env`
 
 The environment this function is bound to.
+
+### `frame = 'base'`
 
 ### `build()`
 
@@ -25297,9 +26311,9 @@ scene.draw_debug_mesh(mesh)
 
 Debug visuals always appear in the interactive viewer, but a camera only renders them if it was created with `scene.add_camera(..., debug=True)`.
 
-Trimesh builders for debug visuals.
+Trimesh builders for debug visuals, and helpers that draw them.
 
-Each builder returns `trimesh.Trimesh` meshes already placed in the scene, ready to be drawn with `scene.draw_debug_mesh(mesh)`. The interactive viewer always shows debug visuals, but a camera only renders them if it was created with `debug=True`.
+Each builder returns `trimesh.Trimesh` meshes already placed in the scene, ready to be drawn with `draw_debug_mesh(scene, mesh)`. The interactive viewer always shows debug visuals, but a camera only renders them if it was created with `debug=True`.
 
 ## `Color = tuple[float, float, float, float]`
 
@@ -25449,6 +26463,101 @@ def arrow_meshes(
         arrow_mesh(p, v, radius, color=color)
         for p, v in zip(pos[visible], vec[visible], strict=True)
     ]
+```
+
+## `draw_debug_mesh(scene, mesh)`
+
+Draw a debug mesh once, where its vertices are, and return the debug object.
+
+Genesis >= 1.5 draws a mesh from `scene.draw_debug_mesh` in every rendered environment, shifted by each one's offset, so a marker for one environment would show up in all of them.
+
+Parameters:
+
+| Name    | Type      | Description                   | Default    |
+| ------- | --------- | ----------------------------- | ---------- |
+| `scene` | `Scene`   | The Genesis scene             | *required* |
+| `mesh`  | `Trimesh` | The mesh, placed in the scene | *required* |
+
+Returns:
+
+| Type  | Description                                    |
+| ----- | ---------------------------------------------- |
+| `Any` | The debug object, for scene.clear_debug_object |
+
+Source code in `packages/genesis-forge/genesis_forge/meshes.py`
+
+```
+def draw_debug_mesh(scene: gs.Scene, mesh: trimesh.Trimesh) -> Any:
+    """
+    Draw a debug mesh once, where its vertices are, and return the debug object.
+
+    Genesis >= 1.5 draws a mesh from `scene.draw_debug_mesh` in every rendered environment,
+    shifted by each one's offset, so a marker for one environment would show up in all of them.
+
+    Args:
+        scene: The Genesis scene
+        mesh: The mesh, placed in the scene
+
+    Returns:
+        The debug object, for `scene.clear_debug_object`
+    """
+    render_context = getattr(scene, "_render_context", None)
+    if render_context is None:
+        # genesis-world < 1.5
+        return scene.draw_debug_mesh(mesh)
+    pose = torch.eye(4, dtype=gs.tc_float, device=gs.device)[None, None]
+    with scene.visualizer.viewer_lock:
+        return render_context.add_meshes(mesh, pose, is_shared=True)
+```
+
+## `draw_debug_sphere(scene, pos, radius, color)`
+
+Draw a debug sphere once, at `pos`, and return the debug object.
+
+Genesis >= 1.5 draws a sphere from `scene.draw_debug_sphere` in every rendered environment, so this draws it with `scene.draw_debug_spheres`, which doesn't.
+
+Parameters:
+
+| Name     | Type                                | Description                          | Default    |
+| -------- | ----------------------------------- | ------------------------------------ | ---------- |
+| `scene`  | `Scene`                             | The Genesis scene                    | *required* |
+| `pos`    | `ArrayLike`                         | The center of the sphere, shape (3,) | *required* |
+| `radius` | `float`                             | The radius of the sphere             | *required* |
+| `color`  | `tuple[float, float, float, float]` | The RGBA color of the sphere         | *required* |
+
+Returns:
+
+| Type  | Description                                    |
+| ----- | ---------------------------------------------- |
+| `Any` | The debug object, for scene.clear_debug_object |
+
+Source code in `packages/genesis-forge/genesis_forge/meshes.py`
+
+```
+def draw_debug_sphere(
+    scene: gs.Scene,
+    pos: ArrayLike,
+    radius: float,
+    color: tuple[float, float, float, float],
+) -> Any:
+    """
+    Draw a debug sphere once, at `pos`, and return the debug object.
+
+    Genesis >= 1.5 draws a sphere from `scene.draw_debug_sphere` in every rendered environment,
+    so this draws it with `scene.draw_debug_spheres`, which doesn't.
+
+    Args:
+        scene: The Genesis scene
+        pos: The center of the sphere, shape (3,)
+        radius: The radius of the sphere
+        color: The RGBA color of the sphere
+
+    Returns:
+        The debug object, for `scene.clear_debug_object`
+    """
+    return scene.draw_debug_spheres(
+        poss=np.asarray(pos, dtype=np.float32)[None], radius=radius, color=color
+    )
 ```
 
 ## `flat_arc_arrow_mesh(pos, radius, sweep, width, thickness, *, start_angle=0.0, head_width_ratio=2.0, head_length_ratio=2.0, section_angle=math.radians(3.0), color=None)`

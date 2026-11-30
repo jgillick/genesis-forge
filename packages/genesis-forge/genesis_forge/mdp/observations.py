@@ -45,9 +45,6 @@ class entity_linear_velocity(MdpFn):
         entity_manager: The entity manager for the robot/entity the observation is being computed for.
                         This is slightly more performant than using the `entity` parameter.
         entity: The entity to compute the observation for. Defaults to `env.robot`. This isn't necessary if `entity_manager` is provided.
-
-    Returns:
-        torch.Tensor: The linear velocity of the entity's base link, in the entity's local frame.
     """
 
     entity_manager: EntityManager | None = None
@@ -69,9 +66,6 @@ class entity_angular_velocity(MdpFn):
         entity_manager: The entity manager for the robot/entity the observation is being computed for.
                         This is slightly more performant than using the `entity` parameter.
         entity: The entity to compute the observation for. Defaults to `env.robot`. This isn't necessary if `entity_manager` is provided.
-
-    Returns:
-        torch.Tensor: The angular velocity of the entity's base link, in the entity's local frame.
     """
 
     entity_manager: EntityManager | None = None
@@ -93,9 +87,6 @@ class entity_projected_gravity(MdpFn):
         entity_manager: The entity manager for the robot/entity the observation is being computed for.
                         This is slightly more performant than using the `entity` parameter.
         entity: The entity to compute the observation for. Defaults to `env.robot`. This isn't necessary if `entity_manager` is provided.
-
-    Returns:
-        torch.Tensor: The projected gravity of the entity's base link, in the entity's local frame.
     """
 
     entity_manager: EntityManager | None = None
@@ -117,6 +108,7 @@ Sensor observations
 class read_imu(MdpFn):
     """
     Makes an IMU reading and returns the concatenated linear acceleration and angular velocity readings.
+    Shape ``(num_envs, 6)``: ``[lin_acc_xyz, ang_vel_xyz]`` for each environment.
 
     Args:
         imu: The IMU sensor to read from.
@@ -139,9 +131,6 @@ class read_imu(MdpFn):
                 },
             }
         )
-
-    Returns:
-        torch.Tensor: Shape `(n_envs, 6)` — `[lin_acc_xyz, ang_vel_xyz]` per env.
     """
 
     imu: gs.sensors.IMUSensor
@@ -156,6 +145,7 @@ class imu_projected_gravity(MdpFn):
     """
     Estimates the projected gravity vector from an IMU sensor's accelerometer and
     gyroscope readings, using a complementary filter.
+    Shape ``(num_envs, 3)``, in the IMU's local frame.
 
     Each step, the previous estimate is propagated by the gyro reading (a first-order
     approximation of rotating the body-frame gravity vector opposite to the measured
@@ -205,10 +195,6 @@ class imu_projected_gravity(MdpFn):
                 },
             }
         )
-
-    Returns:
-        torch.Tensor: Shape `(num_envs, 3)` -- the estimated gravity direction, in the
-            IMU's local frame.
     """
 
     imu_sensor: IMUSensor
@@ -245,6 +231,7 @@ class raycaster_distance(MdpFn):
     """
     Distance reading(s) from a raycaster-based sensor (`gs.sensors.Raycaster`, `gs.sensors.Lidar`,
     or `gs.sensors.DepthCamera`).
+    Shape ``(num_envs, num_rays)`` for "flatten", or ``(num_envs, 1)`` for "min".
 
     With ``reduce="flatten"`` (the default), returns every ray distance as a flat vector,
     keeping which direction each reading came from — what a lidar, depth camera, or any
@@ -293,9 +280,6 @@ class raycaster_distance(MdpFn):
                 },
             },
         )
-
-    Returns:
-        torch.Tensor: Shape `(num_envs, 1)` for "min", or `(num_envs, num_rays)` for "flatten".
     """
 
     sensor: gs.sensors.RaycasterSensor
@@ -334,6 +318,10 @@ class height_scan(MdpFn):
     """
     Terrain heights in a grid around the entity's base, relative to the base.
 
+    Shape ``(num_envs, n_points)``, where ``n_points`` is
+    ``(floor(length / resolution) + 1) * (floor(width / resolution) + 1)`` -- 187 for the
+    default grid. The grid is always centered on the base.
+
     Each value is ``base_z - ground_z - offset``. Ground at ``offset`` below the base
     reads as 0, higher ground is negative, and lower ground is positive.
 
@@ -371,11 +359,6 @@ class height_scan(MdpFn):
                 },
             },
         )
-
-    Returns:
-        torch.Tensor: Shape ``(num_envs, n_points)``, where ``n_points`` is
-        ``(floor(length / resolution) + 1) * (floor(width / resolution) + 1)`` -- 187 for the
-        default grid. The grid is always centered on the base.
     """
 
     terrain_manager: TerrainManager
@@ -458,9 +441,6 @@ class entity_dofs_position(MdpFn):
                           This bypasses the need for dofs_idx and entity parameters.
         entity: The entity to read DOFs from. Defaults to `env.robot`. This isn't necessary if `actuator_manager` is provided.
         dofs_idx: The indices of the DOFs to get the position of. This isn't necessary if `actuator_manager` is provided.
-
-    Returns:
-        torch.Tensor: The position of the entity's DOFs.
     """
 
     actuator_manager: ActuatorManager | None = None
@@ -484,9 +464,6 @@ class entity_dofs_velocity(MdpFn):
                           This bypasses the need for dofs_idx and entity parameters.
         entity: The entity to read DOFs from. Defaults to `env.robot`. This isn't necessary if `actuator_manager` is provided.
         dofs_idx: The indices of the DOFs to get the velocity of. This isn't necessary if `actuator_manager` is provided.
-
-    Returns:
-        torch.Tensor: The velocity of the entity's DOFs.
     """
 
     actuator_manager: ActuatorManager | None = None
@@ -514,9 +491,6 @@ class entity_dofs_force(MdpFn):
         entity: The entity to read DOFs from. Defaults to `env.robot`. This isn't necessary if `actuator_manager` is provided.
         dofs_idx: The indices of the DOFs to get the force of. This isn't necessary if `actuator_manager` is provided.
         clip_to_max_force: Clip the force to the maximum force defined in the `actuator_manager`.
-
-    Returns:
-        torch.Tensor: The force of the entity's DOFs.
     """
 
     actuator_manager: ActuatorManager | None = None
@@ -543,15 +517,13 @@ class entity_dofs_force(MdpFn):
 class dof_power(MdpFn):
     """
     The estimated electrical power of each motor, in watts.
+    Shape ``(num_envs, num_dofs)``.
 
     The robot can't measure this directly, so it's best used as a privileged
     (critic-only) observation, which helps the critic predict an energy penalty.
 
     Args:
         power_monitor: The power monitor estimating the motor power.
-
-    Returns:
-        torch.Tensor: The power per motor, shape (num_envs, num_dofs)
     """
 
     power_monitor: PowerMonitor
@@ -596,12 +568,10 @@ Contacts
 class contact_force(MdpFn):
     """
     Returns the vector norm contact force at each contact point.
+    Shape ``(num_envs, num_contacts)``.
 
     Args:
         contact_manager: The contact manager to check for contact
-
-    Returns:
-        torch.Tensor: Shape `(num_envs, num_contacts)`.
     """
 
     contact_manager: ContactManager
@@ -620,9 +590,6 @@ class has_contact(MdpFn):
     Args:
         contact_manager: The contact manager to check for contact
         threshold: The minimum force necessary for contact detection (default: 1.0)
-
-    Returns:
-        1 for each link meeting the contact threshold
     """
 
     contact_manager: ContactManager

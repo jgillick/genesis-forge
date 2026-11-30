@@ -53,6 +53,7 @@ Source: https://github.com/jgillick/genesis-forge
 - [Reset](https://docs.genesisforge.io/en/latest/api/mdp/reset.md)
 - [Rewards](https://docs.genesisforge.io/en/latest/api/mdp/rewards.md)
 - [Terminations](https://docs.genesisforge.io/en/latest/api/mdp/terminations.md)
+- [Types](https://docs.genesisforge.io/en/latest/api/mdp/types.md)
 
 ## Wrappers
 

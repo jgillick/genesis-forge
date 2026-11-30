@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 
 XYZRotation = dict[Literal["x", "y", "z"], float | tuple[float, float]]
 """
-Define the rotation around the X/Y/Z axes.
+A type that defines the rotation around the X/Y/Z axes.
 The value can either be a distinct value, or a tuple of (min, max) values to randomize within.
 """
 
@@ -168,7 +168,7 @@ class randomize_terrain_position(ResetMdpFn):
             (self.env.num_envs, 4), device=gs.device, dtype=gs.tc_float
         )
 
-    def define_quat(self, envs_idx: torch.Tensor, rotation: XYZRotation):
+    def _define_quat(self, envs_idx: torch.Tensor, rotation: XYZRotation):
         """
         Set the rotation quaternion for the given environment ids.
         """
@@ -212,7 +212,7 @@ class randomize_terrain_position(ResetMdpFn):
 
         # Rotation
         if self.rotation is not None:
-            self.define_quat(envs_idx, self.rotation)
+            self._define_quat(envs_idx, self.rotation)
             entity.set_quat(
                 self._quat_buffer[envs_idx],
                 envs_idx=envs_idx,
@@ -310,7 +310,8 @@ class randomize_link_mass_shift(ResetMdpFn):
     Randomly add/subtract mass to one or more links of the entity.
     This picks a random value from `mass_range` and adds it to the link's original mass for each environment.
 
-    On genesis-world >= 1.4 requires your scene to be built with `RigidOptions(batch_links_info=True)`.
+    genesis-world >= 1.4 requires your scene to be built with `RigidOptions(batch_links_info=True)`.
+    (See the [domain randomization example](https://github.com/jgillick/genesis-forge/blob/main/examples/domain_randomization/environment.py))
 
     Changing the mass is slow, whether for one environment or all of them, so calling this on
     every reset can slow down training. Set `min_step_count_between_reset` to change it less often.

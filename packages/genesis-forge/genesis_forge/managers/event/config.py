@@ -15,12 +15,9 @@ class EventConfig(ConfigItemDict):
     fn: Callable[..., None] | EventMdpFn  # pyright: ignore[reportIncompatibleVariableOverride]
     """
     What to do when the event fires: a constructed EventMdpFn or DurationEventMdpFn, or a
-    plain function.
-
-    Args:
-        env: The environment instance.
-        envs_idx: The environment ids the event fired for.
-        **params: Additional parameters to pass to a plain function from the params dictionary.
+    plain function. A plain function is called as ``fn(env, envs_idx, **params)``, where
+    ``envs_idx`` holds the ids of the environments the event fired for and ``params``
+    comes from the item's params dictionary.
     """
 
     interval_range_s: NotRequired[TimeRange | None]

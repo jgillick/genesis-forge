@@ -1,6 +1,7 @@
 import inspect
 import math
 from types import MappingProxyType
+from typing import Any
 
 import torch
 
@@ -96,7 +97,7 @@ class ConfigItem:
     Lifecycle Operations
     """
 
-    def build(self, **kwargs):
+    def build(self, **kwargs: Any):
         """
         Prepare the function or MdpFn class for training.
 
@@ -118,7 +119,7 @@ class ConfigItem:
         if self._built and self._is_mdp_class_fn:
             self._fn.reset(envs_idx)
 
-    def execute(self, **kwargs):
+    def execute(self, **kwargs: Any) -> Any:
         """
         Call the function, passing along the build-time context and params.
 
@@ -155,7 +156,7 @@ class GatedConfigItem(ConfigItem):
         """Whether this item has a ``when`` condition."""
         return self._when is not None
 
-    def build(self, **kwargs):
+    def build(self, **kwargs: Any):
         super().build(**kwargs)
         if isinstance(self._when, MdpFn):
             self._when.context(self._env)

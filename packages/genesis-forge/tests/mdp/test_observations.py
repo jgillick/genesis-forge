@@ -103,6 +103,17 @@ def test_dofs_force_clip_to_max_force_is_passed_through(env):
     assert torch.equal(fn(env), torch.tensor([[5.0, 5.0]]))
 
 
+def test_dofs_force_raises_without_actuator_manager_when_genesis_reports_none(env):
+    class FakeEntityWithDofs:
+        def get_dofs_force(self, dofs_idx):
+            return None  # Genesis >= 1.5 after a reset
+
+    env.robot = FakeEntityWithDofs()
+    fn = built(observations.entity_dofs_force(), env)
+    with pytest.raises(RuntimeError, match="actuator_manager"):
+        fn(env)
+
+
 def test_dofs_velocity_prefers_actuator_manager_over_entity(env):
     actuator = FakeActuatorManager(vel=torch.tensor([[1.0, 2.0]]))
 

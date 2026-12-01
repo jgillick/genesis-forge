@@ -400,6 +400,9 @@ class ActuatorManager(BaseManager):
         """
         dofs_idx = dofs_idx if dofs_idx is not None else self._dofs_idx_tensor
         force = self._robot.get_dofs_force(dofs_idx)
+        if force is None:
+            # Genesis >= 1.5 reports no force after a reset, until the next step
+            force = self._last_dofs_force[:, self._last_force_col[dofs_idx]]
         if noise > 0.0:
             force = self._add_random_noise(force, noise)
         if clip_to_max_force:
@@ -428,6 +431,9 @@ class ActuatorManager(BaseManager):
         """
         dofs_idx = dofs_idx if dofs_idx is not None else self._dofs_idx_tensor
         force = self._robot.get_dofs_control_force(dofs_idx)
+        if force is None:
+            # Genesis >= 1.5 reports no force after a reset, until the next step
+            force = self._last_dofs_control_force[:, self._last_force_col[dofs_idx]]
         if noise > 0.0:
             force = self._add_random_noise(force, noise)
         if clip_to_max_force:
@@ -622,6 +628,19 @@ class ActuatorManager(BaseManager):
             self.dofs_idx, dtype=gs.tc_int, device=gs.device
         )
 
+        # The DOF forces of the last step (see `step`), one column per DOF of this manager
+        self._last_dofs_force = torch.zeros(
+            (self.env.num_envs, self.num_dofs), device=gs.device
+        )
+        self._last_dofs_control_force = torch.zeros_like(self._last_dofs_force)
+        # The column of each robot DOF index in the last forces, -1 for a DOF not in this manager
+        self._last_force_col = torch.full(
+            (max(self.dofs_idx, default=-1) + 1,), -1, dtype=gs.tc_int, device=gs.device
+        )
+        self._last_force_col[self._dofs_idx_tensor] = torch.arange(
+            self.num_dofs, dtype=gs.tc_int, device=gs.device
+        )
+
         # Default DOF positions
         # If no configuration is provided, use zero positions for all DOFs.
         if self._default_pos_cfg is not None:
@@ -672,6 +691,22 @@ class ActuatorManager(BaseManager):
         self._fill_value_buffer("stiffness", self._stiffness_cfg)
         self._fill_value_buffer("frictionloss", self._frictionloss_cfg)
 
+    def step(self):
+        """
+        Save the DOF forces of the step that just ran.
+
+        Genesis >= 1.5 reports no DOF force after a reset changes the state, until the next
+        step. The force getters return these saved forces instead.
+        """
+        if not self.enabled:
+            return
+        force = self._robot.get_dofs_force(self._dofs_idx_tensor)
+        if force is not None:
+            self._last_dofs_force[:] = force
+        control_force = self._robot.get_dofs_control_force(self._dofs_idx_tensor)
+        if control_force is not None:
+            self._last_dofs_control_force[:] = control_force
+
     def reset(
         self,
         envs_idx: torch.Tensor | None = None,
@@ -680,6 +715,11 @@ class ActuatorManager(BaseManager):
         if not self.enabled:
             return
         dofs_idx = self.dofs_idx
+
+        # No step has applied a force to the reset environments yet
+        reset_envs = envs_idx if envs_idx is not None else slice(None)
+        self._last_dofs_force[reset_envs] = 0.0
+        self._last_dofs_control_force[reset_envs] = 0.0
 
         # Set actuator controller values, on the DOFs each one defines
         for name, (setter, _) in self._sim_accessors.items():

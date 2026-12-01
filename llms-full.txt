@@ -1314,16 +1314,16 @@ def build(self):
         self.dofs_idx, dtype=gs.tc_int, device=gs.device
     )
 
-    # The DOF forces of the last step (see `step`), one column per DOF of this manager,
-    # and the column of each DOF index
+    # The DOF forces of the last step (see `step`), one column per DOF of this manager
     self._last_dofs_force = torch.zeros(
         (self.env.num_envs, self.num_dofs), device=gs.device
     )
     self._last_dofs_control_force = torch.zeros_like(self._last_dofs_force)
-    self._dofs_col = torch.full(
+    # The column of each robot DOF index in the last forces, -1 for a DOF not in this manager
+    self._last_force_col = torch.full(
         (max(self.dofs_idx, default=-1) + 1,), -1, dtype=gs.tc_int, device=gs.device
     )
-    self._dofs_col[self._dofs_idx_tensor] = torch.arange(
+    self._last_force_col[self._dofs_idx_tensor] = torch.arange(
         self.num_dofs, dtype=gs.tc_int, device=gs.device
     )
 
@@ -1607,7 +1607,7 @@ def get_dofs_control_force(
     force = self._robot.get_dofs_control_force(dofs_idx)
     if force is None:
         # Genesis >= 1.5 reports no force after a reset, until the next step
-        force = self._last_dofs_control_force[:, self._dofs_col[dofs_idx]]
+        force = self._last_dofs_control_force[:, self._last_force_col[dofs_idx]]
     if noise > 0.0:
         force = self._add_random_noise(force, noise)
     if clip_to_max_force:
@@ -1661,7 +1661,7 @@ def get_dofs_force(
     force = self._robot.get_dofs_force(dofs_idx)
     if force is None:
         # Genesis >= 1.5 reports no force after a reset, until the next step
-        force = self._last_dofs_force[:, self._dofs_col[dofs_idx]]
+        force = self._last_dofs_force[:, self._last_force_col[dofs_idx]]
     if noise > 0.0:
         force = self._add_random_noise(force, noise)
     if clip_to_max_force:
@@ -3063,15 +3063,7 @@ How long the event lasts, rounded to whole steps. A (min, max) tuple is sampled 
 
 ## `fn`
 
-What to do when the event fires: a constructed EventMdpFn or DurationEventMdpFn, or a plain function.
-
-Parameters:
-
-| Name       | Type | Description                                                                   | Default    |
-| ---------- | ---- | ----------------------------------------------------------------------------- | ---------- |
-| `env`      |      | The environment instance.                                                     | *required* |
-| `envs_idx` |      | The environment ids the event fired for.                                      | *required* |
-| `**params` |      | Additional parameters to pass to a plain function from the params dictionary. | *required* |
+What to do when the event fires: a constructed EventMdpFn or DurationEventMdpFn, or a plain function. A plain function is called as `fn(env, envs_idx, **params)`, where `envs_idx` holds the ids of the environments the event fired for and `params` comes from the item's params dictionary.
 
 ## `interval_range_s`
 
@@ -3151,14 +3143,14 @@ Prepare the function or MdpFn class for training.
 
 Parameters:
 
-| Name       | Type | Description                                                                                                        | Default |
-| ---------- | ---- | ------------------------------------------------------------------------------------------------------------------ | ------- |
-| `**kwargs` |      | Additional context injected by the manager to any MdpFn class. For example, the entity manager passes entity here. | `{}`    |
+| Name       | Type  | Description                                                                                                        | Default |
+| ---------- | ----- | ------------------------------------------------------------------------------------------------------------------ | ------- |
+| `**kwargs` | `Any` | Additional context injected by the manager to any MdpFn class. For example, the entity manager passes entity here. | `{}`    |
 
 Source code in `packages/genesis-forge/genesis_forge/managers/config/config_item.py`
 
 ```
-def build(self, **kwargs):
+def build(self, **kwargs: Any):
     """
     Prepare the function or MdpFn class for training.
 
@@ -3193,20 +3185,20 @@ Call the function, passing along the build-time context and params.
 
 Parameters:
 
-| Name       | Type | Description                                                                                               | Default |
-| ---------- | ---- | --------------------------------------------------------------------------------------------------------- | ------- |
-| `**kwargs` |      | Additional per-call arguments. For example, the entity manager passes envs_idx here for a reset function. | `{}`    |
+| Name       | Type  | Description                                                                                               | Default |
+| ---------- | ----- | --------------------------------------------------------------------------------------------------------- | ------- |
+| `**kwargs` | `Any` | Additional per-call arguments. For example, the entity manager passes envs_idx here for a reset function. | `{}`    |
 
 Returns:
 
-| Type | Description                    |
-| ---- | ------------------------------ |
-|      | Whatever the function returns. |
+| Type  | Description                    |
+| ----- | ------------------------------ |
+| `Any` | Whatever the function returns. |
 
 Source code in `packages/genesis-forge/genesis_forge/managers/config/config_item.py`
 
 ```
-def execute(self, **kwargs):
+def execute(self, **kwargs: Any) -> Any:
     """
     Call the function, passing along the build-time context and params.
 
@@ -12239,19 +12231,13 @@ Parameters:
 
 Bases: `MdpFn`
 
-Returns the vector norm contact force at each contact point.
+Returns the vector norm contact force at each contact point. Shape `(num_envs, num_contacts)`.
 
 Parameters:
 
 | Name              | Type             | Description                              | Default    |
 | ----------------- | ---------------- | ---------------------------------------- | ---------- |
 | `contact_manager` | `ContactManager` | The contact manager to check for contact | *required* |
-
-Returns:
-
-| Type | Description                                   |
-| ---- | --------------------------------------------- |
-|      | torch.Tensor: Shape (num_envs, num_contacts). |
 
 ## `current_actions(*, action_manager=None)`
 
@@ -12269,7 +12255,7 @@ Parameters:
 
 Bases: `MdpFn`
 
-The estimated electrical power of each motor, in watts.
+The estimated electrical power of each motor, in watts. Shape `(num_envs, num_dofs)`.
 
 The robot can't measure this directly, so it's best used as a privileged (critic-only) observation, which helps the critic predict an energy penalty.
 
@@ -12278,12 +12264,6 @@ Parameters:
 | Name            | Type           | Description                                   | Default    |
 | --------------- | -------------- | --------------------------------------------- | ---------- |
 | `power_monitor` | `PowerMonitor` | The power monitor estimating the motor power. | *required* |
-
-Returns:
-
-| Type | Description                                                   |
-| ---- | ------------------------------------------------------------- |
-|      | torch.Tensor: The power per motor, shape (num_envs, num_dofs) |
 
 ## `entity_angular_velocity(*, entity_manager=None, entity=None)`
 
@@ -12298,19 +12278,13 @@ Parameters:
 | `entity_manager` | \`EntityManager | None\`      | The entity manager for the robot/entity the observation is being computed for. This is slightly more performant than using the entity parameter. |
 | `entity`         | \`RigidEntity   | None\`      | The entity to compute the observation for. Defaults to env.robot. This isn't necessary if entity_manager is provided.                            |
 
-Returns:
-
-| Type | Description                                                                                |
-| ---- | ------------------------------------------------------------------------------------------ |
-|      | torch.Tensor: The angular velocity of the entity's base link, in the entity's local frame. |
-
 ## `entity_dofs_force(*, actuator_manager=None, entity=None, dofs_idx=None, clip_to_max_force=False)`
 
 Bases: `MdpFn`
 
 The DOF's force being experienced.
 
-Genesis >= 1.5 reports no force after a reset, until the next step. With an `actuator_manager` this returns the force of the last step, otherwise zeros.
+Genesis >= 1.5 reports no force after a reset, in any environment, until the next step. The `actuator_manager` saves the force of each step, so pass it on Genesis >= 1.5.
 
 Parameters:
 
@@ -12320,12 +12294,6 @@ Parameters:
 | `entity`            | \`RigidEntity     | None\`                                                               | The entity to read DOFs from. Defaults to env.robot. This isn't necessary if actuator_manager is provided. |
 | `dofs_idx`          | \`list[int]       | None\`                                                               | The indices of the DOFs to get the force of. This isn't necessary if actuator_manager is provided.         |
 | `clip_to_max_force` | `bool`            | Clip the force to the maximum force defined in the actuator_manager. | `False`                                                                                                    |
-
-Returns:
-
-| Type | Description                                   |
-| ---- | --------------------------------------------- |
-|      | torch.Tensor: The force of the entity's DOFs. |
 
 ## `entity_dofs_position(*, actuator_manager=None, entity=None, dofs_idx=None)`
 
@@ -12341,12 +12309,6 @@ Parameters:
 | `entity`           | \`RigidEntity     | None\`      | The entity to read DOFs from. Defaults to env.robot. This isn't necessary if actuator_manager is provided. |
 | `dofs_idx`         | \`list[int]       | None\`      | The indices of the DOFs to get the position of. This isn't necessary if actuator_manager is provided.      |
 
-Returns:
-
-| Type | Description                                      |
-| ---- | ------------------------------------------------ |
-|      | torch.Tensor: The position of the entity's DOFs. |
-
 ## `entity_dofs_velocity(*, actuator_manager=None, entity=None, dofs_idx=None)`
 
 Bases: `MdpFn`
@@ -12361,12 +12323,6 @@ Parameters:
 | `entity`           | \`RigidEntity     | None\`      | The entity to read DOFs from. Defaults to env.robot. This isn't necessary if actuator_manager is provided. |
 | `dofs_idx`         | \`list[int]       | None\`      | The indices of the DOFs to get the velocity of. This isn't necessary if actuator_manager is provided.      |
 
-Returns:
-
-| Type | Description                                      |
-| ---- | ------------------------------------------------ |
-|      | torch.Tensor: The velocity of the entity's DOFs. |
-
 ## `entity_linear_velocity(*, entity_manager=None, entity=None)`
 
 Bases: `MdpFn`
@@ -12379,12 +12335,6 @@ Parameters:
 | ---------------- | --------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `entity_manager` | \`EntityManager | None\`      | The entity manager for the robot/entity the observation is being computed for. This is slightly more performant than using the entity parameter. |
 | `entity`         | \`RigidEntity   | None\`      | The entity to compute the observation for. Defaults to env.robot. This isn't necessary if entity_manager is provided.                            |
-
-Returns:
-
-| Type | Description                                                                               |
-| ---- | ----------------------------------------------------------------------------------------- |
-|      | torch.Tensor: The linear velocity of the entity's base link, in the entity's local frame. |
 
 ## `entity_projected_gravity(*, entity_manager=None, entity=None)`
 
@@ -12399,12 +12349,6 @@ Parameters:
 | `entity_manager` | \`EntityManager | None\`      | The entity manager for the robot/entity the observation is being computed for. This is slightly more performant than using the entity parameter. |
 | `entity`         | \`RigidEntity   | None\`      | The entity to compute the observation for. Defaults to env.robot. This isn't necessary if entity_manager is provided.                            |
 
-Returns:
-
-| Type | Description                                                                                 |
-| ---- | ------------------------------------------------------------------------------------------- |
-|      | torch.Tensor: The projected gravity of the entity's base link, in the entity's local frame. |
-
 ## `has_contact(*, contact_manager, threshold=1.0)`
 
 Bases: `MdpFn`
@@ -12418,17 +12362,13 @@ Parameters:
 | `contact_manager` | `ContactManager` | The contact manager to check for contact                         | *required* |
 | `threshold`       | `float`          | The minimum force necessary for contact detection (default: 1.0) | `1.0`      |
 
-Returns:
-
-| Type | Description                                   |
-| ---- | --------------------------------------------- |
-|      | 1 for each link meeting the contact threshold |
-
 ## `height_scan(*, terrain_manager, offset=0.0, size=(1.6, 1.0), resolution=0.1, entity_manager=None, entity=None)`
 
 Bases: `MdpFn`
 
 Terrain heights in a grid around the entity's base, relative to the base.
+
+Shape `(num_envs, n_points)`, where `n_points` is `(floor(length / resolution) + 1) * (floor(width / resolution) + 1)` -- 187 for the default grid. The grid is always centered on the base.
 
 Each value is `base_z - ground_z - offset`. Ground at `offset` below the base reads as 0, higher ground is negative, and lower ground is positive.
 
@@ -12467,19 +12407,11 @@ ObservationManager(
 )
 ```
 
-Returns:
-
-| Type | Description                                                                       |
-| ---- | --------------------------------------------------------------------------------- |
-|      | torch.Tensor: Shape (num_envs, n_points), where n_points is                       |
-|      | (floor(length / resolution) + 1) * (floor(width / resolution) + 1) -- 187 for the |
-|      | default grid. The grid is always centered on the base.                            |
-
 ## `imu_projected_gravity(*, imu_sensor, correction_gain=0.02)`
 
 Bases: `MdpFn`
 
-Estimates the projected gravity vector from an IMU sensor's accelerometer and gyroscope readings, using a complementary filter.
+Estimates the projected gravity vector from an IMU sensor's accelerometer and gyroscope readings, using a complementary filter. Shape `(num_envs, 3)`, in the IMU's local frame.
 
 Each step, the previous estimate is propagated by the gyro reading (a first-order approximation of rotating the body-frame gravity vector opposite to the measured body rotation) and then pulled towards the accelerometer reading, negated and normalized -- under quasi-static conditions (no significant linear acceleration) an accelerometer measures specific force pointing opposite to gravity. The two are blended by `correction_gain` and re-normalized.
 
@@ -12523,17 +12455,11 @@ ObservationManager(
 )
 ```
 
-Returns:
-
-| Type | Description                                                                                     |
-| ---- | ----------------------------------------------------------------------------------------------- |
-|      | torch.Tensor: Shape (num_envs, 3) -- the estimated gravity direction, in the IMU's local frame. |
-
 ## `raycaster_distance(*, sensor, reduce='flatten', normalize=False, max_range=None)`
 
 Bases: `MdpFn`
 
-Distance reading(s) from a raycaster-based sensor (`gs.sensors.Raycaster`, `gs.sensors.Lidar`, or `gs.sensors.DepthCamera`).
+Distance reading(s) from a raycaster-based sensor (`gs.sensors.Raycaster`, `gs.sensors.Lidar`, or `gs.sensors.DepthCamera`). Shape `(num_envs, num_rays)` for "flatten", or `(num_envs, 1)` for "min".
 
 With `reduce="flatten"` (the default), returns every ray distance as a flat vector, keeping which direction each reading came from — what a lidar, depth camera, or any multi-ray pattern is for.
 
@@ -12579,17 +12505,11 @@ ObservationManager(
 )
 ```
 
-Returns:
-
-| Type | Description                                                                         |
-| ---- | ----------------------------------------------------------------------------------- |
-|      | torch.Tensor: Shape (num_envs, 1) for "min", or (num_envs, num_rays) for "flatten". |
-
 ## `read_imu(*, imu)`
 
 Bases: `MdpFn`
 
-Makes an IMU reading and returns the concatenated linear acceleration and angular velocity readings.
+Makes an IMU reading and returns the concatenated linear acceleration and angular velocity readings. Shape `(num_envs, 6)`: `[lin_acc_xyz, ang_vel_xyz]` for each environment.
 
 Parameters:
 
@@ -12617,12 +12537,6 @@ ObservationManager(
     }
 )
 ```
-
-Returns:
-
-| Type | Description                                                           |
-| ---- | --------------------------------------------------------------------- |
-|      | torch.Tensor: Shape (n_envs, 6) — [lin_acc_xyz, ang_vel_xyz] per env. |
 
 # Resets
 
@@ -12773,12 +12687,6 @@ Parameters:
 | ---------------- | ------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `action_manager` | \`BaseActionManager | None\`      | Only count the actions belonging to this action manager, instead of every action the policy produces. Use this when part of the robot is meant to keep moving -- a sensor being swept around to look for obstacles, say -- where penalizing its changes works against the behavior you are trying to get. Defaults to None: every action counts. |
 
-Returns:
-
-| Type | Description                                                     |
-| ---- | --------------------------------------------------------------- |
-|      | torch.Tensor: Penalty for changes in actions, shape (num_envs,) |
-
 ## `ang_vel_xy_l2(*, entity=None, entity_manager=None, frame='base')`
 
 Bases: `MdpFn`
@@ -12792,12 +12700,6 @@ Parameters:
 | `entity_manager` | \`EntityManager | None\`                                                                                                                                                                                    | The entity manager for the robot/entity the reward is being computed for. This is slightly more performant than using the entity parameter. |
 | `entity`         | \`RigidEntity   | None\`                                                                                                                                                                                    | The entity to compute the reward for. Defaults to env.robot. This isn't necessary if entity_manager is provided.                            |
 | `frame`          | `VelocityFrame` | The frame the velocity is measured in. "base" tilts with the robot. Use "heading" when the robot pitches or rolls on purpose, so the tilt doesn't leak motion from one axis into another. | `'base'`                                                                                                                                    |
-
-Returns:
-
-| Type | Description  |
-| ---- | ------------ |
-|      | torch.Tensor |
 
 ## `base_height(*, target_height=None, height_command=None, terrain_manager=None, entity=None, entity_manager=None)`
 
@@ -12814,12 +12716,6 @@ Parameters:
 | `terrain_manager` | \`TerrainManager | None\`      | The terrain manager will adjust the height based on the terrain height.                                     |
 | `entity`          | \`RigidEntity    | None\`      | The entity to compute the reward for. Defaults to env.robot. Not necessary if entity_manager is provided.   |
 | `entity_manager`  | \`EntityManager  | None\`      | The entity manager for the entity.                                                                          |
-
-Returns:
-
-| Type | Description                                            |
-| ---- | ------------------------------------------------------ |
-|      | torch.Tensor: Penalty for base height away from target |
 
 ## `base_height_exp(*, target_height=None, height_command=None, terrain_manager=None, entity=None, entity_manager=None, sensitivity=0.01)`
 
@@ -12839,12 +12735,6 @@ Parameters:
 | `entity`          | \`RigidEntity    | None\`                                                                                                                                                                                                                                                                                         | The entity to compute the reward for. Defaults to env.robot. Not necessary if entity_manager is provided.   |
 | `entity_manager`  | \`EntityManager  | None\`                                                                                                                                                                                                                                                                                         | The entity manager for the entity.                                                                          |
 | `sensitivity`     | `float`          | A lower value means the reward is more sensitive to the error. An error of sqrt(sensitivity) meters decays the reward to 1/e (0.1m with the default). Beyond about twice that, the reward is near 0 and gives little signal, so keep it wide enough to cover the errors the robot starts with. | `0.01`                                                                                                      |
-
-Returns:
-
-| Type | Description                                      |
-| ---- | ------------------------------------------------ |
-|      | torch.Tensor: Reward for base height near target |
 
 ## `body_acceleration_exp(*, entity=None, entity_manager=None, sensitivity=0.1)`
 
@@ -12879,12 +12769,6 @@ Parameters:
 | `entity`            | \`RigidEntity            | None\`                                                                                                                                                                                    | The entity to compute the reward for. Defaults to env.robot. This isn't necessary if entity_manager is provided.                                                                                                                                                                      |
 | `frame`             | `VelocityFrame`          | The frame the velocity is measured in. "base" tilts with the robot. Use "heading" when the robot pitches or rolls on purpose, so the tilt doesn't leak motion from one axis into another. | `'base'`                                                                                                                                                                                                                                                                              |
 
-Returns:
-
-| Type | Description                                                          |
-| ---- | -------------------------------------------------------------------- |
-|      | torch.Tensor: Reward for tracking of angular velocity commands (yaw) |
-
 ## `command_tracking_attitude(*, attitude_command=None, entity=None, entity_manager=None, sensitivity=None)`
 
 Bases: `flat_orientation_l2`
@@ -12904,12 +12788,6 @@ Parameters:
 | `entity_manager`   | \`EntityManager          | None\`      | The entity manager for the robot/entity the reward is being computed for. This is slightly more performant than using the entity parameter.                                                                                                                                                                                                                                                                                          |
 | `entity`           | \`RigidEntity            | None\`      | The entity to compute the reward for. Defaults to env.robot. This isn't necessary if entity_manager is provided.                                                                                                                                                                                                                                                                                                                     |
 
-Returns:
-
-| Type | Description                                                    |
-| ---- | -------------------------------------------------------------- |
-|      | torch.Tensor: Reward for tracking the commanded pitch and roll |
-
 ## `command_tracking_lin_vel(*, command=None, vel_cmd_manager=None, sensitivity=None, entity=None, entity_manager=None, frame='base')`
 
 Bases: `MdpFn`
@@ -12927,12 +12805,6 @@ Parameters:
 | `entity`          | \`RigidEntity            | None\`                                                                                                                                                                                    | The entity to compute the reward for. Defaults to env.robot. This isn't necessary if entity_manager is provided.                                                                                                                                                                                                                                     |
 | `frame`           | `VelocityFrame`          | The frame the velocity is measured in. "base" tilts with the robot. Use "heading" when the robot pitches or rolls on purpose, so the tilt doesn't leak motion from one axis into another. | `'base'`                                                                                                                                                                                                                                                                                                                                             |
 
-Returns:
-
-| Type | Description                                                             |
-| ---- | ----------------------------------------------------------------------- |
-|      | torch.Tensor: Reward for tracking of linear velocity commands (xy axes) |
-
 ## `contact_force(*, contact_manager, threshold=1.0)`
 
 Bases: `MdpFn`
@@ -12945,12 +12817,6 @@ Parameters:
 | ----------------- | ---------------- | ---------------------------------------------------------- | ---------- |
 | `contact_manager` | `ContactManager` | The contact manager to check for contact                   | *required* |
 | `threshold`       | `float`          | The force threshold for contact detection (default: 1.0 N) | `1.0`      |
-
-Returns:
-
-| Type | Description                                                  |
-| ---- | ------------------------------------------------------------ |
-|      | The total force for the contact manager for each environment |
 
 ## `contact_fraction(*, contact_manager, threshold=1.0)`
 
@@ -12966,12 +12832,6 @@ Parameters:
 | ----------------- | ---------------- | ---------------------------------------------------------- | ---------- |
 | `contact_manager` | `ContactManager` | The contact manager to check for contact                   | *required* |
 | `threshold`       | `float`          | The force threshold for contact detection (default: 1.0 N) | `1.0`      |
-
-Returns:
-
-| Type | Description                                      |
-| ---- | ------------------------------------------------ |
-|      | A value between 0.0 and 1.0 for each environment |
 
 ## `dof_acc_l2(*, actuator_manager=None, action_manager=None)`
 
@@ -12998,29 +12858,17 @@ Parameters:
 | `actuator_manager` | \`ActuatorManager       | None\`      | The actuator manager to read joint velocities from. Only the DOFs handled by this manager contribute to the penalty. |
 | `action_manager`   | \`PositionActionManager | None\`      | The action manager to read joint velocities from, as an alternative to actuator_manager.                             |
 
-Returns:
-
-| Type | Description                                                      |
-| ---- | ---------------------------------------------------------------- |
-|      | torch.Tensor: Penalty for joint accelerations, shape (num_envs,) |
-
 ## `dof_similar_to_default(*, actuator_manager)`
 
 Bases: `MdpFn`
 
-Penalize joint poses far away from the default pose.
+Penalize joint poses far away from the default pose. The penalty is summed over the actuator manager's DOFs.
 
 Parameters:
 
 | Name               | Type              | Description                                                             | Default    |
 | ------------------ | ----------------- | ----------------------------------------------------------------------- | ---------- |
 | `actuator_manager` | `ActuatorManager` | The actuator manager to read joint positions and the default pose from. | *required* |
-
-Returns:
-
-| Type | Description                                                                       |
-| ---- | --------------------------------------------------------------------------------- |
-|      | torch.Tensor: Penalty summed over the actuator manager's DOFs, shape (num_envs,). |
 
 ## `dof_torque_l2(*, actuator_manager=None, action_manager=None, threshold=0.0)`
 
@@ -13040,12 +12888,6 @@ Parameters:
 | `action_manager`   | \`PositionActionManager | None\`                                                                                                | The action manager to read joint torques from, as an alternative to actuator_manager. |
 | `threshold`        | `float`                 | The joint torque (N·m), in either direction, that is allowed before the penalty starts (default: 0.0) | `0.0`                                                                                 |
 
-Returns:
-
-| Type | Description                                                      |
-| ---- | ---------------------------------------------------------------- |
-|      | torch.Tensor: Penalty for joint torque effort, shape (num_envs,) |
-
 ## `dof_velocity_l2(*, actuator_manager=None, action_manager=None, threshold=0.0)`
 
 Bases: `MdpFn`
@@ -13062,12 +12904,6 @@ Parameters:
 | `action_manager`   | \`PositionActionManager | None\`                                                                                                 | The action manager to read joint velocities from, as an alternative to actuator_manager. |
 | `threshold`        | `float`                 | The joint speed (rad/s), in either direction, that is allowed before the penalty starts (default: 0.0) | `0.0`                                                                                    |
 
-Returns:
-
-| Type | Description                                                         |
-| ---- | ------------------------------------------------------------------- |
-|      | torch.Tensor: Penalty for joint angular velocity, shape (num_envs,) |
-
 ## `electrical_power(*, power_monitor, dof_group=None)`
 
 Bases: `MdpFn`
@@ -13082,12 +12918,6 @@ Parameters:
 | --------------- | -------------- | --------------------------------------------- | ------------------------------------------------------------- |
 | `power_monitor` | `PowerMonitor` | The power monitor estimating the motor power. | *required*                                                    |
 | `dof_group`     | \`str          | None\`                                        | Only count the motors in this DOF group of the power monitor. |
-
-Returns:
-
-| Type | Description                                          |
-| ---- | ---------------------------------------------------- |
-|      | torch.Tensor: The power, in watts, shape (num_envs,) |
 
 ## `feet_air_time(*, contact_manager, time_threshold, time_threshold_max=None, vel_cmd_manager=None)`
 
@@ -13108,12 +12938,6 @@ Parameters:
 | `time_threshold_max` | \`float                  | None\`                                                      | (optional) The maximum time (in seconds) the feet should be in the air. The reward will be capped at this value.            |
 | `vel_cmd_manager`    | \`VelocityCommandManager | None\`                                                      | Deprecated -- use "when": self.velocity_command.when_moving(). Zeroes the reward when the linear xy command is 0.1 or less. |
 
-Returns:
-
-| Type | Description                      |
-| ---- | -------------------------------- |
-|      | The reward for the feet air time |
-
 ## `feet_ground_time(*, contact_manager, time_threshold)`
 
 Bases: `MdpFn`
@@ -13130,12 +12954,6 @@ Parameters:
 | ----------------- | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
 | `contact_manager` | `ContactManager` | The contact manager to check for contact                                                                                                                             | *required* |
 | `time_threshold`  | `float`          | Contacts shorter than this (in seconds) are penalized. Set independently from the feet_air_time threshold based on the expected stance duration of your target gait. | *required* |
-
-Returns:
-
-| Type | Description                                              |
-| ---- | -------------------------------------------------------- |
-|      | The penalty for brief ground contacts, shape (num_envs,) |
 
 ## `feet_slide(*, contact_manager, entity=None)`
 
@@ -13154,12 +12972,6 @@ Parameters:
 | `contact_manager` | `ContactManager` | The contact manager for the feet | *required*                                                             |
 | `entity`          | \`RigidEntity    | None\`                           | The robot entity that the feet are attached to. Defaults to env.robot. |
 
-Returns:
-
-| Type | Description                    |
-| ---- | ------------------------------ |
-|      | The penalty for the feet slide |
-
 ## `flat_orientation_l2(*, attitude_command=None, entity=None, entity_manager=None)`
 
 Bases: `MdpFn`
@@ -13176,12 +12988,6 @@ Parameters:
 | `entity_manager`   | \`EntityManager          | None\`      | The entity manager for the robot/entity the reward is being computed for. This is slightly more performant than using the entity parameter. |
 | `entity`           | \`RigidEntity            | None\`      | The entity to compute the reward for. Defaults to env.robot. This isn't necessary if entity_manager is provided.                            |
 
-Returns:
-
-| Type | Description                                                                 |
-| ---- | --------------------------------------------------------------------------- |
-|      | torch.Tensor: Penalty for the base tilting away from the target orientation |
-
 ## `has_contact(*, contact_manager, threshold=1.0, min_contacts=1)`
 
 Bases: `MdpFn`
@@ -13195,12 +13001,6 @@ Parameters:
 | `contact_manager` | `ContactManager` | The contact manager to check for contact                 | *required* |
 | `threshold`       | `float`          | The force threshold for contact detection (default: 1.0) | `1.0`      |
 | `min_contacts`    | `int`            | The minimum number of contacts required. (default: 1)    | `1`        |
-
-Returns:
-
-| Type | Description                              |
-| ---- | ---------------------------------------- |
-|      | 1 for each contact meeting the threshold |
 
 ## `heading_progress(*, pose_cmd_manager, lines_up_within=None)`
 
@@ -13221,12 +13021,6 @@ Parameters:
 | `pose_cmd_manager` | `Pose2dCommand` | The pose command manager holding the goal pose. | *required*                                                                                                                                                                                                                                                                     |
 | `lines_up_within`  | \`float         | None\`                                          | How close to the goal (in meters) the entity should stop steering toward the goal and start lining up with the goal heading. The changeover is gradual, so the reward doesn't jump as the entity closes in. Defaults to None: the goal heading is asked for at every distance. |
 
-Returns:
-
-| Type | Description                                                                     |
-| ---- | ------------------------------------------------------------------------------- |
-|      | torch.Tensor: Turning speed toward the angle being asked for, shape (num_envs,) |
-
 ## `is_alive()`
 
 Bases: `MdpFn`
@@ -13237,7 +13031,7 @@ Reward for being alive and not terminating this step. This assumes that `env.ext
 
 Bases: `MdpFn`
 
-Penalty for crowding the things the entity is supposed to keep away from, or move around. The penalty growing from nothing at `clearance` to its full value on contact.
+Penalty for crowding the things the entity is supposed to keep away from, or move around. The penalty grows from 0.0 at `clearance` to 1.0 on contact.
 
 A collision termination only tells the entity it got something wrong once it is too late to do anything about it. This gives it a gradient to follow on the way in, so it can learn to leave room rather than only to regret not having done so.
 
@@ -13256,12 +13050,6 @@ Parameters:
 | `entity`         | \`RigidEntity       | None\`                                                                  | The entity being kept clear of them. Defaults to env.robot.                                                                                                      |
 | `entity_manager` | \`EntityManager     | None\`                                                                  | The entity manager for the above, which is slightly faster than passing entity since it reads a position cached once per step instead of querying the simulator. |
 
-Returns:
-
-| Type | Description                                                                                                                               |
-| ---- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-|      | torch.Tensor: 0.0 when further than clearance from everything, rising toward 1.0 as the nearest obstacle is approached, shape (num_envs,) |
-
 ## `lin_vel_xy_l2(*, entity=None, entity_manager=None, frame='base')`
 
 Bases: `MdpFn`
@@ -13275,12 +13063,6 @@ Parameters:
 | `entity_manager` | \`EntityManager | None\`                                                                                                                                                                                    | The entity manager for the robot/entity the reward is being computed for.                                        |
 | `entity`         | \`RigidEntity   | None\`                                                                                                                                                                                    | The entity to compute the reward for. Defaults to env.robot. This isn't necessary if entity_manager is provided. |
 | `frame`          | `VelocityFrame` | The frame the velocity is measured in. "base" tilts with the robot. Use "heading" when the robot pitches or rolls on purpose, so the tilt doesn't leak motion from one axis into another. | `'base'`                                                                                                         |
-
-Returns:
-
-| Type | Description                                            |
-| ---- | ------------------------------------------------------ |
-|      | torch.Tensor: Penalty for xy axis base linear velocity |
 
 ## `lin_vel_z_l2(*, entity=None, entity_manager=None, frame='base')`
 
@@ -13296,12 +13078,6 @@ Parameters:
 | `entity`         | \`RigidEntity   | None\`                                                                                                                                                                                    | The entity to compute the reward for. Defaults to env.robot. This isn't necessary if entity_manager is provided.                            |
 | `frame`          | `VelocityFrame` | The frame the velocity is measured in. "base" tilts with the robot. Use "heading" when the robot pitches or rolls on purpose, so the tilt doesn't leak motion from one axis into another. | `'base'`                                                                                                                                    |
 
-Returns:
-
-| Type | Description                                           |
-| ---- | ----------------------------------------------------- |
-|      | torch.Tensor: Penalty for z axis base linear velocity |
-
 ## `position_progress(*, pose_cmd_manager)`
 
 Bases: `MdpFn`
@@ -13316,17 +13092,11 @@ Parameters:
 | ------------------ | --------------- | --------------------------------------------------- | ---------- |
 | `pose_cmd_manager` | `Pose2dCommand` | The pose command manager holding the goal position. | *required* |
 
-Returns:
-
-| Type | Description                                                     |
-| ---- | --------------------------------------------------------------- |
-|      | torch.Tensor: Approach speed toward the goal, shape (num_envs,) |
-
 ## `reached_goal(*, pose_cmd_manager, threshold=None)`
 
 Bases: `MdpFn`
 
-Reward for reaching the commanded goal position.
+Reward of 1.0 for reaching the commanded goal position.
 
 This is a sparse bonus, paid on each step the entity is within the threshold of its goal. When the command manager is configured to resample on reach, this is paid once per goal, since the goal is replaced immediately after the rewards are computed.
 
@@ -13336,12 +13106,6 @@ Parameters:
 | ------------------ | --------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `pose_cmd_manager` | `Pose2dCommand` | The pose command manager holding the goal pose. | *required*                                                                                                                                                                                                                            |
 | `threshold`        | \`float         | None\`                                          | Pay the bonus within this distance (in meters) of the goal, ignoring the goal heading. Defaults to None: the bonus is paid whenever the command manager itself counts the goal as reached, which is also when it hands out a new one. |
-
-Returns:
-
-| Type | Description                                                                         |
-| ---- | ----------------------------------------------------------------------------------- |
-|      | torch.Tensor: 1.0 for each environment that has reached its goal, shape (num_envs,) |
 
 ## `stand_still_joint_deviation_l1(*, vel_cmd_manager, actuator_manager=None, command_threshold=0.06, action_manager=None)`
 
@@ -13365,12 +13129,6 @@ Parameters:
 | `actuator_manager`  | `ActuatorManager`        | The actuator manager to get the DOF velocities from.                                                                 | *required* |
 | `command_threshold` | `float`                  | The command is considered stopped when the norm of all its components (linear xy and angular z) is below this value. | `0.01`     |
 
-Returns:
-
-| Type | Description                                                                              |
-| ---- | ---------------------------------------------------------------------------------------- |
-|      | torch.Tensor: Penalty for joint velocity while the command is stopped, shape (num_envs,) |
-
 ## `stopped_joint_deviation_l1(*, vel_cmd_manager, actuator_manager=None, command_threshold=0.06, action_manager=None)`
 
 Bases: `MdpFn`
@@ -13388,12 +13146,6 @@ Parameters:
 | `actuator_manager`  | \`ActuatorManager        | None\`                                               | The actuator manager to get the joint positions and recent actions from. |
 | `action_manager`    | \`PositionActionManager  | None\`                                               | The action manager to get the joint positions and recent actions from.   |
 
-Returns:
-
-| Type | Description                                                                                       |
-| ---- | ------------------------------------------------------------------------------------------------- |
-|      | torch.Tensor: Penalty for offsets from the default joint positions when the command is very small |
-
 ## `terminated()`
 
 Bases: `MdpFn`
@@ -13404,7 +13156,7 @@ Penalize terminated episodes that terminated. This assumes that `env.extras["ter
 
 Bases: `MdpFn`
 
-Penalize joints that are at, or near, their force limit.
+Penalize joints that are at, or near, their force limit. The penalty is the fraction of joints that are saturated.
 
 A joint at its force limit can no longer follow its controller, which is where simulation and real hardware tend to part ways. The threshold is the actuator monitor's `saturation_threshold`. Register with a negative weight.
 
@@ -13413,12 +13165,6 @@ Parameters:
 | Name               | Type              | Description                          | Default    |
 | ------------------ | ----------------- | ------------------------------------ | ---------- |
 | `actuator_monitor` | `ActuatorMonitor` | The actuator monitor for the joints. | *required* |
-
-Returns:
-
-| Type | Description                                                                |
-| ---- | -------------------------------------------------------------------------- |
-|      | torch.Tensor: The fraction of joints that are saturated, shape (num_envs,) |
 
 # Terminations
 
@@ -13441,12 +13187,6 @@ Parameters:
 | `entity`         | \`RigidEntity   | None\`                                                                                                                                             | The entity to check. Defaults to env.robot. This isn't necessary if entity_manager is provided. |
 | `grace_steps`    | `int`           | Number of steps at episode start to ignore tilt detection (default: 0) This gives the robot a chance to stabilize before tilt detection is active. | `0`                                                                                             |
 
-Returns:
-
-| Type | Description                                                                 |
-| ---- | --------------------------------------------------------------------------- |
-|      | torch.Tensor: Boolean tensor indicating which environments should terminate |
-
 ## `base_height_below_minimum(*, minimum_height=0.05, entity=None, entity_manager=None)`
 
 Bases: `MdpFn`
@@ -13460,12 +13200,6 @@ Parameters:
 | `minimum_height` | `float`         | Minimum allowed base height in meters | `0.05`                                                                                          |
 | `entity_manager` | \`EntityManager | None\`                                | The entity manager for the entity.                                                              |
 | `entity`         | \`RigidEntity   | None\`                                | The entity to check. Defaults to env.robot. This isn't necessary if entity_manager is provided. |
-
-Returns:
-
-| Type | Description                                                                 |
-| ---- | --------------------------------------------------------------------------- |
-|      | torch.Tensor: Boolean tensor indicating which environments should terminate |
 
 ## `bus_current_limit(*, power_monitor, max_current)`
 
@@ -13482,12 +13216,6 @@ Parameters:
 | `power_monitor` | `PowerMonitor` | A power monitor with supply_voltage set. | *required* |
 | `max_current`   | `float`        | The current limit, in amps.              | *required* |
 
-Returns:
-
-| Type | Description                                                   |
-| ---- | ------------------------------------------------------------- |
-|      | Boolean tensor indicating which environments should terminate |
-
 ## `contact_force(*, contact_manager, threshold=1.0)`
 
 Bases: `MdpFn`
@@ -13500,12 +13228,6 @@ Parameters:
 | ----------------- | ---------------- | ---------------------------------------------------------- | ---------- |
 | `contact_manager` | `ContactManager` | The contact manager to check for contact                   | *required* |
 | `threshold`       | `float`          | The force threshold for contact detection (default: 1.0 N) | `1.0`      |
-
-Returns:
-
-| Type | Description                                                  |
-| ---- | ------------------------------------------------------------ |
-|      | The total force for the contact manager for each environment |
 
 ## `contact_force_with_grace_period(*, contact_manager, threshold=100.0, grace_steps=10)`
 
@@ -13523,12 +13245,6 @@ Parameters:
 | `threshold`       | `float`          | The force threshold for contact detection (default: 100.0 N)      | `100.0`    |
 | `grace_steps`     | `int`            | Number of steps at episode start to ignore contacts (default: 10) | `10`       |
 
-Returns:
-
-| Type | Description                                                   |
-| ---- | ------------------------------------------------------------- |
-|      | Boolean tensor indicating which environments should terminate |
-
 ## `dof_control_force_limit(*, actuator_manager, threshold=None)`
 
 Bases: `MdpFn`
@@ -13544,12 +13260,6 @@ Parameters:
 | `actuator_manager` | `ActuatorManager` | Actuator manager for the controlled joints | *required*                                                                                    |
 | `threshold`        | \`float           | None\`                                     | Force/torque limit (in simulator units). If None, uses max_force value from actuator_manager. |
 
-Returns:
-
-| Type | Description                                                   |
-| ---- | ------------------------------------------------------------- |
-|      | Boolean tensor indicating which environments should terminate |
-
 ## `dof_velocity_limit(*, actuator_manager, threshold, unit='rad')`
 
 Bases: `MdpFn`
@@ -13564,12 +13274,6 @@ Parameters:
 | `threshold`        | `float`                 | Speed limit in the units given by unit                                                      | *required* |
 | `unit`             | `Literal['rpm', 'rad']` | The speed units - "rad" for radians per second (default) - "rpm" for revolutions per minute | `'rad'`    |
 
-Returns:
-
-| Type | Description                                                   |
-| ---- | ------------------------------------------------------------- |
-|      | Boolean tensor indicating which environments should terminate |
-
 ## `has_contact(*, contact_manager, threshold=1.0, min_contacts=1)`
 
 Bases: `MdpFn`
@@ -13583,12 +13287,6 @@ Parameters:
 | `contact_manager` | `ContactManager` | The contact manager to check for contact                               | *required* |
 | `threshold`       | `float`          | The force threshold, per contact, for contact detection (default: 1.0) | `1.0`      |
 | `min_contacts`    | `int`            | The minimum number of contacts required to terminate (default: 1)      | `1`        |
-
-Returns:
-
-| Type | Description                                |
-| ---- | ------------------------------------------ |
-|      | True for each environment that has contact |
 
 ## `is_upsidedown(*, threshold=0.5, entity=None, entity_manager=None, grace_steps=0)`
 

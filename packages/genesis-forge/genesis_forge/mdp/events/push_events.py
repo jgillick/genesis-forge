@@ -13,8 +13,11 @@ from genesis.utils.geom import (
 
 from genesis_forge.genesis_env import GenesisEnv
 from genesis_forge.managers import DurationEventMdpFn, EntityManager, EventMdpFn
-from genesis_forge.meshes import arrow_meshes
-from genesis_forge.utils import apply_external_wrench, links_by_name_pattern
+from genesis_forge.meshes import arrow_meshes, draw_debug_mesh
+from genesis_forge.utils import (
+    apply_external_wrench,
+    links_by_name_pattern,
+)
 
 
 class PushAxisRanges(TypedDict):
@@ -111,7 +114,7 @@ class PushEvent(EventMdpFn):
             radius=style["arrow_radius"],
             color=style["color"],
         )
-        return [scene.draw_debug_mesh(mesh) for mesh in meshes]
+        return [draw_debug_mesh(scene, mesh) for mesh in meshes]
 
     @staticmethod
     def _require_min_max(name: str, value: tuple[float, float] | None) -> None:

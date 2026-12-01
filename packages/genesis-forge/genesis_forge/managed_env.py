@@ -322,6 +322,10 @@ class ManagedEnvironment(GenesisEnv):
             event_manager.step()
         self.scene.step()
 
+        # Save the DOF forces of the step, which Genesis >= 1.5 stops reporting after a reset
+        for actuator_manager in self.managers["actuator"]:
+            actuator_manager.step()
+
         # Update entity managers
         for entity_manager in self.managers["entity"]:
             entity_manager.step()

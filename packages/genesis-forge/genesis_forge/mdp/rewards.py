@@ -106,9 +106,6 @@ class base_height(MdpFn):
         terrain_manager: The terrain manager will adjust the height based on the terrain height.
         entity: The entity to compute the reward for. Defaults to `env.robot`. Not necessary if `entity_manager` is provided.
         entity_manager: The entity manager for the entity.
-
-    Returns:
-        torch.Tensor: Penalty for base height away from target
     """
 
     target_height: float | torch.Tensor | None = None
@@ -163,9 +160,6 @@ class base_height_exp(base_height):
                      (0.1m with the default). Beyond about twice that, the reward is
                      near 0 and gives little signal, so keep it wide enough to cover
                      the errors the robot starts with.
-
-    Returns:
-        torch.Tensor: Reward for base height near target
     """
 
     sensitivity: float = 0.01
@@ -178,13 +172,11 @@ class base_height_exp(base_height):
 class dof_similar_to_default(MdpFn):
     """
     Penalize joint poses far away from the default pose.
+    The penalty is summed over the actuator manager's DOFs.
 
     Args:
         actuator_manager: The actuator manager to read joint positions and the
                           default pose from.
-
-    Returns:
-        torch.Tensor: Penalty summed over the actuator manager's DOFs, shape ``(num_envs,)``.
     """
 
     actuator_manager: ActuatorManager
@@ -207,9 +199,6 @@ class lin_vel_z_l2(MdpFn):
         frame: The frame the velocity is measured in. `"base"` tilts with the robot. Use
                `"heading"` when the robot pitches or rolls on purpose, so the tilt
                doesn't leak motion from one axis into another.
-
-    Returns:
-        torch.Tensor: Penalty for z axis base linear velocity
     """
 
     entity: RigidEntity | None = None
@@ -236,9 +225,6 @@ class lin_vel_xy_l2(MdpFn):
         frame: The frame the velocity is measured in. `"base"` tilts with the robot. Use
                `"heading"` when the robot pitches or rolls on purpose, so the tilt
                doesn't leak motion from one axis into another.
-
-    Returns:
-        torch.Tensor: Penalty for xy axis base linear velocity
     """
 
     entity: RigidEntity | None = None
@@ -266,9 +252,6 @@ class ang_vel_xy_l2(MdpFn):
         frame: The frame the velocity is measured in. `"base"` tilts with the robot. Use
                `"heading"` when the robot pitches or rolls on purpose, so the tilt
                doesn't leak motion from one axis into another.
-
-    Returns:
-        torch.Tensor
     """
 
     entity: RigidEntity | None = None
@@ -301,9 +284,6 @@ class flat_orientation_l2(MdpFn):
         entity_manager: The entity manager for the robot/entity the reward is being computed for.
                         This is slightly more performant than using the `entity` parameter.
         entity: The entity to compute the reward for. Defaults to `env.robot`. This isn't necessary if `entity_manager` is provided.
-
-    Returns:
-        torch.Tensor: Penalty for the base tilting away from the target orientation
     """
 
     attitude_command: AttitudeCommandManager | None = None
@@ -430,9 +410,6 @@ class action_rate_l2(MdpFn):
                         *meant* to keep moving -- a sensor being swept around to look for
                         obstacles, say -- where penalizing its changes works against the
                         behavior you are trying to get. Defaults to None: every action counts.
-
-    Returns:
-        torch.Tensor: Penalty for changes in actions, shape (num_envs,)
     """
 
     action_manager: BaseActionManager | None = None
@@ -569,9 +546,6 @@ class dof_torque_l2(MdpFn):
                         alternative to `actuator_manager`.
         threshold: The joint torque (N·m), in either direction, that is allowed
                    before the penalty starts (default: 0.0)
-
-    Returns:
-        torch.Tensor: Penalty for joint torque effort, shape (num_envs,)
     """
 
     actuator_manager: ActuatorManager | None = None
@@ -604,9 +578,6 @@ class dof_velocity_l2(MdpFn):
                         alternative to `actuator_manager`.
         threshold: The joint speed (rad/s), in either direction, that is allowed
                    before the penalty starts (default: 0.0)
-
-    Returns:
-        torch.Tensor: Penalty for joint angular velocity, shape (num_envs,)
     """
 
     actuator_manager: ActuatorManager | None = None
@@ -645,9 +616,6 @@ class dof_acc_l2(MdpFn):
                           the DOFs handled by this manager contribute to the penalty.
         action_manager: The action manager to read joint velocities from, as an
                         alternative to `actuator_manager`.
-
-    Returns:
-        torch.Tensor: Penalty for joint accelerations, shape (num_envs,)
     """
 
     actuator_manager: ActuatorManager | None = None
@@ -698,9 +666,6 @@ class electrical_power(MdpFn):
     Args:
         power_monitor: The power monitor estimating the motor power.
         dof_group: Only count the motors in this DOF group of the power monitor.
-
-    Returns:
-        torch.Tensor: The power, in watts, shape (num_envs,)
     """
 
     power_monitor: PowerMonitor
@@ -726,6 +691,7 @@ class electrical_power(MdpFn):
 class torque_saturation(MdpFn):
     """
     Penalize joints that are at, or near, their force limit.
+    The penalty is the fraction of joints that are saturated.
 
     A joint at its force limit can no longer follow its controller, which is where
     simulation and real hardware tend to part ways. The threshold is the actuator
@@ -733,9 +699,6 @@ class torque_saturation(MdpFn):
 
     Args:
         actuator_monitor: The actuator monitor for the joints.
-
-    Returns:
-        torch.Tensor: The fraction of joints that are saturated, shape (num_envs,)
     """
 
     actuator_monitor: ActuatorMonitor
@@ -780,9 +743,6 @@ class command_tracking_lin_vel(MdpFn):
         frame: The frame the velocity is measured in. `"base"` tilts with the robot. Use
                `"heading"` when the robot pitches or rolls on purpose, so the tilt
                doesn't leak motion from one axis into another.
-
-    Returns:
-        torch.Tensor: Reward for tracking of linear velocity commands (xy axes)
     """
 
     command: torch.Tensor | None = None
@@ -850,9 +810,6 @@ class command_tracking_ang_vel(MdpFn):
         frame: The frame the velocity is measured in. `"base"` tilts with the robot. Use
                `"heading"` when the robot pitches or rolls on purpose, so the tilt
                doesn't leak motion from one axis into another.
-
-    Returns:
-        torch.Tensor: Reward for tracking of angular velocity commands (yaw)
     """
 
     commanded_ang_vel: torch.Tensor | None = None
@@ -923,9 +880,6 @@ class command_tracking_attitude(flat_orientation_l2):
         entity_manager: The entity manager for the robot/entity the reward is being computed for.
                         This is slightly more performant than using the `entity` parameter.
         entity: The entity to compute the reward for. Defaults to `env.robot`. This isn't necessary if `entity_manager` is provided.
-
-    Returns:
-        torch.Tensor: Reward for tracking the commanded pitch and roll
     """
 
     sensitivity: float | None = None
@@ -966,9 +920,6 @@ class stopped_joint_deviation_l1(MdpFn):
         vel_cmd_manager: The velocity command manager
         actuator_manager: The actuator manager to get the joint positions and recent actions from.
         action_manager: The action manager to get the joint positions and recent actions from.
-
-    Returns:
-        torch.Tensor: Penalty for offsets from the default joint positions when the command is very small
     """
 
     vel_cmd_manager: VelocityCommandManager
@@ -1018,9 +969,6 @@ class stopped_dof_velocity_l2(MdpFn):
         actuator_manager: The actuator manager to get the DOF velocities from.
         command_threshold: The command is considered stopped when the norm of all its
                            components (linear xy and angular z) is below this value.
-
-    Returns:
-        torch.Tensor: Penalty for joint velocity while the command is stopped, shape (num_envs,)
     """
 
     vel_cmd_manager: VelocityCommandManager
@@ -1052,9 +1000,6 @@ class position_progress(MdpFn):
 
     Args:
         pose_cmd_manager: The pose command manager holding the goal position.
-
-    Returns:
-        torch.Tensor: Approach speed toward the goal, shape (num_envs,)
     """
 
     pose_cmd_manager: Pose2dCommand
@@ -1113,9 +1058,6 @@ class heading_progress(MdpFn):
                          changeover is gradual, so the reward doesn't jump as the entity
                          closes in. Defaults to None: the goal heading is asked for at
                          every distance.
-
-    Returns:
-        torch.Tensor: Turning speed toward the angle being asked for, shape (num_envs,)
     """
 
     pose_cmd_manager: Pose2dCommand
@@ -1168,7 +1110,7 @@ class heading_progress(MdpFn):
 @dataclass(kw_only=True, eq=False)
 class reached_goal(MdpFn):
     """
-    Reward for reaching the commanded goal position.
+    Reward of 1.0 for reaching the commanded goal position.
 
     This is a sparse bonus, paid on each step the entity is within the threshold of its
     goal. When the command manager is configured to resample on reach, this is paid once
@@ -1180,9 +1122,6 @@ class reached_goal(MdpFn):
                    goal heading. Defaults to None: the bonus is paid whenever the command
                    manager itself counts the goal as reached, which is also when it hands
                    out a new one.
-
-    Returns:
-        torch.Tensor: 1.0 for each environment that has reached its goal, shape (num_envs,)
     """
 
     pose_cmd_manager: Pose2dCommand
@@ -1198,7 +1137,7 @@ class reached_goal(MdpFn):
 class keep_clear(MdpFn):
     """
     Penalty for crowding the things the entity is supposed to keep away from, or move around.
-    The penalty growing from nothing at `clearance` to its full value on contact.
+    The penalty grows from 0.0 at `clearance` to 1.0 on contact.
 
     A collision termination only tells the entity it got something wrong once it is too
     late to do anything about it. This gives it a gradient to follow on the way in, so it
@@ -1223,10 +1162,6 @@ class keep_clear(MdpFn):
         entity_manager: The entity manager for the above, which is slightly faster than
                         passing `entity` since it reads a position cached once per step
                         instead of querying the simulator.
-
-    Returns:
-        torch.Tensor: 0.0 when further than `clearance` from everything, rising toward 1.0
-                      as the nearest obstacle is approached, shape (num_envs,)
     """
 
     entities: list[RigidEntity]
@@ -1279,9 +1214,6 @@ class has_contact(MdpFn):
         contact_manager: The contact manager to check for contact
         threshold: The force threshold for contact detection (default: 1.0)
         min_contacts: The minimum number of contacts required. (default: 1)
-
-    Returns:
-        1 for each contact meeting the threshold
     """
 
     contact_manager: ContactManager
@@ -1307,9 +1239,6 @@ class contact_fraction(MdpFn):
     Args:
         contact_manager: The contact manager to check for contact
         threshold: The force threshold for contact detection (default: 1.0 N)
-
-    Returns:
-        A value between 0.0 and 1.0 for each environment
     """
 
     contact_manager: ContactManager
@@ -1330,9 +1259,6 @@ class contact_force(MdpFn):
     Args:
         contact_manager: The contact manager to check for contact
         threshold: The force threshold for contact detection (default: 1.0 N)
-
-    Returns:
-        The total force for the contact manager for each environment
     """
 
     contact_manager: ContactManager
@@ -1363,9 +1289,6 @@ class feet_air_time(MdpFn):
                             The reward will be capped at this value.
         vel_cmd_manager: Deprecated -- use ``"when": self.velocity_command.when_moving()``.
                          Zeroes the reward when the linear xy command is 0.1 or less.
-
-    Returns:
-        The reward for the feet air time
     """
 
     contact_manager: ContactManager
@@ -1420,9 +1343,6 @@ class feet_ground_time(MdpFn):
         time_threshold: Contacts shorter than this (in seconds) are penalized.
                         Set independently from the feet_air_time threshold based
                         on the expected stance duration of your target gait.
-
-    Returns:
-        The penalty for brief ground contacts, shape (num_envs,)
     """
 
     contact_manager: ContactManager
@@ -1455,9 +1375,6 @@ class feet_slide(MdpFn):
     Args:
         contact_manager: The contact manager for the feet
         entity: The robot entity that the feet are attached to. Defaults to `env.robot`.
-
-    Returns:
-        The penalty for the feet slide
     """
 
     contact_manager: ContactManager

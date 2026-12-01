@@ -11,8 +11,16 @@ from genesis.utils.geom import quat_to_xyz
 
 from genesis_forge.gamepads import Gamepad
 from genesis_forge.genesis_env import GenesisEnv
-from genesis_forge.meshes import arrow_mesh, flat_arc_arrow_mesh
-from genesis_forge.utils import debug_envs_idx, transform_by_quat
+from genesis_forge.meshes import (
+    arrow_mesh,
+    draw_debug_mesh,
+    draw_debug_sphere,
+    flat_arc_arrow_mesh,
+)
+from genesis_forge.utils import (
+    debug_envs_idx,
+    transform_by_quat,
+)
 
 from .command_manager import CommandManager, CommandRangeValue
 
@@ -627,12 +635,13 @@ class VelocityCommandManager(CommandManager):
             self._debug_cfg("arrow_radius"),
             color=color,
         )
-        node = self.env.scene.draw_debug_mesh(mesh)
+        node = draw_debug_mesh(self.env.scene, mesh)
         self._debug_nodes.append(node)
 
     def _draw_stopped_ball(self, origin: torch.Tensor):
         """Draw the ball that shows no linear velocity is commanded"""
-        node = self.env.scene.draw_debug_sphere(
+        node = draw_debug_sphere(
+            self.env.scene,
             pos=origin.cpu().numpy(),
             radius=self._debug_cfg("stopped_ball_radius"),
             color=self._debug_cfg("stopped_color"),
@@ -673,7 +682,7 @@ class VelocityCommandManager(CommandManager):
             start_angle=anchor_angle,
             color=color,
         )
-        node = self.env.scene.draw_debug_mesh(mesh)
+        node = draw_debug_mesh(self.env.scene, mesh)
         self._debug_nodes.append(node)
 
     def _clear_debug_objects(self):

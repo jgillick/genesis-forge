@@ -57,9 +57,6 @@ class bad_orientation(MdpFn):
                         This isn't necessary if `entity_manager` is provided.
         grace_steps: Number of steps at episode start to ignore tilt detection (default: 0)
                      This gives the robot a chance to stabilize before tilt detection is active.
-
-    Returns:
-        torch.Tensor: Boolean tensor indicating which environments should terminate
     """
 
     limit_angle: float = 40.0
@@ -130,9 +127,6 @@ class base_height_below_minimum(MdpFn):
         entity_manager: The entity manager for the entity.
         entity: The entity to check. Defaults to `env.robot`.
                         This isn't necessary if `entity_manager` is provided.
-
-    Returns:
-        torch.Tensor: Boolean tensor indicating which environments should terminate
     """
 
     minimum_height: float = 0.05
@@ -219,9 +213,6 @@ class has_contact(MdpFn):
         contact_manager: The contact manager to check for contact
         threshold: The force threshold, per contact, for contact detection (default: 1.0)
         min_contacts: The minimum number of contacts required to terminate (default: 1)
-
-    Returns:
-        True for each environment that has contact
     """
 
     contact_manager: ContactManager
@@ -243,9 +234,6 @@ class contact_force(MdpFn):
     Args:
         contact_manager: The contact manager to check for contact
         threshold: The force threshold for contact detection (default: 1.0 N)
-
-    Returns:
-        The total force for the contact manager for each environment
     """
 
     contact_manager: ContactManager
@@ -269,9 +257,6 @@ class contact_force_with_grace_period(MdpFn):
         contact_manager: The contact manager to check for contact
         threshold: The force threshold for contact detection (default: 100.0 N)
         grace_steps: Number of steps at episode start to ignore contacts (default: 10)
-
-    Returns:
-        Boolean tensor indicating which environments should terminate
     """
 
     contact_manager: ContactManager
@@ -303,9 +288,6 @@ class dof_control_force_limit(MdpFn):
         actuator_manager: Actuator manager for the controlled joints
         threshold: Force/torque limit (in simulator units).
                    If None, uses `max_force` value from actuator_manager.
-
-    Returns:
-        Boolean tensor indicating which environments should terminate
     """
 
     actuator_manager: ActuatorManager
@@ -330,9 +312,6 @@ class dof_velocity_limit(MdpFn):
         unit: The speed units
               - `"rad"` for radians per second (default)
               - `"rpm"` for revolutions per minute
-
-    Returns:
-        Boolean tensor indicating which environments should terminate
     """
 
     actuator_manager: ActuatorManager
@@ -364,9 +343,6 @@ class bus_current_limit(MdpFn):
     Args:
         power_monitor: A power monitor with `supply_voltage` set.
         max_current: The current limit, in amps.
-
-    Returns:
-        Boolean tensor indicating which environments should terminate
     """
 
     power_monitor: PowerMonitor

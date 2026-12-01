@@ -1008,6 +1008,43 @@ def test_get_dofs_control_force_reads_the_control_force_not_the_measured_force(e
     )
 
 
+def test_force_getters_return_the_last_step_when_genesis_reports_none(env):
+    """Genesis >= 1.5 reports no DOF force after a reset, until the next step."""
+    env.robot = FakeRobot(
+        make_joints(), force=torch.tensor([[1.0, 2.0, 3.0]] * env.num_envs)
+    )
+    env.scene = FakeScene()
+    mgr = ActuatorManager(env, joint_names=".*")
+    mgr.build()
+    mgr.step()
+    env.robot.get_dofs_force = lambda dofs_idx: None
+    env.robot.get_dofs_control_force = lambda dofs_idx: None
+
+    assert torch.equal(
+        mgr.get_dofs_force(), torch.tensor([[1.0, 2.0, 3.0]] * env.num_envs)
+    )
+    assert torch.equal(
+        mgr.get_dofs_control_force(dofs_idx=[12, 5]),
+        torch.tensor([[-3.0, -1.0]] * env.num_envs),
+    )
+
+
+def test_force_getters_return_zeros_for_reset_envs_until_the_next_step(env):
+    env.robot = FakeRobot(
+        make_joints(), force=torch.tensor([[1.0, 2.0, 3.0]] * env.num_envs)
+    )
+    env.scene = FakeScene()
+    mgr = ActuatorManager(env, joint_names=".*")
+    mgr.build()
+    mgr.step()
+    env.robot.get_dofs_force = lambda dofs_idx: None
+    mgr.reset(torch.tensor([0]))
+
+    expected = torch.tensor([[1.0, 2.0, 3.0]] * env.num_envs)
+    expected[0] = 0.0
+    assert torch.equal(mgr.get_dofs_force(), expected)
+
+
 def test_get_dofs_limits_wraps_the_robot(env):
     env.robot = FakeRobot(
         make_joints(),

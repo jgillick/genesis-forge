@@ -5,7 +5,6 @@ from types import SimpleNamespace
 from typing import Any
 
 import genesis as gs
-import numpy as np
 import pytest
 import torch
 
@@ -182,21 +181,9 @@ def test_push_force_on_genesis_1_4(env, mgr, monkeypatch):
     assert torch.allclose(calls[0]["force"].norm(), torch.tensor(5.0))
 
 
-class FakeScene:
-    """Records the meshes that were drawn."""
-
-    def __init__(self, num_envs):
-        self.envs_offset = np.zeros((num_envs, 3))
-        self.envs_offset[:, 0] = np.arange(num_envs) * 10
-        self.meshes = []
-
-    def draw_debug_mesh(self, mesh):
-        self.meshes.append(mesh)
-        return mesh
-
-
-def test_push_velocity_draws_an_arrow_relative_to_the_strongest_push(env, mgr):
-    env.scene = FakeScene(env.num_envs)
+def test_push_velocity_draws_an_arrow_relative_to_the_strongest_push(
+    env, mgr, debug_scene
+):
     fn = bind(
         events.push_velocity(
             entity_manager=mgr,
@@ -207,27 +194,43 @@ def test_push_velocity_draws_an_arrow_relative_to_the_strongest_push(env, mgr):
     )
     envs_idx = torch.tensor([1, 3])
     fn(env, envs_idx)
-    nodes = fn.debug_draw(envs_idx)
-    assert len(nodes) == 2
-    # The entity is at x=1, and env 1 is offset by 10
-    assert nodes[0].bounds[:, 0] == pytest.approx([11.0, 13.0], abs=1e-4)
-    assert nodes[1].bounds[:, 0] == pytest.approx([31.0, 33.0], abs=1e-4)
+    assert fn.debug_draw(envs_idx) == []
+
+    arrow = fn._debug_arrow
+    assert debug_scene.shown(arrow._head._obj) == [1, 3]
+    # Drawn from the entity, in its environment's own coordinates
+    assert torch.allclose(arrow._shaft._obj.T[1, :3, 3], torch.ones(3))
+    # The strongest push is drawn at full length
+    vec = debug_scene.arrow_vec(arrow)[1]
+    assert torch.linalg.norm(vec).item() == pytest.approx(2.0)
 
 
-def test_push_force_is_drawn_after_it_ends(env, mgr):
-    env.scene = FakeScene(env.num_envs)
+def test_push_force_is_drawn_after_it_ends(env, mgr, debug_scene):
     fn = bind(events.push_force(entity_manager=mgr, force=(10.0, 40.0)), env)
     envs_idx = torch.tensor([0])
     fn.start(envs_idx)
     fn.end(envs_idx)
-    assert len(fn.debug_draw(envs_idx)) == 1
+    fn.debug_draw(envs_idx)
+    assert debug_scene.shown(fn._debug_arrow._head._obj) == [0]
 
 
-def test_an_angular_push_draws_nothing(env, mgr):
-    env.scene = FakeScene(env.num_envs)
+def test_a_push_is_hidden_when_drawn_in_no_envs(env, mgr, debug_scene):
+    fn = bind(events.push_velocity(entity_manager=mgr, linear={"x": (1.0, 1.0)}), env)
+    no_envs = torch.zeros(0, dtype=torch.long)
+    fn.debug_draw(no_envs)
+    assert debug_scene.meshes == []  # nothing is created to hide
+
+    fn(env, torch.tensor([0]))
+    fn.debug_draw(torch.tensor([0]))
+    fn.debug_draw(no_envs)
+    assert debug_scene.shown(fn._debug_arrow._head._obj) == []
+
+
+def test_an_angular_push_draws_nothing(env, mgr, debug_scene):
     fn = bind(events.push_velocity(entity_manager=mgr, angular={"z": (1.0, 1.0)}), env)
     fn(env, torch.tensor([0]))
-    assert fn.debug_draw(torch.tensor([0])) == []
+    fn.debug_draw(torch.tensor([0]))
+    assert debug_scene.shown(fn._debug_arrow._head._obj) == []
 
 
 INVALID_RANGES = [(2.0, 1.0), 3.0, (1.0,), (0.0, float("inf")), ("a", "b")]

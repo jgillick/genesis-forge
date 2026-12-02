@@ -11,9 +11,9 @@ from genesis.utils.geom import (
     transform_by_quat,
 )
 
+from genesis_forge.debug import ArrowMarker
 from genesis_forge.genesis_env import GenesisEnv
 from genesis_forge.managers import DurationEventMdpFn, EntityManager, EventMdpFn
-from genesis_forge.meshes import arrow_meshes, draw_debug_mesh
 from genesis_forge.utils import (
     apply_external_wrench,
     links_by_name_pattern,
@@ -81,6 +81,7 @@ class PushEvent(EventMdpFn):
             self._debug_vec = torch.zeros(
                 (self.env.num_envs, 3), device=gs.device, dtype=gs.tc_float
             )
+            self._debug_arrow: ArrowMarker | None = None
 
     def _push_position(self, envs_idx: torch.Tensor) -> torch.Tensor:
         """Where the entity is pushed, in the environment's local frame. Shape is (len(envs_idx), 3)."""
@@ -105,16 +106,23 @@ class PushEvent(EventMdpFn):
             **DEFAULT_PUSH_DEBUG_STYLE,
             **(self.debug_style or {}),
         }
-        scene = self.env.scene
-        offset = scene.envs_offset[envs_idx.cpu().numpy()]
-        position = self._push_position(envs_idx).cpu().numpy()
-        meshes = arrow_meshes(
-            pos=position + offset + (0.0, 0.0, style["arrow_offset"]),
-            vec=self._debug_vec[envs_idx].cpu().numpy() * style["arrow_max_length"],
-            radius=style["arrow_radius"],
-            color=style["color"],
-        )
-        return [draw_debug_mesh(scene, mesh) for mesh in meshes]
+        if self._debug_arrow is None:
+            if len(envs_idx) == 0:
+                return []
+            self._debug_arrow = ArrowMarker(
+                self.env, radius=style["arrow_radius"], color=style["color"]
+            )
+
+        num_envs = self.env.num_envs
+        visible = torch.zeros(num_envs, dtype=torch.bool, device=gs.device)
+        visible[envs_idx] = True
+        pos = torch.zeros((num_envs, 3), device=gs.device, dtype=gs.tc_float)
+        if len(envs_idx) > 0:
+            pos[envs_idx] = self._push_position(envs_idx)
+        pos[:, 2] += style["arrow_offset"]
+        vec = self._debug_vec * style["arrow_max_length"]
+        self._debug_arrow.update(pos, vec, visible=visible)
+        return []
 
     @staticmethod
     def _require_min_max(name: str, value: tuple[float, float] | None) -> None:

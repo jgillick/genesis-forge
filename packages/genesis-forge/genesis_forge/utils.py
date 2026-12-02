@@ -58,8 +58,8 @@ def debug_envs_idx(
     """
     Get the environments a debug visualizer draws in, which must be ones the scene renders.
 
-    Debug objects are drawn into every rendered environment, so the visuals for an
-    environment that isn't rendered would show up in another one.
+    Debug markers are only drawn in the environments the scene renders, so the visuals for
+    an environment that isn't rendered would never show up.
 
     Args:
         scene: The Genesis scene

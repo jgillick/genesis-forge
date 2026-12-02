@@ -260,6 +260,7 @@ Paths in this section and the next are relative to
 |------|-------|
 | Manager classes | `managers/` (flat layout) |
 | Event manager, its config and debug visualizer | `managers/event/` |
+| Debug markers (`DebugVisualizer`, `ArrowMarker`, ...) | `debug/` — the Genesis < 1.5 fallback is in `debug/legacy.py` |
 | Monitors (`Monitor`, `DofMonitor`, `PowerMonitor`, `ActuatorMonitor`) | `managers/monitor/` |
 | MDP functions | `mdp/rewards.py`, `terminations.py`, `observations.py`, `reset.py`, and `mdp/events/` |
 | Config TypedDicts | Subclass `ConfigItemDict` from `managers/config/` |

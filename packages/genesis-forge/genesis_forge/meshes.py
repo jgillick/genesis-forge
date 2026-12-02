@@ -1,9 +1,10 @@
 """
-Trimesh builders for debug visuals, and helpers that draw them.
+Trimesh builders for debug visuals.
 
-Each builder returns `trimesh.Trimesh` meshes already placed in the scene, ready to be drawn
-with `draw_debug_mesh(scene, mesh)`. The interactive viewer always shows debug visuals,
-but a camera only renders them if it was created with `debug=True`.
+Each builder returns a `trimesh.Trimesh`, placed where its `pos` argument puts it. Build it
+around the origin to draw it with a `genesis_forge.debug.MeshMarker`, which places a copy in
+each environment. The interactive viewer always shows debug visuals, but a camera only
+renders them if it was created with `debug=True`.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ import genesis as gs
 import numpy as np
 import torch
 import trimesh
+from deprecated import deprecated
 from numpy.typing import ArrayLike
 
 Color = tuple[float, float, float, float]
@@ -212,6 +214,7 @@ def flat_arc_arrow_mesh(
     return mesh
 
 
+@deprecated(reason="Use a MeshMarker from genesis_forge.debug instead")
 def draw_debug_mesh(scene: gs.Scene, mesh: trimesh.Trimesh) -> Any:
     """
     Draw a debug mesh once, where its vertices are, and return the debug object.
@@ -226,15 +229,13 @@ def draw_debug_mesh(scene: gs.Scene, mesh: trimesh.Trimesh) -> Any:
     Returns:
         The debug object, for `scene.clear_debug_object`
     """
-    render_context = getattr(scene, "_render_context", None)
-    if render_context is None:
-        # genesis-world < 1.5
-        return scene.draw_debug_mesh(mesh)
+    render_context = scene._render_context
     pose = torch.eye(4, dtype=gs.tc_float, device=gs.device)[None, None]
     with scene.visualizer.viewer_lock:
         return render_context.add_meshes(mesh, pose, is_shared=True)
 
 
+@deprecated(reason="Use a SphereMarker from genesis_forge.debug instead")
 def draw_debug_sphere(
     scene: gs.Scene,
     pos: ArrayLike,

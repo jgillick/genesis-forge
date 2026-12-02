@@ -118,6 +118,7 @@ nav:
           - Reward: guide/managers/reward.md
           - Termination: guide/managers/termination.md
           - Terrain: guide/managers/terrain.md
+      - 🔍 Debug Visualizer: guide/debug_visualizer.md
       - 🤖 Deploy to Robot: guide/deployment.md
   - API Reference:
       - api/index.md
@@ -193,6 +194,7 @@ nav:
           - Errors: api/runtime/errors.md
           - Constants: api/runtime/constants.md
       - Other:
+          - Debug Visualizer: api/other/debug.md
           - Gamepad: api/other/gamepad.md
           - Meshes: api/other/meshes.md
           - Terrain Layout: api/other/terrain.md

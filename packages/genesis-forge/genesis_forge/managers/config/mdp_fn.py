@@ -280,12 +280,17 @@ class EventMdpFn(MdpFn):
         Called each time the visualizer renders. Short events stay visible for a moment after they
         end (``min_display_s``), so don't use anything that you clear in ``end()``.
 
+        The easiest way to draw is with a marker from :mod:`genesis_forge.debug`, created once
+        and updated here with ``visible`` set to the environments in ``envs_idx``. ``envs_idx``
+        can be empty, which hides the marker.
+
         Args:
-            envs_idx: The environment ids to draw the event in.
+            envs_idx: The environment ids to draw the event in. Can be empty.
 
         Returns:
-            The debug objects that were drawn (``scene.draw_debug_*``), which will be removed by
-            the manager before the next render.
+            Any other debug objects that were drawn (``scene.draw_debug_*``), which will be
+            removed by the manager before the next render. Return an empty list when drawing
+            with markers.
         """
         return []
 

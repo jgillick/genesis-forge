@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import warnings
 from typing import Any
 
 import genesis as gs
@@ -32,9 +33,21 @@ class EventDebugVisualizer:
     ):
         self._env = env
         self._cfg: dict[str, Any] = {**DEFAULT_VISUALIZER_CONFIG, **cfg}
+        for name, instead in (
+            ("envs_idx", "Events are drawn in every rendered environment"),
+            ("fps", "Events are drawn on every step"),
+        ):
+            if cfg.get(name) is not None:
+                warnings.warn(
+                    f"The event debug visualizer's '{name}' setting is deprecated, and will "
+                    f"be removed in a future version. {instead}.",
+                    DeprecationWarning,
+                    stacklevel=3,
+                )
         self._items = [item for item in items.values() if item.has_debug_visualization]
         self._nodes = []
         self._built = False
+        self._drawn = False
 
     def step(self):
         """Update which environments each event is visible in, and draw if it's time to."""
@@ -65,9 +78,16 @@ class EventDebugVisualizer:
 
     def clear(self):
         """Remove everything that has been drawn."""
-        for node in self._nodes:
-            self._env.scene.clear_debug_object(node)
-        self._nodes = []
+        if not self._drawn:
+            return
+        self._drawn = False
+        self._clear_nodes()
+        # Events that draw with markers hide them when asked to draw in no environments
+        no_envs = torch.zeros(0, dtype=torch.long, device=gs.device)
+        for item in self._items:
+            for node in item.debug_draw(no_envs):
+                if node is not None:
+                    self._env.scene.clear_debug_object(node)
 
     """
     Implementation
@@ -76,9 +96,10 @@ class EventDebugVisualizer:
     def _build(self):
         """Initialize on the first step, so that the visualizer can be turned on at any time."""
         env = self._env
-        envs_idx = debug_envs_idx(env.scene, env.num_envs, self._cfg["envs_idx"])
+        envs_idx = debug_envs_idx(env.scene, env.num_envs, self._cfg.get("envs_idx"))
         self._envs_idx = torch.as_tensor(envs_idx, device=gs.device, dtype=torch.long)
-        self._steps_per_render = math.ceil(1.0 / self._cfg["fps"] / env.dt)
+        fps = self._cfg.get("fps")
+        self._steps_per_render = 1 if fps is None else math.ceil(1.0 / fps / env.dt)
         self._display_steps = max(1, round(self._cfg["min_display_s"] / env.dt))
 
         # Shape is (num events, num visualized envs)
@@ -89,10 +110,16 @@ class EventDebugVisualizer:
         self._built = True
 
     def _render(self):
-        self.clear()
+        self._clear_nodes()
+        self._drawn = True
         visible = self._active | (self._remaining > 0)
         for item, mask in zip(self._items, visible, strict=True):
-            envs_idx = self._envs_idx[mask]
-            if envs_idx.numel() > 0:
-                nodes = item.debug_draw(envs_idx)
-                self._nodes.extend(node for node in nodes if node is not None)
+            # Called with no environments too, so an event that draws with markers hides them
+            nodes = item.debug_draw(self._envs_idx[mask])
+            self._nodes.extend(node for node in nodes if node is not None)
+
+    def _clear_nodes(self):
+        """Remove the debug objects that the events returned from their last drawing."""
+        for node in self._nodes:
+            self._env.scene.clear_debug_object(node)
+        self._nodes = []

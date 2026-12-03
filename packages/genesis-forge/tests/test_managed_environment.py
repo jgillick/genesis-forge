@@ -452,6 +452,22 @@ def test_step_triggers_reset_for_envs_that_terminated_or_truncated():
         assert sorted(envs_idx.tolist()) == [1, 3]
 
 
+def test_reset_envs_mask_holds_the_envs_reset_since_the_last_step():
+    def configure(env):
+        terminated = torch.tensor([False, True, False, False])
+        RecordingTerminationManager(env, [], terminated=terminated)
+
+    env = ConfigurableEnv(configure=configure, num_envs=4)
+    env.build()
+    env.reset()
+    assert env.reset_envs_mask.all()
+
+    env.step(torch.zeros((4, 0)))
+    assert env.reset_envs_mask.tolist() == [False, True, False, False]
+    env.reset([3])
+    assert env.reset_envs_mask.tolist() == [False, True, False, True]
+
+
 def test_step_does_not_reset_when_nothing_is_done():
     log = []
 

@@ -81,6 +81,10 @@ class GenesisEnv:
             (self.num_envs,), device=gs.device, dtype=torch.int32
         )
         self.max_episode_length: torch.Tensor = None
+        self.reset_envs_mask = torch.zeros(
+            (self.num_envs,), device=gs.device, dtype=torch.bool
+        )
+        """Which environments were reset since the last step. Cleared at the start of each step."""
 
         self._max_episode_length_sec = 0.0
         self._base_max_episode_length = None
@@ -214,6 +218,7 @@ class GenesisEnv:
         self._extras[self.extras_logging_key] = {}
         self.step_count += 1
         self.episode_length += 1
+        self.reset_envs_mask[:] = False
 
         if self._actions is None:
             self._actions = torch.zeros_like(actions, device=gs.device)
@@ -260,6 +265,7 @@ class GenesisEnv:
 
             # Episode length
             self.episode_length[env_ids] = 0
+            self.reset_envs_mask[env_ids] = True
 
         # Randomize max episode length for env_ids
         if (

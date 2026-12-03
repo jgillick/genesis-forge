@@ -20,6 +20,7 @@ except ImportError:  # Genesis < 1.5 has no read guard
 if TYPE_CHECKING:
     from genesis.engine.entities import RigidEntity
     from genesis.engine.entities.rigid_entity.rigid_link import RigidLink
+    
     from genesis_forge.genesis_env import GenesisEnv
 
 T = TypeVar("T")
@@ -64,8 +65,8 @@ def debug_envs_idx(
     """
     Get the environments a debug visualizer draws in, which must be ones the scene renders.
 
-    Debug objects are drawn into every rendered environment, so the visuals for an
-    environment that isn't rendered would show up in another one.
+    Debug markers are only drawn in the environments the scene renders, so the visuals for
+    an environment that isn't rendered would never show up.
 
     Args:
         scene: The Genesis scene

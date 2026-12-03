@@ -120,7 +120,7 @@ class WheeledRobotNavigationEnv(ManagedEnvironment):
                 noise=0.003,
                 resolution=0.003,
                 draw_debug=True,
-                debug_ray_start_color=(0.0, 0.0, 0.0, 0.0)
+                debug_ray_start_color=(0.0, 0.0, 0.0, 0.0),
             )
         )
 
@@ -262,9 +262,6 @@ class WheeledRobotNavigationEnv(ManagedEnvironment):
             heading_reached_threshold=math.radians(30),
             entity_manager=self.robot_manager,
             debug_visualizer=True,
-            debug_visualizer_cfg={
-                "envs_idx": [0],
-            },
         )
 
         ##

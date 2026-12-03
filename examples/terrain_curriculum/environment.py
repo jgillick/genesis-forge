@@ -172,9 +172,6 @@ class Go2TerrainCurriculumEnv(ManagedEnvironment):
             stopped_probability=0.05,
             resample_time_sec=5.0,
             debug_visualizer=True,
-            debug_visualizer_cfg={
-                "envs_idx": [0],
-            },
         )
 
         ##
@@ -366,12 +363,12 @@ class Go2TerrainCurriculumEnv(ManagedEnvironment):
 
         obs, extras = super().reset(env_ids)
 
-        extras[self.extras_logging_key][
-            "Curriculum / terrain_level_avg"
-        ] = self.env_subterrain_idx.float().mean()
-        extras[self.extras_logging_key][
-            "Curriculum / terrain_level_max"
-        ] = self.env_subterrain_max.float().max()
+        extras[self.extras_logging_key]["Curriculum / terrain_level_avg"] = (
+            self.env_subterrain_idx.float().mean()
+        )
+        extras[self.extras_logging_key]["Curriculum / terrain_level_max"] = (
+            self.env_subterrain_max.float().max()
+        )
         return obs, extras
 
     def update_terrain_levels(self, envs_idx: torch.Tensor):

@@ -5,6 +5,7 @@ function lifecycle) and never build a Genesis scene, so the environment is faked
 """
 
 from dataclasses import dataclass, field
+from types import SimpleNamespace
 
 import genesis as gs
 import numpy as np
@@ -58,3 +59,91 @@ def _fake_genesis_globals(monkeypatch):
     monkeypatch.setattr(gs, "np_float", np.float32, raising=False)
     # The float32 epsilon `gs.init()` would set; read by genesis.utils.geom functions
     monkeypatch.setattr(gs, "EPS", float(np.finfo(np.float32).eps), raising=False)
+
+
+class FakeDebugScene:
+    """
+    Stands in for a built Genesis >= 1.5 scene's debug drawing. Like Genesis, it keeps one pose
+    per environment for each debug mesh, and `update_debug_objects` replaces them.
+    """
+
+    def __init__(self, num_envs: int, rendered_envs_idx: list[int] | None = None):
+        self.is_built = True
+        self.num_envs = num_envs
+        self.vis_options = SimpleNamespace(rendered_envs_idx=rendered_envs_idx)
+        self.rendered = (
+            rendered_envs_idx
+            if rendered_envs_idx is not None
+            else list(range(num_envs))
+        )
+        self.meshes: list[SimpleNamespace] = []
+
+    def _per_env_poses(self, poses) -> torch.Tensor:
+        """One pose per environment, from one per rendered environment"""
+        poses = torch.as_tensor(poses, dtype=torch.float32)
+        assert poses.shape == (len(self.rendered), 4, 4)
+        assert poses.isfinite().all(), (
+            "Genesis can't decompose a pose that isn't finite"
+        )
+        per_env = poses[:1].repeat(self.num_envs, 1, 1)
+        per_env[self.rendered] = poses
+        return per_env
+
+    def draw_debug_mesh(self, mesh, T):
+        drawn = SimpleNamespace(mesh=mesh, poses=self._per_env_poses(T))
+        self.meshes.append(drawn)
+        return drawn
+
+    def update_debug_objects(self, objs, poses):
+        for drawn, pose in zip(objs, poses, strict=True):
+            drawn.poses = self._per_env_poses(pose)
+
+    def shown(self, drawn: SimpleNamespace) -> list[int]:
+        """The rendered environments that show a debug mesh, which isn't scaled to nothing"""
+        return [i for i in self.rendered if drawn.poses[i, :3, :3].abs().sum() > 0]
+
+    def arrow_vec(self, arrow) -> torch.Tensor:
+        """The vector of an ArrowMarker in each environment, from its shaft and head"""
+        shaft, head = arrow._shaft._debug_object.poses, arrow._head._debug_object.poses
+        head_z = head[:, :3, 2]
+        head_length = torch.linalg.norm(head_z, dim=-1, keepdim=True) * (
+            arrow.radius * arrow.HEAD_LENGTH_RATIO
+        )
+        direction = head_z / torch.linalg.norm(head_z, dim=-1, keepdim=True)
+        return shaft[:, :3, 2] + direction * head_length
+
+
+class FakeLegacyDebugScene:
+    """Stands in for a built Genesis < 1.5 scene, which draws each debug mesh once, in world coordinates."""
+
+    def __init__(self, num_envs: int):
+        self.is_built = True
+        self.vis_options = SimpleNamespace(rendered_envs_idx=None)
+        self.envs_offset = np.zeros((num_envs, 3))
+        self.envs_offset[:, 0] = np.arange(num_envs) * 10.0
+        self.nodes: dict[int, np.ndarray] = {}
+        self._count = 0
+
+    def draw_debug_mesh(self, mesh, T):
+        self._count += 1
+        self.nodes[self._count] = T
+        return self._count
+
+    def clear_debug_object(self, node):
+        del self.nodes[node]
+
+
+@pytest.fixture
+def debug_scene(env, monkeypatch) -> FakeDebugScene:
+    """A fake Genesis >= 1.5 scene, set on the fake env, that records the debug meshes"""
+    monkeypatch.setattr("genesis_forge.debug.legacy.GENESIS_BEFORE_1_5", False)
+    env.scene = FakeDebugScene(env.num_envs)
+    return env.scene
+
+
+@pytest.fixture
+def legacy_debug_scene(env, monkeypatch) -> FakeLegacyDebugScene:
+    """A fake Genesis < 1.5 scene, set on the fake env, that records the debug meshes"""
+    monkeypatch.setattr("genesis_forge.debug.legacy.GENESIS_BEFORE_1_5", True)
+    env.scene = FakeLegacyDebugScene(env.num_envs)
+    return env.scene

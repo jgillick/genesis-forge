@@ -1,13 +1,12 @@
 from __future__ import annotations
 
-import math
 from typing import Any
 
 import genesis as gs
 import torch
 
+from genesis_forge.debug import DebugVisualizer
 from genesis_forge.genesis_env import GenesisEnv
-from genesis_forge.utils import debug_envs_idx
 
 from .config import DEFAULT_VISUALIZER_CONFIG, EventDebugVisualizerConfig
 from .config_item import EventConfigItem
@@ -32,9 +31,14 @@ class EventDebugVisualizer:
     ):
         self._env = env
         self._cfg: dict[str, Any] = {**DEFAULT_VISUALIZER_CONFIG, **cfg}
+        # Decides when events are drawn, and in which environments
+        self._debug = DebugVisualizer(
+            env, envs_idx=self._cfg.get("envs_idx"), fps=self._cfg.get("fps")
+        )
         self._items = [item for item in items.values() if item.has_debug_visualization]
         self._nodes = []
         self._built = False
+        self._drawn = False
 
     def step(self):
         """Update which environments each event is visible in, and draw if it's time to."""
@@ -49,7 +53,7 @@ class EventDebugVisualizer:
             )
             self._active[i] = active
 
-        if self._env.step_count % self._steps_per_render == 0:
+        if self._debug.should_draw():
             self._render()
 
     def reset(self, envs_idx: torch.Tensor):
@@ -65,9 +69,12 @@ class EventDebugVisualizer:
 
     def clear(self):
         """Remove everything that has been drawn."""
-        for node in self._nodes:
-            self._env.scene.clear_debug_object(node)
-        self._nodes = []
+        if not self._drawn:
+            return
+        # Drawing every event in no environments hides its markers
+        self._render(visible=torch.zeros_like(self._active))
+        self._clear_nodes()
+        self._drawn = False
 
     """
     Implementation
@@ -75,11 +82,8 @@ class EventDebugVisualizer:
 
     def _build(self):
         """Initialize on the first step, so that the visualizer can be turned on at any time."""
-        env = self._env
-        envs_idx = debug_envs_idx(env.scene, env.num_envs, self._cfg["envs_idx"])
-        self._envs_idx = torch.as_tensor(envs_idx, device=gs.device, dtype=torch.long)
-        self._steps_per_render = math.ceil(1.0 / self._cfg["fps"] / env.dt)
-        self._display_steps = max(1, round(self._cfg["min_display_s"] / env.dt))
+        self._envs_idx = self._debug.envs_mask.nonzero().flatten()
+        self._display_steps = max(1, round(self._cfg["min_display_s"] / self._env.dt))
 
         # Shape is (num events, num visualized envs)
         self._active = torch.zeros(
@@ -88,11 +92,26 @@ class EventDebugVisualizer:
         self._remaining = torch.zeros_like(self._active, dtype=torch.int32)
         self._built = True
 
-    def _render(self):
-        self.clear()
-        visible = self._active | (self._remaining > 0)
+    def _render(self, visible: torch.Tensor | None = None):
+        """
+        Draw each event in the environments it's visible in, and remove what was drawn before.
+
+        Args:
+            visible: Which visualized environments show each event, shape (num events, num
+                     visualized envs). Defaults to the active events, and those still on
+                     display after they ended.
+        """
+        if visible is None:
+            visible = self._active | (self._remaining > 0)
+        self._clear_nodes()
+        self._drawn = True
         for item, mask in zip(self._items, visible, strict=True):
-            envs_idx = self._envs_idx[mask]
-            if envs_idx.numel() > 0:
-                nodes = item.debug_draw(envs_idx)
-                self._nodes.extend(node for node in nodes if node is not None)
+            # An event drawn in no environments hides its markers
+            nodes = item.debug_draw(self._envs_idx[mask])
+            self._nodes.extend(node for node in nodes if node is not None)
+
+    def _clear_nodes(self):
+        """Remove the debug objects that the events returned from their last drawing."""
+        for node in self._nodes:
+            self._env.scene.clear_debug_object(node)
+        self._nodes = []

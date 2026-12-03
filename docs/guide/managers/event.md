@@ -118,7 +118,7 @@ EventManager(
 )
 ```
 
-By default, events are shown in the environments that your scene renders, which you set with `rendered_envs_idx`:
+Events are shown in the environments that your scene renders, which you set with `rendered_envs_idx`:
 
 ```python
 self.scene = gs.Scene(
@@ -126,8 +126,6 @@ self.scene = gs.Scene(
     # ...
 )
 ```
-
-To show them in different environments, set `envs_idx` in `debug_visualizer_cfg`.
 
 Each event function decides what to draw. The built-in pushes show a red arrow in the direction of the push. A longer arrow is a stronger push. Torque and angular velocity are not shown.
 
@@ -156,9 +154,9 @@ events.push_force(
     )
     ```
 
-!!! warning "Caution"
+!!! tip "Many environments"
 
-    Drawing can slow down the simulation. It's recommended to only render a small number of environments, or to set `envs_idx` to a few of them.
+    To keep the viewer fast and uncluttered, render just a few environments with `rendered_envs_idx`.
 
 ## Triggering an Event
 
@@ -283,17 +281,30 @@ self.event_manager = EventManager(
 )
 ```
 
-To show your event in the debug visualizer, add a `debug_draw` method and return the objects you draw. The manager removes them for you before the next render:
+To show your event in the debug visualizer, create a [marker](../debug_visualizer.md) in `build`, and add a `debug_draw` method that shows it in the environments it's given. `envs_idx` can be empty, which hides it:
 
 ```python
+from genesis_forge.debug import SphereMarker
+
+@dataclass(kw_only=True, eq=False)
+class lift(DurationEventMdpFn):
+    """Lift the robot, with a ball on it while it's lifted."""
+
+    entity_manager: EntityManager
+    force: float = 10.0
+
+    def build(self):
+        # ...
+        self._marker = SphereMarker(self.env, radius=0.05, color=(0.0, 1.0, 0.0, 0.5))
+
+    def step(self, envs_idx: torch.Tensor):
+        # ...
+
     def debug_draw(self, envs_idx: torch.Tensor):
-        scene = self.env.scene
-        pos = self.entity_manager.entity.get_pos(envs_idx=envs_idx).cpu().numpy()
-        pos += scene.envs_offset[envs_idx.cpu().numpy()]
-        return [
-            scene.draw_debug_sphere(p, radius=0.05, color=(0.0, 1.0, 0.0, 0.5))
-            for p in pos
-        ]
+        visible = torch.zeros(self.env.num_envs, dtype=torch.bool, device=gs.device)
+        visible[envs_idx] = True
+        self._marker.update(self.entity_manager.entity.get_pos(), visible=visible)
+        return []
 ```
 
 ## Next Steps

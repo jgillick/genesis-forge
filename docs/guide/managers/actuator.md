@@ -2,7 +2,7 @@
 
 The Actuator Manager configures and manages the DOF actuators (joints) of your robot. It handles setting PD controller gains, default positions, force limits, and physical properties like damping and stiffness. The actuator manager is generally used in concert with the [Action Manager](action.md) to control the robot.
 
-You can see a full example using the actuator manager in [examples/simple](https://github.com/jgillick/genesis-forge/tree/main/examples/simple).
+You can see a full example using the actuator manager in [examples/basic](https://github.com/jgillick/genesis-forge/tree/main/examples/basic).
 
 ## Basic Setup
 
@@ -234,7 +234,8 @@ self.actuator_manager = ActuatorManager(
 Add domain randomization to any actuator value using `NoisyValue`.
 
 ```python
-from genesis_forge.managers import ActuatorManager, NoisyValue
+from genesis_forge.managers import ActuatorManager
+from genesis_forge.managers.actuator import NoisyValue
 
 self.actuator_manager = ActuatorManager(
     self,
@@ -252,7 +253,7 @@ NoisyValue(20, noise=0.5)
 ```
 
 In this case, the base value is `20` and random noise will be added to it in the range of `-0.5` to `+0.5`.
-The noise is randomized across each join at environment reset.
+The noise is randomized across each joint at environment reset.
 
 ## Accessing Joint Information
 

@@ -3,13 +3,13 @@
 The Action Manager is responsible for mapping actions from your RL policy to robot actuator inputs, or other behaviors. The action manager uses the actuator
 manager to send the action positions to the actuators.
 
-You can see a full example using the action manager in [examples/simple](https://github.com/jgillick/genesis-forge/tree/main/examples/simple).
+You can see a full example using the action manager in [examples/basic](https://github.com/jgillick/genesis-forge/tree/main/examples/basic).
 
 ## PositionActionManager
 
 The most common action manager is `PositionActionManager`. This sets an unbounded action space (`+/-inf`) and the received actions are scaled to values relative to the defined offset.
 
-```{math}
+```text
 position = offset + scaling * action
 ```
 
@@ -109,7 +109,7 @@ self.action_manager = PositionWithinLimitsActionManager(
 
 For continuously-rotating joints, like wheels, use `VelocityActionManager` to set a target velocity for each controlled DOF.
 
-```{math}
+```text
 velocity = offset + scaling * action
 ```
 
@@ -151,7 +151,7 @@ self.action_manager = VelocityActionManager(
 
 To command the motors' torque directly, use `TorqueActionManager`. The torques skip the PD controller entirely, so the actuator manager's `kp` and `kv` gains are unused for these joints.
 
-```{math}
+```text
 torque = offset + scaling * action
 ```
 

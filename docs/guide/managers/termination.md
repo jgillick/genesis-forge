@@ -46,7 +46,7 @@ TerminationManager(
             "time_out": True,  # Normal episode end
         },
         "robot_fell": {
-            "fn": terminations.bad_orientation(limit_angle=0.3),
+            "fn": terminations.bad_orientation(limit_angle=30),  # degrees
         },
         "out_of_bounds": {
             "fn": lambda env: torch.norm(env.robot.get_pos()[:, :2], dim=1) > 5.0,

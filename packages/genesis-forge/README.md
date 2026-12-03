@@ -61,7 +61,7 @@ for the full walkthrough.
 
 ## Example
 
-Here's an example of a environment to teach the Go2 robot how to follow direction commands. See the full runnable example [here](./examples/simple/).
+Here's an example of a environment to teach the Go2 robot how to follow direction commands. See the full runnable example [here](https://github.com/jgillick/genesis-forge/tree/main/examples/command_direction).
 
 ```python
 class Go2CEnv(ManagedEnvironment):

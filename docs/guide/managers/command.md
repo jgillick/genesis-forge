@@ -143,7 +143,7 @@ ObservationManager(
 
 After your policy is trained, you can control the commanded values with a physical game controller:
 
-```python title="train.py"
+```python title="eval.py"
 
 from genesis_forge.gamepads import Gamepad
 
@@ -376,12 +376,12 @@ self.target_command = CommandManager(self, range={
 })
 ```
 
-```python title="train.py"
+```python title="eval.py"
 
 # Connect gamepad axis 3 to the height command value
 from genesis_forge.gamepads import Gamepad
 gamepad = Gamepad()
-env.command_manager.use_gamepad(gamepad, range_axis=3)
+env.height_command.use_gamepad(gamepad, range_axis=3)
 
 # Run policy...
 ```

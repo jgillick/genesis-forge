@@ -13,7 +13,7 @@ class MyEnv(ManagedEnvironment):
         self.contact_manager = ContactManager(
             self,
             entity=self.robot,
-            sensor_links=["body"],
+            link_names=["body"],
             with_entity=self.terrain,
         )
 
@@ -69,7 +69,7 @@ Penalize or terminate on the robot hitting itself.
 class MyEnv(ManagedEnvironment):
 
     def config(self):
-        # Detect the body links colliding with other body liks
+        # Detect the body links colliding with other body links
         self.contact_manager = ContactManager(
             self,
             entity=self.robot,
@@ -83,7 +83,7 @@ class MyEnv(ManagedEnvironment):
                     "weight": -1.0,
                     "fn": rewards.contact_force(
                         threshold=1.0, # Only collisions that are above 1.0N
-                        contact_manager=self.self_contact,
+                        contact_manager=self.contact_manager,
                     ),
                 },
             },
@@ -136,7 +136,7 @@ To visualize which contacts are being registered, you can enable debugging, with
 self.contact_manager = ContactManager(
     self,
     entity=self.robot,
-    sensor_links=["body"],
+    link_names=["body"],
     with_entity=self.terrain,
     debug_visualizer=True,
     debug_visualizer_cfg={

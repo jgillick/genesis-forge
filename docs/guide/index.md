@@ -5,7 +5,7 @@ and built on top of the awesome [Genesis Simulator](https://github.com/Genesis-E
 is to provide the tools to get your training library up and running quickly, with less of the upfront boilerplate work, and a structure
 that makes growing projects feel more manageable.
 
-# Introduction managers
+# Introduction to managers
 
 The preferred way to use Genesis Forge is through its management architecture. A manager is a Python class dedicated to a very specific part
 of your training program. There are managers for the reward system, actions, defining observations, etc. When you use managers, your main environment script becomes more of a flexible configuration center and should contain less logic.
@@ -30,7 +30,9 @@ self.reward_manager = RewardManager(
         },
         "similar_to_default": {
             "weight": -0.1,
-            "fn": rewards.dof_similar_to_default(),
+            "fn": rewards.dof_similar_to_default(
+                actuator_manager=self.actuator_manager,
+            ),
         },
     },
 )
@@ -50,7 +52,8 @@ self.reward_manager.cfg["similar_to_default"].weight = -0.05
 
 Genesis Forge provides a collection of managers to handle different aspects of your RL environment:
 
-- **ActionManager**: Processes raw actions from your RL policy and send them to your actuators.
+- **ActuatorManager**: Configures your robot's joints: gains, default positions, and force limits
+- **Action managers**: Process raw actions from your RL policy and send them to your actuators
 - **ObservationManager**: Defines observations and manages the observation space
 - **RewardManager**: Computes and tracks individual reward components
 - **TerminationManager**: Handles episode termination conditions
@@ -59,10 +62,11 @@ Genesis Forge provides a collection of managers to handle different aspects of y
 - **EventManager**: Makes things happen during an episode, such as random pushes
 - **ContactManager**: Tracks contacts and collisions between robots and the environment
 - **TerrainManager**: Provides useful functions for working with various terrains.
+- **Monitors**: Log values about your robot during training, and use them in your rewards
 
 # Do I have to exclusively use managers?
 
-Not at all. Managers should take some of the work out of your environment, however, you can still define build, step, and reset methods for functionality that is not contained inside the mangers.
+Not at all. Managers should take some of the work out of your environment, however, you can still define build, step, and reset methods for functionality that is not contained inside the managers.
 
 For example:
 

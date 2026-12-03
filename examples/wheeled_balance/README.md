@@ -156,6 +156,24 @@ Evaluation:
 python ./eval.py
 ```
 
+## Gamepad control
+
+You can use a game controller (Xbox, PlayStation, Nintendo Switch Pro, Logitech F310/F710, etc.) to control the robot in the trained policy yourself.
+
+Simply connect your gamepad and run:
+
+---
+
+```shell
+# With uv
+uv run ./gamepad.py
+
+# Without uv
+python ./gamepad.py
+```
+
+The left stick controls moving and turning, and the right stick controls height and body roll. Have fun!
+
 ## Monitor training status
 
 You can view the training progress with:

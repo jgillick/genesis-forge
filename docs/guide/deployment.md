@@ -55,7 +55,7 @@ Then, on the robot, write another simple script that loads the bundle and wires 
 ```python
 from genesis_forge_runtime import load_bundle
 
-bundle = load_bundle("~/go2_walk.gfb")
+bundle = load_bundle("go2_walk.gfb")
 observation_assembler = bundle.create_observation_assembler()
 action_processor = bundle.create_action_processor()
 
@@ -203,7 +203,7 @@ Then the control loop:
 import numpy as np
 from genesis_forge_runtime import load_bundle
 
-bundle = load_bundle("./go2_walk")
+bundle = load_bundle("./go2_walk.gfb")
 observation_assembler = bundle.create_observation_assembler()
 action_processor = bundle.create_action_processor()
 policy = ...  # see "Running the policy" below
@@ -329,8 +329,10 @@ pip install genesis-forge-runtime onnxruntime
 ```python
 import onnxruntime
 
-policy_file = str(directory / bundle.policy_path)
-session = onnxruntime.InferenceSession(policy_file)
+# Unpack the bundle to get at the policy file
+with bundle.unpacked() as directory:
+    policy_file = str(directory / bundle.policy_path)
+    session = onnxruntime.InferenceSession(policy_file)
 
 actions = session.run(
     None,
@@ -343,9 +345,8 @@ TorchScript works too:
 ```python
 import torch
 
-module = torch.jit.load(
-    bundle.path / bundle.policy_path
-).eval()
+with bundle.unpacked() as directory:
+    module = torch.jit.load(directory / bundle.policy_path).eval()
 
 with torch.no_grad():
     actions = module(

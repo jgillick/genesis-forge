@@ -37,8 +37,8 @@ class MyEnv(ManagedEnvironment):
 
 All managers follow a consistent lifecycle:
 
-2. **Build**: Called before the very first step to initialize manager and its buffers.
-3. **Step**: Called at each environment step
-4. **Reset**: Called when environments reset
+1. **Build**: Called before the very first step to initialize manager and its buffers.
+2. **Step**: Called at each environment step
+3. **Reset**: Called when environments reset
 
 Explore the managers to learn more.

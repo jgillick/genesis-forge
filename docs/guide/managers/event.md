@@ -65,7 +65,7 @@ Every environment picks its own random time from each range. The interval is cou
 
 ## Built-in Event Functions
 
-You can find these in [`genesis_forge.mdp.events`](project:/api/mdp/events.md):
+You can find these in [`genesis_forge.mdp.events`](../../api/mdp/events.md):
 
 | Function | What it does | Duration |
 |----------|--------------|----------|
@@ -300,4 +300,4 @@ To show your event in the debug visualizer, add a `debug_draw` method and return
 
 - [Entity Manager](entity.md) - Set the robot's state on reset
 - [Observation Manager](observation.md) - Add privileged observations for the critic
-- [Built-in event functions](project:/api/mdp/events.md)
+- [Built-in event functions](../../api/mdp/events.md)

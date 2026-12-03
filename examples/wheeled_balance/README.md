@@ -166,10 +166,10 @@ Simply connect your gamepad and run:
 
 ```shell
 # With uv
-uv run ./gamepad.py
+uv run ./play.py
 
 # Without uv
-python ./gamepad.py
+python ./play.py
 ```
 
 The left stick controls moving and turning, and the right stick controls height and body roll. Have fun!

@@ -28,5 +28,5 @@ To install the latest development version from source:
 ```shell
 git clone https://github.com/jgillick/genesis-forge.git
 cd genesis-forge
-pip install -e .
+pip install -e packages/genesis-forge-runtime -e packages/genesis-forge
 ```

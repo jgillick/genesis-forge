@@ -13,7 +13,7 @@ pip install genesis-forge
 For training, you'll also need an RL library. We recommend RSL-RL:
 
 ```bash
-pip install tensorboard rsl-rl-lib
+pip install tensorboard "rsl-rl-lib~=5.0"
 ```
 
 ## Genesis Simulator
@@ -24,7 +24,7 @@ This framework is built around the [Genesis Simulator](https://genesis-world.rea
 
 Let's create a simple locomotion environment where a quadruped robot learns to walk forward. Here's a complete environment:
 
-```python title="environment.py"
+```python title="my_first_env.py"
 
 """ A simple Go2 robot locomotion environment"""
 
@@ -68,6 +68,15 @@ class MyFirstEnv(ManagedEnvironment):
                 pos=[0.0, 0.0, 0.4],
                 quat=[1.0, 0.0, 0.0, 0.0],
             ),
+        )
+
+        # Camera for recording videos during training
+        self.camera = self.scene.add_camera(
+            pos=(-2.5, -1.5, 1.0),
+            lookat=(0.0, 0.0, 0.0),
+            res=(1280, 720),
+            fov=40,
+            env_idx=0,
         )
 
     def config(self):
@@ -194,10 +203,16 @@ Now let's train a policy using RSL-RL:
 
 ```python title="train.py"
 
+import copy
+import os
+import pickle
+
 import genesis as gs
 from genesis_forge.wrappers import RslRlWrapper, VideoWrapper
 from rsl_rl.runners import OnPolicyRunner
 from my_first_env import MyFirstEnv
+
+LOG_DIR = "./logs/my_first_robot"
 
 # Initialize Genesis
 gs.init(backend=gs.gpu)  # Use gs.cpu if no GPU available
@@ -209,7 +224,7 @@ env = MyFirstEnv(num_envs=4096, headless=True)
 env = VideoWrapper(
     env,
     video_length_sec=10,
-    out_dir="./videos",
+    out_dir=f"{LOG_DIR}/videos",
     episode_trigger=lambda ep: ep % 2 == 0,  # Record every 2nd episode
 )
 
@@ -222,32 +237,53 @@ env.reset()
 train_cfg = {
     "algorithm": {
         "class_name": "PPO",
+        "clip_param": 0.2,
+        "desired_kl": 0.01,
+        "entropy_coef": 0.01,
+        "gamma": 0.99,
+        "lam": 0.95,
         "learning_rate": 0.001,
+        "max_grad_norm": 1.0,
         "num_learning_epochs": 5,
         "num_mini_batches": 4,
-        "gamma": 0.99,
-        "clip_param": 0.2,
+        "schedule": "adaptive",
+        "use_clipped_value_loss": True,
+        "value_loss_coef": 1.0,
+        "rnd_cfg": None,
+        "symmetry_cfg": None,
     },
-    "policy": {
-        "class_name": "ActorCritic",
+    "actor": {
+        "class_name": "MLPModel",
+        "hidden_dims": [512, 256, 128],
         "activation": "elu",
-          "actor_hidden_dims": [512, 256, 128],
-          "critic_hidden_dims": [512, 256, 128],
+        "obs_normalization": True,
+        "distribution_cfg": {
+            "class_name": "GaussianDistribution",
+            "init_std": 1.0,
+        },
     },
-    "runner": {
-        "max_iterations": 300,
-        "save_interval": 100,
-        "experiment_name": "my_first_robot",
+    "critic": {
+        "class_name": "MLPModel",
+        "hidden_dims": [512, 256, 128],
+        "activation": "elu",
+        "obs_normalization": True,
     },
     "seed": 42,
     "num_steps_per_env": 24,
+    "save_interval": 100,
+    "obs_groups": {"actor": ["policy"], "critic": ["policy"]},
 }
 
+# Save the config, so the eval script can load the same one
+os.makedirs(LOG_DIR, exist_ok=True)
+with open(f"{LOG_DIR}/cfgs.pkl", "wb") as f:
+    pickle.dump([train_cfg], f)
+
 # Train the agent
-runner = OnPolicyRunner(env, train_cfg, "./logs", device=gs.device)
+runner = OnPolicyRunner(env, copy.deepcopy(train_cfg), LOG_DIR, device=gs.device)
 runner.learn(num_learning_iterations=300)
 
-print("Training complete! Check ./logs for results and ./videos for recordings.")
+print(f"Training complete! Check {LOG_DIR} for the results and video recordings.")
 ```
 
 Run the training with:
@@ -260,12 +296,18 @@ python train.py
 
 After training, you can visualize your trained policy:
 
-```python
+```python title="eval.py"
+
+import glob
+import pickle
+
 import torch
 import genesis as gs
 from genesis_forge.wrappers import RslRlWrapper
 from rsl_rl.runners import OnPolicyRunner
 from my_first_env import MyFirstEnv
+
+LOG_DIR = "./logs/my_first_robot"
 
 # Initialize Genesis with visualization
 gs.init(backend=gs.gpu)
@@ -276,9 +318,15 @@ env = RslRlWrapper(env)
 env.build()
 env.reset()
 
+# Load the training config and the last saved model
+with open(f"{LOG_DIR}/cfgs.pkl", "rb") as f:
+    [train_cfg] = pickle.load(f)
+models = glob.glob(f"{LOG_DIR}/model_*.pt")
+last_model = max(models, key=lambda path: int(path.split("_")[-1].split(".")[0]))
+
 # Load the trained policy
-runner = OnPolicyRunner(env, train_cfg, "./logs", device=gs.device)
-runner.load("./logs/my_first_robot/model_300.pt")
+runner = OnPolicyRunner(env, train_cfg, LOG_DIR, device=gs.device)
+runner.load(last_model)
 policy = runner.get_inference_policy(device=gs.device)
 
 # Run the policy
@@ -317,7 +365,7 @@ env = MyFirstEnv(num_envs=1024)  # Instead of 4096
 
 ## Next Steps
 
-- Learn about the [Gamepad controller integration](gamepad.md) for detailed reference
+- Learn about the [Gamepad controller integration](gamepad.md) to drive your trained policy
 - Browse the [API Documentation](../api/index.md) for detailed reference
 - Join our [Discord community](https://discord.gg/genesis-forge) for help and discussions
 

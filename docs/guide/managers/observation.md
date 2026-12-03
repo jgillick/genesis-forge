@@ -118,7 +118,7 @@ You can set the default noise value for all observations at the top of the confi
 ```python
 ObservationManager(
     self,
-    noise=0.1 # set this value for all observations
+    noise=0.1,  # set this value for all observations
     cfg={
         "projected_gravity": {
             "fn": observations.entity_projected_gravity(),
@@ -204,7 +204,8 @@ By giving the critic privileged information (like ground truth contact forces or
 To do this, just define the component name on the observation manager.
 
 !!! tip "Important"
-You must at least define a nameless, or "policy", observation set. This represents the observations that will be available to your policy during deployment (e.g., real sensor data).
+
+    You must at least define a nameless, or "policy", observation set. This represents the observations that will be available to your policy during deployment (e.g., real sensor data).
 
 ```python
 # Policy observations - what the robot can actually sense during deployment
@@ -266,8 +267,8 @@ print(obs) # <- Policy observations
 print(extras["observations"]) # <- TensorDict with all observations
 ```
 
-The [rsl_rl wrapper](project:/api/wrappers/rsl_rl.md) will automatically route these to the RSL_RL algorithm. But be sure to set the rsl_rl `obs_groups` config properly:
+The [rsl_rl wrapper](../../api/wrappers/rsl_rl.md) will automatically route these to the RSL_RL algorithm. But be sure to set the rsl_rl `obs_groups` config properly:
 
 ```
-"obs_groups": {"policy": ["policy"], "critic": ["critic"]},
+"obs_groups": {"actor": ["policy"], "critic": ["critic"]},
 ```

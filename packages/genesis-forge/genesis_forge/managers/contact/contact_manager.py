@@ -175,6 +175,7 @@ class ContactManager(BaseManager):
             raise ValueError("with_entity cannot be an empty list")
         self._has_with_filter = with_entity is not None or with_links_names is not None
 
+        # Remove along with the deprecated envs_idx setting
         self.debug_envs_idx = None
         self.visualizer_cfg: dict[str, Any] = {
             **DEFAULT_VISUALIZER_CONFIG,
@@ -382,6 +383,8 @@ class ContactManager(BaseManager):
     def step(self):
         super().step()
         if not self.enabled:
+            # Otherwise the markers stay where they were last drawn
+            self._debug.hide()
             return
         self._calculate_contact_forces()
         self._calculate_air_time()

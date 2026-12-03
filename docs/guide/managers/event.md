@@ -286,9 +286,19 @@ To show your event in the debug visualizer, create a [marker](../debug_visualize
 ```python
 from genesis_forge.debug import SphereMarker
 
+@dataclass(kw_only=True, eq=False)
+class lift(DurationEventMdpFn):
+    """Lift the robot, with a ball on it while it's lifted."""
+
+    entity_manager: EntityManager
+    force: float = 10.0
+
     def build(self):
         # ...
         self._marker = SphereMarker(self.env, radius=0.05, color=(0.0, 1.0, 0.0, 0.5))
+
+    def step(self, envs_idx: torch.Tensor):
+        # ...
 
     def debug_draw(self, envs_idx: torch.Tensor):
         visible = torch.zeros(self.env.num_envs, dtype=torch.bool, device=gs.device)

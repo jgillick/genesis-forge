@@ -197,9 +197,9 @@ def test_push_velocity_draws_an_arrow_relative_to_the_strongest_push(
     assert fn.debug_draw(envs_idx) == []
 
     arrow = fn._debug_arrow
-    assert debug_scene.shown(arrow._head._obj) == [1, 3]
+    assert debug_scene.shown(arrow._head._debug_object) == [1, 3]
     # Drawn from the entity, in its environment's own coordinates
-    assert torch.allclose(arrow._shaft._obj.T[1, :3, 3], torch.ones(3))
+    assert torch.allclose(arrow._shaft._debug_object.poses[1, :3, 3], torch.ones(3))
     # The strongest push is drawn at full length
     vec = debug_scene.arrow_vec(arrow)[1]
     assert torch.linalg.norm(vec).item() == pytest.approx(2.0)
@@ -211,7 +211,7 @@ def test_push_force_is_drawn_after_it_ends(env, mgr, debug_scene):
     fn.start(envs_idx)
     fn.end(envs_idx)
     fn.debug_draw(envs_idx)
-    assert debug_scene.shown(fn._debug_arrow._head._obj) == [0]
+    assert debug_scene.shown(fn._debug_arrow._head._debug_object) == [0]
 
 
 def test_a_push_is_hidden_when_drawn_in_no_envs(env, mgr, debug_scene):
@@ -223,14 +223,14 @@ def test_a_push_is_hidden_when_drawn_in_no_envs(env, mgr, debug_scene):
     fn(env, torch.tensor([0]))
     fn.debug_draw(torch.tensor([0]))
     fn.debug_draw(no_envs)
-    assert debug_scene.shown(fn._debug_arrow._head._obj) == []
+    assert debug_scene.shown(fn._debug_arrow._head._debug_object) == []
 
 
 def test_an_angular_push_draws_nothing(env, mgr, debug_scene):
     fn = bind(events.push_velocity(entity_manager=mgr, angular={"z": (1.0, 1.0)}), env)
     fn(env, torch.tensor([0]))
     fn.debug_draw(torch.tensor([0]))
-    assert debug_scene.shown(fn._debug_arrow._head._obj) == []
+    assert debug_scene.shown(fn._debug_arrow._head._debug_object) == []
 
 
 INVALID_RANGES = [(2.0, 1.0), 3.0, (1.0,), (0.0, float("inf")), ("a", "b")]

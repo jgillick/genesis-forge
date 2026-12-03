@@ -33,14 +33,12 @@ class EventDebugVisualizer:
     ):
         self._env = env
         self._cfg: dict[str, Any] = {**DEFAULT_VISUALIZER_CONFIG, **cfg}
-        for name, instead in (
-            ("envs_idx", "Events are drawn in every rendered environment"),
-            ("fps", "Events are drawn on every step"),
-        ):
+        # Deprecation warning for envs_idx and fps
+        for name in ("envs_idx", "fps"):
             if cfg.get(name) is not None:
                 warnings.warn(
                     f"The event debug visualizer's '{name}' setting is deprecated, and will "
-                    f"be removed in a future version. {instead}.",
+                    "be removed in a future version.",
                     DeprecationWarning,
                     stacklevel=3,
                 )
@@ -80,14 +78,10 @@ class EventDebugVisualizer:
         """Remove everything that has been drawn."""
         if not self._drawn:
             return
-        self._drawn = False
+        # Drawing every event in no environments hides its markers
+        self._render(visible=torch.zeros_like(self._active))
         self._clear_nodes()
-        # Events that draw with markers hide them when asked to draw in no environments
-        no_envs = torch.zeros(0, dtype=torch.long, device=gs.device)
-        for item in self._items:
-            for node in item.debug_draw(no_envs):
-                if node is not None:
-                    self._env.scene.clear_debug_object(node)
+        self._drawn = False
 
     """
     Implementation
@@ -109,12 +103,21 @@ class EventDebugVisualizer:
         self._remaining = torch.zeros_like(self._active, dtype=torch.int32)
         self._built = True
 
-    def _render(self):
+    def _render(self, visible: torch.Tensor | None = None):
+        """
+        Draw each event in the environments it's visible in, and remove what was drawn before.
+
+        Args:
+            visible: Which visualized environments show each event, shape (num events, num
+                     visualized envs). Defaults to the active events, and those still on
+                     display after they ended.
+        """
+        if visible is None:
+            visible = self._active | (self._remaining > 0)
         self._clear_nodes()
         self._drawn = True
-        visible = self._active | (self._remaining > 0)
         for item, mask in zip(self._items, visible, strict=True):
-            # Called with no environments too, so an event that draws with markers hides them
+            # An event drawn in no environments hides its markers
             nodes = item.debug_draw(self._envs_idx[mask])
             self._nodes.extend(node for node in nodes if node is not None)
 

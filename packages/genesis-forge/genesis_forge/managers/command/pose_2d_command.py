@@ -238,6 +238,7 @@ class Pose2dCommand(CommandManager):
         self._entity_manager = entity_manager
         self.terrain_manager = terrain_manager
 
+        # Remove along with the deprecated envs_idx setting
         self.debug_envs_idx: list | None = None
         self.visualizer_cfg = (
             debug_visualizer_cfg if debug_visualizer_cfg is not None else {}
@@ -415,6 +416,8 @@ class Pose2dCommand(CommandManager):
     def step(self):
         """Resample the goals of environments that reached theirs, or ran out of time."""
         if not self.enabled:
+            # Otherwise the markers stay where they were last drawn
+            self._debug.hide()
             return
 
         # This value is used for rewards, and rewards for this step have already been computed,

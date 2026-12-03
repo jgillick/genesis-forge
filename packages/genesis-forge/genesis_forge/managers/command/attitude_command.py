@@ -245,6 +245,8 @@ class AttitudeCommandManager(CommandManager):
     def step(self):
         """Resample the command if necessary, and draw the debug visualization"""
         if not self.enabled:
+            # Otherwise the markers stay where they were last drawn
+            self._debug.hide()
             return
         super().step()
         self._render_debug()

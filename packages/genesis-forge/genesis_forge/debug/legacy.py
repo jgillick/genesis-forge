@@ -28,31 +28,36 @@ class LegacyMeshBatch:
     Args:
         env: The environment
         mesh: The mesh, built around its own origin
-        rows: The rendered environments, one pose each
+        rendered_envs_idx: The environments the scene renders, one pose each
     """
 
-    def __init__(self, env: GenesisEnv, mesh: trimesh.Trimesh, rows: torch.Tensor):
+    def __init__(
+        self, env: GenesisEnv, mesh: trimesh.Trimesh, rendered_envs_idx: torch.Tensor
+    ):
         self.env = env
         self.mesh = mesh
-        self.rows = rows
+        self.rendered_envs_idx = rendered_envs_idx
         self._nodes: list[Any] = []
 
-    def set(self, T: torch.Tensor, show: torch.Tensor):
+    def set(self, poses: torch.Tensor, show: torch.Tensor):
         """
         Pose the mesh in each rendered environment, and hide it where `show` is False.
 
         Args:
-            T: The pose in each rendered environment, in its own coordinates. Scale is
-               allowed. Shape is (len(rows), 4, 4).
-            show: Which rendered environments show the mesh, shape (len(rows),)
+            poses: The pose in each rendered environment, in its own coordinates, as a 4x4
+                   transform matrix: the rotation (and any scale) in the top-left 3x3, and
+                   the position in the last column. Shape is (len(rendered_envs_idx), 4, 4).
+            show: Which rendered environments show the mesh, shape (len(rendered_envs_idx),)
         """
         self.hide()
         scene = self.env.scene
         # Each copy is drawn in world coordinates, so add the environment's offset
-        offset = torch.as_tensor(scene.envs_offset, dtype=T.dtype, device=T.device)
-        T = T.clone()
-        T[:, :3, 3] += offset[self.rows]
-        for pose in T[show].cpu().numpy():
+        offset = torch.as_tensor(
+            scene.envs_offset, dtype=poses.dtype, device=poses.device
+        )
+        poses = poses.clone()
+        poses[:, :3, 3] += offset[self.rendered_envs_idx]
+        for pose in poses[show].cpu().numpy():
             self._nodes.append(scene.draw_debug_mesh(self.mesh, T=pose))
 
     def hide(self):

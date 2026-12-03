@@ -15,9 +15,6 @@ from . import legacy
 if TYPE_CHECKING:
     from genesis_forge.genesis_env import GenesisEnv
 
-HIDDEN_POS = (0.0, 0.0, -1000.0)
-"""Where a hidden mesh is moved to, far below the ground"""
-
 
 class MeshBatch:
     """
@@ -26,52 +23,59 @@ class MeshBatch:
     Args:
         env: The environment
         mesh: The mesh, built around its own origin
-        rows: The rendered environments, one pose each
+        rendered_envs_idx: The environments the scene renders, one pose each
     """
 
-    def __init__(self, env: GenesisEnv, mesh: trimesh.Trimesh, rows: torch.Tensor):
+    def __init__(
+        self, env: GenesisEnv, mesh: trimesh.Trimesh, rendered_envs_idx: torch.Tensor
+    ):
         self.env = env
         self.mesh = mesh
-        self.rows = rows
-        self._obj: Any = None
+        self.rendered_envs_idx = rendered_envs_idx
+        self._debug_object: Any = None
+        """The debug object Genesis drew the mesh as, None until it's drawn"""
+        self._shown = False
+        """Whether the mesh has been posed since it was last hidden"""
 
-    def set(self, T: torch.Tensor, show: torch.Tensor):
+    def set(self, poses: torch.Tensor, show: torch.Tensor):
         """
         Pose the mesh in each rendered environment, and hide it where `show` is False.
 
         Args:
-            T: The pose in each rendered environment, in its own coordinates. Scale is
-               allowed. Shape is (len(rows), 4, 4).
-            show: Which rendered environments show the mesh, shape (len(rows),)
+            poses: The pose in each rendered environment, in its own coordinates, as a 4x4
+                   transform matrix: the rotation (and any scale) in the top-left 3x3, and
+                   the position in the last column. Shape is (len(rendered_envs_idx), 4, 4).
+            show: Which rendered environments show the mesh, shape (len(rendered_envs_idx),)
         """
-        hidden_pos = torch.tensor(HIDDEN_POS, dtype=gs.tc_float, device=gs.device)
-        T = T.clone()
         # A mesh scaled to nothing isn't drawn
-        T[:, :3, :3] *= show[:, None, None]
-        T[:, :3, 3] = torch.where(show[:, None], T[:, :3, 3], hidden_pos)
+        poses = poses.clone()
+        poses[:, :3, :3] = torch.where(show[:, None, None], poses[:, :3, :3], 0.0)
 
+        # Draw the mesh the first time, then move what Genesis drew after that
         scene = self.env.scene
-        if self._obj is None:
-            start = torch.eye(4, dtype=gs.tc_float, device=gs.device).repeat(
-                len(T), 1, 1
-            )
-            start[:, :3, 3] = hidden_pos
-            self._obj = scene.draw_debug_mesh(self.mesh, T=start)
-        scene.update_debug_objects((self._obj,), (T,))
+        if self._debug_object is None:
+            self._debug_object = scene.draw_debug_mesh(self.mesh, T=poses)
+        else:
+            scene.update_debug_objects((self._debug_object,), (poses,))
+        self._shown = True
 
     def hide(self):
         """Hide the mesh in every environment."""
-        if self._obj is not None:
-            T = torch.eye(4, dtype=gs.tc_float, device=gs.device).repeat(
-                len(self.rows), 1, 1
-            )
-            self.set(T, torch.zeros(len(self.rows), dtype=torch.bool, device=gs.device))
+        if not self._shown:
+            return
+        # A pose that scales the mesh to nothing
+        poses = torch.zeros(
+            len(self.rendered_envs_idx), 4, 4, dtype=gs.tc_float, device=gs.device
+        )
+        poses[:, 3, 3] = 1.0
+        self.env.scene.update_debug_objects((self._debug_object,), (poses,))
+        self._shown = False
 
 
 def mesh_batch(
-    env: GenesisEnv, mesh: trimesh.Trimesh, rows: torch.Tensor
+    env: GenesisEnv, mesh: trimesh.Trimesh, rendered_envs_idx: torch.Tensor
 ) -> MeshBatch | legacy.LegacyMeshBatch:
     """A mesh in each rendered environment, drawn the way this version of Genesis supports."""
     if legacy.GENESIS_BEFORE_1_5:
-        return legacy.LegacyMeshBatch(env, mesh, rows)
-    return MeshBatch(env, mesh, rows)
+        return legacy.LegacyMeshBatch(env, mesh, rendered_envs_idx)
+    return MeshBatch(env, mesh, rendered_envs_idx)

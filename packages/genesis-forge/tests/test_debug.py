@@ -14,6 +14,7 @@ from genesis_forge.debug import (
     DebugVisualizer,
     FrameMarker,
     MeshMarker,
+    PoseMarker,
     SphereMarker,
 )
 
@@ -35,7 +36,7 @@ def test_an_arrow_is_drawn_once_and_then_moved(env, debug_scene):
     arrow.update(pos + 1.0, vec * 0.5)
 
     assert len(debug_scene.meshes) == 2  # the shaft and the head
-    assert torch.allclose(arrow._shaft._obj.T[:, :3, 3], pos + 1.0)
+    assert torch.allclose(arrow._shaft._debug_object.poses[:, :3, 3], pos + 1.0)
     assert torch.allclose(debug_scene.arrow_vec(arrow), vec * 0.5, atol=1e-6)
 
 
@@ -47,7 +48,7 @@ def test_the_arrowhead_keeps_its_size_and_only_shortens_on_a_short_arrow(
     vec[:, 0] = torch.tensor([1.0, 0.5, 0.06, 0.02])
     arrow.update(torch.zeros(env.num_envs, 3), vec)
 
-    head_scale = torch.linalg.norm(arrow._head._obj.T[:, :3, 2], dim=-1)
+    head_scale = torch.linalg.norm(arrow._head._debug_object.poses[:, :3, 2], dim=-1)
     # Full size until the head would be over half the arrow (0.04 of 0.08)
     assert head_scale.tolist() == pytest.approx([1.0, 1.0, 0.75, 0.25])
     assert torch.allclose(debug_scene.arrow_vec(arrow), vec, atol=1e-6)
@@ -61,12 +62,12 @@ def test_an_arrow_is_hidden_where_not_visible_or_zero_and_can_come_back(
     vec = torch.tensor([[1.0, 0.0, 0.0]] * env.num_envs)
     vec[1] = 0.0
     arrow.update(pos, vec, visible=torch.tensor([True, True, False, True]))
-    assert debug_scene.shown(arrow._shaft._obj) == [0, 3]
-    assert debug_scene.shown(arrow._head._obj) == [0, 3]
+    assert debug_scene.shown(arrow._shaft._debug_object) == [0, 3]
+    assert debug_scene.shown(arrow._head._debug_object) == [0, 3]
 
     vec[1] = torch.tensor([0.0, 0.3, 0.0])
     arrow.update(pos, vec)
-    assert debug_scene.shown(arrow._head._obj) == [0, 1, 2, 3]
+    assert debug_scene.shown(arrow._head._debug_object) == [0, 1, 2, 3]
     assert torch.allclose(debug_scene.arrow_vec(arrow)[1], vec[1], atol=1e-6)
 
 
@@ -77,7 +78,7 @@ def test_a_marker_is_only_kept_for_the_rendered_envs(env, debug_scene):
     sphere.update(pos)
     (drawn,) = env.scene.meshes
     assert env.scene.shown(drawn) == [1, 3]
-    assert torch.allclose(drawn.T[[1, 3], :3, 3], pos[[1, 3]])
+    assert torch.allclose(drawn.poses[[1, 3], :3, 3], pos[[1, 3]])
 
 
 def test_a_sphere_is_hidden_by_scaling_it_to_nothing(env, debug_scene):
@@ -100,7 +101,7 @@ def test_a_mesh_marker_turns_with_its_quaternion(env, debug_scene):
 
     (drawn,) = debug_scene.meshes
     assert drawn.mesh is mesh
-    x_axis = drawn.T[0, :3, 0]
+    x_axis = drawn.poses[0, :3, 0]
     assert torch.allclose(x_axis, torch.tensor([0.0, 1.0, 0.0]), atol=1e-6)
 
 
@@ -114,13 +115,34 @@ def test_a_frame_has_red_green_and_blue_axes_along_x_y_and_z(env, debug_scene):
         assert tip[axis] == pytest.approx(0.5)
 
 
+def test_a_frame_can_have_its_own_axis_colors(env, debug_scene):
+    gray = (0.5, 0.5, 0.5, 1.0)
+    frame = FrameMarker(env, axis_colors=(gray, gray, gray), origin_color=gray)
+    frame.update(torch.zeros(env.num_envs, 3))
+    colors = debug_scene.meshes[0].mesh.visual.vertex_colors[:, :3]
+    assert (colors == 128).all()
+
+
+def test_a_pose_marker_subclass_draws_its_own_mesh(env, debug_scene):
+    class BoxMarker(PoseMarker):
+        def _mesh(self) -> trimesh.Trimesh:
+            box = trimesh.creation.box(extents=(0.1, 0.1, 0.1))
+            return self.color_mesh(box, (1.0, 1.0, 0.0, 1.0))
+
+    pos = torch.ones(env.num_envs, 3)
+    BoxMarker(env).update(pos)
+    (drawn,) = debug_scene.meshes
+    assert debug_scene.shown(drawn) == [0, 1, 2, 3]
+    assert torch.allclose(drawn.poses[:, :3, 3], pos)
+
+
 def make_arc(env) -> ArcMarker:
     return ArcMarker(env, radius=0.3, max_sweep=1.0, steps=8, min_sweep=0.05)
 
 
 def shown_arcs(scene, arc) -> dict[int, list[int]]:
     """The envs that show each of the arc's lengths, by its signed length number"""
-    shown = {step: scene.shown(mesh._obj) for step, mesh in arc._arcs.items()}
+    shown = {step: scene.shown(mesh._debug_object) for step, mesh in arc._arcs.items()}
     return {step: envs for step, envs in shown.items() if envs}
 
 
@@ -141,9 +163,9 @@ def test_only_the_arc_lengths_in_use_are_built_and_moved(env, debug_scene):
     assert shown_arcs(debug_scene, arc) == {
         -4: [0, 1, 2, 3]
     }  # the old length is hidden
-    arc._arcs[4]._obj.T[:, 0, 3] = 99.0  # moved only if it's touched again
+    arc._arcs[4]._debug_object.poses[:, 0, 3] = 99.0  # moved only if it's touched again
     arc.update(pos, torch.full((env.num_envs,), -0.5))
-    assert (arc._arcs[4]._obj.T[:, 0, 3] == 99.0).all()
+    assert (arc._arcs[4]._debug_object.poses[:, 0, 3] == 99.0).all()
 
 
 def test_arcs_sweep_their_own_direction(env, debug_scene):
@@ -164,8 +186,20 @@ def test_an_arc_starts_at_its_start_angle(env, debug_scene):
     arc = make_arc(env)
     start = torch.full((env.num_envs,), math.pi / 2)
     arc.update(torch.zeros(env.num_envs, 3), torch.ones(env.num_envs), start)
-    x_axis = arc._arcs[8]._obj.T[0, :3, 0]
+    x_axis = arc._arcs[8]._debug_object.poses[0, :3, 0]
     assert torch.allclose(x_axis, torch.tensor([0.0, 1.0, 0.0]), atol=1e-6)
+
+
+def test_hiding_a_hidden_marker_sends_nothing_to_genesis(env, debug_scene, monkeypatch):
+    sphere = SphereMarker(env)
+    sphere.update(torch.zeros(env.num_envs, 3))
+    sphere.hide()
+    updates = []
+    monkeypatch.setattr(
+        debug_scene, "update_debug_objects", lambda objs, poses: updates.append(objs)
+    )
+    sphere.hide()
+    assert updates == []
 
 
 def test_debug_visualizer_draws_on_every_step_while_on(env, debug_scene):

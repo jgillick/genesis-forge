@@ -677,3 +677,42 @@ def test_resampling_gives_up_rather_than_looping_forever(env):
 
     # Every draw lands on the obstacle, so the manager keeps the last (still blocked) one
     assert mgr.command[:, :2].tolist() == [[2.0, 0.0]]
+
+
+"""
+Debug visualizer
+"""
+
+
+def make_debug_manager(env, debug_scene, range):
+    """A built manager drawing into the fake debug scene, with the robot at the origin"""
+    debug_scene.entities = []
+    env.robot = FakeEntity(num_envs=env.num_envs)
+    env.terrain = None
+    env.episode_length = torch.zeros(env.num_envs, dtype=torch.long)
+    mgr = Pose2dCommand(env, range=range, debug_visualizer=True)
+    mgr.build()
+    mgr.reset()
+    # Env 1's goal is where the robot is, so it's reached
+    mgr._command[1, :2] = 0.0
+    mgr._render_debug(force=True)
+    return mgr
+
+
+def test_reached_goals_show_the_reached_arrow_instead_of_the_goal_arrow(
+    env, debug_scene
+):
+    mgr = make_debug_manager(
+        env, debug_scene, {"x": (2.0, 2.0), "y": (0.0, 0.0), "heading": (0.0, 0.0)}
+    )
+    assert debug_scene.shown(mgr._goal_arrow._head._debug_object) == [0, 2, 3]
+    assert debug_scene.shown(mgr._reached_arrow._head._debug_object) == [1]
+    assert mgr._goal_ball._mesh_batch is None  # Goals with a heading draw no balls
+
+
+def test_goals_without_a_heading_show_balls(env, debug_scene):
+    mgr = make_debug_manager(env, debug_scene, {"x": (2.0, 2.0), "y": (0.0, 0.0)})
+    assert debug_scene.shown(mgr._goal_ball._mesh_batch._debug_object) == [0, 2, 3]
+    assert debug_scene.shown(mgr._reached_ball._mesh_batch._debug_object) == [1]
+    goal_pos = mgr._goal_ball._mesh_batch._debug_object.poses[0, :3, 3]
+    assert goal_pos[:2].tolist() == [2.0, 0.0]

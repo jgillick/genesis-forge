@@ -7,7 +7,6 @@ min/max (e.g. (2.0, 2.0)) wherever a sampled value needs to be deterministic,
 since resample_command draws from `torch.uniform_(min, max)`.
 """
 
-
 import pytest
 import torch
 
@@ -579,7 +578,9 @@ def make_debug_manager(
 
 def shown_arc(scene, arc) -> int:
     """The signed length number of the arc shown in env 0, or 0 for none"""
-    shown = [step for step, mesh in arc._arcs.items() if 0 in scene.shown(mesh._obj)]
+    shown = [
+        step for step, mesh in arc._arcs.items() if 0 in scene.shown(mesh._debug_object)
+    ]
     assert len(shown) <= 1
     return shown[0] if shown else 0
 
@@ -587,14 +588,22 @@ def shown_arc(scene, arc) -> int:
 def test_the_stopped_ball_replaces_the_commanded_arrow(env, debug_scene):
     mgr = make_debug_manager(env, lin_vel=(1.0, 0.0))
     # Only env 0 has a linear command
-    assert debug_scene.shown(mgr._commanded_arrow._head._obj) == [0]
-    assert debug_scene.shown(mgr._stopped_ball._mesh_batch._obj) == [1, 2, 3]
+    assert debug_scene.shown(mgr._commanded_arrow._head._debug_object) == [0]
+    assert debug_scene.shown(mgr._stopped_ball._mesh_batch._debug_object) == [1, 2, 3]
+
+
+def test_disabling_the_manager_hides_its_markers(env, debug_scene):
+    mgr = make_debug_manager(env, lin_vel=(1.0, 0.0))
+    mgr.enabled = False
+    mgr.step()
+    assert debug_scene.shown(mgr._commanded_arrow._head._debug_object) == []
+    assert debug_scene.shown(mgr._stopped_ball._mesh_batch._debug_object) == []
 
 
 def test_the_deprecated_envs_idx_limits_the_markers_to_those_envs(env, debug_scene):
     with pytest.warns(DeprecationWarning, match="envs_idx"):
         mgr = make_debug_manager(env, visualizer_cfg={"envs_idx": [1, 2]})
-    assert debug_scene.shown(mgr._stopped_ball._mesh_batch._obj) == [1, 2]
+    assert debug_scene.shown(mgr._stopped_ball._mesh_batch._debug_object) == [1, 2]
 
 
 def test_commanded_arc_is_narrower_and_taller_than_the_actual_arc(env, debug_scene):
@@ -619,15 +628,15 @@ def test_a_full_yaw_rate_shows_the_longest_arc_in_its_direction(env, debug_scene
 def test_arc_is_turned_to_the_commanded_linear_direction(env, debug_scene):
     """A +Y linear command turns the arc to start at the +Y axis (90 degrees)."""
     mgr = make_debug_manager(env, ang_vel_z=2.0, lin_vel=(0.0, 1.0))
-    arc = mgr._commanded_arc._arcs[mgr._commanded_arc.steps]._obj
-    x_axis = arc.T[0, :3, 0]
+    arc = mgr._commanded_arc._arcs[mgr._commanded_arc.steps]._debug_object
+    x_axis = arc.poses[0, :3, 0]
     assert torch.allclose(x_axis, torch.tensor([0.0, 1.0, 0.0]), atol=1e-6)
 
 
 def test_arc_offset_defaults_to_the_arrow_offset(env, debug_scene):
     mgr = make_debug_manager(env, ang_vel_z=2.0, visualizer_cfg={"arrow_offset": 0.4})
-    arc = mgr._commanded_arc._arcs[mgr._commanded_arc.steps]._obj
-    assert arc.T[0, 2, 3].item() == pytest.approx(0.4)
+    arc = mgr._commanded_arc._arcs[mgr._commanded_arc.steps]._debug_object
+    assert arc.poses[0, 2, 3].item() == pytest.approx(0.4)
 
 
 def test_arc_offset_moves_the_arc_independently_of_the_arrows(env, debug_scene):
@@ -637,10 +646,10 @@ def test_arc_offset_moves_the_arc_independently_of_the_arrows(env, debug_scene):
         lin_vel=(1.0, 0.0),
         visualizer_cfg={"arrow_offset": 0.4, "ang_arc_offset": 0.1},
     )
-    arrow = mgr._commanded_arrow._shaft._obj
-    arc = mgr._commanded_arc._arcs[mgr._commanded_arc.steps]._obj
-    assert arrow.T[0, 2, 3].item() == pytest.approx(0.4)
-    assert arc.T[0, 2, 3].item() == pytest.approx(0.1)
+    arrow = mgr._commanded_arrow._shaft._debug_object
+    arc = mgr._commanded_arc._arcs[mgr._commanded_arc.steps]._debug_object
+    assert arrow.poses[0, 2, 3].item() == pytest.approx(0.4)
+    assert arc.poses[0, 2, 3].item() == pytest.approx(0.1)
 
 
 def test_a_negligible_yaw_rate_shows_no_arc(env, debug_scene):

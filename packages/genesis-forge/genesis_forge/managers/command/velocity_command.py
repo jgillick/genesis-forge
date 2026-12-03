@@ -208,6 +208,7 @@ class VelocityCommandManager(CommandManager):
         super().__init__(env, range=ordered, resample_time_sec=resample_time_sec)
 
         self.stopped_probability = stopped_probability or standing_probability
+        # Remove along with the deprecated envs_idx setting
         self.debug_envs_idx: list | None = None
         self.visualizer_cfg = self._convert_deprecated_visualizer_keys(
             debug_visualizer_cfg if debug_visualizer_cfg is not None else {}
@@ -401,6 +402,8 @@ class VelocityCommandManager(CommandManager):
     def step(self):
         """Render the debug visualization"""
         if not self.enabled:
+            # Otherwise the markers stay where they were last drawn
+            self._debug.hide()
             return
         super().step()
         self._render_debug()

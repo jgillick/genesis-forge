@@ -229,7 +229,10 @@ def draw_debug_mesh(scene: gs.Scene, mesh: trimesh.Trimesh) -> Any:
     Returns:
         The debug object, for `scene.clear_debug_object`
     """
-    render_context = scene._render_context
+    render_context = getattr(scene, "_render_context", None)
+    if render_context is None:
+        # genesis-world < 1.5
+        return scene.draw_debug_mesh(mesh)
     pose = torch.eye(4, dtype=gs.tc_float, device=gs.device)[None, None]
     with scene.visualizer.viewer_lock:
         return render_context.add_meshes(mesh, pose, is_shared=True)

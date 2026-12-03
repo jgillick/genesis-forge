@@ -17,3 +17,5 @@ Draws markers in each environment the scene renders. See the [Debug Visualizer g
 ::: genesis_forge.debug.MeshMarker
 
 ::: genesis_forge.debug.Marker
+
+::: genesis_forge.debug.PoseMarker

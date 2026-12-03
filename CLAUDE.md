@@ -52,6 +52,13 @@ guide's pictures (needs Genesis; `--cpu` without a GPU):
 uv run python packages/genesis-forge/scripts/render_terrains.py
 ```
 
+Likewise, when a debug marker is added or its look changes, re-render the debug
+visualizer guide's pictures:
+
+```bash
+uv run python packages/genesis-forge/scripts/render_debug_markers.py
+```
+
 Cut a release. By default both packages ship together at the same version:
 `make version` rewrites both pyprojects, the runtime pin, and `uv.lock`, then
 commits and tags `vX.Y.Z`. `make build` refuses if those disagree, and

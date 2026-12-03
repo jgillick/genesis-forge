@@ -18,7 +18,6 @@ import trimesh
 from genesis.utils.geom import quat_to_R
 
 from genesis_forge.meshes import flat_arc_arrow_mesh
-from genesis_forge.utils import scene_rendered_envs_idx
 
 from .mesh_batch import mesh_batch
 
@@ -38,6 +37,13 @@ MIN_ARROW_LENGTH = 1e-4
 SECTIONS = 36
 """The number of sides of round shapes, so they look round rather than blocky"""
 
+AXIS_COLORS: tuple[Color, Color, Color] = (
+    (1.0, 0.0, 0.0, 1.0),
+    (0.0, 1.0, 0.0, 1.0),
+    (0.0, 0.0, 1.0, 1.0),
+)
+"""The standard colors of the x, y and z axes: red, green and blue"""
+
 
 class Marker:
     """
@@ -50,9 +56,13 @@ class Marker:
     """
 
     def __init__(self, env: GenesisEnv, debug: DebugVisualizer | None = None):
+        if debug is None:
+            # Imported here, since debug_visualizer imports this module
+            from .debug_visualizer import DebugVisualizer
+
+            debug = DebugVisualizer(env)
         self.env = env
         self.debug = debug
-        self._rows: torch.Tensor | None = None
         self._batches: list[MeshBatch | LegacyMeshBatch] = []
 
     def hide(self):
@@ -60,39 +70,17 @@ class Marker:
         for batch in self._batches:
             batch.hide()
 
-    def _rows_to_draw(
-        self, visible: torch.Tensor | None, force: bool
-    ) -> tuple[torch.Tensor, torch.Tensor] | None:
-        """
-        The rendered environments, and which of them show the marker, or None when the
-        marker shouldn't be drawn on this step.
-
-        Args:
-            visible: Which environments show the marker, shape (num_envs,), or None for all
-            force: Draw now, even if this step isn't a scheduled render
-        """
-        if self.debug is not None and not self.debug.should_draw(force):
-            return None
-        scene = self.env.scene
-        if not scene.is_built:
-            return None
-        if self._rows is None:
-            rendered = scene_rendered_envs_idx(scene, self.env.num_envs)
-            self._rows = torch.tensor(rendered, dtype=torch.long, device=gs.device)
-
-        show = torch.ones(self.env.num_envs, dtype=torch.bool, device=gs.device)
-        if visible is not None:
-            show &= visible.to(gs.device, torch.bool)
-        if self.debug is not None:
-            show &= self.debug.envs_mask
-        return self._rows, show[self._rows]
-
-    def _batch(self, mesh: trimesh.Trimesh) -> MeshBatch | LegacyMeshBatch:
-        """Draw a mesh in each rendered environment, as part of this marker"""
-        assert self._rows is not None
-        batch = mesh_batch(self.env, mesh, self._rows)
+    def _add_mesh_batch(self, mesh: trimesh.Trimesh) -> MeshBatch | LegacyMeshBatch:
+        """Add a mesh to this marker, drawn in each rendered environment"""
+        batch = mesh_batch(self.env, mesh, self.debug.rendered_envs_idx)
         self._batches.append(batch)
         return batch
+
+    @staticmethod
+    def color_mesh(mesh: trimesh.Trimesh, color: Color) -> trimesh.Trimesh:
+        """Color every vertex of `mesh` with one RGBA color, and return it"""
+        mesh.visual = trimesh.visual.ColorVisuals(mesh, vertex_colors=color)
+        return mesh
 
 
 class ArrowMarker(Marker):
@@ -150,21 +138,26 @@ class ArrowMarker(Marker):
             visible: Which environments show the arrow, shape (num_envs,), or None for all
             force: Draw now, even if this step isn't a scheduled render
         """
-        drawn = self._rows_to_draw(visible, force)
+        drawn = self.debug.envs_to_draw(visible, force)
         if drawn is None:
             return
-        rows, show = drawn
+        rendered_envs_idx, show = drawn
+        # Build the shaft and head meshes the first time the arrow is drawn
         if self._shaft is None or self._head is None:
             self._shaft, self._head = (
-                self._batch(self._shaft_mesh()),
-                self._batch(self._head_mesh()),
+                self._add_mesh_batch(self._shaft_mesh()),
+                self._add_mesh_batch(self._head_mesh()),
             )
 
-        pos = pos[rows].to(gs.device, gs.tc_float)
-        vec = vec[rows].to(gs.device, gs.tc_float)
+        pos = pos.to(gs.device, gs.tc_float)[rendered_envs_idx]
+        vec = vec.to(gs.device, gs.tc_float)[rendered_envs_idx]
         length = torch.linalg.norm(vec, dim=-1, keepdim=True)
         show &= length[:, 0] > MIN_ARROW_LENGTH
-        direction = vec / length.clamp(min=MIN_ARROW_LENGTH)
+        # A hidden arrow still needs a direction, or its axes would be NaN
+        z_up = torch.tensor((0.0, 0.0, 1.0), dtype=gs.tc_float, device=gs.device)
+        direction = torch.where(
+            show[:, None], vec / length.clamp(min=MIN_ARROW_LENGTH), z_up
+        )
         x_axis, y_axis = self._perpendicular_axes(direction)
 
         # The shaft is a cylinder of length 1 stretched along the arrow, and the head sits at
@@ -174,7 +167,7 @@ class ArrowMarker(Marker):
         shaft_length = length - head_length
 
         shaft = torch.eye(4, dtype=gs.tc_float, device=gs.device).repeat(
-            len(rows), 1, 1
+            len(rendered_envs_idx), 1, 1
         )
         shaft[:, :3, 0], shaft[:, :3, 1] = x_axis, y_axis
         shaft[:, :3, 2] = direction * shaft_length
@@ -192,7 +185,7 @@ class ArrowMarker(Marker):
             radius=self.radius, height=1.0, sections=SECTIONS
         )
         shaft.apply_translation((0.0, 0.0, 0.5))
-        return _colored(shaft, self.color)
+        return self.color_mesh(shaft, self.color)
 
     def _head_mesh(self) -> trimesh.Trimesh:
         """A cone along +Z, with its base at the origin"""
@@ -201,7 +194,7 @@ class ArrowMarker(Marker):
             height=self.radius * self.HEAD_LENGTH_RATIO,
             sections=SECTIONS,
         )
-        return _colored(head, self.color)
+        return self.color_mesh(head, self.color)
 
     @staticmethod
     def _perpendicular_axes(
@@ -287,30 +280,32 @@ class ArcMarker(Marker):
             visible: Which environments show the arc, shape (num_envs,), or None for all
             force: Draw now, even if this step isn't a scheduled render
         """
-        drawn = self._rows_to_draw(visible, force)
+        drawn = self.debug.envs_to_draw(visible, force)
         if drawn is None:
             return
-        rows, show = drawn
+        rendered_envs_idx, show = drawn
 
         # The signed number of the arc length closest to each sweep, or 0 for no arc
-        sweep = sweep[rows].to(gs.device, gs.tc_float)
+        sweep = sweep.to(gs.device, gs.tc_float)[rendered_envs_idx]
         sweep = sweep.clamp(-self.max_sweep, self.max_sweep)
         steps = torch.round(sweep.abs() / self.max_sweep * self.steps).clamp(min=1)
         steps = steps * torch.sign(sweep)
         steps[(sweep.abs() < self.min_sweep) | ~show] = 0
 
-        T = torch.eye(4, dtype=gs.tc_float, device=gs.device).repeat(len(rows), 1, 1)
+        poses = torch.eye(4, dtype=gs.tc_float, device=gs.device).repeat(
+            len(rendered_envs_idx), 1, 1
+        )
         if start_angle is not None:
-            angle = start_angle[rows].to(gs.device, gs.tc_float)
+            angle = start_angle.to(gs.device, gs.tc_float)[rendered_envs_idx]
             cos, sin = torch.cos(angle), torch.sin(angle)
-            T[:, 0, 0], T[:, 0, 1] = cos, -sin
-            T[:, 1, 0], T[:, 1, 1] = sin, cos
-        T[:, :3, 3] = pos[rows].to(gs.device, gs.tc_float)
+            poses[:, 0, 0], poses[:, 0, 1] = cos, -sin
+            poses[:, 1, 0], poses[:, 1, 1] = sin, cos
+        poses[:, :3, 3] = pos.to(gs.device, gs.tc_float)[rendered_envs_idx]
 
         # Only move the arcs shown now, and those shown before, which are hidden
         active = {int(step) for step in steps.unique().tolist()} - {0}
         for step in active | self._active:
-            self._arc(step).set(T, steps == step)
+            self._arc(step).set(poses, steps == step)
         self._active = active
 
     def hide(self):
@@ -328,12 +323,22 @@ class ArcMarker(Marker):
                 self.thickness,
                 color=self.color,
             )
-            self._arcs[step] = self._batch(mesh)
+            self._arcs[step] = self._add_mesh_batch(mesh)
         return self._arcs[step]
 
 
-class _PoseMarker(Marker):
-    """A mesh placed by a position and orientation in each environment"""
+class PoseMarker(Marker):
+    """
+    Base class for a marker that's one mesh, placed by a position and orientation in each
+    environment. A subclass builds the mesh in `_mesh`.
+
+    Example::
+
+        class BoxMarker(PoseMarker):
+            def _mesh(self) -> trimesh.Trimesh:
+                box = trimesh.creation.box(extents=(0.1, 0.1, 0.1))
+                return self.color_mesh(box, (1.0, 1.0, 0.0, 1.0))
+    """
 
     def __init__(self, env: GenesisEnv, debug: DebugVisualizer | None = None):
         super().__init__(env, debug)
@@ -355,25 +360,29 @@ class _PoseMarker(Marker):
             visible: Which environments show the marker, shape (num_envs,), or None for all
             force: Draw now, even if this step isn't a scheduled render
         """
-        drawn = self._rows_to_draw(visible, force)
+        drawn = self.debug.envs_to_draw(visible, force)
         if drawn is None:
             return
-        rows, show = drawn
+        rendered_envs_idx, show = drawn
         if self._mesh_batch is None:
-            self._mesh_batch = self._batch(self._mesh())
+            self._mesh_batch = self._add_mesh_batch(self._mesh())
 
-        T = torch.eye(4, dtype=gs.tc_float, device=gs.device).repeat(len(rows), 1, 1)
+        poses = torch.eye(4, dtype=gs.tc_float, device=gs.device).repeat(
+            len(rendered_envs_idx), 1, 1
+        )
         if quat is not None:
-            T[:, :3, :3] = quat_to_R(quat[rows].to(gs.device, gs.tc_float))
-        T[:, :3, 3] = pos[rows].to(gs.device, gs.tc_float)
-        self._mesh_batch.set(T, show)
+            poses[:, :3, :3] = quat_to_R(
+                quat.to(gs.device, gs.tc_float)[rendered_envs_idx]
+            )
+        poses[:, :3, 3] = pos.to(gs.device, gs.tc_float)[rendered_envs_idx]
+        self._mesh_batch.set(poses, show)
 
     def _mesh(self) -> trimesh.Trimesh:
         """The marker's mesh, built around its own origin"""
         raise NotImplementedError
 
 
-class SphereMarker(_PoseMarker):
+class SphereMarker(PoseMarker):
     """
     A sphere in each environment.
 
@@ -401,12 +410,12 @@ class SphereMarker(_PoseMarker):
         self.color = color
 
     def _mesh(self) -> trimesh.Trimesh:
-        return _colored(
+        return self.color_mesh(
             trimesh.creation.icosphere(subdivisions=3, radius=self.radius), self.color
         )
 
 
-class FrameMarker(_PoseMarker):
+class FrameMarker(PoseMarker):
     """
     A coordinate frame in each environment: red, green and blue axes for x, y and z.
 
@@ -415,7 +424,8 @@ class FrameMarker(_PoseMarker):
         axis_length: The length of each axis
         axis_radius: The radius of each axis
         origin_size: The radius of the ball at the origin
-        color: One RGBA color for the whole frame, or None for the standard axis colors
+        axis_colors: The RGBA colors of the x, y and z axes
+        origin_color: The RGBA color of the ball at the origin
         debug: Decides when the marker is drawn, and in which environments
 
     Example::
@@ -430,17 +440,18 @@ class FrameMarker(_PoseMarker):
         axis_length: float = 0.2,
         axis_radius: float = 0.01,
         origin_size: float = 0.015,
-        color: Color | None = None,
+        axis_colors: tuple[Color, Color, Color] = AXIS_COLORS,
+        origin_color: Color = (1.0, 1.0, 1.0, 1.0),
         debug: DebugVisualizer | None = None,
     ):
         super().__init__(env, debug)
         self.axis_length = axis_length
         self.axis_radius = axis_radius
         self.origin_size = origin_size
-        self.color = color
+        self.axis_colors = axis_colors
+        self.origin_color = origin_color
 
     def _mesh(self) -> trimesh.Trimesh:
-        axis_colors = [(1.0, 0.0, 0.0, 1.0), (0.0, 1.0, 0.0, 1.0), (0.0, 0.0, 1.0, 1.0)]
         # The rotations that turn the +Z axis onto x, y and z
         rotate = trimesh.transformations.rotation_matrix
         to_axis = [
@@ -449,19 +460,19 @@ class FrameMarker(_PoseMarker):
             rotate(0.0, (0.0, 0.0, 1.0)),
         ]
         parts = []
-        for color, rotation in zip(axis_colors, to_axis, strict=True):
+        for color, rotation in zip(self.axis_colors, to_axis, strict=True):
             axis = trimesh.creation.cylinder(
                 radius=self.axis_radius, height=self.axis_length, sections=SECTIONS
             )
             axis.apply_translation((0.0, 0.0, self.axis_length / 2))
             axis.apply_transform(rotation)
-            parts.append(_colored(axis, self.color or color))
+            parts.append(self.color_mesh(axis, color))
         origin = trimesh.creation.icosphere(subdivisions=2, radius=self.origin_size)
-        parts.append(_colored(origin, self.color or (1.0, 1.0, 1.0, 1.0)))
+        parts.append(self.color_mesh(origin, self.origin_color))
         return trimesh.util.concatenate(parts)
 
 
-class MeshMarker(_PoseMarker):
+class MeshMarker(PoseMarker):
     """
     A copy of a mesh in each environment, for any shape you can build with trimesh.
 
@@ -488,9 +499,3 @@ class MeshMarker(_PoseMarker):
 
     def _mesh(self) -> trimesh.Trimesh:
         return self.mesh
-
-
-def _colored(mesh: trimesh.Trimesh, color: Color) -> trimesh.Trimesh:
-    """Color every vertex of `mesh` with one RGBA color, and return it"""
-    mesh.visual = trimesh.visual.ColorVisuals(mesh, vertex_colors=color)
-    return mesh

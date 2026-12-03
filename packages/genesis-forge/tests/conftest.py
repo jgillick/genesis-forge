@@ -73,30 +73,33 @@ class FakeDebugScene:
         )
         self.meshes: list[SimpleNamespace] = []
 
-    def _rows(self, T) -> torch.Tensor:
+    def _per_env_poses(self, poses) -> torch.Tensor:
         """One pose per environment, from one per rendered environment"""
-        T = torch.as_tensor(T, dtype=torch.float32)
-        assert T.shape == (len(self.rendered), 4, 4)
-        rows = T[:1].repeat(self.num_envs, 1, 1)
-        rows[self.rendered] = T
-        return rows
+        poses = torch.as_tensor(poses, dtype=torch.float32)
+        assert poses.shape == (len(self.rendered), 4, 4)
+        assert poses.isfinite().all(), (
+            "Genesis can't decompose a pose that isn't finite"
+        )
+        per_env = poses[:1].repeat(self.num_envs, 1, 1)
+        per_env[self.rendered] = poses
+        return per_env
 
     def draw_debug_mesh(self, mesh, T):
-        drawn = SimpleNamespace(mesh=mesh, T=self._rows(T))
+        drawn = SimpleNamespace(mesh=mesh, poses=self._per_env_poses(T))
         self.meshes.append(drawn)
         return drawn
 
     def update_debug_objects(self, objs, poses):
-        for drawn, T in zip(objs, poses, strict=True):
-            drawn.T = self._rows(T)
+        for drawn, pose in zip(objs, poses, strict=True):
+            drawn.poses = self._per_env_poses(pose)
 
     def shown(self, drawn: SimpleNamespace) -> list[int]:
         """The rendered environments that show a debug mesh, which isn't scaled to nothing"""
-        return [i for i in self.rendered if drawn.T[i, :3, :3].abs().sum() > 0]
+        return [i for i in self.rendered if drawn.poses[i, :3, :3].abs().sum() > 0]
 
     def arrow_vec(self, arrow) -> torch.Tensor:
         """The vector of an ArrowMarker in each environment, from its shaft and head"""
-        shaft, head = arrow._shaft._obj.T, arrow._head._obj.T
+        shaft, head = arrow._shaft._debug_object.poses, arrow._head._debug_object.poses
         head_z = head[:, :3, 2]
         head_length = torch.linalg.norm(head_z, dim=-1, keepdim=True) * (
             arrow.radius * arrow.HEAD_LENGTH_RATIO

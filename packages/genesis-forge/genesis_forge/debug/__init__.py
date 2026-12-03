@@ -18,6 +18,7 @@ from .markers import (
     FrameMarker,
     Marker,
     MeshMarker,
+    PoseMarker,
     SphereMarker,
 )
 
@@ -29,5 +30,6 @@ __all__ = [
     "FrameMarker",
     "Marker",
     "MeshMarker",
+    "PoseMarker",
     "SphereMarker",
 ]

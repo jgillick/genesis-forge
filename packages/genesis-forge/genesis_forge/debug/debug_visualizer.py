@@ -9,9 +9,10 @@ import genesis as gs
 import torch
 import trimesh
 
-from genesis_forge.utils import debug_envs_idx
+from genesis_forge.utils import debug_envs_idx, scene_rendered_envs_idx
 
 from .markers import (
+    AXIS_COLORS,
     ArcMarker,
     ArrowMarker,
     Color,
@@ -29,13 +30,11 @@ MarkerT = TypeVar("MarkerT", bound=Marker)
 
 class DebugVisualizer:
     """
-    Creates debug markers, and turns them on and off.
+    Draws arrows, spheres and other markers on your robots, to show what your environment
+    is doing.
 
     The markers are drawn in every environment the scene renders (``rendered_envs_idx`` in
-    the scene's ``VisOptions``). A marker's ``update`` does nothing while the visualizer is
-    off, so to skip computing a marker's values then, check :meth:`should_draw` first. To
-    see the markers in a camera's renders or recorded videos, the camera must be created
-    with ``debug=True``.
+    the scene's ``VisOptions``).
 
     Args:
         env: The environment
@@ -66,23 +65,26 @@ class DebugVisualizer:
         envs_idx: Sequence[int] | None = None,
         fps: float | None = None,
     ):
-        for name, value, instead in (
-            ("envs_idx", envs_idx, "Markers are drawn in every rendered environment"),
-            ("fps", fps, "Markers are drawn on every step"),
-        ):
+        # Deprecation warning for envs_idx and fps
+        for name, value in (("envs_idx", envs_idx), ("fps", fps)):
             if value is not None:
                 warnings.warn(
                     f"The debug visualizer's '{name}' setting is deprecated, and will be "
-                    f"removed in a future version. {instead}.",
+                    "removed in a future version.",
                     DeprecationWarning,
                     stacklevel=3,
                 )
         self.env = env
         self.envs_idx = envs_idx
         self.fps = fps
+        # The deprecated fps, as a number of steps between draws
+        self._steps_per_draw = (
+            max(1, math.ceil(1.0 / fps / env.dt)) if fps is not None else 1
+        )
         self._enabled = enabled
         self._markers: list[Marker] = []
         self._envs_mask: torch.Tensor | None = None
+        self._rendered_envs_idx: torch.Tensor | None = None
 
     @property
     def enabled(self) -> bool:
@@ -106,6 +108,41 @@ class DebugVisualizer:
             self._envs_mask[envs_idx] = True
         return self._envs_mask
 
+    @property
+    def rendered_envs_idx(self) -> torch.Tensor:
+        """The environments the scene renders, shape (num rendered envs,)"""
+        if self._rendered_envs_idx is None:
+            rendered = scene_rendered_envs_idx(self.env.scene, self.env.num_envs)
+            self._rendered_envs_idx = torch.tensor(
+                rendered, dtype=torch.long, device=gs.device
+            )
+        return self._rendered_envs_idx
+
+    def envs_to_draw(
+        self, visible: torch.Tensor | None = None, force: bool = False
+    ) -> tuple[torch.Tensor, torch.Tensor] | None:
+        """
+        The rendered environments, and which of them show a marker, or None when nothing
+        is drawn on this step.
+
+        Args:
+            visible: Which environments show the marker, shape (num_envs,), or None for all
+            force: Draw now, even if this step doesn't match the deprecated `fps`
+
+        Returns:
+            The rendered environments' indices, shape (num rendered envs,), and whether
+            each of them shows the marker, shape (num rendered envs,)
+        """
+        if not self.should_draw(force):
+            return None
+        if not self.env.scene.is_built:
+            return None
+
+        show = self.envs_mask.clone()
+        if visible is not None:
+            show &= visible.to(gs.device, torch.bool)
+        return self.rendered_envs_idx, show[self.rendered_envs_idx]
+
     def should_draw(self, force: bool = False) -> bool:
         """
         Whether the markers are drawn on this step: when the visualizer is on.
@@ -116,10 +153,9 @@ class DebugVisualizer:
         """
         if not self._enabled:
             return False
-        if force or self.fps is None:
+        if force:
             return True
-        steps_per_draw = max(1, math.ceil(1.0 / self.fps / self.env.dt))
-        return self.env.step_count % steps_per_draw == 0
+        return self.env.step_count % self._steps_per_draw == 0
 
     def hide(self):
         """Hide every marker."""
@@ -191,7 +227,8 @@ class DebugVisualizer:
         axis_length: float = 0.2,
         axis_radius: float = 0.01,
         origin_size: float = 0.015,
-        color: Color | None = None,
+        axis_colors: tuple[Color, Color, Color] = AXIS_COLORS,
+        origin_color: Color = (1.0, 1.0, 1.0, 1.0),
     ) -> FrameMarker:
         """
         Create a coordinate frame marker. See :class:`FrameMarker`.
@@ -199,8 +236,9 @@ class DebugVisualizer:
         Args:
             axis_length: The length of each axis
             axis_radius: The radius of each axis
-            origin_size: The size of the ball at the origin
-            color: One RGBA color for the whole frame, or None for the standard axis colors
+            origin_size: The radius of the ball at the origin
+            axis_colors: The RGBA colors of the x, y and z axes
+            origin_color: The RGBA color of the ball at the origin
         """
         return self._add(
             FrameMarker(
@@ -208,7 +246,8 @@ class DebugVisualizer:
                 axis_length=axis_length,
                 axis_radius=axis_radius,
                 origin_size=origin_size,
-                color=color,
+                axis_colors=axis_colors,
+                origin_color=origin_color,
                 debug=self,
             )
         )

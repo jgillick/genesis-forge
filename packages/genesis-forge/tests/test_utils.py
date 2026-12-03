@@ -6,6 +6,7 @@ accepts name patterns, so the exact-vs-regex and first-match-wins rules are pinn
 
 import math
 import re
+from contextlib import contextmanager
 from types import SimpleNamespace
 from typing import Any
 
@@ -14,12 +15,14 @@ import pytest
 import torch
 from genesis.utils.geom import inv_quat, transform_by_quat, xyz_to_quat
 
+from genesis_forge import utils
 from genesis_forge.utils import (
     apply_external_wrench,
     assign_by_pattern,
     debug_envs_idx,
     entity_ang_vel,
     entity_lin_vel,
+    get_force,
     heading_from_quat,
     inf_to_none,
     name_matches,
@@ -313,3 +316,38 @@ def test_apply_external_wrench_on_genesis_1_4_makes_one_call(monkeypatch):
     assert calls[0]["torque"] is torque
     assert calls[0]["links_idx"] == [11]
     assert calls[0]["ref"] == "com"
+
+
+"""
+get_force
+"""
+
+
+def test_get_force_zeros_the_envs_reset_since_the_last_step(env, monkeypatch):
+    monkeypatch.setattr(utils, "no_read_guard", None)  # Genesis < 1.5
+    env.reset_envs_mask[2] = True
+    force = get_force(env, lambda: torch.ones(env.num_envs, 3, 2))
+    assert force[2].eq(0.0).all()
+    assert force[[0, 1, 3]].eq(1.0).all()
+
+
+def test_get_force_reads_through_the_genesis_read_guard(env, monkeypatch):
+    """Genesis >= 1.5 returns None for every environment after a reset, until the next step."""
+    guard = {"on": True}
+
+    @contextmanager
+    def no_read_guard():
+        guard["on"] = False
+        try:
+            yield
+        finally:
+            guard["on"] = True
+
+    def get_dofs_force(dofs_idx):
+        return None if guard["on"] else torch.ones(env.num_envs, len(dofs_idx))
+
+    monkeypatch.setattr(utils, "no_read_guard", no_read_guard)
+    env.reset_envs_mask[0] = True
+    force = get_force(env, get_dofs_force, [0, 1])
+    assert force.tolist() == [[0.0, 0.0]] + [[1.0, 1.0]] * 3
+    assert guard["on"]

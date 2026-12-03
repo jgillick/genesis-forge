@@ -26,6 +26,11 @@ class FakeEnv:
     extras_logging_key: str = "episode"
     episode_length: object = None
     max_episode_length: object = None
+    reset_envs_mask: torch.Tensor = None
+
+    def __post_init__(self):
+        if self.reset_envs_mask is None:
+            self.reset_envs_mask = torch.zeros(self.num_envs, dtype=torch.bool)
 
     @property
     def all_envs_idx(self) -> torch.Tensor:

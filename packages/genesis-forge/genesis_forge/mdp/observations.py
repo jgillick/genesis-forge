@@ -21,6 +21,7 @@ from genesis_forge.managers.action.base import BaseActionManager
 from genesis_forge.utils import (
     entity_ang_vel,
     entity_lin_vel,
+    get_force,
     heading_from_quat,
 )
 from genesis_forge.utils import (
@@ -482,8 +483,7 @@ class entity_dofs_force(MdpFn):
     """
     The DOF's force being experienced.
 
-    Genesis >= 1.5 reports no force after a reset, in any environment, until the next
-    step. The `actuator_manager` saves the force of each step, so pass it on Genesis >= 1.5.
+    The environments reset since the last step have zero force (see `utils.get_force`).
 
     Args:
         actuator_manager: The actuator manager for the robot/entity.
@@ -504,13 +504,7 @@ class entity_dofs_force(MdpFn):
                 clip_to_max_force=self.clip_to_max_force
             )
         entity: RigidEntity = self.entity if self.entity is not None else env.robot
-        force = entity.get_dofs_force(self.dofs_idx)
-        if force is None:
-            raise RuntimeError(
-                "entity_dofs_force needs an actuator_manager on Genesis >= 1.5, which "
-                "reports no DOF force after a reset, until the next step."
-            )
-        return force
+        return get_force(env, entity.get_dofs_force, self.dofs_idx)
 
 
 @dataclass(kw_only=True, eq=False)

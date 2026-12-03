@@ -29,9 +29,6 @@ class MyEnv(ManagedEnvironment):
             },
             resample_time_sec=10,  # Resample new commands every 10 seconds
             debug_visualizer=True, # Show command arrows
-            debug_visualizer_cfg={
-                "envs_idx": [0],  # only debug env 0
-            }
         )
 ```
 
@@ -45,7 +42,6 @@ VelocityCommandManager(
     range={...},
     debug_visualizer=True,
     debug_visualizer_cfg={
-        "envs_idx": [0],  # Only add this to environment zero
         "arrow_offset": 0.5,  # Height above robot
     },
 )
@@ -68,11 +64,9 @@ When `debug_visualizer` is `True`, arrows will be displayed above your robot sho
     )
     ```
 
-!!! warning "Caution"
+!!! tip "Many environments"
 
-    The debug arrows can slow down the simulation since they need to be calculated and rendered for each environment on every step.
-
-    It's recommended to only enable them for a small number of environments at a time with the `envs_idx` configuration setting.
+    The arrows are drawn in every environment the scene renders. To keep the viewer fast and uncluttered, render just a few environments with `rendered_envs_idx` in the scene's `VisOptions`.
 
 ### Standing Probability
 
@@ -213,7 +207,6 @@ self.pose_command = Pose2dCommand(
     terrain_manager=self.terrain_manager,
     debug_visualizer=True,
     debug_visualizer_cfg={
-        "envs_idx": [0],       # only draw the first environment's goal
         "marker_height": 0.05, # how far above the ground the marker floats
     },
 )
@@ -299,6 +292,24 @@ class MyEnv(ManagedEnvironment):
             },
             level_probability=0.2,  # 20% chance of a level command
         )
+```
+
+### Debug visualization
+
+With `debug_visualizer=True`, two arrows point up from your robot's base. When the robot tracks the command, they line up.
+
+- **Green Arrow**: The way the base's top should face, at the commanded pitch and roll
+- **Blue Arrow**: The way the base's top actually faces
+
+```python
+AttitudeCommandManager(
+    self,
+    range={...},
+    debug_visualizer=True,
+    debug_visualizer_cfg={
+        "arrow_offset": 0.2,  # Height above the base
+    },
+)
 ```
 
 ### Using Attitude Commands in Rewards

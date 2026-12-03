@@ -560,6 +560,60 @@ class dof_torque_l2(MdpFn):
         over = (torque.abs() - self.threshold).clamp(min=0.0)
         return torch.sum(torch.square(over), dim=1)
 
+@dataclass(kw_only=True, eq=False)
+class dof_torque_rate(MdpFn):
+    """
+    Penalizes the change in joint torque between policy steps, using the L2 squared kernel.
+
+    The action rate penalties only see the position target. With a PD controller, a target
+    far ahead of the joint is effectively a torque command, so the torque can slam from zero
+    to the force limit in a single step (e.g. at touchdown) while the target moves smoothly.
+    This penalizes that torque slew directly, in (N·m per step)^2, summed over the joints.
+    Being squared, it is dominated by the large jumps rather than ordinary gait motion.
+
+    The torque is the controller output, clipped to the actuator force limit, since that is
+    what the motor can actually deliver. The first step after a reset has no previous torque
+    to compare against, so it produces zero penalty.
+
+    Should be registered with a negative weight.
+
+    Args:
+        actuator_manager: The actuator manager to read joint torques from.
+
+    Example::
+        self.reward_manager = RewardManager(
+            self,
+            cfg={
+                "torque_rate": {
+                    "weight": -1e-3,
+                    "fn": DofTorqueRateMdp(actuator_manager=self.actuator_manager),
+                },
+            },
+        )
+    """
+
+    actuator_manager: ActuatorManager
+
+    def build(self):
+        self._prev_torque = torch.zeros(
+            (self.env.num_envs, self.actuator_manager.num_dofs), device=gs.device
+        )
+        self._has_prev = torch.zeros(
+            self.env.num_envs, dtype=torch.bool, device=gs.device
+        )
+
+    def reset(self, envs_idx: torch.Tensor):
+        self._has_prev[envs_idx] = False
+
+    def __call__(self, env: GenesisEnv) -> torch.Tensor:
+        torque = self.actuator_manager.get_dofs_control_force(clip_to_max_force=True)
+        penalty = torch.sum(torch.square(torque - self._prev_torque), dim=1)
+        penalty = torch.where(self._has_prev, penalty, 0.0)
+
+        self._prev_torque.copy_(torque)
+        self._has_prev[:] = True
+
+        return penalty
 
 @dataclass(kw_only=True, eq=False)
 class dof_velocity_l2(MdpFn):

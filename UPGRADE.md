@@ -8,6 +8,14 @@ This document collects the breaking changes in each Genesis Forge release, and h
 
 - `ActionDelayBuffer` is now `DelayBuffer`, imported from `genesis_forge.managers`, since observations use it too. The old name still works, but is deprecated.
 
+## Upgrading to version 1.3
+
+### Custom event debug drawing
+
+An event's `debug_draw` can now be called with an empty `envs_idx`, so an event that draws with a marker can hide it. If your `debug_draw` assumes there's at least one environment, handle the empty case.
+
+On Genesis 1.5, `scene.draw_debug_*` draws in every rendered environment, so draw your event with a marker instead. See [Event Manager](docs/guide/managers/event.md).
+
 ## Upgrading to version 1.0
 
 ### Small items

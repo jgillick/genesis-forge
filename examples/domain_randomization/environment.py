@@ -132,9 +132,6 @@ class Go2DomainRandomizationEnv(ManagedEnvironment):
                 },
             },
             debug_visualizer=True,
-            debug_visualizer_cfg={
-                "envs_idx": [0],
-            },
         )
 
         ##
@@ -179,9 +176,6 @@ class Go2DomainRandomizationEnv(ManagedEnvironment):
             stopped_probability=0.02,
             resample_time_sec=5.0,
             debug_visualizer=True,
-            debug_visualizer_cfg={
-                "envs_idx": [0],
-            },
         )
 
         ##

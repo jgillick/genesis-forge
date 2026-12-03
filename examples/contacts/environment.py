@@ -142,9 +142,6 @@ class Go2CommandDirectionEnv(ManagedEnvironment):
             stopped_probability=0.0,
             resample_time_sec=5.0,
             debug_visualizer=True,
-            debug_visualizer_cfg={
-                "envs_idx": [0],
-            },
         )
 
         ##

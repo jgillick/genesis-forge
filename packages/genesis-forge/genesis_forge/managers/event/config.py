@@ -37,21 +37,19 @@ class EventConfig(ConfigItemDict):
 class EventDebugVisualizerConfig(TypedDict):
     """Defines the configuration for the event debug visualizer."""
 
-    envs_idx: NotRequired[list[int] | None]
-    """
-    The indices of the environments to visualize. Defaults to the environments the scene renders
-    (``rendered_envs_idx`` in the scene's ``VisOptions``), or all of them if it isn't set.
-    """
-
-    fps: NotRequired[int]
-    """The FPS of the debug visualization. Lower FPS means fewer frames are rendered, saving GPU memory."""
-
     min_display_s: NotRequired[float]
     """The shortest time to show an event, in seconds, so that very short events can be seen"""
 
+    ##
+    # DEPRECATED
+    #
+    envs_idx: NotRequired[list[int] | None]
+    """Deprecated: events are drawn in every rendered environment"""
+
+    fps: NotRequired[int]
+    """Deprecated: events are drawn on every step"""
+
 
 DEFAULT_VISUALIZER_CONFIG: EventDebugVisualizerConfig = {
-    "envs_idx": None,
-    "fps": 30,
     "min_display_s": 0.3,
 }

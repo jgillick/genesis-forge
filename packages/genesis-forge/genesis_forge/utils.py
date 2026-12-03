@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Literal, TypeVar
 
 import genesis as gs
@@ -12,9 +12,16 @@ from genesis.utils.geom import (
     transform_by_quat,
 )
 
+try:
+    from genesis.utils.misc import no_read_guard
+except ImportError:  # Genesis < 1.5 has no read guard
+    no_read_guard = None
+
 if TYPE_CHECKING:
     from genesis.engine.entities import RigidEntity
     from genesis.engine.entities.rigid_entity.rigid_link import RigidLink
+    
+    from genesis_forge.genesis_env import GenesisEnv
 
 T = TypeVar("T")
 
@@ -58,8 +65,8 @@ def debug_envs_idx(
     """
     Get the environments a debug visualizer draws in, which must be ones the scene renders.
 
-    Debug objects are drawn into every rendered environment, so the visuals for an
-    environment that isn't rendered would show up in another one.
+    Debug markers are only drawn in the environments the scene renders, so the visuals for
+    an environment that isn't rendered would never show up.
 
     Args:
         scene: The Genesis scene
@@ -84,6 +91,37 @@ def debug_envs_idx(
             f"or remove them from envs_idx. The rendered environments are: {rendered}"
         )
     return envs_idx
+
+
+def get_force(
+    env: GenesisEnv, getter: Callable[..., torch.Tensor], *args, **kwargs
+) -> torch.Tensor:
+    """
+    Return the force from `getter`, with zeros for the environments reset since the last step.
+
+    A reset environment still holds the force from before its reset, so it's zeroed. Genesis
+    >= 1.5 returns None for every environment after a reset, until the next step, so the
+    force is read without that check.
+
+    Only use this for forces, such as `entity.get_dofs_force`. A position or pose isn't zero
+    after a reset, and reading it without the check can skip its update.
+
+    Args:
+        env: The environment
+        getter: The force getter to call, which returns one row per environment
+        *args, **kwargs: Passed to `getter`
+
+    Example::
+
+        force = get_force(env, robot.get_dofs_force, dofs_idx)
+    """
+    if no_read_guard is None:  # Genesis < 1.5
+        force = getter(*args, **kwargs)
+    else:
+        with no_read_guard():
+            force = getter(*args, **kwargs)
+    reset = env.reset_envs_mask.view(-1, *([1] * (force.dim() - 1)))
+    return force.masked_fill(reset, 0.0)
 
 
 def entity_lin_vel(entity: RigidEntity, frame: VelocityFrame = "base") -> torch.Tensor:

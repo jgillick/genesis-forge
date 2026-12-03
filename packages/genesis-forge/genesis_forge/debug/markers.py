@@ -88,6 +88,8 @@ class ArrowMarker(Marker):
     An arrow in each environment, from a position along a vector. The arrowhead is sized from
     the shaft's radius, so it keeps its shape whatever the arrow's length.
 
+    ![Arrow marker](../../media/debug_markers/arrow.png){ width="360" }
+
     Args:
         env: The environment
         radius: The radius of the shaft
@@ -216,6 +218,8 @@ class ArcMarker(Marker):
     """
     A flat arc around the vertical axis in each environment, with an arrowhead at its end.
     It's good for showing a turn, like a yaw rate.
+
+    ![Arc marker](../../media/debug_markers/arc.png){ width="360" }
 
     Each arc is rounded to one of `steps` lengths in each direction. Each length is a mesh
     built the first time it's needed, and only the lengths in use are moved on an update.
@@ -386,6 +390,8 @@ class SphereMarker(PoseMarker):
     """
     A sphere in each environment.
 
+    ![Sphere marker](../../media/debug_markers/sphere.png){ width="360" }
+
     Args:
         env: The environment
         radius: The radius of the sphere
@@ -418,6 +424,8 @@ class SphereMarker(PoseMarker):
 class FrameMarker(PoseMarker):
     """
     A coordinate frame in each environment: red, green and blue axes for x, y and z.
+
+    ![Coordinate frame marker](../../media/debug_markers/frame.png){ width="360" }
 
     Args:
         env: The environment
@@ -475,6 +483,8 @@ class FrameMarker(PoseMarker):
 class MeshMarker(PoseMarker):
     """
     A copy of a mesh in each environment, for any shape you can build with trimesh.
+
+    ![Custom mesh marker](../../media/debug_markers/mesh.png){ width="360" }
 
     Args:
         env: The environment

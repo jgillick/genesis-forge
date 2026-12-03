@@ -1,14 +1,12 @@
 from __future__ import annotations
 
-import math
-import warnings
 from typing import Any
 
 import genesis as gs
 import torch
 
+from genesis_forge.debug import DebugVisualizer
 from genesis_forge.genesis_env import GenesisEnv
-from genesis_forge.utils import debug_envs_idx
 
 from .config import DEFAULT_VISUALIZER_CONFIG, EventDebugVisualizerConfig
 from .config_item import EventConfigItem
@@ -33,15 +31,10 @@ class EventDebugVisualizer:
     ):
         self._env = env
         self._cfg: dict[str, Any] = {**DEFAULT_VISUALIZER_CONFIG, **cfg}
-        # Deprecation warning for envs_idx and fps
-        for name in ("envs_idx", "fps"):
-            if cfg.get(name) is not None:
-                warnings.warn(
-                    f"The event debug visualizer's '{name}' setting is deprecated, and will "
-                    "be removed in a future version.",
-                    DeprecationWarning,
-                    stacklevel=3,
-                )
+        # Decides when events are drawn, and in which environments
+        self._debug = DebugVisualizer(
+            env, envs_idx=self._cfg.get("envs_idx"), fps=self._cfg.get("fps")
+        )
         self._items = [item for item in items.values() if item.has_debug_visualization]
         self._nodes = []
         self._built = False
@@ -60,7 +53,7 @@ class EventDebugVisualizer:
             )
             self._active[i] = active
 
-        if self._env.step_count % self._steps_per_render == 0:
+        if self._debug.should_draw():
             self._render()
 
     def reset(self, envs_idx: torch.Tensor):
@@ -89,12 +82,8 @@ class EventDebugVisualizer:
 
     def _build(self):
         """Initialize on the first step, so that the visualizer can be turned on at any time."""
-        env = self._env
-        envs_idx = debug_envs_idx(env.scene, env.num_envs, self._cfg.get("envs_idx"))
-        self._envs_idx = torch.as_tensor(envs_idx, device=gs.device, dtype=torch.long)
-        fps = self._cfg.get("fps")
-        self._steps_per_render = 1 if fps is None else math.ceil(1.0 / fps / env.dt)
-        self._display_steps = max(1, round(self._cfg["min_display_s"] / env.dt))
+        self._envs_idx = self._debug.envs_mask.nonzero().flatten()
+        self._display_steps = max(1, round(self._cfg["min_display_s"] / self._env.dt))
 
         # Shape is (num events, num visualized envs)
         self._active = torch.zeros(

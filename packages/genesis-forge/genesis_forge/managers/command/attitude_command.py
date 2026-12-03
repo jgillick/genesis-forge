@@ -311,10 +311,10 @@ class AttitudeCommandManager(CommandManager):
 
     def _render_debug(self, force: bool = False):
         """
-        Draw the commanded and actual attitude arrows above each debug environment's robot.
+        Draw the commanded and actual attitude arrows above each rendered environment's robot.
 
         Args:
-            force: Draw now, even if this step is not a scheduled render for the configured FPS
+            force: Draw now, even when the deprecated `fps` would skip this step
         """
         if not self._debug.should_draw(force):
             return

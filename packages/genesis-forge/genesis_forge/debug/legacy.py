@@ -44,9 +44,10 @@ class LegacyMeshBatch:
         Pose the mesh in each rendered environment, and hide it where `show` is False.
 
         Args:
-            poses: The pose in each rendered environment, in its own coordinates, as a 4x4
-                   transform matrix: the rotation (and any scale) in the top-left 3x3, and
-                   the position in the last column. Shape is (len(rendered_envs_idx), 4, 4).
+            poses: The pose in each rendered environment, in the same coordinates as
+                   `entity.get_pos()`, as a 4x4 transform matrix: the rotation (and any
+                   scale) in the top-left 3x3, and the position in the last column. Shape
+                   is (len(rendered_envs_idx), 4, 4).
             show: Which rendered environments show the mesh, shape (len(rendered_envs_idx),)
         """
         self.hide()

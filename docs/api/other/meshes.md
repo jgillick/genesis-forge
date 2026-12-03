@@ -1,6 +1,8 @@
 # Meshes
 
 Trimesh builders for drawing custom debug visuals with the [debug visualizer](../../guide/debug_visualizer.md).
+If you just need an arrow or an arc, use an `ArrowMarker` or `ArcMarker`, which build these
+meshes for you. Use the builders below when you want to make a shape of your own.
 
 `arrow_mesh` builds a round arrow, and `flat_arc_arrow_mesh` builds a thin extruded arc
 that reads clearly from above. Build them around the origin, and a `MeshMarker` draws a

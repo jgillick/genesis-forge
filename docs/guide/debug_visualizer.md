@@ -1,6 +1,8 @@
 # 🔍 Debug Visualizer
 
-The debug visualizer draws arrows, spheres, frames, and your own shapes on your robots, so you can see what your environment is doing. The built-in managers use it for their debug visuals, like the command arrows and contact points, and you can use it in your own managers and environments too.
+The debug visualizer draws arrows, spheres, frames, and your own shapes on your robots, so you can see what your environment is doing. The built-in managers use it for their debug visuals, like the command arrows and contact points, and you can use it in your own managers and environments too. 
+
+You can see the velocity command's markers in [examples/command_direction](https://github.com/jgillick/genesis-forge/tree/main/examples/command_direction).
 
 !!! warning "Recording with a camera"
 
@@ -73,7 +75,7 @@ sphere.update(pos)  # <~ shape (num_envs, 3)
 
 ![Arc marker](../media/debug_markers/arc.png){ width="360" }
 
-A flat arc with an arrowhead, around the vertical axis through `pos`. It's good for showing a turn, like a yaw rate. It sweeps `sweep` radians from `start_angle`, counter-clockwise for a positive sweep, and a sweep past `max_sweep` is drawn at `max_sweep`.
+A flat arc with an arrowhead, around the vertical axis through `pos`. It's good for showing a turn, like a yaw rate. It sweeps `sweep` radians from `start_angle`, counter-clockwise for a positive sweep. A longer sweep than `max_sweep` is drawn at `max_sweep`.
 
 ```python
 arc = self.debug.arc(radius=0.3, max_sweep=math.pi, color=(1.0, 0.5, 0.0, 1.0))

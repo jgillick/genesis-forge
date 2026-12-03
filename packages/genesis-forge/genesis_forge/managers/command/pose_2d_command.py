@@ -625,11 +625,11 @@ class Pose2dCommand(CommandManager):
 
     def _render_debug(self, force: bool = False):
         """
-        Draw a marker at each debug environment's goal: an arrow pointing the way to be
+        Draw a marker at each rendered environment's goal: an arrow pointing the way to be
         facing on arrival, or a ball when the goal has no heading.
 
         Args:
-            force: Draw now, even if this step is not a scheduled render for the configured FPS
+            force: Draw now, even when the deprecated `fps` would skip this step
         """
         if not self._debug.should_draw(force):
             return

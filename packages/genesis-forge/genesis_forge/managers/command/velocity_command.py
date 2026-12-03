@@ -500,11 +500,11 @@ class VelocityCommandManager(CommandManager):
 
     def _render_debug(self, force: bool = False):
         """
-        Draw the debug visuals above each debug environment's robot: the linear velocity
+        Draw the debug visuals above each rendered environment's robot: the linear velocity
         arrows (or the stopped ball) and the angular velocity arcs.
 
         Args:
-            force: Draw now, even if this step is not a scheduled render for the configured FPS
+            force: Draw now, even when the deprecated `fps` would skip this step
         """
         if not self._debug.should_draw(force):
             return

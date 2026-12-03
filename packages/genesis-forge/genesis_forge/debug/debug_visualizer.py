@@ -49,12 +49,16 @@ class DebugVisualizer:
         class MyEnv(ManagedEnvironment):
             def config(self):
                 ...
+                # A goal 2 meters ahead of where each robot starts
+                self.goal_pos = torch.zeros((self.num_envs, 3), device=gs.device)
+                self.goal_pos[:, 0] = 2.0
+
                 self.debug = DebugVisualizer(self)
                 self.goal_marker = self.debug.sphere(radius=0.05, color=(1.0, 0.0, 0.0, 1.0))
 
             def step(self, actions):
                 result = super().step(actions)
-                self.goal_marker.update(self.goal_pos)  # <~ one row per environment
+                self.goal_marker.update(self.goal_pos)  # <~ shape (num_envs, 3)
                 return result
     """
 
@@ -145,7 +149,7 @@ class DebugVisualizer:
 
     def should_draw(self, force: bool = False) -> bool:
         """
-        Whether the markers are drawn on this step: when the visualizer is on.
+        Whether the markers draw on this step, which is whenever the visualizer is on.
 
         Args:
             force: Draw now, even if this step doesn't match the deprecated `fps`, such as

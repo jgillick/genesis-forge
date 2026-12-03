@@ -2,9 +2,9 @@
 Debug markers: a shape drawn in each environment the scene renders, and moved each time
 it's updated.
 
-Every update takes one row per environment, in the environment's own coordinates, like
-`entity.get_pos()`. The marker places each row in its environment, so there's no
-environment offset to add.
+Every update takes batched tensors, with the environment as the first dimension, in the
+same coordinates as `entity.get_pos()`. The marker places each one in its own environment,
+so there's no offset to add.
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ Color = tuple[float, float, float, float]
 MIN_ARROW_LENGTH = 1e-4
 """Arrows shorter than this are hidden"""
 
-SECTIONS = 36
+ROUND_SHAPE_SIDES = 36
 """The number of sides of round shapes, so they look round rather than blocky"""
 
 AXIS_COLORS: tuple[Color, Color, Color] = (
@@ -138,7 +138,7 @@ class ArrowMarker(Marker):
             pos: The start of the arrow, shape (num_envs, 3)
             vec: The arrow's direction and length, shape (num_envs, 3)
             visible: Which environments show the arrow, shape (num_envs,), or None for all
-            force: Draw now, even if this step isn't a scheduled render
+            force: Draw now, even when the deprecated `fps` would skip this step
         """
         drawn = self.debug.envs_to_draw(visible, force)
         if drawn is None:
@@ -184,7 +184,7 @@ class ArrowMarker(Marker):
     def _shaft_mesh(self) -> trimesh.Trimesh:
         """A cylinder of length 1 along +Z, with its base at the origin"""
         shaft = trimesh.creation.cylinder(
-            radius=self.radius, height=1.0, sections=SECTIONS
+            radius=self.radius, height=1.0, sections=ROUND_SHAPE_SIDES
         )
         shaft.apply_translation((0.0, 0.0, 0.5))
         return self.color_mesh(shaft, self.color)
@@ -194,7 +194,7 @@ class ArrowMarker(Marker):
         head = trimesh.creation.cone(
             radius=self.radius * self.HEAD_RADIUS_RATIO,
             height=self.radius * self.HEAD_LENGTH_RATIO,
-            sections=SECTIONS,
+            sections=ROUND_SHAPE_SIDES,
         )
         return self.color_mesh(head, self.color)
 
@@ -282,7 +282,7 @@ class ArcMarker(Marker):
             start_angle: The angle the arc starts from, in radians from the +X axis, shape
                          (num_envs,). Defaults to 0.
             visible: Which environments show the arc, shape (num_envs,), or None for all
-            force: Draw now, even if this step isn't a scheduled render
+            force: Draw now, even when the deprecated `fps` would skip this step
         """
         drawn = self.debug.envs_to_draw(visible, force)
         if drawn is None:
@@ -362,7 +362,7 @@ class PoseMarker(Marker):
             pos: The marker's position, shape (num_envs, 3)
             quat: The marker's orientation, shape (num_envs, 4), or None to keep it unrotated
             visible: Which environments show the marker, shape (num_envs,), or None for all
-            force: Draw now, even if this step isn't a scheduled render
+            force: Draw now, even when the deprecated `fps` would skip this step
         """
         drawn = self.debug.envs_to_draw(visible, force)
         if drawn is None:
@@ -470,7 +470,9 @@ class FrameMarker(PoseMarker):
         parts = []
         for color, rotation in zip(self.axis_colors, to_axis, strict=True):
             axis = trimesh.creation.cylinder(
-                radius=self.axis_radius, height=self.axis_length, sections=SECTIONS
+                radius=self.axis_radius,
+                height=self.axis_length,
+                sections=ROUND_SHAPE_SIDES,
             )
             axis.apply_translation((0.0, 0.0, self.axis_length / 2))
             axis.apply_transform(rotation)

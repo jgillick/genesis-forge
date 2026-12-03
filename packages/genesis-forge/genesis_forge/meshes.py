@@ -1,16 +1,19 @@
 """
-Trimesh builders for debug visuals.
+Trimesh builders for debug visuals, and helpers that draw them.
 
 Each builder returns `trimesh.Trimesh` meshes already placed in the scene, ready to be drawn
-with `scene.draw_debug_mesh(mesh)`. The interactive viewer always shows debug visuals,
+with `draw_debug_mesh(scene, mesh)`. The interactive viewer always shows debug visuals,
 but a camera only renders them if it was created with `debug=True`.
 """
 
 from __future__ import annotations
 
 import math
+from typing import Any
 
+import genesis as gs
 import numpy as np
+import torch
 import trimesh
 from numpy.typing import ArrayLike
 
@@ -207,6 +210,55 @@ def flat_arc_arrow_mesh(
     if color is not None:
         _set_color(mesh, color)
     return mesh
+
+
+def draw_debug_mesh(scene: gs.Scene, mesh: trimesh.Trimesh) -> Any:
+    """
+    Draw a debug mesh once, where its vertices are, and return the debug object.
+
+    Genesis >= 1.5 draws a mesh from `scene.draw_debug_mesh` in every rendered environment,
+    shifted by each one's offset, so a marker for one environment would show up in all of them.
+
+    Args:
+        scene: The Genesis scene
+        mesh: The mesh, placed in the scene
+
+    Returns:
+        The debug object, for `scene.clear_debug_object`
+    """
+    render_context = getattr(scene, "_render_context", None)
+    if render_context is None:
+        # genesis-world < 1.5
+        return scene.draw_debug_mesh(mesh)
+    pose = torch.eye(4, dtype=gs.tc_float, device=gs.device)[None, None]
+    with scene.visualizer.viewer_lock:
+        return render_context.add_meshes(mesh, pose, is_shared=True)
+
+
+def draw_debug_sphere(
+    scene: gs.Scene,
+    pos: ArrayLike,
+    radius: float,
+    color: tuple[float, float, float, float],
+) -> Any:
+    """
+    Draw a debug sphere once, at `pos`, and return the debug object.
+
+    Genesis >= 1.5 draws a sphere from `scene.draw_debug_sphere` in every rendered environment,
+    so this draws it with `scene.draw_debug_spheres`, which doesn't.
+
+    Args:
+        scene: The Genesis scene
+        pos: The center of the sphere, shape (3,)
+        radius: The radius of the sphere
+        color: The RGBA color of the sphere
+
+    Returns:
+        The debug object, for `scene.clear_debug_object`
+    """
+    return scene.draw_debug_spheres(
+        poss=np.asarray(pos, dtype=np.float32)[None], radius=radius, color=color
+    )
 
 
 def _z_aligned_pose(pos: ArrayLike, direction: ArrayLike) -> np.ndarray:

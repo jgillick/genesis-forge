@@ -33,8 +33,8 @@ class FakeScene:
         self.mesh_calls: list = []
         self.cleared: list = []
 
-    def draw_debug_sphere(self, pos, radius, color):
-        return ("sphere", tuple(pos))
+    def draw_debug_spheres(self, poss, radius, color):
+        return ("sphere", tuple(poss[0]))
 
     def draw_debug_mesh(self, mesh):
         self.mesh_calls.append(mesh)

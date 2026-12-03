@@ -7,8 +7,11 @@ import numpy as np
 import torch
 
 from genesis_forge.genesis_env import GenesisEnv
-from genesis_forge.meshes import arrow_mesh
-from genesis_forge.utils import debug_envs_idx, heading_from_quat
+from genesis_forge.meshes import arrow_mesh, draw_debug_mesh, draw_debug_sphere
+from genesis_forge.utils import (
+    debug_envs_idx,
+    heading_from_quat,
+)
 
 from .command_manager import CommandManager, CommandRange, CommandRangeValue
 
@@ -645,7 +648,8 @@ class Pose2dCommand(CommandManager):
                 if headings is not None:
                     node = self._draw_goal_arrow(positions[n], headings[n], color)
                 else:
-                    node = self.env.scene.draw_debug_sphere(
+                    node = draw_debug_sphere(
+                        self.env.scene,
                         pos=positions[n],
                         radius=self._vis_cfg("ball_radius"),
                         color=color,
@@ -688,7 +692,7 @@ class Pose2dCommand(CommandManager):
             self._vis_cfg("arrow_radius"),
             color=color,
         )
-        return self.env.scene.draw_debug_mesh(mesh)
+        return draw_debug_mesh(self.env.scene, mesh)
 
     def _clear_debug_objects(self):
         """Remove all debug objects drawn by the previous render"""

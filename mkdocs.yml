@@ -43,6 +43,7 @@ markdown_extensions:
   - pymdownx.snippets
   - attr_list
   - md_in_html
+  - pymdownx.magiclink
   - toc:
       permalink: true
 
@@ -156,6 +157,7 @@ nav:
           - Reset: api/mdp/reset.md
           - Rewards: api/mdp/rewards.md
           - Terminations: api/mdp/terminations.md
+          - Types: api/mdp/types.md
       - Subterrains:
           - Overview: api/subterrains/index.md
           - Subterrain: api/subterrains/subterrain.md

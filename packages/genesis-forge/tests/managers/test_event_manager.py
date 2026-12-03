@@ -398,7 +398,7 @@ class drawn_event(EventMdpFn):
 
 def make_debug(env, fn=None, enabled=True, rendered_envs_idx=None, **debug_cfg: Any):
     env.scene = FakeScene(rendered_envs_idx)
-    visualizer_cfg: Any = {"fps": 50, **debug_cfg}
+    visualizer_cfg: Any = debug_cfg
     mgr = EventManager(
         env,
         cfg={"e": {"fn": fn or drawn_event(), "interval_range_s": None}},
@@ -410,7 +410,7 @@ def make_debug(env, fn=None, enabled=True, rendered_envs_idx=None, **debug_cfg: 
 
 
 def test_an_event_is_drawn_for_at_least_the_minimum_time(env):
-    mgr = make_debug(env, envs_idx=[1], min_display_s=0.06)
+    mgr = make_debug(env, rendered_envs_idx=[1], min_display_s=0.06)
     mgr.trigger("e")
     drawn = []
     for _ in range(5):
@@ -456,14 +456,54 @@ def test_events_without_debug_draw_are_not_drawn(env):
 
 
 def test_debug_envs_must_be_rendered(env):
-    mgr = make_debug(env, envs_idx=[1, 2], rendered_envs_idx=[0, 1])
+    with pytest.warns(DeprecationWarning, match="envs_idx"):
+        mgr = make_debug(env, envs_idx=[1, 2], rendered_envs_idx=[0, 1])
     mgr.trigger("e")
     with pytest.raises(ValueError, match=r"not rendered: \[2\]"):
         mgr.step()
 
 
+@dataclass(kw_only=True, eq=False)
+class marker_event(EventMdpFn):
+    """Records the environments it's asked to draw in, like an event that draws with markers."""
+
+    def __call__(self, env, envs_idx):
+        pass
+
+    def build(self):
+        self.drawn_in: list[list[int]] = []
+
+    def debug_draw(self, envs_idx):
+        self.drawn_in.append(envs_idx.tolist())
+        return []
+
+
+def test_an_event_is_asked_to_draw_in_no_envs_once_it_is_over(env):
+    fn = marker_event()
+    mgr = make_debug(env, fn=fn, rendered_envs_idx=[1], min_display_s=0.02)
+    mgr.trigger("e")
+    mgr.step()
+    mgr.step()
+    assert fn.drawn_in == [[1], []]
+
+
+def test_turning_the_visualizer_off_asks_events_to_draw_in_no_envs_once(env):
+    fn = marker_event()
+    mgr = make_debug(env, fn=fn, enabled=False)
+    mgr.step()  # Never drawn, so there's nothing to hide
+    assert fn.drawn_in == []
+
+    mgr.debug_visualizer = True
+    mgr.trigger("e")
+    mgr.step()
+    mgr.debug_visualizer = False
+    mgr.step()
+    mgr.step()
+    assert fn.drawn_in == [[0, 1, 2, 3], []]
+
+
 def test_reset_of_environments_that_are_not_visualized_does_not_redraw(env):
-    mgr = make_debug(env, envs_idx=[1])
+    mgr = make_debug(env, rendered_envs_idx=[1])
     mgr.trigger("e")
     mgr.step()
     count = env.scene.count
@@ -471,8 +511,9 @@ def test_reset_of_environments_that_are_not_visualized_does_not_redraw(env):
     assert env.scene.count == count
 
 
-def test_debug_rendering_is_throttled_to_the_fps(env):
-    mgr = make_debug(env, envs_idx=[1], fps=25)  # every 2 steps
+def test_debug_rendering_is_throttled_to_the_deprecated_fps(env):
+    with pytest.warns(DeprecationWarning, match="fps"):
+        mgr = make_debug(env, rendered_envs_idx=[1], fps=25)  # every 2 steps
     mgr.trigger("e")
     drawn = []
     for step in range(4):

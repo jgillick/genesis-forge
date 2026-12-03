@@ -204,12 +204,13 @@ def test_build_debug_envs_idx_falls_back_to_every_env(env):
     assert mgr.debug_envs_idx == list(range(env.num_envs))
 
 
-def test_build_debug_envs_idx_prefers_the_explicit_cfg_value(env):
+def test_build_debug_envs_idx_prefers_the_deprecated_cfg_value(env):
     env.robot = make_robot()
     env.scene = FakeScene(vis_options=FakeVisOptions(rendered_envs_idx=[0, 1]))
-    mgr = ContactManager(
-        env, link_names=[".*_foot"], debug_visualizer_cfg={"envs_idx": [1]}
-    )
+    with pytest.warns(DeprecationWarning, match="envs_idx"):
+        mgr = ContactManager(
+            env, link_names=[".*_foot"], debug_visualizer_cfg={"envs_idx": [1]}
+        )
     mgr.build()
 
     assert mgr.debug_envs_idx == [1]
@@ -218,9 +219,10 @@ def test_build_debug_envs_idx_prefers_the_explicit_cfg_value(env):
 def test_build_debug_envs_idx_rejects_envs_that_are_not_rendered(env):
     env.robot = make_robot()
     env.scene = FakeScene(vis_options=FakeVisOptions(rendered_envs_idx=[0, 1]))
-    mgr = ContactManager(
-        env, link_names=[".*_foot"], debug_visualizer_cfg={"envs_idx": [3]}
-    )
+    with pytest.warns(DeprecationWarning, match="envs_idx"):
+        mgr = ContactManager(
+            env, link_names=[".*_foot"], debug_visualizer_cfg={"envs_idx": [3]}
+        )
     with pytest.raises(ValueError, match="not rendered"):
         mgr.build()
 
@@ -469,3 +471,34 @@ def test_repr_includes_the_configured_link_names(env):
     mgr = ContactManager(env, link_names=[".*_foot"], track_air_time=True)
     assert "link_names=['.*_foot']" in repr(mgr)
     assert "track_air_time=True" in repr(mgr)
+
+
+"""
+Debug visualizer
+"""
+
+
+def test_a_ball_is_drawn_at_each_contact_above_the_force_threshold(env, debug_scene):
+    env.robot = make_robot()
+    debug_scene.dt = 0.02
+    mgr = ContactManager(
+        env,
+        link_names=["FL_foot", "FR_foot"],
+        debug_visualizer=True,
+        debug_visualizer_cfg={"force_threshold": 1.0},
+    )
+    mgr.build()
+    contacts = torch.zeros(env.num_envs, 2, 3)
+    contacts[0, 0, 2] = 5.0  # FL_foot touches down in env 0
+    contacts[1, 1, 2] = 0.5  # FR_foot brushes the ground in env 1, below the threshold
+    contact_pos = torch.arange(env.num_envs * 2 * 3, dtype=torch.float32)
+    contact_pos = contact_pos.reshape(env.num_envs, 2, 3)
+
+    mgr._render_debug_visualizer(contacts, contact_pos)
+
+    fl_ball, fr_ball = (
+        marker._mesh_batch._debug_object for marker in mgr._debug_markers
+    )
+    assert debug_scene.shown(fl_ball) == [0]
+    assert debug_scene.shown(fr_ball) == []
+    assert fl_ball.poses[0, :3, 3].tolist() == contact_pos[0, 0].tolist()

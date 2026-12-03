@@ -4,19 +4,13 @@ from collections.abc import Callable
 from typing import NotRequired, TypedDict, cast
 
 import genesis as gs
-import numpy as np
 import torch
 from deprecated import deprecated, deprecated_params
 from genesis.utils.geom import quat_to_xyz
 
+from genesis_forge.debug import ArcMarker, DebugVisualizer
 from genesis_forge.gamepads import Gamepad
 from genesis_forge.genesis_env import GenesisEnv
-from genesis_forge.meshes import (
-    arrow_mesh,
-    draw_debug_mesh,
-    draw_debug_sphere,
-    flat_arc_arrow_mesh,
-)
 from genesis_forge.utils import (
     debug_envs_idx,
     transform_by_quat,
@@ -33,15 +27,6 @@ class VelocityCommandRange(TypedDict):
 
 class VelocityDebugVisualizerConfig(TypedDict):
     """Defines the configuration for the debug visualizer."""
-
-    envs_idx: NotRequired[list[int]]
-    """
-    The indices of the environments to visualize. Defaults to the environments the scene renders
-    (``rendered_envs_idx`` in the scene's ``VisOptions``), or all of them if it isn't set.
-    """
-
-    fps: NotRequired[int]
-    """The FPS of the debug visualization. Lower FPS means fewer frames are rendered, saving GPU memory."""
 
     arrow_offset: NotRequired[float]
     """The vertical offset of the linear velocity arrows from the top of the robot"""
@@ -88,6 +73,12 @@ class VelocityDebugVisualizerConfig(TypedDict):
     standing_color: NotRequired[tuple[float, float, float, float]]
     """Deprecated: use `stopped_color` instead"""
 
+    envs_idx: NotRequired[list[int]]
+    """Deprecated: the visualization is drawn in every rendered environment"""
+
+    fps: NotRequired[int]
+    """Deprecated: the visualization is drawn on every step"""
+
 
 _DEPRECATED_VISUALIZER_KEYS = {
     "standing_color": "stopped_color",
@@ -96,8 +87,6 @@ _DEPRECATED_VISUALIZER_KEYS = {
 
 
 DEFAULT_VISUALIZER_CONFIG = {
-    "envs_idx": [],
-    "fps": 30,
     "arrow_offset": 0.12,
     "arrow_radius": 0.02,
     "arrow_max_length": 0.15,
@@ -219,16 +208,30 @@ class VelocityCommandManager(CommandManager):
         super().__init__(env, range=ordered, resample_time_sec=resample_time_sec)
 
         self.stopped_probability = stopped_probability or standing_probability
-        self.debug_visualizer = debug_visualizer
+        # Remove along with the deprecated envs_idx setting
         self.debug_envs_idx: list | None = None
         self.visualizer_cfg = self._convert_deprecated_visualizer_keys(
             debug_visualizer_cfg if debug_visualizer_cfg is not None else {}
         )
-        self._debug_nodes: list = []
+        self._debug = DebugVisualizer(
+            env,
+            enabled=debug_visualizer,
+            envs_idx=self.visualizer_cfg.get("envs_idx"),
+            fps=self.visualizer_cfg.get("fps"),
+        )
 
     """
     Properties
     """
+
+    @property
+    def debug_visualizer(self) -> bool:
+        """Whether the debug visualization is drawn. Turning it off hides it."""
+        return self._debug.enabled
+
+    @debug_visualizer.setter
+    def debug_visualizer(self, enabled: bool):
+        self._debug.enabled = enabled
 
     @property
     def range(self) -> VelocityCommandRange:
@@ -342,26 +345,25 @@ class VelocityCommandManager(CommandManager):
         self.build_debug()
 
     def build_debug(self):
-        """Build the debug visualizer: buffers, render throttle, and the visual scale factors"""
-        if not self.debug_visualizer:
-            return
-
+        """Build the debug visualizer: buffers, markers, and the visual scale factors"""
         # Pre-allocate buffers
         self._origin_buffer = torch.zeros(self.env.num_envs, 3, device=gs.device)
         self._arc_origin_buffer = torch.zeros(self.env.num_envs, 3, device=gs.device)
         self._commanded_vec_buffer = torch.zeros(self.env.num_envs, 3, device=gs.device)
         self._actual_vec_buffer = torch.zeros(self.env.num_envs, 3, device=gs.device)
-        self._scene_env_offset = torch.from_numpy(self.env.scene.envs_offset).to(
-            gs.device
-        )
 
-        self.debug_envs_idx = debug_envs_idx(
-            self.env.scene, self.env.num_envs, self.visualizer_cfg.get("envs_idx")
-        )
+        if self.debug_visualizer:
+            self.debug_envs_idx = debug_envs_idx(
+                self.env.scene, self.env.num_envs, self.visualizer_cfg.get("envs_idx")
+            )
 
-        # Calculate the number of steps per debug render
-        self._steps_per_debug_render = math.ceil(
-            1.0 / self._debug_cfg("fps") / self.env.dt
+        commanded_color = self._debug_cfg("commanded_color")
+        actual_color = self._debug_cfg("actual_color")
+        arrow_radius = self._debug_cfg("arrow_radius")
+        self._commanded_arrow = self._debug.arrow(arrow_radius, commanded_color)
+        self._actual_arrow = self._debug.arrow(arrow_radius, actual_color)
+        self._stopped_ball = self._debug.sphere(
+            self._debug_cfg("stopped_ball_radius"), self._debug_cfg("stopped_color")
         )
 
         # Linear velocity arrows: a full-length arrow is the fastest linear velocity in the range
@@ -394,9 +396,14 @@ class VelocityCommandManager(CommandManager):
                 "ang_arc_offset", self._debug_cfg("arrow_offset")
             )
 
+            self._commanded_arc = self._arc_marker(commanded_color, commanded=True)
+            self._actual_arc = self._arc_marker(actual_color, commanded=False)
+
     def step(self):
         """Render the debug visualization"""
         if not self.enabled:
+            # Otherwise the markers stay where they were last drawn
+            self._debug.hide()
             return
         super().step()
         self._render_debug()
@@ -410,9 +417,9 @@ class VelocityCommandManager(CommandManager):
         match the reset state, rather than waiting for the next throttled render.
         """
         super().reset(env_ids)
-        if not self.enabled or not self.debug_visualizer or not self.debug_envs_idx:
+        if not self.enabled or not self.debug_visualizer:
             return
-        if env_ids is None or set(self.debug_envs_idx).intersection(env_ids.tolist()):
+        if env_ids is None or self._debug.envs_mask[env_ids].any():
             self._render_debug(force=True)
 
     def use_gamepad(
@@ -493,74 +500,45 @@ class VelocityCommandManager(CommandManager):
 
     def _render_debug(self, force: bool = False):
         """
-        Draw the debug visuals above each debug environment's robot: the linear velocity
+        Draw the debug visuals above each rendered environment's robot: the linear velocity
         arrows (or the stopped ball) and the angular velocity arcs.
 
         Args:
-            force: Draw now, even if this step is not a scheduled render for the configured FPS
+            force: Draw now, even when the deprecated `fps` would skip this step
         """
-        if not self.debug_visualizer or not self.debug_envs_idx:
+        if not self._debug.should_draw(force):
             return
 
-        # Don't update for every step
-        if not force and self.env.step_count % self._steps_per_debug_render != 0:
-            return
-
-        self._clear_debug_objects()
-
-        # Compute the values for all environments at once, then draw the debug envs
         robot_quat = self.env.robot.get_quat()
         origin = self._debug_origin()
         commanded_vec = self._commanded_velocity_in_world_frame(robot_quat)
-        actual_vec = self._actual_velocity_in_world_frame()
         has_lin_cmd = (self.command[:, :2] != 0.0).any(dim=1)
-        commanded_color = self._debug_cfg("commanded_color")
-        actual_color = self._debug_cfg("actual_color")
+
+        # Commanded linear velocity: an arrow, or a ball when no linear velocity is commanded
+        self._commanded_arrow.update(
+            origin, commanded_vec, visible=has_lin_cmd, force=True
+        )
+        self._stopped_ball.update(origin, visible=~has_lin_cmd, force=True)
+        self._actual_arrow.update(
+            origin, self._actual_velocity_in_world_frame(), force=True
+        )
 
         if self._ang_arc_enabled:
             arc_origin = self._arc_origin(origin)
-            arc_anchor = self._arc_anchor_angles(robot_quat, commanded_vec, has_lin_cmd)
-            commanded_ang_vel = self.command[:, 2].cpu().numpy()
-            actual_ang_vel = self.env.robot.get_ang()[:, 2].cpu().numpy()
-
-        for i in self.debug_envs_idx:
-            try:
-                # Commanded linear velocity: an arrow, or a ball when no linear velocity is commanded
-                if has_lin_cmd[i]:
-                    self._draw_arrow(origin[i], commanded_vec[i], commanded_color)
-                else:
-                    self._draw_stopped_ball(origin[i])
-
-                # Actual linear velocity
-                self._draw_arrow(origin[i], actual_vec[i], actual_color)
-
-                # Actual angular velocities
-                if self._ang_arc_enabled:
-                    self._draw_ang_vel_arc(
-                        arc_origin[i],
-                        commanded_ang_vel[i],
-                        arc_anchor[i],
-                        commanded_color,
-                        commanded=True,
-                    )
-                    self._draw_ang_vel_arc(
-                        arc_origin[i],
-                        actual_ang_vel[i],
-                        arc_anchor[i],
-                        actual_color,
-                        commanded=False,
-                    )
-            except Exception as e:  # noqa
-                print(f"Error drawing debug visuals in VelocityCommandManager: {e}")
+            anchor = self._arc_anchor_angles(robot_quat, commanded_vec, has_lin_cmd)
+            scale = self._ang_arc_scale_factor
+            commanded_sweep = self.command[:, 2] * scale
+            actual_sweep = self.env.robot.get_ang()[:, 2] * scale
+            self._commanded_arc.update(arc_origin, commanded_sweep, anchor, force=True)
+            self._actual_arc.update(arc_origin, actual_sweep, anchor, force=True)
 
     def _debug_origin(self) -> torch.Tensor:
         """
-        The world position above each robot that the linear velocity visuals are drawn
-        from, shape (num_envs, 3)
+        The position above each robot that the linear velocity visuals are drawn from,
+        shape (num_envs, 3)
         """
         self._origin_buffer[:] = self.env.robot.get_pos()
         self._origin_buffer[:, 2] += self._debug_cfg("arrow_offset")
-        self._origin_buffer += self._scene_env_offset
         return self._origin_buffer
 
     def _arc_origin(self, origin: torch.Tensor) -> torch.Tensor:
@@ -608,7 +586,7 @@ class VelocityCommandManager(CommandManager):
         robot_quat: torch.Tensor,
         commanded_vec: torch.Tensor,
         has_lin_cmd: torch.Tensor,
-    ) -> np.ndarray:
+    ) -> torch.Tensor:
         """
         The world-frame angle (radians) that each environment's angular velocity arcs start
         from: the direction of the commanded linear velocity, or the robot's heading when no
@@ -616,77 +594,22 @@ class VelocityCommandManager(CommandManager):
         """
         yaw = quat_to_xyz(robot_quat)[:, 2]
         commanded_dir = torch.atan2(commanded_vec[:, 1], commanded_vec[:, 0])
-        return torch.where(has_lin_cmd, commanded_dir, yaw).cpu().numpy()
+        return torch.where(has_lin_cmd, commanded_dir, yaw)
 
-    def _draw_arrow(
-        self,
-        origin: torch.Tensor,
-        vec: torch.Tensor,
-        color: tuple[float, float, float, float],
-    ):
-        """Draw an arrow from `origin` along `vec`; nothing is drawn for a zero vector"""
-        vec_np = vec.cpu().numpy()
-        length = float(np.linalg.norm(vec_np))
-        if length == 0.0:
-            return
-        mesh = arrow_mesh(
-            origin.cpu().numpy(),
-            vec_np,
-            self._debug_cfg("arrow_radius"),
-            color=color,
-        )
-        node = draw_debug_mesh(self.env.scene, mesh)
-        self._debug_nodes.append(node)
-
-    def _draw_stopped_ball(self, origin: torch.Tensor):
-        """Draw the ball that shows no linear velocity is commanded"""
-        node = draw_debug_sphere(
-            self.env.scene,
-            pos=origin.cpu().numpy(),
-            radius=self._debug_cfg("stopped_ball_radius"),
-            color=self._debug_cfg("stopped_color"),
-        )
-        self._debug_nodes.append(node)
-
-    def _draw_ang_vel_arc(
-        self,
-        origin: torch.Tensor,
-        ang_vel: float,
-        anchor_angle: float,
-        color: tuple[float, float, float, float],
-        commanded: bool,
-    ):
-        """
-        Draw a flat arc around the vertical axis representing a yaw rate.
-
-        The arc starts at `anchor_angle` (world frame, radians) and sweeps counter-clockwise
-        for a positive yaw rate or clockwise for a negative one, with a length proportional
-        to the yaw rate. A small arrowhead at the end of the arc marks the sweep direction.
-        """
-        sweep = ang_vel * self._ang_arc_scale_factor
-        sweep = max(-self._ang_arc_max_sweep, min(self._ang_arc_max_sweep, sweep))
-        if abs(sweep) < DEBUG_ARC_MIN_SWEEP:
-            return
-
+    def _arc_marker(
+        self, color: tuple[float, float, float, float], commanded: bool
+    ) -> ArcMarker:
+        """The angular velocity arc. The commanded arc is narrower and taller, so both show where they overlap."""
         width = self._debug_cfg("ang_arc_width")
         thickness = self._debug_cfg("ang_arc_height")
         if commanded:
             width *= DEBUG_ARC_COMMANDED_WIDTH_RATIO
             thickness *= DEBUG_ARC_COMMANDED_HEIGHT_RATIO
-        mesh = flat_arc_arrow_mesh(
-            origin.cpu().numpy(),
+        return self._debug.arc(
             self._ang_arc_radius,
-            sweep,
-            width,
-            thickness,
-            start_angle=anchor_angle,
+            self._ang_arc_max_sweep,
+            width=width,
+            thickness=thickness,
             color=color,
+            min_sweep=DEBUG_ARC_MIN_SWEEP,
         )
-        node = draw_debug_mesh(self.env.scene, mesh)
-        self._debug_nodes.append(node)
-
-    def _clear_debug_objects(self):
-        """Remove all debug objects drawn by the previous render"""
-        for node in self._debug_nodes:
-            self.env.scene.clear_debug_object(node)
-        self._debug_nodes = []

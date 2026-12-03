@@ -139,9 +139,6 @@ self.contact_manager = ContactManager(
     sensor_links=["body"],
     with_entity=self.terrain,
     debug_visualizer=True,
-    debug_visualizer_cfg={
-        "envs_idx": [0],
-    },
 )
 ```
 
@@ -157,8 +154,6 @@ self.contact_manager = ContactManager(
     )
     ```
 
-!!! warning "Caution"
+!!! tip "Many environments"
 
-    This can slow down the simulation since the debug spheres need to be calculated and rendered for each environment on every step.
-
-    It's recommended to only enable them for a small number of environments at a time with the `envs_idx` configuration setting.
+    The spheres are drawn in every environment the scene renders. To keep the viewer fast and uncluttered, render just a few environments with `rendered_envs_idx` in the scene's `VisOptions`.

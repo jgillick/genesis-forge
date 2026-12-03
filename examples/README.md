@@ -14,6 +14,7 @@ Wheeled robots:
 
 1. [Wheeled robot](./wheeled_robot/) — drive a 4-wheeled car in a commanded direction
 2. [Navigation](./wheeled_robot_navigation/) — navigate to a goal pose with an ultrasonic range sensor, avoiding obstacles on the way
+3. [Two-wheeled Balance](./wheeled_balance) - a robot that balances on two wheels, with personality.
 
 Advanced examples:
 

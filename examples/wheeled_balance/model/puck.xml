@@ -1,0 +1,176 @@
+<?xml version="1.0" ?>
+<!-- Generated using onshape-to-robot -->
+<mujoco model="puck-mujoco">
+  <compiler angle="radian" meshdir="assets" autolimits="true"/>
+  <default>
+    <default class="puck-mujoco">
+      <joint damping="0.1" frictionloss="0.05"/>
+      <default class="cybergear">
+        <joint armature="0.004"/> <!-- estimated to be similar to RS02 -->
+        <motor gear="1" ctrllimited="true" ctrlrange="-12 12"/>
+      </default>
+      <default class="el05">
+        <joint armature="0.0015"/> <!-- estimated  -->
+        <motor gear="1" ctrllimited="true" ctrlrange="-6 6"/>
+      </default>
+      <default class="visual">
+        <geom type="mesh" contype="0" conaffinity="0" group="2"/>
+      </default>
+      <default class="collision">
+        <geom group="3"/>
+      </default>
+    </default>
+  </default>
+  <worldbody>
+    <!-- Link body -->
+    <body name="body" pos="0 0 0" quat="1 0 0 0" childclass="puck-mujoco">
+      <freejoint name="body_freejoint"/>
+      <inertial pos="0.0268093 -0 0.0692754" mass="1.4198" fullinertia="0.0043503 0.00778382 0.00880601 0 0.000884554 0"/>
+      <!-- Part body -->
+      <geom type="mesh" class="visual" pos="-0 -0.142702 0.07" quat="0.707107 -0 0 -0.707107" mesh="body" material="body_material"/>
+      <geom type="mesh" class="collision" pos="-0 -0.142702 0.07" quat="0.707107 -0 0 -0.707107" mesh="body" material="body_material"/>
+      <!-- Part googlyeyes -->
+      <geom type="mesh" class="visual" pos="-0 -0.142702 0.07" quat="0.707107 0 0 -0.707107" mesh="googlyeyes" material="googlyeyes_material"/>
+      <geom type="mesh" class="collision" pos="-0 -0.142702 0.07" quat="0.707107 0 0 -0.707107" mesh="googlyeyes" material="googlyeyes_material"/>
+      <!-- Part controller / imu (manually made into a body + imu) -->
+      <body name="controller" pos="2.82805e-05 -0.142702 0.0700026" quat="0.707107 -0 0 -0.707107">
+        <inertial pos="0 0 0" mass="0.001" diaginertia="1e-7 1e-7 1e-7"/>
+        <site name="imu" size="0.005"/>
+        <geom type="mesh" class="visual" quat="1 0 0 0" mesh="controller" material="controller_material"/>
+        <geom type="mesh" class="collision" quat="1 0 0 0" mesh="controller" material="controller_material"/>
+      </body>
+      <!-- Link flexor -->
+      <body name="flexor" pos="0.049 -0.12 0.07" quat="0.5 -0.5 0.5 -0.5">
+        <!-- Joint from body to flexor -->
+        <joint class="el05" axis="0 0 1" name="flexor_r" type="hinge" range="-1.5707963267948957 1.5707963267948974"/>
+        <inertial pos="0.00355501 -0 0.0156395" mass="0.035" fullinertia="2.23266e-05 2.44991e-05 1.56857e-05 0 5.17674e-06 0"/>
+        <!-- Part flexor -->
+        <geom type="mesh" class="visual" pos="0.0227015 -0 -0.049" quat="0.707107 0.707107 -0 0" mesh="flexor" material="flexor_material"/>
+        <geom type="mesh" class="collision" pos="0.0227015 -0 -0.049" quat="0.707107 0.707107 -0 0" mesh="flexor" material="flexor_material"/>
+        <!-- Link hamstring -->
+        <body name="hamstring" pos="0.0227015 -0 -0.049" quat="0.0616284 0.704416 0.0616284 0.704416">
+          <!-- Joint from flexor to hamstring -->
+          <joint class="el05" axis="0 0 1" name="hip_r" type="hinge" range="-1.3 1.57"/>
+          <inertial pos="-0.0911705 -0.0160758 -0.0129712" mass="0.673" fullinertia="0.000273407 0.00256566 0.0027435 -0.000417156 -2.1808e-05 -3.84534e-06"/>
+          <!-- Part hamstring -->
+          <geom type="mesh" class="visual" pos="-0 -0 -0" quat="0.541675 -0.454519 -0.541675 -0.454519" mesh="hamstring" material="hamstring_material"/>
+          <geom type="mesh" class="collision" pos="-0 -0 -0" quat="0.541675 -0.454519 -0.541675 -0.454519" mesh="hamstring" material="hamstring_material"/>
+          <!-- Link shin -->
+          <body name="shin" pos="-0.157569 -0.0277837 -0" quat="0.984808 0 0 0.173648">
+            <!-- Joint from hamstring to shin -->
+            <joint class="cybergear" axis="0 0 -1" name="knee_r" type="hinge" range="-1.4 3.5"/>
+            <inertial pos="0.130979 -0.0230952 0.03" mass="0.404" fullinertia="0.000203026 0.0013678 0.00144615 0.000211972 -0.000150005 2.64499e-05"/>
+            <!-- Part shin -->
+            <geom type="mesh" class="visual" pos="0.157569 -0.0277837 0" quat="0.454519 -0.541675 -0.454519 -0.541675" mesh="shin" material="shin_material"/>
+            <geom type="mesh" class="collision" pos="0.157569 -0.0277837 0" quat="0.454519 -0.541675 -0.454519 -0.541675" mesh="shin" material="shin_material"/>
+            <!-- Link wheel -->
+            <body name="wheel" pos="0.157569 -0.0277837 0" quat="0.295701 0 -0 -0.955281">
+              <!-- Joint from shin to wheel -->
+              <joint class="cybergear" axis="0 0 -1" name="wheel_r"/>
+              <inertial pos="-0 0 0.07005" mass="0.126" fullinertia="0.000159854 0.000159854 0.000300187 0 0 0"/>
+              <!-- Part wheel -->
+              <geom type="mesh" class="visual" pos="0 0 0" quat="0.40558 -0.579228 -0.40558 -0.579228" mesh="wheel" material="wheel_material"/>
+              <geom type="mesh" class="collision" pos="0 0 0" quat="0.40558 -0.579228 -0.40558 -0.579228" mesh="wheel" material="wheel_material"/>
+            </body>
+          </body>
+        </body>
+      </body>
+      <!-- Link flexor_2 -->
+      <body name="flexor_2" pos="0.049 0.12 0.07" quat="0.5 0.5 0.5 0.5">
+        <!-- Joint from body to flexor_2 -->
+        <joint class="el05" axis="0 0 1" name="flexor_l" type="hinge" range="-1.5707963267948957 1.5707963267948974"/>
+        <inertial pos="0.00355501 -0 0.0156395" mass="0.035" fullinertia="2.23266e-05 2.44991e-05 1.56857e-05 -0 5.17674e-06 -0"/>
+        <!-- Part flexor_2 -->
+        <geom type="mesh" class="visual" pos="0.0227015 0 -0.049" quat="0.707107 0.707107 0 -0" mesh="flexor" material="flexor_material"/>
+        <geom type="mesh" class="collision" pos="0.0227015 0 -0.049" quat="0.707107 0.707107 0 -0" mesh="flexor" material="flexor_material"/>
+        <!-- Link hamstring_2 -->
+        <body name="hamstring_2" pos="0.0227015 -0 -0.049" quat="0.0616284 0.704416 0.0616284 0.704416">
+          <!-- Joint from flexor_2 to hamstring_2 -->
+          <joint class="el05" axis="0 0 1" name="hip_l" type="hinge" range="-1.57 1.3"/>
+          <inertial pos="-0.0911705 -0.0160758 -0.0129712" mass="0.673" fullinertia="0.000273407 0.00256566 0.0027435 -0.000417156 -2.1808e-05 -3.84534e-06"/>
+          <!-- Part hamstring_2 -->
+          <geom type="mesh" class="visual" pos="-0 -0 0" quat="0.541675 -0.454519 -0.541675 -0.454519" mesh="hamstring" material="hamstring_material"/>
+          <geom type="mesh" class="collision" pos="-0 -0 0" quat="0.541675 -0.454519 -0.541675 -0.454519" mesh="hamstring" material="hamstring_material"/>
+          <!-- Link shin_2 -->
+          <body name="shin_2" pos="-0.157569 -0.0277837 -0" quat="0.984808 -0 -0 0.173648">
+            <!-- Joint from hamstring_2 to shin_2 -->
+            <joint class="cybergear" axis="0 0 -1" name="knee_l" type="hinge" range="-3.5 1.4"/>
+            <inertial pos="0.130979 -0.0230952 0.03" mass="0.404" fullinertia="0.000203026 0.0013678 0.00144615 0.000211972 -0.000150005 2.64499e-05"/>
+            <!-- Part shin_2 -->
+            <geom type="mesh" class="visual" pos="0.157569 -0.0277837 -0" quat="0.454519 -0.541675 -0.454519 -0.541675" mesh="shin" material="shin_material"/>
+            <geom type="mesh" class="collision" pos="0.157569 -0.0277837 -0" quat="0.454519 -0.541675 -0.454519 -0.541675" mesh="shin" material="shin_material"/>
+            <!-- Link wheel_2 -->
+            <body name="wheel_2" pos="0.157569 -0.0277837 -0" quat="0 1 0 0">
+              <!-- Joint from shin_2 to wheel_2 -->
+              <joint class="cybergear" axis="0 0 1" name="wheel_l"/>
+              <inertial pos="-0 -0 -0.07005" mass="0.126" fullinertia="0.000159854 0.000159854 0.000300187 -0 0 -0"/>
+              <!-- Part wheel_2 -->
+              <geom type="mesh" class="visual" pos="0 -0 -0" quat="0.561704 0.429521 0.561704 -0.429521" mesh="wheel" material="wheel_material"/>
+              <geom type="mesh" class="collision" pos="0 -0 -0" quat="0.561704 0.429521 0.561704 -0.429521" mesh="wheel" material="wheel_material"/>
+            </body>
+          </body>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+  <asset>
+    <mesh file="flexor.stl"/>
+    <mesh file="shin.stl"/>
+    <mesh file="wheel.stl"/>
+    <mesh file="controller.stl"/>
+    <mesh file="hamstring.stl"/>
+    <mesh file="googlyeyes.stl"/>
+    <mesh file="body.stl"/>
+    <material name="body_material" rgba="0.223529 0.223529 0.223529 1"/>
+    <material name="controller_material" rgba="0.972549 0.529412 0.00392157 1"/>
+    <material name="googlyeyes_material" rgba="0.984314 0.992157 0.992157 1"/>
+    <material name="flexor_material" rgba="0.490196 0.0862745 0.556863 1"/>
+    <material name="hamstring_material" rgba="0.223529 0.223529 0.223529 1"/>
+    <material name="shin_material" rgba="0.223529 0.223529 0.223529 1"/>
+    <material name="wheel_material" rgba="0.27451 0.0117647 0.317647 1"/>
+  </asset>
+  <actuator>
+    <motor class="el05" name="flexor_r" joint="flexor_r"/>
+    <motor class="el05" name="hip_r" joint="hip_r"/>
+    <motor class="cybergear" name="knee_r" joint="knee_r"/>
+    <motor class="cybergear" name="wheel_r" joint="wheel_r"/>
+    <motor class="el05" name="flexor_l" joint="flexor_l"/>
+    <motor class="el05" name="hip_l" joint="hip_l"/>
+    <motor class="cybergear" name="knee_l" joint="knee_l"/>
+    <motor class="cybergear" name="wheel_l" joint="wheel_l"/>
+  </actuator>
+  <sensor>
+    <accelerometer name="imu_accel" site="imu"/>
+    <gyro name="imu_gyro" site="imu"/>
+
+    <!-- right leg actuator feedback sensors -->
+    <jointpos name="flexor_r_pos" joint="flexor_r"/>
+    <jointvel name="flexor_r_vel" joint="flexor_r"/>
+    <jointactuatorfrc name="flexor_r_torque" joint="flexor_r"/>
+    <jointpos name="hip_r_pos" joint="hip_r"/>
+    <jointvel name="hip_r_vel" joint="hip_r"/>
+    <jointactuatorfrc name="hip_r_torque" joint="hip_r"/>
+    <jointpos name="knee_r_pos" joint="knee_r"/>
+    <jointvel name="knee_r_vel" joint="knee_r"/>
+    <jointactuatorfrc name="knee_r_torque" joint="knee_r"/>
+    <jointpos name="wheel_r_pos" joint="wheel_r"/>
+    <jointvel name="wheel_r_vel" joint="wheel_r"/>
+    <jointactuatorfrc name="wheel_r_torque" joint="wheel_r"/>
+
+    <!-- left leg actuator feedback sensors -->
+    <jointpos name="flexor_l_pos" joint="flexor_l"/>
+    <jointvel name="flexor_l_vel" joint="flexor_l"/>
+    <jointactuatorfrc name="flexor_l_torque" joint="flexor_l"/>
+    <jointpos name="hip_l_pos" joint="hip_l"/>
+    <jointvel name="hip_l_vel" joint="hip_l"/>
+    <jointactuatorfrc name="hip_l_torque" joint="hip_l"/>
+    <jointpos name="knee_l_pos" joint="knee_l"/>
+    <jointvel name="knee_l_vel" joint="knee_l"/>
+    <jointactuatorfrc name="knee_l_torque" joint="knee_l"/>
+    <jointpos name="wheel_l_pos" joint="wheel_l"/>
+    <jointvel name="wheel_l_vel" joint="wheel_l"/>
+    <jointactuatorfrc name="wheel_l_torque" joint="wheel_l"/>
+
+  </sensor>
+  <equality/>
+</mujoco>

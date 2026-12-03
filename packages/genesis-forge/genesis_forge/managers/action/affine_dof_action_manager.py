@@ -38,7 +38,7 @@ class AffineDofActionManager(BaseActionManager):
         action_groups: Drive several joints from a single action. See `BaseActionManager`.
         delay_step: Steps to delay actions by, to emulate actuator/bus latency. This is
                     either a fixed step value or a min/max range to create random delays
-                    from. See `ActionDelayBuffer`.
+                    from. See `DelayBuffer`.
     """
 
     deploy_type: str = "affine_dof"

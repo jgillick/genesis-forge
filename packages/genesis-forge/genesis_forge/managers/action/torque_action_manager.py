@@ -35,7 +35,7 @@ class TorqueActionManager(AffineDofActionManager):
         offset: Offset factor for the action.
         delay_step: Steps to delay actions by, to emulate actuator/bus latency. This is
                     either a fixed step value or a min/max range to create random delays
-                    from. See `ActionDelayBuffer`.
+                    from. See `DelayBuffer`.
 
     Example::
 

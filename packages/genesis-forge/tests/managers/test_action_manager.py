@@ -202,16 +202,17 @@ def test_step_delays_actions_by_delay_step(env):
         scale=1.0,
         delay_step=2,
     )
-    mgr.build()  # seeds the delay buffer with 2 zero placeholders
+    mgr.build()
 
     a = torch.full((env.num_envs, 2), 0.1)
     b = torch.full((env.num_envs, 2), 0.2)
 
+    # The first action repeats until there are 2 steps of history
     mgr.step(a)
-    assert torch.equal(mgr.actions, torch.zeros((env.num_envs, 2)))
+    assert torch.equal(mgr.actions, a)
 
     mgr.step(b)
-    assert torch.equal(mgr.actions, torch.zeros((env.num_envs, 2)))
+    assert torch.equal(mgr.actions, a)
 
     mgr.step(torch.full((env.num_envs, 2), 0.3))
     assert torch.equal(mgr.actions, a)
@@ -701,7 +702,9 @@ def make_delayed_manager(env, delay_step):
 
 
 def test_reset_clears_delayed_actions_for_reset_envs(env):
-    """Actions queued before a reset are not delivered to the reset envs afterwards."""
+    """Actions queued before a reset are not delivered to the reset envs afterwards.
+    They get their first new action instead, not a zero action, which could send the
+    joints anywhere."""
     mgr = make_delayed_manager(env, delay_step=1)
     queued = torch.full((env.num_envs, 2), 0.1)
     mgr.step(queued)
@@ -709,8 +712,15 @@ def test_reset_clears_delayed_actions_for_reset_envs(env):
 
     mgr.step(torch.full((env.num_envs, 2), 0.2))
     expected = queued.clone()
-    expected[1] = 0.0
+    expected[1] = 0.2
     assert torch.equal(mgr.actions, expected)
+
+
+def test_an_invalid_delay_step_names_the_argument(env):
+    with pytest.raises(
+        ValueError, match="Invalid delay_step: delay cannot be negative"
+    ):
+        make_delayed_manager(env, delay_step=-1)
 
 
 def test_reset_clears_last_actions_for_reset_envs(env):
@@ -760,9 +770,6 @@ def test_raw_actions_are_the_emitted_actions_even_with_a_delay(env):
     b = torch.full((env.num_envs, 2), 0.2)
 
     mgr.step(a)
-    assert torch.equal(mgr.raw_actions, a)
-    assert torch.equal(mgr.actions, torch.zeros((env.num_envs, 2)))
-
     mgr.step(b)
     assert torch.equal(mgr.raw_actions, b)
     assert torch.equal(mgr.actions, a)

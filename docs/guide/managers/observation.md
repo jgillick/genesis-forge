@@ -38,11 +38,12 @@ class MyEnv(ManagedEnvironment):
 Each observation configuration dict can have:
 
 - **fn**: Function that returns observation values
+- **delay**: Steps of sensor latency to emulate (see [Sensor delay](#sensor-delay))
 - **noise**: Random noise scale for training robustness, in the raw units `fn` returns
 - **clip**: `(min, max)` bounds applied after noise
 - **scale**: Multiplier to normalize values, applied last
 
-The processing order is: noise -> clip -> scale.
+The processing order is: delay -> noise -> clip -> scale.
 
 ```python
 ObservationManager(
@@ -163,6 +164,52 @@ cfg={
     },
 }
 ```
+
+## Sensor delay
+
+Real sensors are a little behind. For example, most robots calculate joint velocity from the change in position, so it's a step behind the position reading. Use `delay` to train with the same lag:
+
+```python
+"joint_velocities": {
+    "fn": observations.entity_dofs_velocity(
+        actuator_manager=self.actuator_manager
+    ),
+    "delay": 1,  # The policy sees the previous step's velocity
+    "scale": 0.05,
+},
+```
+
+Like `delay_step` on the [action managers](action.md), you can pass a `(min, max)` range instead, and each environment picks its own delay at the start and after every reset:
+
+```python
+"projected_gravity": {
+    "fn": observations.entity_projected_gravity(),
+    "delay": (0, 1),  # Each env is delayed by 0 or 1 steps
+},
+```
+
+After a reset, the first reading repeats until there's enough history for the delay, since zero might not be a value your sensor can read.
+
+The delay isn't added to the [deployment bundle](../deployment.md), since it's just simulating the latency your real robot already has.
+
+## Padding
+
+If you train several policies for one robot, it's handy to give them all the same observation layout, so you can swap one policy for another on the robot without changing your control loop.
+
+When an entry is only used by some of your tasks, hold its place with `observations.padding`, which fills it with zeros:
+
+```python
+ObservationManager(
+    self,
+    cfg={
+        ...
+        "head_cmd": {"fn": observations.padding(size=4)},  # This task doesn't use it
+        "body_cmd": {"fn": self.body_command.observation},
+    },
+)
+```
+
+On your robot, the [deployment runtime](../deployment.md) fills padding with zeros for you, so you don't need to send anything for it.
 
 ## Custom Observation Functions
 

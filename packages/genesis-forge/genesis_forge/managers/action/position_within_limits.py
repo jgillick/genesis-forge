@@ -25,7 +25,7 @@ class PositionWithinLimitsActionManager(PositionActionManager):
         soft_limit_scale_factor: Scales the range of all limits by this factor to establish a safety region within the limits. Defaults to 1.0.
         delay_step: Steps to delay actions by, to emulate bus latency. This is
                     either a fixed step value or a min/max range to create random delays
-                    from. See `ActionDelayBuffer`.
+                    from. See `DelayBuffer`.
 
     Simple example using the limits defined in the model::
 

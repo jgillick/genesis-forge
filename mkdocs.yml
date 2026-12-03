@@ -143,7 +143,6 @@ nav:
               - PositionWithinLimitsActionManager: api/managers/action/position_w_limits.md
               - VelocityActionManager: api/managers/action/velocity.md
               - TorqueActionManager: api/managers/action/torque.md
-              - ActionDelayBuffer: api/managers/action/delay_buffer.md
           - Command Managers:
               - api/managers/command/index.md
               - CommandManager: api/managers/command/command.md
@@ -193,6 +192,7 @@ nav:
           - Errors: api/runtime/errors.md
           - Constants: api/runtime/constants.md
       - Other:
+          - DelayBuffer: api/other/delay_buffer.md
           - Gamepad: api/other/gamepad.md
           - Meshes: api/other/meshes.md
           - Terrain Layout: api/other/terrain.md

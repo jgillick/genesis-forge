@@ -24,6 +24,11 @@ class ObservationConfig(ConfigItemDict):
     fn: ObservationFn
     """Function that will be called to generate an observation, returning a value for each environment."""
 
+    delay: NotRequired[int | tuple[int, int]]
+    """Steps to delay this observation by, to emulate sensor latency: an int, or a
+    ``(min, max)`` range each environment draws from on build and on every reset.
+    Applied before noise, clip and scale, and only in simulation. See `DelayBuffer`."""
+
     scale: NotRequired[float | None]
     """The scale to apply to the observation, after noise. If None, no scale will be applied."""
 
@@ -374,6 +379,8 @@ class ObservationManager(BaseManager):
                 entry["description"] = cfg.description
             if cfg.units:
                 entry["units"] = cfg.units
+            if getattr(cfg.fn, "is_padding", False):
+                entry["padding"] = True
             entries.append(entry)
 
         return {
@@ -393,9 +400,9 @@ class ObservationManager(BaseManager):
             try:
                 cfg.build()
                 assert callable(cfg.fn), f"Observation function {name} is not callable"
-                value = cfg.execute()
-                value_size = value.shape[-1]
-                self._entry_sizes[name] = int(value_size)
+                value_size = int(cfg.execute().shape[-1])
+                cfg.delay.build(self.env.num_envs, value_size)
+                self._entry_sizes[name] = value_size
                 if value_size > 0:
                     size += value_size
             except Exception as e:
@@ -428,7 +435,7 @@ class ObservationManager(BaseManager):
                     if value.dim() == 0:
                         value = value.expand(self.env.num_envs, 1).clone()
                 else:
-                    value = cfg.execute()
+                    value = cfg.delay.push(cfg.execute())
 
                 # Add noise, if the value is not an override.
                 if not has_overrides:

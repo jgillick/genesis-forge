@@ -1,4 +1,4 @@
-"""Behavior of ActionDelayBuffer: fixed and randomized per-env action latency.
+"""Behavior of DelayBuffer: fixed and randomized per-env latency, for actions and observations.
 
 Uses plain tensors -- no manager, no Genesis scene.
 """
@@ -6,12 +6,12 @@ Uses plain tensors -- no manager, no Genesis scene.
 import pytest
 import torch
 
-from genesis_forge.managers import ActionDelayBuffer
+from genesis_forge.managers import ActionDelayBuffer, DelayBuffer
 
 
-def make_buffer(delay_step, num_envs=4, num_actions=2):
-    buf = ActionDelayBuffer(delay_step)
-    buf.build(num_envs=num_envs, num_actions=num_actions)
+def make_buffer(delay_step, num_envs=4, size=2):
+    buf = DelayBuffer(delay_step)
+    buf.build(num_envs=num_envs, size=size)
     return buf
 
 
@@ -120,4 +120,79 @@ def test_reset_redraws_delay_for_reset_envs_only():
 )
 def test_invalid_delay_step_is_rejected(delay_step):
     with pytest.raises(ValueError):
-        ActionDelayBuffer(delay_step)
+        DelayBuffer(delay_step)
+
+
+def test_push_reuses_one_output_tensor_rather_than_allocating():
+    """With ten observation entries each pushing every step, a fresh tensor per push
+    adds up; the gather lands in a buffer allocated once at build."""
+    buf = make_buffer(1)
+    first = buf.push(torch.full((4, 2), 0.1))
+    second = buf.push(torch.full((4, 2), 0.2))
+    assert second is first
+    assert torch.equal(second, torch.full((4, 2), 0.1))
+
+
+def test_a_wraparound_lands_each_env_on_its_own_slot():
+    """Many more pushes than slots, with mixed per-env delays, so every row of the
+    precomputed gather table is exercised after the ring has wrapped."""
+    torch.manual_seed(1)
+    num_envs = 8
+    buf = make_buffer((0, 3), num_envs=num_envs, size=1)
+    delays = buf.delay_steps.clone()
+    sent = []
+    for t in range(13):
+        values = torch.full((num_envs, 1), float(t + 1))
+        sent.append(values)
+        delivered = buf.push(values)
+        for i in range(num_envs):
+            origin = t - int(delays[i])
+            expected = sent[origin][i] if origin >= 0 else torch.zeros(1)
+            assert torch.equal(delivered[i], expected), f"step {t}, env {i}"
+
+
+def test_the_action_name_still_imports():
+    """ActionDelayBuffer was public in 1.2, under both of these paths."""
+    from genesis_forge.managers.action import ActionDelayBuffer as action_import
+    from genesis_forge.managers.action.action_delay_buffer import (
+        ActionDelayBuffer as deep_import,
+    )
+
+    assert action_import is ActionDelayBuffer
+    assert deep_import is ActionDelayBuffer
+    assert issubclass(ActionDelayBuffer, DelayBuffer)
+
+
+def old_buffer(delay_step):
+    """An ActionDelayBuffer, checking that making one warns it's deprecated."""
+    with pytest.deprecated_call(match="Use DelayBuffer"):
+        return ActionDelayBuffer(delay_step)
+
+
+def test_the_action_name_keeps_the_1_2_build_keyword():
+    buf = old_buffer(1)
+    buf.build(num_envs=2, num_actions=3)
+    assert buf.push(torch.ones((2, 3))).shape == (2, 3)
+
+
+def test_the_action_name_returns_a_new_tensor_each_push():
+    """In 1.2, push() returned a fresh tensor, so callers could keep it."""
+    buf = old_buffer(1)
+    buf.build(num_envs=2, num_actions=1)
+    first = buf.push(torch.full((2, 1), 1.0))
+    second = buf.push(torch.full((2, 1), 2.0))
+    assert first is not second
+    assert torch.equal(first, torch.zeros((2, 1)))
+    assert torch.equal(second, torch.full((2, 1), 1.0))
+
+
+def test_the_action_name_passes_input_through_with_no_delay():
+    buf = old_buffer(0)
+    buf.build(num_envs=2, num_actions=1)
+    actions = torch.ones((2, 1))
+    assert buf.push(actions) is actions
+
+
+def test_the_action_name_needs_a_width_to_build():
+    with pytest.raises(TypeError, match="num_actions"):
+        old_buffer(1).build(num_envs=2)

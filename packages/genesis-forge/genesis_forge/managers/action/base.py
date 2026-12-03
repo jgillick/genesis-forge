@@ -9,9 +9,9 @@ import torch
 from gymnasium import spaces
 
 from genesis_forge.genesis_env import GenesisEnv
-from genesis_forge.managers.action.action_delay_buffer import ActionDelayBuffer
 from genesis_forge.managers.actuator import ActuatorManager
 from genesis_forge.managers.base import BaseManager
+from genesis_forge.managers.delay_buffer import DelayBuffer
 from genesis_forge.utils import name_matches
 
 
@@ -62,7 +62,7 @@ class BaseActionManager(BaseManager):
                        joint must appear in exactly one group. Defaults to None: one action per joint.
         delay_step: Steps to delay actions by, to emulate actuator/bus latency. This is
                     either a fixed step value or a min/max range to create random delays
-                    from. See `ActionDelayBuffer`.
+                    from. See `DelayBuffer`.
     """
 
     _dofs_idx_tensor: torch.Tensor
@@ -80,7 +80,6 @@ class BaseActionManager(BaseManager):
         self._raw_actions = None
         self._actions = None
         self._last_actions = None
-        self._delay = ActionDelayBuffer(delay_step)
         self._actuator_manager = actuator_manager
         self._actuator_joints = (
             [actuator_joints] if isinstance(actuator_joints, str) else actuator_joints
@@ -89,6 +88,11 @@ class BaseActionManager(BaseManager):
         self._dof_action_idx: torch.Tensor | None = None
         self._dofs: dict[int, str] = {}
         self._actuator_dof_filter: torch.Tensor = None
+
+        try:
+            self._delay = DelayBuffer(delay_step)
+        except ValueError as error:
+            raise ValueError(f"Invalid delay_step: {error}") from error
 
         if self._actuator_manager is None:
             raise ValueError("No ActuatorManager provided.")
@@ -194,7 +198,7 @@ class BaseActionManager(BaseManager):
         return self._last_actions
 
     @property
-    def delay(self) -> ActionDelayBuffer:
+    def delay(self) -> DelayBuffer:
         """
         The action delay buffer, which holds each environment's current delay in
         `delay.delay_steps`.

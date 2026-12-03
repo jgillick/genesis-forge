@@ -486,3 +486,19 @@ def test_dof_power_returns_the_power_per_motor(env):
     fn = built(observations.dof_power(power_monitor=FakePowerMonitor(power)), env)
 
     assert torch.equal(fn(env), power)
+
+
+"""
+padding
+"""
+
+
+def test_padding_returns_zeros_of_its_size(env):
+    fn = built(observations.padding(size=4), env)
+    assert torch.equal(fn(env), torch.zeros((env.num_envs, 4)))
+
+
+@pytest.mark.parametrize("size", [0, -1, 1.5, True])
+def test_padding_refuses_a_malformed_size(env, size):
+    with pytest.raises(ValueError, match="padding size"):
+        built(observations.padding(size=size), env)

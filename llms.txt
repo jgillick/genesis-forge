@@ -34,7 +34,6 @@ Source: https://github.com/jgillick/genesis-forge
 - [TerminationManager](https://docs.genesisforge.io/en/latest/api/managers/termination.md)
 - [TerrainManager](https://docs.genesisforge.io/en/latest/api/managers/terrain.md)
 - [Action](https://docs.genesisforge.io/en/latest/api/managers/action/index.md)
-- [ActionDelayBuffer](https://docs.genesisforge.io/en/latest/api/managers/action/delay_buffer.md)
 - [PositionActionManager](https://docs.genesisforge.io/en/latest/api/managers/action/position.md)
 - [PositionWithinLimitsActionManager](https://docs.genesisforge.io/en/latest/api/managers/action/position_w_limits.md)
 - [TorqueActionManager](https://docs.genesisforge.io/en/latest/api/managers/action/torque.md)
@@ -82,6 +81,7 @@ Source: https://github.com/jgillick/genesis-forge
 
 ## Other
 
+- [DelayBuffer](https://docs.genesisforge.io/en/latest/api/other/delay_buffer.md)
 - [Gamepad](https://docs.genesisforge.io/en/latest/api/other/gamepad.md)
 - [Meshes](https://docs.genesisforge.io/en/latest/api/other/meshes.md)
 - [Terrain Layout](https://docs.genesisforge.io/en/latest/api/other/terrain.md)

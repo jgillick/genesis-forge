@@ -71,8 +71,11 @@ class ObservationAssembler:
 
     @property
     def inputs(self) -> tuple[ObservationEntry, ...]:
-        """Everything you pass to :meth:`assemble` each tick, in vector order."""
-        return self._layout.entries
+        """Everything you pass to :meth:`assemble` each tick, in vector order.
+
+        Padding entries aren't listed, since the assembler fills them with zeros.
+        """
+        return tuple(entry for entry in self._layout.entries if not entry.padding)
 
     @property
     def output_size(self) -> int:
@@ -139,6 +142,9 @@ class ObservationAssembler:
     """
 
     def _value_for(self, entry: ObservationEntry, values: dict[str, Any]) -> np.ndarray:
+        if entry.padding and entry.name not in values:
+            # Zeros, run through clip and scale like any value, as training does
+            values = {entry.name: np.zeros(entry.size, dtype=self._dtype)}
         if entry.name not in values:
             raise ObservationError(
                 f"Missing observation value '{entry.name}'. This layout requires: "

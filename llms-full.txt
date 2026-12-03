@@ -5243,6 +5243,8 @@ def get_deployment_layout(self) -> dict[str, Any]:
             entry["description"] = cfg.description
         if cfg.units:
             entry["units"] = cfg.units
+        if getattr(cfg.fn, "is_padding", False):
+            entry["padding"] = True
         entries.append(entry)
 
     return {
@@ -6589,143 +6591,6 @@ def validate_selection(
 
 These managers take in actions and convert them to DOF actuator values.
 
-# ActionDelayBuffer
-
-Delays actions by a whole number of steps, to emulate the latency between the policy emitting an action and the actuator acting on it.
-
-Each step, :meth:`push` records the incoming actions and returns the ones each environment should act on now: the actions it received `delay` steps ago, or zeros while its first real actions are still queued. The delay can be one fixed value for every environment, or a `(min, max)` range that each environment draws from on build and again whenever it resets, so a policy trains against a band of latencies rather than one exact timing.
-
-The buffer is simulation-only. It never enters the deployment bundle, since the real robot supplies its own latency.
-
-Parameters:
-
-| Name         | Type  | Description       | Default                                                                                                                                                     |
-| ------------ | ----- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `delay_step` | \`int | tuple[int, int]\` | Steps to delay actions by. An int delays every environment by the same amount; a (min, max) tuple draws each environment's delay from that inclusive range. |
-
-Example::
-
-```
-delay = ActionDelayBuffer((0, 2))
-delay.build(num_envs=1024, num_actions=12)
-
-# Each step
-actions = delay.push(actions)
-
-# On reset
-delay.reset(envs_idx)
-```
-
-Source code in `packages/genesis-forge/genesis_forge/managers/action/action_delay_buffer.py`
-
-```
-def __init__(self, delay_step: int | tuple[int, int] = 0):
-    self._range = self._normalize_range(delay_step)
-    self._delay_steps: torch.Tensor | None = None
-    self._history: torch.Tensor | None = None
-    # Slot in `_history` holding the most recent step's actions
-    self._current_slot = 0
-    self._env_idx: torch.Tensor | None = None
-```
-
-## `delay_steps`
-
-How many steps each environment's actions are currently delayed by, shape `(num_envs,)`. Redrawn from `range` whenever an environment resets. Useful as a privileged observation for an asymmetric critic.
-
-## `enabled`
-
-Whether any delay is applied at all. False when the maximum delay is zero, in which case :meth:`push` returns its input untouched.
-
-## `range`
-
-The inclusive `(min, max)` range of steps an environment's actions can be delayed by. Both ends are equal when `delay_step` was given as a single int.
-
-## `build(num_envs, num_actions)`
-
-Allocate the action history and draw every environment's delay.
-
-The history holds the current step's actions plus the `max` before it, all zero to begin with, so an environment's first `delay` steps send no-op actions while its real ones are still queued.
-
-Source code in `packages/genesis-forge/genesis_forge/managers/action/action_delay_buffer.py`
-
-```
-def build(self, num_envs: int, num_actions: int):
-    """
-    Allocate the action history and draw every environment's delay.
-
-    The history holds the current step's actions plus the ``max`` before it, all
-    zero to begin with, so an environment's first ``delay`` steps send no-op
-    actions while its real ones are still queued.
-    """
-    self._delay_steps = torch.zeros(num_envs, dtype=torch.long, device=gs.device)
-    self._env_idx = torch.arange(num_envs, dtype=torch.long, device=gs.device)
-    self._current_slot = 0
-    if not self.enabled:
-        self._history = None
-        return
-    self._history = torch.zeros(
-        (self._range[1] + 1, num_envs, num_actions), device=gs.device
-    )
-    self._sample(self._env_idx)
-```
-
-## `push(actions)`
-
-Record this step's actions and return the ones to act on now.
-
-Parameters:
-
-| Name      | Type     | Description                                         | Default    |
-| --------- | -------- | --------------------------------------------------- | ---------- |
-| `actions` | `Tensor` | This step's actions, shape (num_envs, num_actions). | *required* |
-
-Returns:
-
-| Type     | Description                                                             |
-| -------- | ----------------------------------------------------------------------- |
-| `Tensor` | For each environment, the actions received delay_steps steps ago, shape |
-| `Tensor` | (num_envs, num_actions). With no delay, actions itself.                 |
-
-Source code in `packages/genesis-forge/genesis_forge/managers/action/action_delay_buffer.py`
-
-```
-def push(self, actions: torch.Tensor) -> torch.Tensor:
-    """
-    Record this step's actions and return the ones to act on now.
-
-    Args:
-        actions: This step's actions, shape ``(num_envs, num_actions)``.
-
-    Returns:
-        For each environment, the actions received `delay_steps` steps ago, shape
-        ``(num_envs, num_actions)``. With no delay, `actions` itself.
-    """
-    if self._history is None:
-        return actions
-    self._current_slot = (self._current_slot + 1) % self._history.shape[0]
-    self._history[self._current_slot] = actions
-    delayed_slot = (self._current_slot - self._delay_steps) % self._history.shape[0]
-    return self._history[delayed_slot, self._env_idx]
-```
-
-## `reset(envs_idx)`
-
-Clear the queued actions of the reset environments, so the previous episode's actions are not delivered, and draw them a new delay from `range`.
-
-Source code in `packages/genesis-forge/genesis_forge/managers/action/action_delay_buffer.py`
-
-```
-def reset(self, envs_idx: torch.Tensor):
-    """
-    Clear the queued actions of the reset environments, so the previous episode's
-    actions are not delivered, and draw them a new delay from `range`.
-    """
-    if self._history is None:
-        return
-    self._history[:, envs_idx] = 0.0
-    self._sample(envs_idx)
-```
-
 # PositionActionManager
 
 Bases: `AffineDofActionManager`
@@ -6740,17 +6605,17 @@ If `use_default_offset` is `True`, the `offset` will be set to the `default_pos`
 
 Parameters:
 
-| Name                      | Type                  | Description                                                                                                                                                    | Default                                                                                                                                                               |
-| ------------------------- | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `env`                     | `GenesisEnv`          | The environment to manage the DOF actuators for.                                                                                                               | *required*                                                                                                                                                            |
-| `actuator_manager`        | \`ActuatorManager     | None\`                                                                                                                                                         | The actuator manager which is used to setup and control the DOF joints.                                                                                               |
-| `actuator_joints`         | \`list[str]           | str\`                                                                                                                                                          | Which joints of the actuator manager that this action manager will control. These can be full names or regular expressions.                                           |
-| `scale`                   | \`float               | dict[str, float]\`                                                                                                                                             | How much to scale the action.                                                                                                                                         |
-| `offset`                  | \`float               | dict[str, float]\`                                                                                                                                             | Offset factor for the action.                                                                                                                                         |
-| `use_default_offset`      | `bool`                | Whether to use default joint positions configured in the articulation asset as offset. Defaults to True.                                                       | `True`                                                                                                                                                                |
-| `clip`                    | \`tuple[float, float] | dict\[str, tuple[float, float]\]                                                                                                                               | None\`                                                                                                                                                                |
-| `soft_limit_scale_factor` | `float`               | Scales the clip range of all limits by this factor around the midpoint of each joint's limits to establish a safety region within the limits. Defaults to 1.0. | `1.0`                                                                                                                                                                 |
-| `delay_step`              | \`int                 | tuple[int, int]\`                                                                                                                                              | Steps to delay actions by, to emulate actuator/bus latency. This is either a fixed step value or a min/max range to create random delays from. See ActionDelayBuffer. |
+| Name                      | Type                  | Description                                                                                                                                                    | Default                                                                                                                                                         |
+| ------------------------- | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `env`                     | `GenesisEnv`          | The environment to manage the DOF actuators for.                                                                                                               | *required*                                                                                                                                                      |
+| `actuator_manager`        | \`ActuatorManager     | None\`                                                                                                                                                         | The actuator manager which is used to setup and control the DOF joints.                                                                                         |
+| `actuator_joints`         | \`list[str]           | str\`                                                                                                                                                          | Which joints of the actuator manager that this action manager will control. These can be full names or regular expressions.                                     |
+| `scale`                   | \`float               | dict[str, float]\`                                                                                                                                             | How much to scale the action.                                                                                                                                   |
+| `offset`                  | \`float               | dict[str, float]\`                                                                                                                                             | Offset factor for the action.                                                                                                                                   |
+| `use_default_offset`      | `bool`                | Whether to use default joint positions configured in the articulation asset as offset. Defaults to True.                                                       | `True`                                                                                                                                                          |
+| `clip`                    | \`tuple[float, float] | dict\[str, tuple[float, float]\]                                                                                                                               | None\`                                                                                                                                                          |
+| `soft_limit_scale_factor` | `float`               | Scales the clip range of all limits by this factor around the midpoint of each joint's limits to establish a safety region within the limits. Defaults to 1.0. | `1.0`                                                                                                                                                           |
+| `delay_step`              | \`int                 | tuple[int, int]\`                                                                                                                                              | Steps to delay actions by, to emulate actuator/bus latency. This is either a fixed step value or a min/max range to create random delays from. See DelayBuffer. |
 
 Example::
 
@@ -7444,14 +7309,14 @@ This is similar to `PositionActionManager` but converts actions from the range -
 
 Parameters:
 
-| Name                      | Type                  | Description                                                                                                    | Default                                                                                                                                                      |
-| ------------------------- | --------------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `env`                     | `GenesisEnv`          | The environment to manage the DOF actuators for.                                                               | *required*                                                                                                                                                   |
-| `actuator_manager`        | \`ActuatorManager     | None\`                                                                                                         | The actuator manager which is used to setup and control the DOF joints.                                                                                      |
-| `actuator_joints`         | \`list[str]           | str\`                                                                                                          | Which joints of the actuator manager that this action manager will control. These can be full names or regular expressions.                                  |
-| `limit`                   | \`tuple[float, float] | dict\[str, tuple[float, float]\]                                                                               | None\`                                                                                                                                                       |
-| `soft_limit_scale_factor` | `float`               | Scales the range of all limits by this factor to establish a safety region within the limits. Defaults to 1.0. | `1.0`                                                                                                                                                        |
-| `delay_step`              | \`int                 | tuple[int, int]\`                                                                                              | Steps to delay actions by, to emulate bus latency. This is either a fixed step value or a min/max range to create random delays from. See ActionDelayBuffer. |
+| Name                      | Type                  | Description                                                                                                    | Default                                                                                                                                                |
+| ------------------------- | --------------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `env`                     | `GenesisEnv`          | The environment to manage the DOF actuators for.                                                               | *required*                                                                                                                                             |
+| `actuator_manager`        | \`ActuatorManager     | None\`                                                                                                         | The actuator manager which is used to setup and control the DOF joints.                                                                                |
+| `actuator_joints`         | \`list[str]           | str\`                                                                                                          | Which joints of the actuator manager that this action manager will control. These can be full names or regular expressions.                            |
+| `limit`                   | \`tuple[float, float] | dict\[str, tuple[float, float]\]                                                                               | None\`                                                                                                                                                 |
+| `soft_limit_scale_factor` | `float`               | Scales the range of all limits by this factor to establish a safety region within the limits. Defaults to 1.0. | `1.0`                                                                                                                                                  |
+| `delay_step`              | \`int                 | tuple[int, int]\`                                                                                              | Steps to delay actions by, to emulate bus latency. This is either a fixed step value or a min/max range to create random delays from. See DelayBuffer. |
 
 Simple example using the limits defined in the model::
 
@@ -8046,16 +7911,16 @@ The torques are applied directly to the joints, bypassing the PD controller, so 
 
 Parameters:
 
-| Name               | Type                  | Description                                      | Default                                                                                                                                                               |
-| ------------------ | --------------------- | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `env`              | `GenesisEnv`          | The environment to manage the DOF actuators for. | *required*                                                                                                                                                            |
-| `clip`             | \`tuple[float, float] | dict\[str, tuple[float, float]\]                 | None\`                                                                                                                                                                |
-| `actuator_manager` | \`ActuatorManager     | None\`                                           | The actuator manager which is used to setup and control the DOF joints.                                                                                               |
-| `actuator_joints`  | \`list[str]           | str\`                                            | Which joints of the actuator manager that this action manager will control. These can be full names or regular expressions.                                           |
-| `action_groups`    | \`list\[list[str]     | str\]                                            | None\`                                                                                                                                                                |
-| `scale`            | \`float               | dict[str, float]\`                               | How much to scale the action.                                                                                                                                         |
-| `offset`           | \`float               | dict[str, float]\`                               | Offset factor for the action.                                                                                                                                         |
-| `delay_step`       | \`int                 | tuple[int, int]\`                                | Steps to delay actions by, to emulate actuator/bus latency. This is either a fixed step value or a min/max range to create random delays from. See ActionDelayBuffer. |
+| Name               | Type                  | Description                                      | Default                                                                                                                                                         |
+| ------------------ | --------------------- | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `env`              | `GenesisEnv`          | The environment to manage the DOF actuators for. | *required*                                                                                                                                                      |
+| `clip`             | \`tuple[float, float] | dict\[str, tuple[float, float]\]                 | None\`                                                                                                                                                          |
+| `actuator_manager` | \`ActuatorManager     | None\`                                           | The actuator manager which is used to setup and control the DOF joints.                                                                                         |
+| `actuator_joints`  | \`list[str]           | str\`                                            | Which joints of the actuator manager that this action manager will control. These can be full names or regular expressions.                                     |
+| `action_groups`    | \`list\[list[str]     | str\]                                            | None\`                                                                                                                                                          |
+| `scale`            | \`float               | dict[str, float]\`                               | How much to scale the action.                                                                                                                                   |
+| `offset`           | \`float               | dict[str, float]\`                               | Offset factor for the action.                                                                                                                                   |
+| `delay_step`       | \`int                 | tuple[int, int]\`                                | Steps to delay actions by, to emulate actuator/bus latency. This is either a fixed step value or a min/max range to create random delays from. See DelayBuffer. |
 
 Example::
 
@@ -8678,16 +8543,16 @@ velocity = offset + scaling * action
 
 Parameters:
 
-| Name               | Type                  | Description                                      | Default                                                                                                                                                               |
-| ------------------ | --------------------- | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `env`              | `GenesisEnv`          | The environment to manage the DOF actuators for. | *required*                                                                                                                                                            |
-| `clip`             | \`tuple[float, float] | dict\[str, tuple[float, float]\]                 | None\`                                                                                                                                                                |
-| `actuator_manager` | \`ActuatorManager     | None\`                                           | The actuator manager which is used to setup and control the DOF joints.                                                                                               |
-| `actuator_joints`  | \`list[str]           | str\`                                            | Which joints of the actuator manager that this action manager will control. These can be full names or regular expressions.                                           |
-| `action_groups`    | \`list\[list[str]     | str\]                                            | None\`                                                                                                                                                                |
-| `scale`            | \`float               | dict[str, float]\`                               | How much to scale the action.                                                                                                                                         |
-| `offset`           | \`float               | dict[str, float]\`                               | Offset factor for the action.                                                                                                                                         |
-| `delay_step`       | \`int                 | tuple[int, int]\`                                | Steps to delay actions by, to emulate actuator/bus latency. This is either a fixed step value or a min/max range to create random delays from. See ActionDelayBuffer. |
+| Name               | Type                  | Description                                      | Default                                                                                                                                                         |
+| ------------------ | --------------------- | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `env`              | `GenesisEnv`          | The environment to manage the DOF actuators for. | *required*                                                                                                                                                      |
+| `clip`             | \`tuple[float, float] | dict\[str, tuple[float, float]\]                 | None\`                                                                                                                                                          |
+| `actuator_manager` | \`ActuatorManager     | None\`                                           | The actuator manager which is used to setup and control the DOF joints.                                                                                         |
+| `actuator_joints`  | \`list[str]           | str\`                                            | Which joints of the actuator manager that this action manager will control. These can be full names or regular expressions.                                     |
+| `action_groups`    | \`list\[list[str]     | str\]                                            | None\`                                                                                                                                                          |
+| `scale`            | \`float               | dict[str, float]\`                               | How much to scale the action.                                                                                                                                   |
+| `offset`           | \`float               | dict[str, float]\`                               | Offset factor for the action.                                                                                                                                   |
+| `delay_step`       | \`int                 | tuple[int, int]\`                                | Steps to delay actions by, to emulate actuator/bus latency. This is either a fixed step value or a min/max range to create random delays from. See DelayBuffer. |
 
 Example::
 
@@ -12455,6 +12320,30 @@ ObservationManager(
 )
 ```
 
+## `padding(*, size)`
+
+Bases: `MdpFn`
+
+A slot of zeros, `size` values wide.
+
+Holds the place of an input this task doesn't use, so policies trained on different tasks share one observation layout. The deployment runtime fills it with zeros for you, so your robot doesn't need to send anything for it.
+
+Parameters:
+
+| Name   | Type  | Description                                    | Default    |
+| ------ | ----- | ---------------------------------------------- | ---------- |
+| `size` | `int` | How many zeros to return for each environment. | *required* |
+
+Example::
+
+```
+cfg={
+    "velocity_cmd": {"fn": self.velocity_command.observation},
+    "head_cmd": {"fn": observations.padding(size=4)},  # unused by this task
+    "dof_pos": {"fn": observations.entity_dofs_position(...)},
+}
+```
+
 ## `raycaster_distance(*, sensor, reduce='flatten', normalize=False, max_range=None)`
 
 Bases: `MdpFn`
@@ -14524,6 +14413,11 @@ def check_parity(
     """
     manifest: Manifest = capture.manifest
     assembler = ObservationAssembler(manifest.observations)
+    padding_zeros = {
+        entry.name: np.zeros(entry.size, dtype=np.float32)
+        for entry in manifest.observations.entries
+        if entry.padding
+    }
     processor = ActionProcessor(manifest.actions)
 
     rng = np.random.default_rng(seed)
@@ -14545,7 +14439,10 @@ def check_parity(
             observation_values = sample_observation_values(manifest, rng)
 
             numpy_obs = assembler.assemble(observation_values)
-            torch_obs = torch_observations(capture, observation_values)
+            # Training overrides every entry, so it's given the padding's zeros
+            torch_obs = torch_observations(
+                capture, {**padding_zeros, **observation_values}
+            )
 
             error = max_abs_error(numpy_obs, torch_obs)
             report.max_observation_error = max(report.max_observation_error, error)
@@ -15389,6 +15286,8 @@ One named slot in the policy's observation vector.
 
 ## `name`
 
+## `padding = False`
+
 ## `scale = 1.0`
 
 ## `size`
@@ -15431,6 +15330,7 @@ def from_dict(cls, data: dict[str, Any], *, where: str) -> ObservationEntry:
         clip=None if clip is None else (float(clip[0]), float(clip[1])),
         description=data.get("description"),
         units=data.get("units"),
+        padding=bool(data.get("padding", False)),
     )
     return entry
 ```
@@ -15452,6 +15352,8 @@ def to_dict(self) -> dict[str, Any]:
         data["description"] = self.description
     if self.units is not None:
         data["units"] = self.units
+    if self.padding:
+        data["padding"] = True
     return data
 ```
 
@@ -15716,6 +15618,8 @@ def __init__(
 
 Everything you pass to :meth:`assemble` each tick, in vector order.
 
+Padding entries aren't listed, since the assembler fills them with zeros.
+
 ## `output_size`
 
 Length of the vector :meth:`assemble` returns.
@@ -15956,6 +15860,177 @@ def reset(self) -> None:
     self._clip_high = self._clip_vector(high, unbounded=np.inf)
 ```
 # Other
+
+# DelayBuffer
+
+Delays a per-environment value by a whole number of steps, to emulate latency: an action reaching the actuator late, or a sensor reading reaching the policy late.
+
+Each step, :meth:`push` records the new values and returns the ones from `delay` steps ago, or zeros until the first ones arrive. The delay is either one int for every environment, or a `(min, max)` range each environment draws from on build and on every reset.
+
+This only runs in simulation, and isn't added to the deployment bundle, since it's just simulating the latency your real robot already has.
+
+Used by the action managers' `delay_step` and an observation entry's `delay`.
+
+Parameters:
+
+| Name         | Type  | Description       | Default                                                                                          |
+| ------------ | ----- | ----------------- | ------------------------------------------------------------------------------------------------ |
+| `delay_step` | \`int | tuple[int, int]\` | Steps to delay by: an int, or a (min, max) range that each environment draws its own delay from. |
+
+Example::
+
+```
+delay = DelayBuffer((0, 2))
+delay.build(num_envs=1024, size=12)
+
+# Each step
+actions = delay.push(actions)
+
+# On reset
+delay.reset(envs_idx)
+```
+
+Source code in `packages/genesis-forge/genesis_forge/managers/delay_buffer.py`
+
+```
+def __init__(self, delay_step: int | tuple[int, int] = 0):
+    self._range = self._normalize_range(delay_step)
+
+    # The values from the last `max + 1` steps, one slot per step. None before
+    # build, or when there's no delay, so push() and reset() check it first.
+    self._history: torch.Tensor | None = None
+
+    # Slot in `_history` holding the most recent step's values
+    self._current_slot = 0
+
+    # The rest are created by build(). They're only declared here, not set to
+    # None, so they're typed as tensors.
+    self._delay_steps: torch.Tensor
+    self._output: torch.Tensor
+
+    # A 2D view of the history, used as a quick lookup of every env's delayed
+    # values, each from its own history slot.
+    # shape: (num_slots * num_envs, size)
+    self._flat_history: torch.Tensor
+
+    # Used to look up every env's delayed values in _flat_history, for the newest
+    # slot.
+    # shape: (num_slots, num_envs)
+    self._read_index: torch.Tensor
+```
+
+## `delay_steps`
+
+Each environment's current delay in steps, shape `(num_envs,)`, from build on. Redrawn on reset. Useful as a privileged observation for an asymmetric critic.
+
+## `enabled`
+
+Whether there's any delay. If not, :meth:`push` returns its input untouched.
+
+## `range`
+
+The inclusive `(min, max)` delay, in steps. Both ends match for an int.
+
+## `build(num_envs, size)`
+
+Allocate the history, all zeros, and draw every environment's delay.
+
+Parameters:
+
+| Name       | Type  | Description                            | Default    |
+| ---------- | ----- | -------------------------------------- | ---------- |
+| `num_envs` | `int` | The number of environments.            | *required* |
+| `size`     | `int` | The width of each environment's value. | *required* |
+
+Source code in `packages/genesis-forge/genesis_forge/managers/delay_buffer.py`
+
+```
+def build(self, num_envs: int, size: int):
+    """
+    Allocate the history, all zeros, and draw every environment's delay.
+
+    Args:
+        num_envs: The number of environments.
+        size: The width of each environment's value.
+    """
+    self._delay_steps = torch.zeros(num_envs, dtype=torch.long, device=gs.device)
+    self._current_slot = 0
+    if not self.enabled:
+        self._history = None
+        return
+    num_slots = self._range[1] + 1
+    self._history = torch.zeros((num_slots, num_envs, size), device=gs.device)
+    self._flat_history = self._history.view(num_slots * num_envs, size)
+    self._output = torch.zeros((num_envs, size), device=gs.device)
+    self._read_index = torch.zeros(
+        (num_slots, num_envs), dtype=torch.long, device=gs.device
+    )
+    self._sample(torch.arange(num_envs, dtype=torch.long, device=gs.device))
+```
+
+## `push(values)`
+
+Record this step's values and return the delayed ones.
+
+The returned tensor is reused by the next call, so copy it if you need to keep it.
+
+Parameters:
+
+| Name     | Type     | Description                                 | Default    |
+| -------- | -------- | ------------------------------------------- | ---------- |
+| `values` | `Tensor` | This step's values, shape (num_envs, size). | *required* |
+
+Returns:
+
+| Type     | Description                                                         |
+| -------- | ------------------------------------------------------------------- |
+| `Tensor` | The values from delay_steps steps ago, shape (num_envs, size). With |
+| `Tensor` | no delay, values itself.                                            |
+
+Source code in `packages/genesis-forge/genesis_forge/managers/delay_buffer.py`
+
+```
+def push(self, values: torch.Tensor) -> torch.Tensor:
+    """
+    Record this step's values and return the delayed ones.
+
+    The returned tensor is reused by the next call, so copy it if you need to
+    keep it.
+
+    Args:
+        values: This step's values, shape ``(num_envs, size)``.
+
+    Returns:
+        The values from `delay_steps` steps ago, shape ``(num_envs, size)``. With
+        no delay, `values` itself.
+    """
+    if self._history is None:
+        return values
+    self._current_slot = (self._current_slot + 1) % self._history.shape[0]
+    self._history[self._current_slot] = values
+    torch.index_select(
+        self._flat_history,
+        0,
+        self._read_index[self._current_slot],
+        out=self._output,
+    )
+    return self._output
+```
+
+## `reset(envs_idx)`
+
+Clear the reset environments' queued values and draw them a new delay.
+
+Source code in `packages/genesis-forge/genesis_forge/managers/delay_buffer.py`
+
+```
+def reset(self, envs_idx: torch.Tensor):
+    """Clear the reset environments' queued values and draw them a new delay."""
+    if self._history is None:
+        return
+    self._history[:, envs_idx] = 0.0
+    self._sample(envs_idx)
+```
 
 # Gamepad
 

@@ -1,6 +1,12 @@
 # Upgrade Guide
 
-This document collects breaking upgrade notes for each major release of Genesis Forge.
+This document collects the breaking changes in each Genesis Forge release, and how to update your code.
+
+## Upgrading to version 1.3
+
+### Small items
+
+- `ActionDelayBuffer` is now `DelayBuffer`, imported from `genesis_forge.managers`, since observations use it too. The old name still works, but is deprecated.
 
 ## Upgrading to version 1.0
 

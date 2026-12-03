@@ -713,6 +713,13 @@ def test_reset_clears_delayed_actions_for_reset_envs(env):
     assert torch.equal(mgr.actions, expected)
 
 
+def test_an_invalid_delay_step_names_the_argument(env):
+    with pytest.raises(
+        ValueError, match="Invalid delay_step: delay cannot be negative"
+    ):
+        make_delayed_manager(env, delay_step=-1)
+
+
 def test_reset_clears_last_actions_for_reset_envs(env):
     mgr = make_delayed_manager(env, delay_step=0)
     mgr.step(torch.full((env.num_envs, 2), 0.1))

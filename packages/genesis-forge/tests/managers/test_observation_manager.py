@@ -13,6 +13,7 @@ import torch
 
 from genesis_forge.managers import ObservationManager
 from genesis_forge.managers.config import MdpFn
+from genesis_forge.mdp import observations
 
 
 def const(env, value=1.0, size=1):
@@ -682,3 +683,141 @@ def test_reset_with_no_envs_idx_clears_history_for_every_env(env):
 def test_reset_before_build_tolerates_the_empty_history(env):
     mgr = ObservationManager(env, cfg={"a": {"fn": const}}, history_len=2)
     mgr.reset(torch.tensor([0]))  # must not raise
+
+
+"""
+Padding -- holding an unused entry's place in the layout
+"""
+
+
+def test_a_padding_entry_keeps_its_name_and_offset_in_the_deployment_layout(env):
+    """The robot sends zeros for it by name, so it must not be dropped or merged."""
+    mgr = ObservationManager(
+        env,
+        cfg={
+            "gyro": {"fn": const, "params": {"size": 3}},
+            "head_cmd": {"fn": observations.padding(size=4)},
+            "dof_pos": {"fn": const, "params": {"size": 2}},
+        },
+    )
+    mgr.build()
+    entries = mgr.get_deployment_layout()["entries"]
+    assert [(e["name"], e["size"]) for e in entries] == [
+        ("gyro", 3),
+        ("head_cmd", 4),
+        ("dof_pos", 2),
+    ]
+    # Marked, so the runtime fills it with zeros rather than asking the robot for it
+    assert [e.get("padding", False) for e in entries] == [False, True, False]
+    assert torch.equal(mgr.get_observations()[:, 3:7], torch.zeros((env.num_envs, 4)))
+
+
+"""
+delay on an entry -- per-env sensor latency, reusing DelayBuffer
+"""
+
+
+class Counter:
+    """Returns the step number (1, 2, 3...) in every env, so a delay reads off the value."""
+
+    def __init__(self):
+        self.calls = 0
+
+    def __call__(self, env):
+        self.calls += 1
+        return torch.full((env.num_envs, 2), float(self.calls))
+
+
+def delayed_manager(
+    env,
+    delay: int | tuple[int, int],
+    noise: float | None = None,
+    clip: tuple[float, float] | None = None,
+    scale: float | None = None,
+):
+    mgr = ObservationManager(
+        env,
+        cfg={
+            "joint_vel": {
+                "fn": Counter(),
+                "delay": delay,
+                "noise": noise,
+                "clip": clip,
+                "scale": scale,
+            }
+        },
+    )
+    mgr.build()  # the sizing probe consumes call 1
+    return mgr
+
+
+def test_a_delayed_entry_shows_the_value_from_delay_steps_ago(env):
+    mgr = delayed_manager(env, delay=2)
+    seen = [float(mgr.get_observations()[0, 0]) for _ in range(5)]
+    # Calls 2..6 are the real readings; each step sees the one from two steps before
+    assert seen == [0.0, 0.0, 2.0, 3.0, 4.0]
+
+
+def test_an_entry_without_a_delay_is_not_shifted(env):
+    mgr = delayed_manager(env, delay=0)
+    assert float(mgr.get_observations()[0, 0]) == 2.0
+
+
+def test_a_delay_clears_per_env_on_reset(env):
+    mgr = delayed_manager(env, delay=1)
+    mgr.get_observations()  # queues reading 2
+    mgr.reset(torch.tensor([1]))
+    obs = mgr.get_observations()  # queues 3, delivers 2 to every env but the reset one
+
+    assert torch.equal(obs[1], torch.zeros(2))
+    for i in (0, 2, 3):
+        assert torch.equal(obs[i], torch.full((2,), 2.0))
+
+    # Once its own reading has had time to arrive, the reset env catches up
+    obs = mgr.get_observations()
+    assert torch.equal(obs[1], torch.full((2,), 3.0))
+
+
+def test_a_delay_range_draws_a_delay_per_env_and_redraws_on_reset(env):
+    torch.manual_seed(0)
+    env.num_envs = 64
+    mgr = delayed_manager(env, delay=(0, 3))
+    delay = mgr.cfg["joint_vel"].delay
+    assert delay.range == (0, 3)
+    assert len(torch.unique(delay.delay_steps)) > 1
+
+    before = delay.delay_steps.clone()
+    mgr.reset(torch.arange(0, 64, 2))
+    assert torch.equal(delay.delay_steps[1::2], before[1::2])
+    assert not torch.equal(delay.delay_steps[0::2], before[0::2])
+
+
+def test_noise_clip_and_scale_apply_to_the_delayed_value(env):
+    mgr = delayed_manager(env, delay=1, scale=10.0, clip=(0.0, 2.5))
+    mgr.get_observations()  # delivers zeros
+    assert float(mgr.get_observations()[0, 0]) == 20.0  # reading 2, scaled
+    assert float(mgr.get_observations()[0, 0]) == 25.0  # reading 3, clipped then scaled
+
+
+def test_noise_lands_on_the_delayed_value_without_reaching_the_queue(env):
+    """Noise is drawn fresh for each delivery, so a queued reading arrives clean."""
+    torch.manual_seed(0)
+    mgr = delayed_manager(env, delay=1, noise=0.5)
+    mgr.get_observations()  # queues reading 2
+    for reading in (2.0, 3.0, 4.0):
+        obs = mgr.get_observations()
+        assert torch.all((obs - reading).abs() <= 0.5)
+        assert torch.any(obs != reading)  # noise was actually applied
+
+
+def test_override_values_skip_the_delay(env):
+    """Delay is simulation-only like noise: the robot has its own latency, and the
+    parity gate compares against a runtime that applies none."""
+    mgr = delayed_manager(env, delay=2)
+    obs = mgr.get_observations(values={"joint_vel": torch.full((env.num_envs, 2), 7.0)})
+    assert torch.equal(obs, torch.full((env.num_envs, 2), 7.0))
+
+
+def test_an_invalid_delay_is_refused_when_the_config_is_read(env):
+    with pytest.raises(ValueError, match="Observation 'a'.*delay"):
+        ObservationManager(env, cfg={"a": {"fn": const, "delay": (2, 1)}})

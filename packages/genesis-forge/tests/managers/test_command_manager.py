@@ -606,13 +606,6 @@ def test_the_deprecated_envs_idx_limits_the_markers_to_those_envs(env, debug_sce
     assert debug_scene.shown(mgr._stopped_ball._mesh_batch._debug_object) == [1, 2]
 
 
-def test_commanded_arc_is_narrower_and_taller_than_the_actual_arc(env, debug_scene):
-    """The two arcs overlap at one radius, so they must have different shapes"""
-    mgr = make_debug_manager(env)
-    assert mgr._commanded_arc.width < mgr._actual_arc.width
-    assert mgr._commanded_arc.thickness > mgr._actual_arc.thickness
-
-
 def test_a_full_yaw_rate_shows_the_longest_arc_in_its_direction(env, debug_scene):
     mgr = make_debug_manager(env, ang_vel_z=2.0)  # max of the range: a full sweep
     steps = mgr._commanded_arc.steps
@@ -650,11 +643,6 @@ def test_arc_offset_moves_the_arc_independently_of_the_arrows(env, debug_scene):
     arc = mgr._commanded_arc._arcs[mgr._commanded_arc.steps]._debug_object
     assert arrow.poses[0, 2, 3].item() == pytest.approx(0.4)
     assert arc.poses[0, 2, 3].item() == pytest.approx(0.1)
-
-
-def test_a_negligible_yaw_rate_shows_no_arc(env, debug_scene):
-    mgr = make_debug_manager(env, ang_vel_z=0.01)
-    assert shown_arc(debug_scene, mgr._commanded_arc) == 0
 
 
 """

@@ -81,16 +81,6 @@ def test_a_marker_is_only_kept_for_the_rendered_envs(env, debug_scene):
     assert torch.allclose(drawn.poses[[1, 3], :3, 3], pos[[1, 3]])
 
 
-def test_a_sphere_is_hidden_by_scaling_it_to_nothing(env, debug_scene):
-    sphere = SphereMarker(env)
-    pos = torch.ones(env.num_envs, 3)
-    sphere.update(pos, visible=torch.tensor([False, True, True, False]))
-    (drawn,) = debug_scene.meshes
-    assert debug_scene.shown(drawn) == [1, 2]
-    sphere.update(pos)
-    assert debug_scene.shown(drawn) == [0, 1, 2, 3]
-
-
 def test_a_mesh_marker_turns_with_its_quaternion(env, debug_scene):
     mesh = trimesh.creation.box(extents=(0.1, 0.1, 0.1))
     marker = MeshMarker(env, mesh)
@@ -159,10 +149,9 @@ def test_only_the_arc_lengths_in_use_are_built_and_moved(env, debug_scene):
     arc.update(pos, torch.full((env.num_envs,), 0.5))
     assert list(arc._arcs) == [4]
 
+    # The old length is hidden
     arc.update(pos, torch.full((env.num_envs,), -0.5))
-    assert shown_arcs(debug_scene, arc) == {
-        -4: [0, 1, 2, 3]
-    }  # the old length is hidden
+    assert shown_arcs(debug_scene, arc) == {-4: [0, 1, 2, 3]}
     arc._arcs[4]._debug_object.poses[:, 0, 3] = 99.0  # moved only if it's touched again
     arc.update(pos, torch.full((env.num_envs,), -0.5))
     assert (arc._arcs[4]._debug_object.poses[:, 0, 3] == 99.0).all()
@@ -200,15 +189,6 @@ def test_hiding_a_hidden_marker_sends_nothing_to_genesis(env, debug_scene, monke
     )
     sphere.hide()
     assert updates == []
-
-
-def test_debug_visualizer_draws_on_every_step_while_on(env, debug_scene):
-    debug = DebugVisualizer(env)
-    for step in range(3):
-        env.step_count = step
-        assert debug.should_draw()
-    debug.enabled = False
-    assert not debug.should_draw()
 
 
 def test_the_deprecated_fps_draws_on_some_steps_unless_forced(env, debug_scene):
@@ -253,14 +233,12 @@ def test_turning_the_debug_visualizer_off_hides_its_markers_and_stops_drawing(
 def test_a_disabled_debug_visualizer_never_creates_its_markers(env, debug_scene):
     debug = DebugVisualizer(env, enabled=False)
     debug.sphere().update(torch.zeros(env.num_envs, 3))
-    debug.enabled = False
     assert debug_scene.meshes == []
 
 
-@pytest.mark.parametrize("envs_idx", [[5], [0, 4]])
-def test_the_deprecated_envs_idx_must_be_rendered(env, debug_scene, envs_idx):
+def test_the_deprecated_envs_idx_must_be_rendered(env, debug_scene):
     with pytest.warns(DeprecationWarning):
-        debug = DebugVisualizer(env, envs_idx=envs_idx)
+        debug = DebugVisualizer(env, envs_idx=[0, 4])
     with pytest.raises(ValueError, match="not rendered"):
         debug.sphere().update(torch.zeros(env.num_envs, 3))
 

@@ -20,6 +20,7 @@ except ImportError:  # Genesis < 1.5 has no read guard
 if TYPE_CHECKING:
     from genesis.engine.entities import RigidEntity
     from genesis.engine.entities.rigid_entity.rigid_link import RigidLink
+    
     from genesis_forge.genesis_env import GenesisEnv
 
 T = TypeVar("T")

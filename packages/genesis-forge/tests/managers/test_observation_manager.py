@@ -712,6 +712,33 @@ def test_a_padding_entry_keeps_its_name_and_offset_in_the_deployment_layout(env)
     assert torch.equal(mgr.get_observations()[:, 3:7], torch.zeros((env.num_envs, 4)))
 
 
+def test_manager_noise_skips_padding(env):
+    """The robot fills padding with exact zeros, so training must too."""
+    mgr = ObservationManager(
+        env,
+        cfg={
+            "gyro": {"fn": const, "params": {"size": 3}},
+            "head_cmd": {"fn": observations.padding(size=4)},
+        },
+        noise=0.5,
+    )
+    mgr.build()
+    obs = mgr.get_observations()
+    assert torch.equal(obs[:, 3:7], torch.zeros((env.num_envs, 4)))
+    assert torch.any(obs[:, :3] != 1.0)  # the other entry still gets noise
+
+
+def test_an_entry_that_changes_size_after_build_raises_naming_it(env):
+    """A curriculum changing a param can change the width, which would shift every
+    entry after it in the observation."""
+    pad = observations.padding(size=4)
+    mgr = ObservationManager(env, cfg={"head_cmd": {"fn": pad}})
+    mgr.build()
+    pad.size = 6
+    with pytest.raises(ValueError, match="'head_cmd' returned 6 values.*but 4"):
+        mgr.get_observations()
+
+
 """
 delay on an entry -- per-env sensor latency, reusing DelayBuffer
 """
@@ -754,8 +781,38 @@ def delayed_manager(
 def test_a_delayed_entry_shows_the_value_from_delay_steps_ago(env):
     mgr = delayed_manager(env, delay=2)
     seen = [float(mgr.get_observations()[0, 0]) for _ in range(5)]
-    # Calls 2..6 are the real readings; each step sees the one from two steps before
-    assert seen == [0.0, 0.0, 2.0, 3.0, 4.0]
+    # Calls 2..6 are the real readings; each step sees the one from two steps before,
+    # or the first reading until there are two steps of history
+    assert seen == [2.0, 2.0, 2.0, 3.0, 4.0]
+
+
+def test_a_non_finite_value_raises_when_it_enters_the_delay(env):
+    """Not steps later, when it comes out and the env that made it may have reset."""
+    readings = iter([1.0, 2.0, float("nan")])
+
+    def reading(env):
+        return torch.full((env.num_envs, 1), next(readings))
+
+    mgr = ObservationManager(env, cfg={"a": {"fn": reading, "delay": 3}})
+    mgr.build()
+    mgr.get_observations()
+    with pytest.raises(ValueError, match=r"'a' \(NaN in 4 of 4 envs\)"):
+        mgr.get_observations()
+
+
+def test_a_clipped_inf_going_into_a_delay_does_not_raise(env):
+    """Clip removes inf, so the check going into the delay mustn't count it."""
+    readings = iter([1.0, float("inf"), 2.0])
+
+    def reading(env):
+        return torch.full((env.num_envs, 1), next(readings))
+
+    mgr = ObservationManager(
+        env, cfg={"a": {"fn": reading, "delay": 1, "clip": (-10.0, 10.0)}}
+    )
+    mgr.build()
+    mgr.get_observations()
+    assert float(mgr.get_observations()[0, 0]) == 10.0
 
 
 def test_an_entry_without_a_delay_is_not_shifted(env):
@@ -769,13 +826,13 @@ def test_a_delay_clears_per_env_on_reset(env):
     mgr.reset(torch.tensor([1]))
     obs = mgr.get_observations()  # queues 3, delivers 2 to every env but the reset one
 
-    assert torch.equal(obs[1], torch.zeros(2))
+    # The reset env starts from its first reading, not the previous episode's
+    assert torch.equal(obs[1], torch.full((2,), 3.0))
     for i in (0, 2, 3):
         assert torch.equal(obs[i], torch.full((2,), 2.0))
 
-    # Once its own reading has had time to arrive, the reset env catches up
     obs = mgr.get_observations()
-    assert torch.equal(obs[1], torch.full((2,), 3.0))
+    assert torch.equal(obs, torch.full((4, 2), 3.0))
 
 
 def test_a_delay_range_draws_a_delay_per_env_and_redraws_on_reset(env):
@@ -794,8 +851,8 @@ def test_a_delay_range_draws_a_delay_per_env_and_redraws_on_reset(env):
 
 def test_noise_clip_and_scale_apply_to_the_delayed_value(env):
     mgr = delayed_manager(env, delay=1, scale=10.0, clip=(0.0, 2.5))
-    mgr.get_observations()  # delivers zeros
     assert float(mgr.get_observations()[0, 0]) == 20.0  # reading 2, scaled
+    assert float(mgr.get_observations()[0, 0]) == 20.0  # still reading 2
     assert float(mgr.get_observations()[0, 0]) == 25.0  # reading 3, clipped then scaled
 
 

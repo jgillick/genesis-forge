@@ -179,7 +179,7 @@ Real sensors are a little behind. For example, most robots calculate joint veloc
 },
 ```
 
-Like `delay_step` on the [action managers](action.md), you can pass a `(min, max)` range instead, and each environment draws its own delay when it's built and reset:
+Like `delay_step` on the [action managers](action.md), you can pass a `(min, max)` range instead, and each environment picks its own delay at the start and after every reset:
 
 ```python
 "projected_gravity": {
@@ -188,7 +188,9 @@ Like `delay_step` on the [action managers](action.md), you can pass a `(min, max
 },
 ```
 
-After a reset, an environment sees zeros until its first reading arrives. The delay isn't added to the [deployment bundle](../deployment.md), since it's just simulating the latency your real robot already has.
+After a reset, the first reading repeats until there's enough history for the delay, since zero might not be a value your sensor can read.
+
+The delay isn't added to the [deployment bundle](../deployment.md), since it's just simulating the latency your real robot already has.
 
 ## Padding
 

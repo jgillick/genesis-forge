@@ -11,9 +11,12 @@ class DelayBuffer:
     an action reaching the actuator late, or a sensor reading reaching the policy late.
 
     Each step, :meth:`push` records the new values and returns the ones from ``delay``
-    steps ago, or zeros until the first ones arrive. The delay is either one int for
-    every environment, or a ``(min, max)`` range each environment draws from on build
-    and on every reset.
+    steps ago. The delay is either one int for every environment, or a ``(min, max)``
+    range each environment draws from on build and on every reset.
+
+    Until an environment has ``delay`` steps of history, after build or a reset, it
+    repeats the first values pushed. Zeros wouldn't work here, since zero might not be
+    a real sensor reading, and a zero action could send a joint far from where it is.
 
     This only runs in simulation, and isn't added to the deployment bundle, since it's
     just simulating the latency your real robot already has.
@@ -46,9 +49,15 @@ class DelayBuffer:
         # Slot in `_history` holding the most recent step's values
         self._current_slot = 0
 
+        # Each env's delay, created by build()
+        self._delay_steps: torch.Tensor | None = None
+
+        # Envs built or reset since the last push, whose whole history the next push
+        # fills
+        self._fill_idx: torch.Tensor | None = None
+
         # The rest are created by build(). They're only declared here, not set to
         # None, so they're typed as tensors.
-        self._delay_steps: torch.Tensor
         self._output: torch.Tensor
 
         # A 2D view of the history, used as a quick lookup of every env's delayed
@@ -113,7 +122,12 @@ class DelayBuffer:
         Each environment's current delay in steps, shape ``(num_envs,)``, from build
         on. Redrawn on reset. Useful as a privileged observation for an asymmetric
         critic.
+
+        Raises:
+            RuntimeError: The buffer hasn't been built yet.
         """
+        if self._delay_steps is None:
+            raise RuntimeError("delay_steps is only available after build().")
         return self._delay_steps
 
     """
@@ -122,7 +136,7 @@ class DelayBuffer:
 
     def build(self, num_envs: int, size: int):
         """
-        Allocate the history, all zeros, and draw every environment's delay.
+        Allocate the history and draw every environment's delay.
 
         Args:
             num_envs: The number of environments.
@@ -130,6 +144,7 @@ class DelayBuffer:
         """
         self._delay_steps = torch.zeros(num_envs, dtype=torch.long, device=gs.device)
         self._current_slot = 0
+        self._fill_idx = None
         if not self.enabled:
             self._history = None
             return
@@ -140,7 +155,9 @@ class DelayBuffer:
         self._read_index = torch.zeros(
             (num_slots, num_envs), dtype=torch.long, device=gs.device
         )
-        self._sample(torch.arange(num_envs, dtype=torch.long, device=gs.device))
+        all_envs = torch.arange(num_envs, dtype=torch.long, device=gs.device)
+        self._sample(all_envs)
+        self._fill_idx = all_envs
 
     def push(self, values: torch.Tensor) -> torch.Tensor:
         """
@@ -160,6 +177,9 @@ class DelayBuffer:
             return values
         self._current_slot = (self._current_slot + 1) % self._history.shape[0]
         self._history[self._current_slot] = values
+        if self._fill_idx is not None:
+            self._history[:, self._fill_idx] = values[self._fill_idx]
+            self._fill_idx = None
         torch.index_select(
             self._flat_history,
             0,
@@ -169,14 +189,33 @@ class DelayBuffer:
         return self._output
 
     def reset(self, envs_idx: torch.Tensor):
-        """Clear the reset environments' queued values and draw them a new delay."""
+        """
+        Drop the reset environments' queued values, so the next push fills their
+        history, and draw them a new delay.
+
+        Args:
+            envs_idx: The environments to reset, as indices or a bool mask.
+        """
         if self._history is None:
             return
-        self._history[:, envs_idx] = 0.0
+        envs_idx = torch.as_tensor(envs_idx, device=gs.device)
+        if envs_idx.dtype == torch.bool:
+            envs_idx = envs_idx.nonzero().squeeze(-1)
+        envs_idx = envs_idx.long()
         self._sample(envs_idx)
+        if self._fill_idx is None:
+            self._fill_idx = envs_idx
+        else:
+            self._fill_idx = torch.cat((self._fill_idx, envs_idx))
 
     def _sample(self, envs_idx: torch.Tensor):
-        """Draw each of `envs_idx` a new delay from `range`, and update its read index."""
+        """
+        Draw each of `envs_idx` a new delay from `range`, and update its read index.
+
+        Args:
+            envs_idx: Indices of the environments, as a long tensor.
+        """
+        assert self._delay_steps is not None
         low, high = self._range
         if low == high:
             self._delay_steps[envs_idx] = high
@@ -187,7 +226,6 @@ class DelayBuffer:
 
         # The slot an env reads lags the current one by its delay, wrapping around
         num_slots, num_envs = self._read_index.shape
-        envs_idx = torch.as_tensor(envs_idx, dtype=torch.long, device=gs.device)
         slots = torch.arange(num_slots, device=gs.device).unsqueeze(1)
         delayed_slots = (slots - self._delay_steps[envs_idx]) % num_slots
         self._read_index[:, envs_idx] = delayed_slots * num_envs + envs_idx

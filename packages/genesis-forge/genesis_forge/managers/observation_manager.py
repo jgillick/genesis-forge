@@ -207,6 +207,11 @@ class ObservationManager(BaseManager):
         self._history_len = history_len if history_len is not None else 1
         self._history = []
 
+        # Only used for the NaN/inf check: a copy of each delayed entry's new value,
+        # checked before it goes into the delay, so a bad value is caught on the step
+        # it happens, not steps later when it comes out.
+        self._finite_check_before_delay: dict[str, torch.Tensor] = {}
+
         # Wrap config items
         self.cfg: dict[str, ObservationConfigItem] = {}
         for cfg_name, item in cfg.items():
@@ -297,6 +302,8 @@ class ObservationManager(BaseManager):
         """
         Generate current observations for all environments.
 
+        Each call is one step: it moves the observation history and delays forward.
+
         Optionally, you can provide the observation values directly as a dictionary of values, and
         this method will return the formatted/scaled (without noise) tensor for the policy.
         This is useful for manual deployments or troubleshooting.
@@ -320,12 +327,16 @@ class ObservationManager(BaseManager):
                 (self.env.num_envs, self._observation_size), device=gs.device
             )
 
-        buffer = self._history.pop()
+        self._history.insert(0, self._history.pop())
+        buffer = self._history[0]
         self._perform_observation(buffer, values)
-        self._history.insert(0, buffer)
 
-        # Throw if any observation contains non-finite values.
-        if not torch.isfinite(buffer).all():
+        # Throw if any observation, or a value going into a delay, is non-finite. One
+        # check, so the GPU syncs once.
+        finite = torch.isfinite(buffer).all()
+        for value in self._finite_check_before_delay.values():
+            finite &= torch.isfinite(value).all()
+        if not finite:
             raise self._non_finite_error(buffer)
 
         # Concatenate the history buffers into the pre-allocated output buffer
@@ -379,7 +390,7 @@ class ObservationManager(BaseManager):
                 entry["description"] = cfg.description
             if cfg.units:
                 entry["units"] = cfg.units
-            if getattr(cfg.fn, "is_padding", False):
+            if cfg.is_padding:
                 entry["padding"] = True
             entries.append(entry)
 
@@ -420,9 +431,11 @@ class ObservationManager(BaseManager):
 
         Args:
             output: The output tensor to fill with the observations.
+            override_values: Values to use instead of calling each entry's function.
         """
         offset = 0
         has_overrides = override_values is not None
+        self._finite_check_before_delay.clear()
         for name, cfg in self.cfg.items():
             try:
                 # Get values
@@ -435,10 +448,24 @@ class ObservationManager(BaseManager):
                     if value.dim() == 0:
                         value = value.expand(self.env.num_envs, 1).clone()
                 else:
-                    value = cfg.delay.push(cfg.execute())
+                    value = cfg.execute()
+                    expected_size = self._entry_sizes[name]
+                    if value.shape[-1] != expected_size:
+                        raise ValueError(
+                            f"Observation '{name}' returned {value.shape[-1]} values "
+                            f"per environment, but {expected_size} when the manager "
+                            f"was built. An observation's size can't change after build."
+                        )
+                    if cfg.delay.enabled:
+                        # Clipped, since clip removes inf, so an inf it would catch
+                        # shouldn't raise. The delay still gets the raw value.
+                        self._finite_check_before_delay[name] = (
+                            value if cfg.clip is None else torch.clamp(value, *cfg.clip)
+                        )
+                        value = cfg.delay.push(value)
 
-                # Add noise, if the value is not an override.
-                if not has_overrides:
+                # Add noise, unless the value is an override or padding
+                if not has_overrides and not cfg.is_padding:
                     noise = cfg.noise or self.noise
                     if noise is not None and noise != 0.0:
                         noise_value = torch.empty_like(value).uniform_(-1, 1) * noise
@@ -486,9 +513,14 @@ class ObservationManager(BaseManager):
                 continue
             columns = slice(offset, offset + size)
             offset += size
+            entry_nan, entry_inf = is_nan[:, columns], is_inf[:, columns]
+            before_delay = self._finite_check_before_delay.get(name)
+            if before_delay is not None:
+                entry_nan = entry_nan | torch.isnan(before_delay)
+                entry_inf = entry_inf | torch.isinf(before_delay)
             kinds = []
-            inf_envs = int(is_inf[:, columns].any(dim=1).sum())
-            nan_envs = int(is_nan[:, columns].any(dim=1).sum())
+            inf_envs = int(entry_inf.any(dim=1).sum())
+            nan_envs = int(entry_nan.any(dim=1).sum())
             if inf_envs:
                 kinds.append(f"inf in {inf_envs} of {num_envs} envs")
             if nan_envs:

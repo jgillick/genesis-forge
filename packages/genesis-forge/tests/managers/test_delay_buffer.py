@@ -32,8 +32,9 @@ def test_fixed_delay_delivers_each_action_delay_steps_later():
 
     a = torch.full((4, 2), 0.1)
     b = torch.full((4, 2), 0.2)
-    assert torch.equal(buf.push(a), torch.zeros((4, 2)))
-    assert torch.equal(buf.push(b), torch.zeros((4, 2)))
+    # The first values repeat until there are 2 steps of history
+    assert torch.equal(buf.push(a), a)
+    assert torch.equal(buf.push(b), a)
     assert torch.equal(buf.push(torch.full((4, 2), 0.3)), a)
     assert torch.equal(buf.push(torch.full((4, 2), 0.4)), b)
 
@@ -60,7 +61,8 @@ def test_range_draws_a_delay_per_env_within_the_range():
 
 
 def test_range_delivers_each_env_its_own_delayed_action():
-    """Env i receives the action from `delay_steps[i]` steps ago, zeros before that."""
+    """Env i receives the action from `delay_steps[i]` steps ago, or the first one
+    until there's that much history."""
     torch.manual_seed(0)
     num_envs = 16
     buf = make_buffer((0, 2), num_envs=num_envs)
@@ -76,20 +78,20 @@ def test_range_delivers_each_env_its_own_delayed_action():
 
         expected = torch.zeros((num_envs, 2))
         for i in range(num_envs):
-            origin = t - int(delays[i])
-            if origin >= 0:
-                expected[i] = sent[origin][i]
+            origin = max(t - int(delays[i]), 0)
+            expected[i] = sent[origin][i]
         assert torch.equal(delivered, expected), f"step {t}"
 
 
-def test_reset_clears_queued_actions_for_reset_envs_only():
+def test_reset_drops_queued_values_for_reset_envs_only():
+    """A reset env starts over from its first new value, not the old episode's."""
     buf = make_buffer(1)
     queued = torch.full((4, 2), 0.1)
     buf.push(queued)
     buf.reset(torch.tensor([1]))
 
     expected = queued.clone()
-    expected[1] = 0.0
+    expected[1] = 0.2
     assert torch.equal(buf.push(torch.full((4, 2), 0.2)), expected)
 
 
@@ -110,8 +112,36 @@ def test_reset_redraws_delay_for_reset_envs_only():
 
     # Nothing queued before the reset reaches a reset env, whatever its new delay.
     for _ in range(3):
-        delivered = buf.push(torch.zeros((64, 2)))
-        assert torch.equal(delivered[reset_idx], torch.zeros((len(reset_idx), 2)))
+        delivered = buf.push(torch.full((64, 2), 0.9))
+        assert torch.equal(delivered[reset_idx], torch.full((len(reset_idx), 2), 0.9))
+
+
+def test_reset_takes_a_bool_mask():
+    buf = make_buffer(1)
+    queued = torch.full((4, 2), 0.1)
+    buf.push(queued)
+    buf.reset(torch.tensor([False, True, False, True]))
+
+    expected = queued.clone()
+    expected[[1, 3]] = 0.2
+    assert torch.equal(buf.push(torch.full((4, 2), 0.2)), expected)
+
+
+def test_delay_steps_before_build_says_so():
+    with pytest.raises(RuntimeError, match="after build"):
+        _ = DelayBuffer(2).delay_steps
+
+
+def test_reset_envs_repeat_their_first_new_value_until_the_delay_catches_up():
+    buf = make_buffer(2)
+    for value in (1.0, 2.0, 3.0):
+        buf.push(torch.full((4, 2), value))
+    buf.reset(torch.tensor([0]))
+    buf.reset(torch.tensor([2]))  # two resets before a push both count
+
+    delivered = buf.push(torch.full((4, 2), 9.0))
+    assert torch.equal(delivered[[0, 2]], torch.full((2, 2), 9.0))
+    assert torch.equal(delivered[[1, 3]], torch.full((2, 2), 2.0))
 
 
 @pytest.mark.parametrize(
@@ -147,7 +177,7 @@ def test_a_wraparound_lands_each_env_on_its_own_slot():
         delivered = buf.push(values)
         for i in range(num_envs):
             origin = t - int(delays[i])
-            expected = sent[origin][i] if origin >= 0 else torch.zeros(1)
+            expected = sent[max(origin, 0)][i]
             assert torch.equal(delivered[i], expected), f"step {t}, env {i}"
 
 
@@ -182,7 +212,7 @@ def test_the_action_name_returns_a_new_tensor_each_push():
     first = buf.push(torch.full((2, 1), 1.0))
     second = buf.push(torch.full((2, 1), 2.0))
     assert first is not second
-    assert torch.equal(first, torch.zeros((2, 1)))
+    assert torch.equal(first, torch.full((2, 1), 1.0))
     assert torch.equal(second, torch.full((2, 1), 1.0))
 
 

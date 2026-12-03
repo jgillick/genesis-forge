@@ -189,7 +189,7 @@ self.action_manager = PositionActionManager(
 )
 ```
 
-This parameter delays sending the actions to the actuators by a specific number of training steps.
+This parameter delays sending the actions to the actuators by a specific number of training steps. After a reset, the first action repeats until there's enough history for the delay.
 
 ### Randomizing the latency
 

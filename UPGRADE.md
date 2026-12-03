@@ -7,8 +7,7 @@ This document collects the breaking changes in each Genesis Forge release, and h
 ### Small items
 
 - `ActionDelayBuffer` is now `DelayBuffer`, imported from `genesis_forge.managers`, since observations use it too. The old name still works, but is deprecated.
-
-## Upgrading to version 1.3
+- With `delay_step`, an action manager (and `ActionDelayBuffer`) now repeats the first action after a reset until there's enough history for the delay. It used to send zero actions, which could pull the joints toward position 0 or the middle of their limits.
 
 ### Custom event debug drawing
 

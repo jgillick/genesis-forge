@@ -81,6 +81,7 @@ Source: https://github.com/jgillick/genesis-forge
 
 ## Other
 
+- [Debug Visualizer](https://docs.genesisforge.io/en/latest/api/other/debug.md)
 - [DelayBuffer](https://docs.genesisforge.io/en/latest/api/other/delay_buffer.md)
 - [Gamepad](https://docs.genesisforge.io/en/latest/api/other/gamepad.md)
 - [Meshes](https://docs.genesisforge.io/en/latest/api/other/meshes.md)

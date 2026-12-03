@@ -269,6 +269,11 @@ class ObservationConfigItem(ConfigItem):
         self.description = cfg.get("description", None)
         self.units = cfg.get("units", None)
 
+    @property
+    def is_padding(self) -> bool:
+        """Whether this entry is padding, which is always zeros."""
+        return getattr(self.fn, "is_padding", False)
+
     def reset(self, envs_idx: torch.Tensor):
         """Reset the function, and clear the delayed values queued for these environments."""
         super().reset(envs_idx)

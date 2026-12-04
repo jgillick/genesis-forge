@@ -1,6 +1,8 @@
 # Contact Manager
 
-The Contact Manager tracks collisions and contacts between your robot and the environment. It's essential for detecting foot contacts, illegal collisions, and computing contact-based rewards or terminations.
+The Contact Manager tracks contacts between your robot and the world around it. Use it to detect foot steps and collisions, and to build rewards and terminations from them.
+
+You can see a full example using the contact manager in [examples/contacts](https://github.com/jgillick/genesis-forge/tree/main/examples/contacts).
 
 ## Basic Usage
 
@@ -94,7 +96,7 @@ class MyEnv(ManagedEnvironment):
 
 `with_entity` also accepts a list, which is how you detect a robot hitting any one of several obstacles.
 
-A robot driving around is always touching the ground, so "is anything touching the robot" is not a useful collision test. Filtering by the obstacles solves that, and it lets you track *every* link of the robot rather than hand-picking links that happen not to touch the floor — so clipping an obstacle with a wheel counts just as much as hitting it head-on.
+A robot that's driving around is always touching the ground, so you can't detect a collision by checking if anything is touching the robot. By only checking against the obstacles, you can track every link of the robot, including the ones that touch the ground. Clipping an obstacle with a wheel then counts the same as hitting it head-on.
 
 ```python
 class MyEnv(ManagedEnvironment):
@@ -162,3 +164,9 @@ self.contact_manager = ContactManager(
     This can slow down the simulation since the debug spheres need to be calculated and rendered for each environment on every step.
 
     It's recommended to only enable them for a small number of environments at a time with the `envs_idx` configuration setting.
+
+## Next Steps
+
+- See foot contacts used in a full environment in the [contacts example](https://github.com/jgillick/genesis-forge/tree/main/examples/contacts)
+- End episodes on a collision with the [Termination Manager](termination.md)
+- Learn when a foot air time reward is a fair nudge in [Designing Rewards](../rewards.md#when-a-nudge-is-fair)

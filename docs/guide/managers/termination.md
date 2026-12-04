@@ -1,6 +1,6 @@
 # Termination Manager
 
-The Termination Manager handles episode termination conditions in your RL environment. It determines when episodes should end, distinguishes between timeouts and failures, and provides automatic logging of termination reasons.
+The Termination Manager decides when an episode ends. It keeps timeouts separate from failures, and logs how often each one happens.
 
 You can see a full example using the termination manager in [examples/rough_terrain](https://github.com/jgillick/genesis-forge/tree/main/examples/rough_terrain).
 
@@ -127,17 +127,12 @@ A termination with no params can stay a plain function or lambda, as shown in th
 
 ## Timeout vs Termination
 
-Understanding the distinction is important for RL algorithms:
+These two endings mean different things, and the training algorithm treats them differently:
 
-- **Timeout** (`time_out=True`): Natural episode end, not a failure
-  - Episode reached max length
-  - Task successfully completed
-  - Training scenario ended
+- **Timeout** (`"time_out": True`): The episode ran out of time. The robot was doing fine, and you just stopped the clock.
+- **Termination** (the default): The episode ended because of something the robot did, like falling over or going past a safety limit. This is a failure it should learn to avoid.
 
-- **Termination** (`time_out=False`): Episode ended due to failure
-  - Robot fell over
-  - Violated safety constraints
-  - Task failed
+If you mark a failure as a timeout, the robot won't learn to avoid it. If you leave `time_out` off of your timeout, the robot is punished for something it didn't do.
 
 ## Curriculum-Based Termination
 
@@ -165,7 +160,10 @@ class MyEnv(ManagedEnvironment):
 
     def update_curriculum(self):
         """Make termination criteria stricter over time."""
-        if self.step_count > 200:
+        if self.step_count < 20_000:
+            # Early: keep the starting values
+            return
+        elif self.step_count < 50_000:
             # Mid: moderate
             limit_angle = 20
             height_threshold = 0.10
@@ -181,7 +179,7 @@ class MyEnv(ManagedEnvironment):
 
 ## Logging and Analysis
 
-By default, individual termination averages are logged to the `episode` item in the extras/infos dict. For many RL frameworks, like rsl_rl and skrl, items there will automatically be logged to tensorboard, or simular system. Terminations will be placed under the "Terminations" section.
+By default, individual termination averages are logged to the `episode` item in the extras/infos dict. For many RL frameworks, like RSL-RL and skrl, items there will automatically be logged to tensorboard, or a similar system. Terminations will be placed under the "Terminations" section.
 
 <figure markdown="span">
   ![Example tensorboard termination logging](../../media/termination_tensorboard.png)
@@ -189,3 +187,9 @@ By default, individual termination averages are logged to the `episode` item in 
 </figure>
 
 To disable logging, set `logging_enabled` to `False`. To change the extras dict key that termination items are logged to, set the `extras_logging_key` param on the [environment](../../api/environments/genesis.md).
+
+## Next Steps
+
+- Penalize failures with `rewards.terminated()` in the [Reward Manager](reward.md)
+- Reset your robot for the next episode with the [Entity Manager](entity.md)
+- Browse every built-in termination in the [API reference](../../api/mdp/terminations.md)

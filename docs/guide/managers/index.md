@@ -1,45 +1,16 @@
-# Manager Overview
+# 📦 Managers
 
-Each manager handles a specific aspect of your RL environment, making your code more modular and maintainable.
+Each manager handles one part of your training program: rewards, observations, actions, and so on. You set them up in your environment's `config()` method, and `ManagedEnvironment` calls them at the right time. The [Overview](../index.md) shows how an environment is put together.
 
-## Why Use Managers?
+## Manager lifecycle
 
-Traditional RL environment code often becomes a monolithic mess as features are added. Genesis Forge's manager architecture provides:
+All managers follow the same lifecycle:
 
-1. **Separation of Concerns**: Each manager handles one specific area of your program
-2. **Reusability**: Managers can be shared across environments
-3. **Configurability**: Easy to modify behavior through configuration
-4. **Logging**: Automatic tensorboard logging support
-5. **Less Boilerplate**: Common patterns are handled for you
+1. **Build**: Called once, before the first step, to set up the manager and its buffers
+2. **Step**: Called on every environment step
+3. **Reset**: Called when an episode ends, for the environments that are resetting
 
-## Basic Example
-
-When your environment class inherits from `ManagedEnvironment`, managers are automatically coordinated throughout your environment's build/step/reset lifecycles.
-
-```python
-from genesis_forge import ManagedEnvironment
-
-class MyEnv(ManagedEnvironment):
-    def __init__(self, ...):
-        super().__init__(...)
-        # Build your scene here
-
-    def config(self):
-        """Configure all managers here"""
-        self.actuators = ActuatorManager(self, ...)
-        PositionActionManager(self, ...)
-        RewardManager(self, ...)
-        TerminationManager(self, ...)
-        ObservationManager(self, ...)
-```
-
-## Manager Lifecycle
-
-All managers follow a consistent lifecycle:
-
-1. **Build**: Called before the very first step to initialize manager and its buffers.
-2. **Step**: Called at each environment step
-3. **Reset**: Called when environments reset
+[The training loop](../concepts.md#the-training-loop) shows the order the managers run in on each step.
 
 ## Where to start
 

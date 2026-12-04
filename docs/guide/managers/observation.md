@@ -1,6 +1,6 @@
 # Observation Manager
 
-The Observation Manager defines what your RL agent observes from the environment. It handles observation space creation, data collection, clipping, scaling, and noise injection for training robustness.
+The Observation Manager defines what your policy can sense on each step. On a real robot, these are your sensor readings. It also handles scaling, clipping, noise, and history.
 
 You can see a full example using the observation manager in [examples/basic](https://github.com/jgillick/genesis-forge/tree/main/examples/basic).
 
@@ -53,14 +53,17 @@ ObservationManager(
             "noise": 0.025,  # ±0.025 m/s of raw sensor noise
             "scale": 2.0,    # then scale up small values for the policy
         },
-        "contact_forces": {
+        "joint_forces": {
             "fn": observations.entity_dofs_force(
                 actuator_manager=self.actuator_manager,
                 clip_to_max_force=True,
             ),
         },
-        "actions": { # Use lambda for simple data returns
+        "joint_positions": {  # Use a lambda for simple data returns
             "fn": lambda env: self.action_manager.get_dofs_position(),
+        },
+        "actions": {  # The policy's last actions
+            "fn": observations.current_actions(),
         },
     },
 )
@@ -70,7 +73,7 @@ ObservationManager(
 
 ### Why Scale?
 
-Neural networks work best with inputs roughly in [-1, 1] range:
+Neural networks learn best when their inputs are all roughly in the same range, around -1 to 1:
 
 ```python
 # Without scaling: values vary wildly
@@ -96,8 +99,7 @@ Neural networks work best with inputs roughly in [-1, 1] range:
 
 ## Clipping
 
-`clip` is a safety bound, not a normalizer. Set it several times wider than any value a healthy simulation produces, so it never shapes what the policy learns and only catches a simulation that has come apart
-and sent absurd/infinite values.
+`clip` is a safety limit, and isn't meant to normalize your values. Set it several times wider than any value you'd see from a healthy simulation. That way it doesn't affect what the policy learns, and only catches the huge or infinite values from a simulation that has become unstable.
 
 ```python
 "joint_velocities": {
@@ -107,11 +109,11 @@ and sent absurd/infinite values.
 },
 ```
 
-Why it matters: when one of thousands of parallel environments explodes numerically, its velocities come back as huge or infinite numbers, which corrupts your policy's observations. A step later, every environment's actions are NaN and training dies with an error that points nowhere near the cause.
+This matters because it only takes one unstable environment, out of thousands, to break a training run. Its velocities come back as huge or infinite numbers, and a step later every environment's actions are `NaN`. Training then stops with an error that doesn't point back to the cause.
 
 ## Adding Noise
 
-Add noise to observations for better Sim2Real robustness.
+No real sensor returns perfectly clean data, so add noise to your observations to prepare the policy for a real robot. See [Sim to Real](../sim_to_real.md#noise-creates-robustness) for more.
 
 You can set the default noise value for all observations at the top of the config, which can be overridden in each config.
 
@@ -164,6 +166,22 @@ cfg={
 }
 ```
 
+## Observation History
+
+Set `history_len` to give the policy the last few observations along with the current one. This helps it work out things a single reading can't show, like acceleration, and helps it adapt to delayed actions.
+
+```python
+ObservationManager(
+    self,
+    history_len=3,  # <~ the current observation, plus the two before it
+    cfg={
+        # ...
+    },
+)
+```
+
+The observation the policy receives is `history_len` times larger. The history starts as zeros at the beginning of each episode.
+
 ## Custom Observation Functions
 
 A custom observation function is defined as a simple dataclass with a `__call__` method which executes the observation.
@@ -195,7 +213,7 @@ ObservationManager(
 )
 ```
 
-## Asymmetrical observations (policy v.s. critic)
+## Asymmetrical observations (policy vs critic)
 
 In some cases, you might want to have different observation sets for specific components of your algorithm. For example, in an actor-critic model, you might want to have a set of "privileged" observations specifically for the critic that the policy doesn't have access to.
 
@@ -267,8 +285,20 @@ print(obs) # <- Policy observations
 print(extras["observations"]) # <- TensorDict with all observations
 ```
 
-The [rsl_rl wrapper](../../api/wrappers/rsl_rl.md) will automatically route these to the RSL_RL algorithm. But be sure to set the rsl_rl `obs_groups` config properly:
+The [rsl_rl wrapper](../../api/wrappers/rsl_rl.md) will automatically route these to the RSL-RL algorithm. But be sure to set the `obs_groups` config properly:
 
-```
+```python
 "obs_groups": {"actor": ["policy"], "critic": ["critic"]},
 ```
+
+You can also give the critic more than one group. This saves you from repeating the policy's observations in the critic's config. The [wheeled robot example](https://github.com/jgillick/genesis-forge/tree/main/examples/wheeled_robot) puts only the extra values in a group named "privileged", and gives the critic both:
+
+```python
+"obs_groups": {"actor": ["policy"], "critic": ["policy", "privileged"]},
+```
+
+## Next Steps
+
+- Decide which observations your real robot can provide in [Sim to Real](../sim_to_real.md#only-observe-what-you-can-sense)
+- Score the robot with the [Reward Manager](reward.md)
+- Browse every built-in observation in the [API reference](../../api/mdp/observations.md)

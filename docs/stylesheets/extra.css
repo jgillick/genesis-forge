@@ -37,3 +37,29 @@
 [data-md-color-scheme="slate"] .gf-diagram .gf-teal rect { fill: #085041; stroke: #5DCAA5; }
 [data-md-color-scheme="slate"] .gf-diagram .gf-teal .gf-title { fill: #E1F5EE; }
 [data-md-color-scheme="slate"] .gf-diagram .gf-teal .gf-sub { fill: #9FE1CB; }
+
+/* Sidebar sections ("Get Started", "Guide", "Managers"). By default a section's
+   title is dimmer than its pages and they share a left edge, so the pages read
+   as siblings of the title. Make the title a clear label, with a line between
+   sections. */
+@media screen and (min-width: 76.25em) {
+  .md-sidebar--primary .md-nav__item--section {
+    margin-top: 1.2em;
+    padding-top: 1em;
+    border-top: 0.05rem solid var(--md-default-fg-color--lightest);
+  }
+
+  .md-sidebar--primary .md-nav__item--section:first-child {
+    margin-top: 0;
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  .md-sidebar--primary .md-nav__item--section > .md-nav__link {
+    color: var(--md-default-fg-color);
+    font-size: 0.65rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+}

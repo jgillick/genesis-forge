@@ -1,4 +1,4 @@
-# 🎓 Curriculum
+# Curriculum
 
 A curriculum starts your robot on an easy version of the task, and makes it harder as the robot gets better. It's the same way you'd teach a person: walk on flat ground before stairs, and slowly before quickly.
 

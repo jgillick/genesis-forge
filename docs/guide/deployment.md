@@ -1,4 +1,4 @@
-# 🚀 Deploy to Robot
+# Deploy to Robot
 
 Once your policy is trained, your robot needs to give it observations and use its actions exactly the way your environment did in training. That means recreating two things:
 

@@ -1,4 +1,4 @@
-# 🧩 How It Works
+# How It Works
 
 When you ran the [Quick Start](quick_start.md), a lot happened that you didn't have to write. Let's look at what's going on while your robot trains, and where each piece of your environment fits in.
 

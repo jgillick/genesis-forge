@@ -1,4 +1,4 @@
-# 🎮 Gamepad Controllers
+# Gamepad Controllers
 
 <video autoplay="" muted="" loop="" playsinline="" controls="" src="../media/gamepad.webm"></video>
 

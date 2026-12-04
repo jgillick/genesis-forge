@@ -1,4 +1,4 @@
-# 🎬 Videos and Debug Visuals
+# Videos and Debug Visuals
 
 The training charts tell you how the numbers are changing. A video tells you what your robot is actually doing. This page shows how to record videos while you train, and how to draw debug visuals, like the commanded direction or where the feet touch the ground.
 

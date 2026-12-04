@@ -1,4 +1,4 @@
-# 🌎 Sim to Real
+# Sim to Real
 
 A policy that walks well in the simulator can still fall over on the real robot. By default, the simulator is a perfect and predictable system: every motor does exactly what it's told, every sensor is exact, and nothing is ever late. Your real robot isn't like that, and the policy has only ever lived in the simulator.
 

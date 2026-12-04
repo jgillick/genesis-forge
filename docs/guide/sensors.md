@@ -1,4 +1,4 @@
-# 📡 Sensors
+# Sensors
 
 By default, your observations read exact values straight from the simulator. A real robot can't do that. It has sensors, and each one measures from a specific spot on the body, with some noise and a small delay. This page shows how to add the same sensors to your simulated robot and read them in your observations.
 

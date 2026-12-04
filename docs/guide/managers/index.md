@@ -1,4 +1,4 @@
-# 📦 Managers
+# Managers
 
 Each manager handles one part of your training program: rewards, observations, actions, and so on. You set them up in your environment's `config()` method, and `ManagedEnvironment` calls them at the right time. [Building an Environment](../environment.md) shows how an environment is put together.
 

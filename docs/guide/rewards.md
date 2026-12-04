@@ -1,4 +1,4 @@
-# 🏆 Designing Rewards
+# Designing Rewards
 
 The [Reward Manager](managers/reward.md) page covers how to configure rewards. This page is about deciding what they should be, which is where most of your tuning time will go.
 

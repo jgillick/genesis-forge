@@ -1,4 +1,4 @@
-# 🏋️ Training and Evaluating
+# Training and Evaluating
 
 Your environment defines the task. A training script runs it, and an evaluation script lets you watch the result. Every [example](examples.md) has both, as `train.py` and `eval.py`, and the ones in [examples/basic](https://github.com/jgillick/genesis-forge/tree/main/examples/basic) are a good starting point for your own.
 

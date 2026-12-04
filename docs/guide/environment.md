@@ -1,4 +1,4 @@
-# 💡 Building an Environment
+# Building an Environment
 
 An environment is where your robot trains. It holds the simulated scene (the ground, your robot, and anything else in its world) and the managers that define the task. This page shows how one is put together.
 

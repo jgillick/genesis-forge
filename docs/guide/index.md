@@ -2,7 +2,7 @@
 
 When you ran the [Quick Start](quick_start.md), a lot happened that you didn't have to write. Let's look at what's going on while your robot trains, and where each piece of your environment fits in.
 
-If you've trained RL agents before, most of this will be familiar. Skip to [The training loop](#the-training-loop) to see how the managers map onto it.
+If you've trained RL agents before, most of this will be familiar. Skip to [The training loop](#the-training-loop) to see how the managers map onto it. If you've used Isaac Lab, see [Coming from Isaac Lab](isaac_lab.md).
 
 ## You write the score, not the behavior
 

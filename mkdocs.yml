@@ -120,6 +120,7 @@ nav:
           - Sensors: guide/sensors.md
           - Sim to Real: guide/sim_to_real.md
           - Deploy to Robot: guide/deployment.md
+          - Coming from Isaac Lab: guide/isaac_lab.md
       - 📦 Managers:
           - Overview: guide/managers/index.md
           - The Basics:

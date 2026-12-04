@@ -12,8 +12,8 @@ Today, modern robots learn to balance, walk, and manipulate objects using [Reinf
 
 ## Where to start
 
-- 👋 **New to this?** Run the [Quick Start](guide/quick_start.md), then work through the [Examples](guide/examples.md) one at a time. [How It Works](guide/concepts.md) explains the terms along the way.
-- 📦 **Building an environment?** Start with the [Overview](guide/index.md), then look up each [manager](guide/managers/index.md).
+- 👋 **New to this?** Run the [Quick Start](guide/quick_start.md), then work through the [Examples](guide/examples.md) one at a time. [How It Works](guide/index.md) explains the terms along the way.
+- 📦 **Building an environment?** Start with [Building an Environment](guide/environment.md), then look up each [manager](guide/managers/index.md).
 - 🤖 **Have a robot?** Read [Sim to Real](guide/sim_to_real.md), then [Deploy to Robot](guide/deployment.md).
 
 ## Key Features

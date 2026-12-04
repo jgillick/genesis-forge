@@ -1,6 +1,6 @@
 # Entity Manager
 
-The Entity Manager handles robot spawning, resets, and state management. It provides a clean interface for resetting robot positions, velocities, and other properties when episodes end.
+The Entity Manager puts your robot back at its starting state when an episode ends. It can also randomize things on each reset, like the robot's position or mass.
 
 You can see a full example using the entity manager in [examples/basic](https://github.com/jgillick/genesis-forge/tree/main/examples/basic).
 
@@ -103,3 +103,9 @@ class MyEnv(ManagedEnvironment):
 ```
 
 You can see a more advanced version of this reset function by looking at the source to [randomize_link_mass_shift](../../api/mdp/reset.md#genesis_forge.mdp.reset.randomize_link_mass_shift):
+
+## Next Steps
+
+- Set up your robot's joints with the [Actuator Manager](actuator.md)
+- Push your robot around during an episode with the [Event Manager](event.md)
+- Browse every built-in reset function in the [API reference](../../api/mdp/reset.md)

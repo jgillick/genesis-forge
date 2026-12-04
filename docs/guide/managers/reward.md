@@ -296,11 +296,11 @@ class MyEnv(ManagedEnvironment):
 
     def update_curriculum(self):
         """Called periodically during training."""
-        if self.step_count == 200:
+        if self.step_count == 20_000:
             # Mid training: increase speed focus
             self.reward_manager.cfg["upright"].weight = -2.0
             self.reward_manager.cfg["forward_vel"].weight = 2.0
-        elif self.step_count == 500:
+        elif self.step_count == 50_000:
             # Late training: ask the robot to stand taller
             self.reward_manager.cfg["height"].fn.target_height = 0.35
 ```

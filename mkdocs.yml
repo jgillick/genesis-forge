@@ -110,28 +110,28 @@ nav:
           - ⚙️ Installation: guide/installation.md
           - 🤖 Examples: guide/examples.md
       - Guide:
-          - 🧩 How It Works: guide/concepts.md
-          - 💡 Overview: guide/index.md
-          - 📦 Managers: guide/managers/index.md
+          - 🧩 How It Works: guide/index.md
+          - 💡 Building an Environment: guide/environment.md
           - 🏆 Designing Rewards: guide/rewards.md
           - 🌎 Sim to Real: guide/sim_to_real.md
-      - "Managers: The Basics":
-          - Entity: guide/managers/entity.md
-          - Actuator: guide/managers/actuator.md
-          - Action: guide/managers/action.md
-          - Observation: guide/managers/observation.md
-          - Reward: guide/managers/reward.md
-          - Termination: guide/managers/termination.md
-      - "Managers: Commands and Sensing":
-          - Command: guide/managers/command.md
-          - Contact: guide/managers/contact.md
-          - Terrain: guide/managers/terrain.md
-      - "Managers: Robustness and Logging":
-          - Event: guide/managers/event.md
-          - Monitor: guide/managers/monitor.md
-      - Run Your Policy:
           - 🎮 Gamepad: guide/gamepad.md
           - 🚀 Deploy to Robot: guide/deployment.md
+      - Managers:
+          - 📦 Overview: guide/managers/index.md
+          - The Basics:
+              - Entity: guide/managers/entity.md
+              - Actuator: guide/managers/actuator.md
+              - Action: guide/managers/action.md
+              - Observation: guide/managers/observation.md
+              - Reward: guide/managers/reward.md
+              - Termination: guide/managers/termination.md
+          - Commands and Sensing:
+              - Command: guide/managers/command.md
+              - Contact: guide/managers/contact.md
+              - Terrain: guide/managers/terrain.md
+          - Robustness and Logging:
+              - Event: guide/managers/event.md
+              - Monitor: guide/managers/monitor.md
   - API Reference:
       - api/index.md
       - Environments:
@@ -150,12 +150,14 @@ nav:
           - RewardManager: api/managers/reward.md
           - TerrainManager: api/managers/terrain.md
           - TerminationManager: api/managers/termination.md
+          - Config Items: api/managers/config_item.md
           - Action Managers:
               - api/managers/action/index.md
               - PositionActionManager: api/managers/action/position.md
               - PositionWithinLimitsActionManager: api/managers/action/position_w_limits.md
               - VelocityActionManager: api/managers/action/velocity.md
               - TorqueActionManager: api/managers/action/torque.md
+              - AffineDofActionManager: api/managers/action/affine.md
               - ActionDelayBuffer: api/managers/action/delay_buffer.md
           - Command Managers:
               - api/managers/command/index.md
@@ -165,6 +167,7 @@ nav:
               - AttitudeCommandManager: api/managers/command/attitude.md
       - MDP:
           - Overview: api/mdp/index.md
+          - MdpFn Base Classes: api/mdp/mdp_fn.md
           - Events: api/mdp/events.md
           - Observations: api/mdp/observations.md
           - Reset: api/mdp/reset.md

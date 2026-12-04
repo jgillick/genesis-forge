@@ -1,6 +1,6 @@
 # Command Manager
 
-The Command Manager generates high-level commands for goal-conditioned RL tasks. It handles command generation, resampling, visualization, and gamepad control for interactive testing.
+A command manager gives your robot an instruction to follow, like a direction to walk in or a position to reach. The command is part of the policy's observations, and your rewards score how well the robot follows it.
 
 - Generates random commands from specified ranges
 - Resamples commands at regular intervals
@@ -51,7 +51,7 @@ VelocityCommandManager(
 )
 ```
 
-When `debug_visualizer` is `True`, arrows will be displayed above your robot showing which direction is commanded v.s. which direction your robot is actually moving.
+When `debug_visualizer` is `True`, arrows will be displayed above your robot showing which direction is commanded vs which direction your robot is actually moving.
 
 - **Green Arrow**: Commanded velocity (robot-relative, shown in world frame)
 - **Blue Arrow**: Actual robot velocity (world frame)
@@ -189,9 +189,9 @@ class MyEnv(ManagedEnvironment):
         )
 ```
 
-The position and the heading are sampled independently, so the goal heading is not simply the direction the robot happened to approach from — it has to both get there and turn to face the right way. This is what a real arrival often needs: backing into a charging dock, or pulling up to a shelf facing it.
+The position and the heading are sampled independently, so the goal heading isn't just the direction the robot approached from. The robot has to get there, and then turn to face the right way. This is what a real arrival often needs, like backing into a charging dock, or pulling up to a shelf facing it.
 
-A goal counts as reached once the robot is within `goal_reached_threshold` of the position _and_ within `heading_reached_threshold` of the goal heading. A new goal is drawn on reset, on arrival (with `resample_on_reached`), and — if you set `resample_time_sec` — once the robot has spent too long on the one it has.
+A goal counts as reached once the robot is within `goal_reached_threshold` of the position _and_ within `heading_reached_threshold` of the goal heading. A new goal is drawn on reset, and on arrival (with `resample_on_reached`). If you set `resample_time_sec`, a new goal is also drawn once the robot has spent too long on the one it has.
 
 If you only care about the position, leave the `heading` range out (or set it to `None`). The goal is then just a point to reach, arrived at facing any direction, and the heading drops out of the command, the observation, and the arrival check.
 
@@ -236,7 +236,7 @@ ObservationManager(
 
 ### Using Pose Commands in Rewards
 
-Arriving is a rare event, so the bonus for it is far too sparse to learn from on its own. Pair it with a reward for _getting closer_, and — if you care which way the robot ends up facing — one for turning the right way:
+Arriving is a rare event, so the bonus for it is too sparse to learn from on its own. Pair it with a reward for getting closer. If you care which way the robot ends up facing, add one for turning the right way too:
 
 ```python
 from genesis_forge.mdp import rewards
@@ -272,7 +272,7 @@ RewardManager(
 )
 ```
 
-By default, `heading_progress` asks for the goal heading at every distance — right for a legged or omnidirectional robot, which can travel one way while facing another. A robot that has to point where it is going (like a car) should set the `lines_up_within` arg, so it steers toward the goal until it is close, and only then lines up with the goal heading.
+By default, `heading_progress` asks for the goal heading at every distance. This works for a legged or omnidirectional robot, which can travel one way while facing another. A robot that has to point where it is going (like a car) should set the `lines_up_within` arg, so it steers toward the goal until it is close, and only then lines up with the goal heading.
 
 `position_progress` and `heading_progress` pay for _changing_ rather than for _being_: an entity that stands still earns exactly nothing from either.
 
@@ -385,3 +385,9 @@ env.height_command.use_gamepad(gamepad, range_axis=3)
 
 # Run policy...
 ```
+
+## Next Steps
+
+- Drive your trained policy with a [gamepad](../gamepad.md)
+- Reward the robot for following a command with the [Reward Manager](reward.md)
+- See commands in a full environment in the [command direction example](https://github.com/jgillick/genesis-forge/tree/main/examples/command_direction)

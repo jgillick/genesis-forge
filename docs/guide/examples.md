@@ -42,6 +42,6 @@ These examples train robots you can build, and the first one goes all the way to
 
 ## Next Steps
 
-- Read [How It Works](concepts.md) to see what happens in each training step
-- Learn how [managers](index.md) are configured
+- Read [How It Works](index.md) to see what happens in each training step
+- Learn how [managers](environment.md) are configured
 - Look up the details of each [manager](managers/index.md)

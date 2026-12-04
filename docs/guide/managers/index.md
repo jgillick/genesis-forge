@@ -1,6 +1,6 @@
 # 📦 Managers
 
-Each manager handles one part of your training program: rewards, observations, actions, and so on. You set them up in your environment's `config()` method, and `ManagedEnvironment` calls them at the right time. The [Overview](../index.md) shows how an environment is put together.
+Each manager handles one part of your training program: rewards, observations, actions, and so on. You set them up in your environment's `config()` method, and `ManagedEnvironment` calls them at the right time. [Building an Environment](../environment.md) shows how an environment is put together.
 
 ## Manager lifecycle
 
@@ -10,7 +10,7 @@ All managers follow the same lifecycle:
 2. **Step**: Called on every environment step
 3. **Reset**: Called when an episode ends, for the environments that are resetting
 
-[The training loop](../concepts.md#the-training-loop) shows the order the managers run in on each step.
+[The training loop](../index.md#the-training-loop) shows the order the managers run in on each step.
 
 ## Where to start
 

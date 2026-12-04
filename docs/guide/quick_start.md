@@ -191,7 +191,7 @@ uv run ./train.py -n 1024
 
 ## Next Steps
 
-- Read [How It Works](concepts.md) to see what happens in each training step, and what the terms mean
+- Read [How It Works](index.md) to see what happens in each training step, and what the terms mean
 - Learn how to choose and tune rewards in [Designing Rewards](rewards.md)
 - Work through the [examples](https://github.com/jgillick/genesis-forge/tree/main/examples) in order. Each one builds on the last: commanded directions, contact sensors, domain randomization, rough terrain, and more.
 - Drive your trained policy with a [gamepad controller](gamepad.md)

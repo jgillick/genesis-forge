@@ -1,4 +1,4 @@
-.PHONY: all clean lint test build build-forge build-runtime deploy deploy-forge deploy-runtime \
+.PHONY: all clean lint test smoke build build-forge build-runtime deploy deploy-forge deploy-runtime \
 	docs serve version version-forge version-runtime check-version check-tag check-tag-forge \
 	check-tag-runtime
 
@@ -16,6 +16,11 @@ lint:
 
 test:
 	uv run pytest -v
+
+# Train every example for one iteration on the CPU, to catch the ones a change has broken.
+# Run one or more by name with: make smoke EXAMPLES="basic contacts"
+smoke:
+	uv run python scripts/smoke_examples.py $(EXAMPLES)
 
 # Both packages are released together by default. The -forge and -runtime
 # variants of build, deploy, and version release one package on its own, for a

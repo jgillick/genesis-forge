@@ -1,0 +1,32 @@
+name: Example smoke test
+
+# Trains every example for one iteration on the CPU, to catch the ones a change has broken.
+# Manual for now: run it from the Actions tab.
+on:
+  workflow_dispatch:
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      # Render the example cameras without a display
+      PYOPENGL_PLATFORM: egl
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.12.12"
+          enable-cache: true
+          python-version: "3.12"
+
+      - name: Install rendering libraries
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libglx-mesa0
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Run every example for one iteration
+        run: make smoke

@@ -16,36 +16,36 @@ uv run ./train.py
 
 (pip is also supported, see the example's [README](https://github.com/jgillick/genesis-forge/tree/main/examples/basic/README.md))
 
-This simulates 4096 robots at the same time, for 150 training iterations. For reference, it takes about six minutes on my Mac.
+This simulates 4096 robots at the same time, for 155 training iterations. For reference, it takes about five minutes on my Mac.
 
 While it trains, you'll see a status report like this for each iteration:
 
 ```
-                           Learning iteration 149/150
+                           Learning iteration 154/155
 
-                            Total steps: 14745600
-                       Steps per second: 53532
-                        Collection time: 1.213s
-                          Learning time: 0.623s
+                            Total steps: 15237120
+                       Steps per second: 65661
+                        Collection time: 1.055s
+                          Learning time: 0.442s
                         Mean value loss: 0.0000
-                    Mean surrogate loss: -0.0035
-                      Mean entropy loss: 1.2891
-                            Mean reward: 19.36
-                    Mean episode length: 1041.63
-                        Mean action std: 0.27
-                Rewards / height_target: -0.0034
-     Rewards / angular_velocity_penalty: -0.0066
-                  Rewards / action_rate: -0.0364
-       Rewards / target_linear_velocity: 0.9864
-                 Terminations / timeout: 0.0007
-      Rewards / linear_velocity_penalty: -0.0103
+                    Mean surrogate loss: -0.0020
+                      Mean entropy loss: 0.1627
+                            Mean reward: 19.57
+                    Mean episode length: 1051.94
+                        Mean action std: 0.24
+                 Terminations / timeout: 0.0002
+                Rewards / height_target: -0.0027
+       Rewards / target_linear_velocity: 0.9911
+      Rewards / linear_velocity_penalty: -0.0066
+     Rewards / angular_velocity_penalty: -0.0068
+                  Rewards / action_rate: -0.0307
 --------------------------------------------------------------------------------
-                         Iteration time: 1.84s
-                           Time elapsed: 0:05:03
+                         Iteration time: 1.50s
+                           Time elapsed: 0:05:00
                                     ETA: 0:00:00
 ```
 
-This is the last iteration of my run. The line to watch is `Mean reward`. This is the robot's total score for an episode, from all of your rewards, averaged across the robots. A higher number means it's doing more of what you asked for. Mine started at -0.29 and ended at 19.36, as the robots figured out what I wanted from them.
+This is the last iteration of my run. The line to watch is `Mean reward`. This is the robot's total score for an episode, from all of your rewards, averaged across the robots. A higher number means it's doing more of what you asked for. Mine started at -0.41 and ended at 19.57, as the robots figured out what I wanted from them.
 
 If you run out of memory, train with fewer robots. If you don't have a GPU at all, train on the CPU:
 
@@ -68,7 +68,7 @@ Start with the "Train" section. `mean_reward` shows the robots' score climbing o
 
 <figure markdown="span">
   ![The Train section in tensorboard](../media/quickstart_tensorboard_train.webp)
-  <figcaption>The "Train" section, after 150 iterations</figcaption>
+  <figcaption>The "Train" section at the end of training</figcaption>
 </figure>
 
 Every reward and termination in the environment also gets its own chart. Two good ones to look at next:
@@ -170,17 +170,13 @@ If you'd rather use pip:
 pip install genesis-forge tensorboard "rsl-rl-lib~=5.0"
 ```
 
-Then copy `environment.py`, `train.py` and `eval.py` from the basic example as your starting point.
+Then copy `environment.py`, `train.py` and `eval.py` from the basic example as your starting point. [Building an Environment](environment.md) and [Training and Evaluating](training.md) explain what's in them.
 
 ## Troubleshooting
 
 ### Out of memory
 
-Reduce the number of parallel environments:
-
-```bash
-uv run ./train.py -n 1024
-```
+Train with fewer robots, or on the CPU. See [Run the example](#run-the-example) for the commands.
 
 ### The robot doesn't learn the task
 
@@ -189,11 +185,11 @@ uv run ./train.py -n 1024
 - Tune the reward weights. See [Designing Rewards](rewards.md) for how to read the charts and the common problems
 - Check that your observations are properly scaled
 
-## Next Steps
+## Next steps
 
 - Read [How It Works](index.md) to see what happens in each training step, and what the terms mean
 - Learn how to choose and tune rewards in [Designing Rewards](rewards.md)
-- Work through the [examples](https://github.com/jgillick/genesis-forge/tree/main/examples) in order. Each one builds on the last: commanded directions, contact sensors, domain randomization, rough terrain, and more.
+- Work through the [Examples](examples.md) in order. Each one builds on the last: commanded directions, contact sensors, domain randomization, rough terrain, and more.
 - Drive your trained policy with a [gamepad controller](gamepad.md)
 - Learn what each [manager](managers/index.md) can do
 - Have a robot? Read the [deployment guide](deployment.md)

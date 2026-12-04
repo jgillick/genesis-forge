@@ -1,17 +1,15 @@
 # ⚙️ Installation
 
-This guide will help you install Genesis Forge and its dependencies.
+Genesis Forge installs like any other Python package. If you only want to try it out, the [Quick Start](quick_start.md) runs an example without installing anything yourself.
 
-## Prerequisites
-
-Before installing Genesis Forge, ensure you have:
+## What you'll need
 
 - Python 3.10 or newer. The exact versions depend on [Genesis](https://genesis-world.readthedocs.io/en/latest/user_guide/overview/installation.html), and uv or pip will tell you if yours isn't supported.
 - [uv](https://docs.astral.sh/uv/) (recommended) or pip
 
-(Optional) CUDA-compatible GPU for faster training
+You don't need an NVIDIA GPU. Genesis Forge trains on a Mac, an AMD or NVIDIA GPU, or a CPU.
 
-## Installing Genesis Forge
+## Install Genesis Forge
 
 ### With uv (recommended)
 
@@ -35,9 +33,33 @@ uv add genesis-forge
 pip install genesis-forge
 ```
 
-### From Source
+## Add a training library
 
-To install the latest development version from source:
+Genesis Forge builds the environment, and a training library trains the policy in it. We recommend [RSL-RL](https://github.com/leggedrobotics/rsl_rl), which is what the examples use:
+
+```shell
+uv add tensorboard "rsl-rl-lib~=5.0"
+```
+
+Or with pip:
+
+```shell
+pip install tensorboard "rsl-rl-lib~=5.0"
+```
+
+[skrl](https://skrl.readthedocs.io/en/latest/) is also supported.
+
+## On your robot
+
+Your robot doesn't need Genesis Forge or the simulator. It only needs `genesis-forge-runtime`, a small package that depends on numpy. See [Deploy to Robot](deployment.md) for how to use it.
+
+```shell
+pip install genesis-forge-runtime
+```
+
+## From source
+
+To install the latest development version:
 
 ```shell
 git clone https://github.com/jgillick/genesis-forge.git
@@ -50,3 +72,9 @@ Or with pip:
 ```shell
 pip install -e packages/genesis-forge-runtime -e packages/genesis-forge
 ```
+
+## Next steps
+
+- Train your first robot in the [Quick Start](quick_start.md)
+- Work through the [Examples](examples.md), one at a time
+- New to reinforcement learning? Read [How It Works](index.md)

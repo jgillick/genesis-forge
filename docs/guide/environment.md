@@ -1,11 +1,8 @@
 # 💡 Building an Environment
 
-Genesis Forge is a modular framework for RL robot environments, inspired by [Isaac Lab](https://github.com/isaac-sim/IsaacLab/tree/main),
-and built on top of the awesome [Genesis Simulator](https://github.com/Genesis-Embodied-AI/Genesis/tree/main). The goal
-is to provide the tools to get your training library up and running quickly, with less of the upfront boilerplate work, and a structure
-that makes growing projects feel more manageable.
+An environment is where your robot trains. It holds the simulated scene (the ground, your robot, and anything else in its world) and the managers that define the task. This page shows how one is put together.
 
-If you're new to reinforcement learning, read [How It Works](index.md) first. This page shows how an environment is put together.
+If you're new to reinforcement learning, read [How It Works](index.md) first. You can see a complete environment in [examples/basic](https://github.com/jgillick/genesis-forge/tree/main/examples/basic).
 
 ## The shape of an environment
 
@@ -33,12 +30,53 @@ class MyEnv(ManagedEnvironment):
         ObservationManager(self, ...)
 ```
 
-Your training script creates the environment and calls `env.build()`. From there, `ManagedEnvironment` runs the [training loop](index.md#the-training-loop) and calls each manager at the right time.
+Your [training script](training.md) creates the environment and calls `env.build()`. From there, `ManagedEnvironment` runs the [training loop](index.md#the-training-loop) and calls each manager at the right time.
+
+## Build the scene
+
+The scene is built with the [Genesis Simulator](https://genesis-world.readthedocs.io/en/latest/), and everything in it is added in `__init__`. Here's the scene from the basic example, with the settings that matter most:
+
+```python
+def __init__(self, num_envs: int = 1, headless: bool = True):
+    super().__init__(
+        num_envs=num_envs,  # <~ how many robots train at once
+        dt=1 / 50,  # <~ the policy acts 50 times a second
+        max_episode_length_sec=20,  # <~ an episode times out after 20 seconds
+    )
+
+    self.scene = gs.Scene(
+        show_viewer=not headless,
+        # Give the simulator the same dt as above, so that one
+        # simulator step is one policy step
+        sim_options=gs.options.SimOptions(dt=self.dt, substeps=2),
+        # Only show the first robot in the viewer and your videos.
+        # Drawing thousands of them is slow
+        vis_options=gs.options.VisOptions(rendered_envs_idx=[0]),
+    )
+
+    # The ground
+    self.terrain = self.scene.add_entity(gs.morphs.Plane())
+
+    # Your robot, from a URDF or MJCF file
+    self.robot = self.scene.add_entity(
+        gs.morphs.URDF(
+            file="urdf/go2/urdf/go2.urdf",
+            pos=(0.0, 0.0, 0.4),  # <~ start it just above the ground
+        ),
+    )
+```
+
+A few things to know:
+
+- **`dt` is how often the policy acts.** Pick the rate your real robot's control loop will run at. See [Sim to Real](sim_to_real.md#match-your-robot) for why this matters.
+- **You don't build the scene yourself.** Your training script calls `env.build()`, which builds the scene and then your managers.
+- **Cameras and sensors go here too.** They need to be added before the scene is built. See [Videos and Debug Visuals](recording.md) and [Sensors](sensors.md).
+
+If you're new to Genesis, the [Hello, Genesis](https://genesis-world.readthedocs.io/en/latest/user_guide/getting_started/hello_genesis.html) guide covers scenes and entities.
 
 ## Introduction to managers
 
-The preferred way to use Genesis Forge is through its management architecture. A manager is a Python class dedicated to a very specific part
-of your training program. There are managers for the reward system, actions, defining observations, etc. When you use managers, your main environment script becomes more of a flexible configuration center and should contain less logic.
+The preferred way to use Genesis Forge is through its management architecture. A manager is a Python class dedicated to a very specific part of your training program. There are managers for the reward system, actions, defining observations, etc. When you use managers, your main environment script becomes more of a flexible configuration center and should contain less logic.
 
 Here's an example of defining the RewardManager:
 
@@ -68,8 +106,7 @@ self.reward_manager = RewardManager(
 )
 ```
 
-As you can see, this defines 4 rewards, and constructs the functions used to generate those rewards. This manager will also log the individual reward values to the `extras["episode"]` dict, for logging through frameworks like rsl_rl or skrl. If your environment uses curriculum learning, you can
-dynamically change the reward configurations as the training program progresses.
+This defines 4 rewards, each with a weight and the function that calculates it. The manager also logs each reward's value to the `extras["episode"]` dict, so it shows up in your training charts. If your environment uses a [curriculum](curriculum.md), you can change these settings as training progresses.
 
 For example, to adjust the weights:
 
@@ -125,8 +162,9 @@ class MyFirstEnv(ManagedEnvironment):
         # ... curriculum logic here ...
 ```
 
-## Next Steps
+## Next steps
 
+- Train your environment with [Training and Evaluating](training.md)
 - Learn what each [manager](managers/index.md) does, and which ones to start with
 - Learn how to choose your rewards in [Designing Rewards](rewards.md)
 - Watch your robot train with [Videos and Debug Visuals](recording.md)

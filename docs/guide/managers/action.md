@@ -47,7 +47,7 @@ class MyEnv(ManagedEnvironment):
         )
 ```
 
-### Scaling and Offsets
+### Scaling and offsets
 
 Scale actions to appropriate ranges:
 
@@ -232,7 +232,7 @@ self.action_manager = PositionActionManager(
 
 This delay isn't part of the [deployment bundle](../deployment.md), since the real robot has its own latency.
 
-## Get Action Information
+## Get action information
 
 ```python
 # Get the last actions sent to the robot
@@ -248,7 +248,7 @@ num_actions = self.action_manager.num_actions
 action_space = self.action_manager.action_space
 ```
 
-## Next Steps
+## Next steps
 
 - Set up your joints with the [Actuator Manager](actuator.md)
 - Define what the policy can sense with the [Observation Manager](observation.md)

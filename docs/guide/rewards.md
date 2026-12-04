@@ -224,7 +224,7 @@ You can't step through a policy in a debugger, so the way to learn what a reward
 | One reward never improves                      | Its weight is too small next to the others, or another reward is working against it.                           |
 | Nothing improves at all                        | Train for longer first (`-i 300`). Then check that the policy can sense what it needs, in your observations.   |
 
-## Next Steps
+## Next steps
 
 - See every option for configuring rewards on the [Reward Manager](managers/reward.md) page
 - Start with an easy task and make it harder with a [Curriculum](curriculum.md)

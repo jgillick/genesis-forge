@@ -144,7 +144,7 @@ self.scene = gs.Scene(
 )
 ```
 
-## Next Steps
+## Next steps
 
 - Use your videos and charts together to tune your [rewards](rewards.md)
 - Drive a trained policy yourself with a [gamepad](gamepad.md)

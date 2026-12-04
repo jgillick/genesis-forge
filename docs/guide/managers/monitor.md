@@ -10,7 +10,7 @@ There are three monitors:
 - `PowerMonitor` - estimates the electrical power your motors would draw
 - `ActuatorMonitor` - tracks torque, peaks, and how often joints hit their force limit
 
-## Basic Usage
+## Basic usage
 
 Each config item is a function that returns one value per environment, shape `(num_envs,)`:
 
@@ -221,7 +221,7 @@ self.power_monitor = PowerMonitor(
 )
 ```
 
-## Next Steps
+## Next steps
 
 - Penalize power and torque with the [Reward Manager](reward.md)
 - Keep your motors within their limits in [Sim to Real](../sim_to_real.md#match-your-robot)

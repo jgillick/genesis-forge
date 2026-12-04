@@ -283,7 +283,7 @@ To measure the ground under and around your robot, see the [height scan](manager
 
 Genesis has more sensors than the ones on this page, including contact, contact force, joint torque, and cameras. They're all added with `scene.add_sensor()` in the same way, and most of them can be drawn with `draw_debug=True`. For foot steps and collisions, the [Contact Manager](managers/contact.md) is usually easier, since it comes with reward and termination functions.
 
-## Next Steps
+## Next steps
 
 - Decide what your real robot can sense in [Sim to Real](sim_to_real.md)
 - Scale, clip and add history to your readings with the [Observation Manager](managers/observation.md)

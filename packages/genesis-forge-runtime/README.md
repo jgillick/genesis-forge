@@ -3,7 +3,7 @@
 Simulation-free runtime for deploying [Genesis Forge](https://github.com/jgillick/genesis-forge)
 policies to real robots.
 
-This package deliberately depends on **numpy only** — no torch, no Genesis simulator —
+This package only depends on **numpy**. It doesn't need torch or the Genesis simulator,
 so it installs cleanly on a Raspberry Pi or Jetson.
 
 After training, export a bundle from your built environment:

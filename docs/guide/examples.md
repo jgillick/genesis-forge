@@ -40,7 +40,7 @@ These examples train robots you can build, and the first one goes all the way to
 - [Humanoid locomotion](https://github.com/jgillick/genesis-forge/tree/main/examples/berkeley_humanoid) - the Berkeley Humanoid robot
 - [Stand up](https://github.com/jgillick/genesis-forge/tree/main/examples/stand_up) - the Go2 learns to stand up from the ground
 
-## Next Steps
+## Next steps
 
 - Read [How It Works](index.md) to see what happens in each training step
 - Learn how [managers](environment.md) are configured

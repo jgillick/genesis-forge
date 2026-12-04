@@ -6,17 +6,17 @@
 
 Genesis Forge is an open-source reinforcement learning framework for robotics, built on the [Genesis](https://genesis-world.readthedocs.io/en/latest/) physics simulator. It's simple, modular, runs on any computer, and is built to be the fastest path from simulation to a real robot.
 
-## RL Robotics, What?
+## RL robotics, what?
 
 Today, modern robots learn to balance, walk, and manipulate objects using [Reinforcement Learning](https://huggingface.co/learn/deep-rl-course/en/unit1/what-is-rl) algorithms. You create a program that defines a task and gives feedback on the robot's performance, much like training a dog with treats and commands. With a modern computer, you can run this across thousands of simulated robots at a time. Genesis Forge is a framework that makes this easy to do, with [documentation](guide/quick_start.md) and [examples](guide/examples.md) to get you started.
 
 ## Where to start
 
 - 👋 **New to this?** Run the [Quick Start](guide/quick_start.md), then work through the [Examples](guide/examples.md) one at a time. [How It Works](guide/index.md) explains the terms along the way.
-- 📦 **Building an environment?** Start with [Building an Environment](guide/environment.md), then look up each [manager](guide/managers/index.md).
+- 📦 **Building an environment?** Start with [Building an Environment](guide/environment.md) and [Training and Evaluating](guide/training.md), then look up each [manager](guide/managers/index.md).
 - 🤖 **Have a robot?** Read [Sim to Real](guide/sim_to_real.md), then [Deploy to Robot](guide/deployment.md).
 
-## Key Features
+## Key features
 
 - 🦿 [Action managers](guide/managers/action.md) - Control your joints and actuators, within limits and with domain randomization
 - 🏆 [Reward](guide/managers/reward.md)/[Termination](guide/managers/termination.md) managers - Simple and extensible reward/termination handling with automatic logging

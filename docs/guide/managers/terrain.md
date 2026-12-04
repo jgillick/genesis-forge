@@ -6,7 +6,7 @@ You can see a full example in [examples/rough_terrain](https://github.com/jgilli
 
 <video autoplay="" muted="" loop="" playsinline="" controls="" src="../../media/terrain.webm"></video>
 
-## Basic Usage
+## Basic usage
 
 Define your terrain as a `TerrainLayout`, a grid of subterrains. Then pass it to the terrain manager.
 
@@ -276,7 +276,7 @@ Here, subterrains are named after their type. When a type shows up more than onc
 
 That's the same naming a `TerrainLayout` uses for repeated names. But Genesis gives every subterrain of a type the same settings, so use a `TerrainLayout` when you want them to differ.
 
-## Terrain Utilities
+## Terrain utilities
 
 ### Get height at X/Y position
 
@@ -320,7 +320,7 @@ self.terrain_manager.get_bounds("flat")  # (x_min, x_max, y_min, y_max)
 
 All of this comes from `self.terrain_manager.terrain_map`, which also has each subterrain's type and bounds. It works the same whether your terrain is a `TerrainLayout` or a plain `gs.morphs.Terrain`.
 
-## Next Steps
+## Next steps
 
 - Detect what your robot touches with the [Contact Manager](contact.md)
 - Learn how to design one in the [Curriculum guide](../curriculum.md)

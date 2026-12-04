@@ -245,7 +245,7 @@ When the curriculum moves on, expect your reward charts to dip. The task just go
 | It races to the top in the first few iterations | The threshold is too low, or you're checking too often | Raise the threshold, and check less often         |
 | The robot gets worse at the easy version        | It only practices the hardest level                    | Keep some of the easy version in the mix          |
 
-## Next Steps
+## Next steps
 
 - See all the ways to change a reward in the [Reward Manager](managers/reward.md#dynamic-reward-adjustment)
 - Build terrain levels with the [Terrain Manager](managers/terrain.md)

@@ -4,7 +4,7 @@ The Contact Manager tracks contacts between your robot and the world around it. 
 
 You can see a full example using the contact manager in [examples/contacts](https://github.com/jgillick/genesis-forge/tree/main/examples/contacts).
 
-## Basic Usage
+## Basic usage
 
 ```python
 from genesis_forge.managers import ContactManager
@@ -124,7 +124,7 @@ Leaving `link_names` unset tracks all of the entity's links.
 
 See [examples/wheeled_robot_navigation](https://github.com/jgillick/genesis-forge/tree/main/examples/wheeled_robot_navigation) for this in a full environment.
 
-## Contact Visualization
+## Contact visualization
 
 <video autoplay="" muted="" loop="" playsinline="" controls="" src="../../media/contacts_debug.webm" width="100%"></video>
 
@@ -141,9 +141,6 @@ self.contact_manager = ContactManager(
     link_names=["body"],
     with_entity=self.terrain,
     debug_visualizer=True,
-    debug_visualizer_cfg={
-        "envs_idx": [0],
-    },
 )
 ```
 
@@ -163,9 +160,16 @@ self.contact_manager = ContactManager(
 
     This can slow down the simulation since the debug spheres need to be calculated and rendered for each environment on every step.
 
-    It's recommended to only enable them for a small number of environments at a time with the `envs_idx` configuration setting.
+    To keep it fast, only render a few environments by setting `rendered_envs_idx` on your scene:
 
-## Next Steps
+    ```python
+    self.scene = gs.Scene(
+        vis_options=gs.options.VisOptions(rendered_envs_idx=[0]),  # <~ only the first environment
+        # ...
+    )
+    ```
+
+## Next steps
 
 - See foot contacts used in a full environment in the [contacts example](https://github.com/jgillick/genesis-forge/tree/main/examples/contacts)
 - End episodes on a collision with the [Termination Manager](termination.md)

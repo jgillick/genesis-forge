@@ -4,7 +4,7 @@ The Termination Manager decides when an episode ends. It keeps timeouts separate
 
 You can see a full example using the termination manager in [examples/rough_terrain](https://github.com/jgillick/genesis-forge/tree/main/examples/rough_terrain).
 
-## Basic Usage
+## Basic usage
 
 ```python
 from genesis_forge.managers import TerminationManager
@@ -28,7 +28,7 @@ class MyEnv(ManagedEnvironment):
         )
 ```
 
-## Termination Configuration
+## Termination configuration
 
 Each termination condition has:
 
@@ -55,7 +55,7 @@ TerminationManager(
 )
 ```
 
-## Built-in Termination Functions
+## Built-in termination functions
 
 Genesis Forge provides common termination conditions in [`genesis_forge.mdp.terminations`](../../api/mdp/terminations.md):
 
@@ -98,7 +98,7 @@ term_cfg={
 }
 ```
 
-## Custom Termination Functions
+## Custom termination functions
 
 A custom termination function is defined as a simple dataclass with a `__call__` method that executes the check. The returned value should be a tensor (shape: `(num_envs,)`) with a `bool` value for each environment.
 
@@ -125,7 +125,7 @@ TerminationManager(
 
 A termination with no params can stay a plain function or lambda, as shown in the `out_of_bounds` example above.
 
-## Timeout vs Termination
+## Timeout vs termination
 
 These two endings mean different things, and the training algorithm treats them differently:
 
@@ -134,7 +134,7 @@ These two endings mean different things, and the training algorithm treats them 
 
 If you mark a failure as a timeout, the robot won't learn to avoid it. If you leave `time_out` off of your timeout, the robot is punished for something it didn't do.
 
-## Curriculum-Based Termination
+## Curriculum-based termination
 
 Adjust termination criteria during training. See the [Curriculum guide](../curriculum.md) for more:
 
@@ -177,7 +177,7 @@ class MyEnv(ManagedEnvironment):
         self.termination_manager.term_cfg["too_low"].fn.minimum_height = height_threshold
 ```
 
-## Logging and Analysis
+## Logging and analysis
 
 By default, individual termination averages are logged to the `episode` item in the extras/infos dict. For many RL frameworks, like RSL-RL and skrl, items there will automatically be logged to tensorboard, or a similar system. Terminations will be placed under the "Terminations" section.
 
@@ -188,7 +188,7 @@ By default, individual termination averages are logged to the `episode` item in 
 
 To disable logging, set `logging_enabled` to `False`. To change the extras dict key that termination items are logged to, set the `extras_logging_key` param on the [environment](../../api/environments/genesis.md).
 
-## Next Steps
+## Next steps
 
 - Penalize failures with `rewards.terminated()` in the [Reward Manager](reward.md)
 - Reset your robot for the next episode with the [Entity Manager](entity.md)

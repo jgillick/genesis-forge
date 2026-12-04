@@ -4,7 +4,7 @@ The Observation Manager defines what your policy can sense on each step. On a re
 
 You can see a full example using the observation manager in [examples/basic](https://github.com/jgillick/genesis-forge/tree/main/examples/basic).
 
-## Basic Usage
+## Basic usage
 
 ```python
 from genesis_forge.managers import ObservationManager
@@ -33,7 +33,7 @@ class MyEnv(ManagedEnvironment):
         )
 ```
 
-## Observation Configuration
+## Observation configuration
 
 Each observation configuration dict can have:
 
@@ -69,9 +69,9 @@ ObservationManager(
 )
 ```
 
-## Scaling and Normalization
+## Scaling and normalization
 
-### Why Scale?
+### Why scale?
 
 Neural networks learn best when their inputs are all roughly in the same range, around -1 to 1:
 
@@ -88,7 +88,7 @@ Neural networks learn best when their inputs are all roughly in the same range, 
 }
 ```
 
-### Common Scaling Values
+### Common scaling values
 
 - positions: `1.0` - Often already in radians
 - velocities: `0.05`
@@ -111,7 +111,7 @@ Neural networks learn best when their inputs are all roughly in the same range, 
 
 This matters because it only takes one unstable environment, out of thousands, to break a training run. Its velocities come back as huge or infinite numbers, and a step later every environment's actions are `NaN`. Training then stops with an error that doesn't point back to the cause.
 
-## Adding Noise
+## Adding noise
 
 No real sensor returns perfectly clean data, so add noise to your observations to prepare the policy for a real robot. See [Sim to Real](../sim_to_real.md#noise-creates-robustness) for more.
 
@@ -140,7 +140,7 @@ ObservationManager(
 )
 ```
 
-### Different Noise Levels
+### Different noise levels
 
 Some observations are noisier in reality:
 
@@ -166,7 +166,7 @@ cfg={
 }
 ```
 
-## Observation History
+## Observation history
 
 Set `history_len` to give the policy the last few observations along with the current one. This helps it work out things a single reading can't show, like acceleration, and helps it adapt to delayed actions.
 
@@ -182,7 +182,7 @@ ObservationManager(
 
 The observation the policy receives is `history_len` times larger. The history starts as zeros at the beginning of each episode.
 
-## Custom Observation Functions
+## Custom observation functions
 
 A custom observation function is defined as a simple dataclass with a `__call__` method which executes the observation.
 
@@ -297,7 +297,7 @@ You can also give the critic more than one group. This saves you from repeating 
 "obs_groups": {"actor": ["policy"], "critic": ["policy", "privileged"]},
 ```
 
-## Next Steps
+## Next steps
 
 - Decide which observations your real robot can provide in [Sim to Real](../sim_to_real.md#only-observe-what-you-can-sense)
 - Score the robot with the [Reward Manager](reward.md)

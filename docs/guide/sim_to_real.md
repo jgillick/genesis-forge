@@ -252,7 +252,7 @@ When the wiring is right and the robot still behaves differently, look at how it
 
 Then go back to the simulator, change one thing, and train again. Every trip to the real robot tells you one more thing the simulator had wrong.
 
-## Next Steps
+## Next steps
 
 - Follow the [deployment guide](deployment.md) to export your policy and run it on your robot
 - See the [wheeled robot example](https://github.com/jgillick/genesis-forge/tree/main/examples/wheeled_robot), which goes from training to a Raspberry Pi

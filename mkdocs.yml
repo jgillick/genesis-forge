@@ -112,12 +112,13 @@ nav:
       - Guide:
           - 🧩 How It Works: guide/index.md
           - 💡 Building an Environment: guide/environment.md
+          - 🏋️ Training and Evaluating: guide/training.md
           - 🏆 Designing Rewards: guide/rewards.md
           - 🎓 Curriculum: guide/curriculum.md
           - 🎬 Videos and Debug Visuals: guide/recording.md
+          - 🎮 Gamepad: guide/gamepad.md
           - 📡 Sensors: guide/sensors.md
           - 🌎 Sim to Real: guide/sim_to_real.md
-          - 🎮 Gamepad: guide/gamepad.md
           - 🚀 Deploy to Robot: guide/deployment.md
       - Managers:
           - 📦 Overview: guide/managers/index.md

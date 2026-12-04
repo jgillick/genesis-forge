@@ -71,10 +71,10 @@ The Quick Start trains 4096 robots. The training library collects 24 steps from 
 
 ```
 4096 robots x 24 steps = 98,304 steps per iteration
-98,304 steps x 150 iterations = 14,745,600 steps
+98,304 steps x 155 iterations = 15,237,120 steps
 ```
 
-At 50 steps per second, that's about 82 hours of walking practice, and it probably only took a few minutes on your computer.
+At 50 steps per second, that's about 85 hours of walking practice, and it probably only took a few minutes on your computer.
 
 This is also why everything in your environment is a [tensor](https://docs.pytorch.org/tutorials/beginner/basics/tensorqs_tutorial.html) (PyTorch's version of an array) with one row per robot. A reward function doesn't return one number, it returns 4096 of them:
 
@@ -105,7 +105,7 @@ def my_reward(env: GenesisEnv) -> torch.Tensor:
 
 These ideas aren't specific to Genesis Forge. Observations, actions, rewards, terminations, curriculums, and domain randomization work the same way in every RL robotics framework. What Genesis Forge adds is the managers that organize them, and the tools to move the result onto a real robot.
 
-## Next Steps
+## Next steps
 
 - See how [managers](environment.md) are configured, and [which ones to start with](managers/index.md#where-to-start)
 - Work through the [Examples](examples.md), one at a time

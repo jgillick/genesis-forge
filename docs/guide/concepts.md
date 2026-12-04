@@ -98,7 +98,7 @@ def my_reward(env: GenesisEnv) -> torch.Tensor:
 | **Command** | An instruction the robot should follow, like "walk forward at 0.5 m/s". It's part of the observation, and the reward scores how well the robot follows it. |
 | **Curriculum** | Making the task harder as the robot gets better, like moving it to rougher terrain. |
 | **Domain randomization** | Adding noise and variation to the simulation, so the policy doesn't depend on details that will be different on your real robot. |
-| **Sim-to-real** | Moving a policy from the simulator to a real robot. See [Deploy to Robot](deployment.md). |
+| **Sim-to-real** | Moving a policy from the simulator to a real robot. See [Sim to Real](sim_to_real.md) and [Deploy to Robot](deployment.md). |
 | **PPO** | The training algorithm most robot locomotion work uses, and the one in the examples. You don't need to understand it to get started. |
 
 ## What carries over

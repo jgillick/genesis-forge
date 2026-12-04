@@ -114,6 +114,7 @@ nav:
           - 💡 Overview: guide/index.md
           - 📦 Managers: guide/managers/index.md
           - 🏆 Designing Rewards: guide/rewards.md
+          - 🌎 Sim to Real: guide/sim_to_real.md
       - "Managers: The Basics":
           - Entity: guide/managers/entity.md
           - Actuator: guide/managers/actuator.md
@@ -130,7 +131,7 @@ nav:
           - Monitor: guide/managers/monitor.md
       - Run Your Policy:
           - 🎮 Gamepad: guide/gamepad.md
-          - 🤖 Deploy to Robot: guide/deployment.md
+          - 🚀 Deploy to Robot: guide/deployment.md
   - API Reference:
       - api/index.md
       - Environments:

@@ -13,6 +13,9 @@ mistake shows up as a robot misbehaving for no obvious reason. Genesis Forge
 captures both pipelines from your built environment and gives you a simulation-free
 runtime that applies them on the robot, between your sensors and your motors.
 
+This page covers exporting a policy and running it on your robot. For how to train a
+policy that holds up on real hardware, see [Sim to Real](sim_to_real.md).
+
 ## The two pieces
 
 | Package                                                                                                        | Where it runs         | Depends on                               |

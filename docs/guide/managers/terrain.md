@@ -323,5 +323,6 @@ All of this comes from `self.terrain_manager.terrain_map`, which also has each s
 ## Next Steps
 
 - Detect what your robot touches with the [Contact Manager](contact.md)
+- Learn how to design one in the [Curriculum guide](../curriculum.md)
 - See a terrain curriculum in the [terrain curriculum example](https://github.com/jgillick/genesis-forge/tree/main/examples/terrain_curriculum)
 - Browse every subterrain type in the [API reference](../../api/subterrains/index.md)

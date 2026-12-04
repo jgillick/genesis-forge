@@ -113,6 +113,8 @@ nav:
           - 🧩 How It Works: guide/index.md
           - 💡 Building an Environment: guide/environment.md
           - 🏆 Designing Rewards: guide/rewards.md
+          - 🎓 Curriculum: guide/curriculum.md
+          - 🎬 Videos and Debug Visuals: guide/recording.md
           - 📡 Sensors: guide/sensors.md
           - 🌎 Sim to Real: guide/sim_to_real.md
           - 🎮 Gamepad: guide/gamepad.md

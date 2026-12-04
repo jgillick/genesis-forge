@@ -144,7 +144,7 @@ gs.sensors.IMU(
 
 The arrows start at the sensor, so you can see where it's mounted. The red arrow is the acceleration and the green arrow is the angular velocity. When the robot is still, the red arrow should point straight up. The arrows are only drawn for the first environment.
 
-To see the arrows in a recorded video, set `debug=True` on your camera.
+To see the arrows in a [recorded video](recording.md), set `debug=True` on your camera.
 
 Then compare the numbers to your real robot. Do each of these with both, and the readings should match:
 

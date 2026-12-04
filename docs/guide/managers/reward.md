@@ -269,7 +269,7 @@ RewardManager(
 
 ### Curriculum Learning
 
-Adjust rewards based on training progress. Both the **weight** of a reward and the
+Adjust rewards based on training progress. See the [Curriculum guide](../curriculum.md) for when and how to use this. Both the **weight** of a reward and the
 **params** of the reward function can be changed mid-training:
 
 ```python

@@ -129,5 +129,6 @@ class MyFirstEnv(ManagedEnvironment):
 
 - Learn what each [manager](managers/index.md) does, and which ones to start with
 - Learn how to choose your rewards in [Designing Rewards](rewards.md)
+- Watch your robot train with [Videos and Debug Visuals](recording.md)
 - New here? Run the [Quick Start](quick_start.md) first, then work through the [Examples](examples.md)
 - Review the [API Documentation](../api/index.md) for detailed manager configurations

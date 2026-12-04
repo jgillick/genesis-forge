@@ -1,11 +1,6 @@
 # Command Manager
 
-A command manager gives your robot an instruction to follow, like a direction to walk in or a position to reach. The command is part of the policy's observations, and your rewards score how well the robot follows it.
-
-- Generates random commands from specified ranges
-- Resamples commands at regular intervals
-- Provides debug visualization
-- Supports gamepad control for testing
+A command manager gives your robot an instruction to follow, like a direction to walk in or a position to reach. The command is part of the policy's observations, and your rewards score how well the robot follows it. During training, each robot gets a random command from the ranges you set, and a new one every few seconds.
 
 You can see a full example using the command manager in [examples/command_direction](https://github.com/jgillick/genesis-forge/tree/main/examples/command_direction).
 

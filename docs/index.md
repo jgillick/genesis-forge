@@ -25,7 +25,7 @@ Today, modern robots learn to balance, walk, and manipulate objects using [Reinf
 - 💥 [Contact manager](guide/managers/contact.md) - Comprehensive contact/collision detection and reward/termination functions
 - 👊 [Event manager](guide/managers/event.md) - Randomly push your robot during training, to make it more robust
 - 📈 [Monitors](guide/managers/monitor.md) - Log anything about your robot, including estimated motor power and torque, and use it in your rewards
-- 🎬 Video wrapper - Automatically records videos at regular intervals during training
+- 🎬 [Video wrapper](guide/recording.md) - Automatically records videos at regular intervals during training
 - 🕹️ [Gamepad interface](guide/gamepad.md) - Control trained policies directly with a physical gamepad controller
 - 🤖 [Deployment export](guide/deployment.md) - Move a trained policy to a real robot without hand-recreating the observation and action pipelines
 - Works with [RSL-RL](https://github.com/leggedrobotics/rsl_rl/tree/main) and [skrl](https://skrl.readthedocs.io/en/latest/)

@@ -136,7 +136,7 @@ If you mark a failure as a timeout, the robot won't learn to avoid it. If you le
 
 ## Curriculum-Based Termination
 
-Adjust termination criteria during training:
+Adjust termination criteria during training. See the [Curriculum guide](../curriculum.md) for more:
 
 ```python
 class MyEnv(ManagedEnvironment):

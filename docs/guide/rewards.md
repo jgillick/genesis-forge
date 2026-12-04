@@ -211,7 +211,7 @@ You can't step through a policy in a debugger, so the way to learn what a reward
 - Give each run its own name, like `uv run ./train.py -e go2-less-jitter`, so tensorboard shows the runs side by side.
 - Change one reward or one weight per run. If you change three things and the robot gets worse, you won't know which one did it.
 - When a weight needs to change, try doubling it or cutting it in half. Small adjustments get lost in the difference between one run and the next.
-- Use both the charts and the videos. The charts tell you whether training is going well, and the videos tell you what the robot is doing to get its score.
+- Use both the charts and the [videos](recording.md). The charts tell you whether training is going well, and the videos tell you what the robot is doing to get its score.
 
 ## Common problems
 
@@ -227,5 +227,6 @@ You can't step through a policy in a debugger, so the way to learn what a reward
 ## Next Steps
 
 - See every option for configuring rewards on the [Reward Manager](managers/reward.md) page
+- Start with an easy task and make it harder with a [Curriculum](curriculum.md)
 - Browse the [built-in reward functions](../api/mdp/rewards.md)
 - See rewards for following commands and using contact sensors in the [Examples](examples.md)

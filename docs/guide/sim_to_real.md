@@ -157,22 +157,14 @@ ObservationManager(
 A simulated IMU has its own noise settings. Set them when you add the sensor, using the values from your IMU's datasheet:
 
 ```python
-self.imu = self.scene.add_sensor(
-    gs.sensors.IMU(
-        entity_idx=self.robot.idx,
-        acc_noise=(0.1, 0.1, 0.1),  # <~ accelerometer noise for x, y, z (m/s²)
-        gyro_noise=(0.01, 0.01, 0.01),  # <~ gyroscope noise for x, y, z (rad/s)
-    )
+gs.sensors.IMU(
+    entity_idx=self.robot.idx,
+    acc_noise=(0.1, 0.1, 0.1),  # <~ accelerometer noise for x, y, z (m/s²)
+    gyro_noise=(0.01, 0.01, 0.01),  # <~ gyroscope noise for x, y, z (rad/s)
 )
 ```
 
-```python
-"imu": {
-    "fn": observations.read_imu(imu=self.imu),
-},
-```
-
-The IMU sensor also has `acc_bias`, `gyro_bias`, `acc_random_walk` and `gyro_random_walk` settings, for an offset and for drift. See [Sensors](sensors.md#make-it-behave-like-the-real-one) for the full list.
+It also has settings for a constant offset, drift and delay. See [Sensors](sensors.md#make-it-behave-like-the-real-one) for the full list, and for how to add the sensor and read it.
 
 **Mass.** Make the body heavier or lighter on each reset. This covers a different battery, a payload, or a CAD model that doesn't match what you built:
 

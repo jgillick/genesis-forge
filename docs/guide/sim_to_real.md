@@ -65,7 +65,7 @@ This is from the [wheeled robot example](https://github.com/jgillick/genesis-for
 A few more things to check:
 
 - **Body velocity is hard to measure.** `get_linear_velocity()` is exact in the simulator, and most small robots have no sensor for it. Either leave it out of the policy's observations, or plan for a state estimator on the robot.
-- **Put simulated sensors where the real ones are.** An IMU on top of the body feels more acceleration than one at the center. The [Puck example](https://github.com/jgillick/genesis-forge/tree/main/examples/wheeled_balance) adds a simulated IMU at the same spot as the real controller board.
+- **Put simulated sensors where the real ones are.** An IMU on top of the body feels more acceleration than one at the center. The [Puck example](https://github.com/jgillick/genesis-forge/tree/main/examples/wheeled_balance) adds a simulated IMU at the same spot as the real controller board. See [Sensors](sensors.md) for how to add one.
 - **Check the units, frame and sign of every sensor.** A wrong observation, like a gyro that reports degrees when the policy trained on radians, is the most common reason a deployed policy fails. The deployment guide has a section on [where each observation comes from](deployment.md#where-each-observation-comes-from).
 
 ## Match your robot
@@ -172,7 +172,7 @@ self.imu = self.scene.add_sensor(
 },
 ```
 
-The IMU sensor also has `acc_bias`, `gyro_bias`, `acc_random_walk` and `gyro_random_walk` settings, for an offset and for drift.
+The IMU sensor also has `acc_bias`, `gyro_bias`, `acc_random_walk` and `gyro_random_walk` settings, for an offset and for drift. See [Sensors](sensors.md#make-it-behave-like-the-real-one) for the full list.
 
 **Mass.** Make the body heavier or lighter on each reset. This covers a different battery, a payload, or a CAD model that doesn't match what you built:
 

@@ -1,372 +1,201 @@
 # 👋 Quick Start
 
-This guide will help you create your first robotic RL environment with Genesis Forge and train an agent in just a few minutes.
+In this guide you'll train a Go2 robot dog to walk forward, watch the result, and then change the environment to make it your own.
 
-## Installation
+You'll need Python 3.10 or newer and [uv](https://docs.astral.sh/uv/). You don't need an NVIDIA GPU, and you don't need to know reinforcement learning yet. If you've trained RL agents before, skip ahead to [How the environment works](#how-the-environment-works).
 
-First, install Genesis Forge and its dependencies:
+## Run the example
 
-```bash
-pip install genesis-forge
-```
-
-For training, you'll also need an RL library. We recommend RSL-RL:
+Let's start by running a working example. Clone the repo and train the [basic example](https://github.com/jgillick/genesis-forge/tree/main/examples/basic):
 
 ```bash
-pip install tensorboard "rsl-rl-lib~=5.0"
+git clone https://github.com/jgillick/genesis-forge.git
+cd genesis-forge/examples/basic
+uv run ./train.py
 ```
 
-## Genesis Simulator
+(pip is also supported, see the example's [README](https://github.com/jgillick/genesis-forge/tree/main/examples/basic/README.md))
 
-This framework is built around the [Genesis Simulator](https://genesis-world.readthedocs.io/en/latest/user_guide/overview/what_is_genesis.html). If you're new to Genesis, we recommend starting with the [Hello, Genesis](https://genesis-world.readthedocs.io/en/latest/user_guide/getting_started/hello_genesis.html) guide to get familiar with the fundamentals.
+This simulates 4096 robots at the same time, for 150 training iterations. For reference, it takes about six minutes on my Mac.
 
-## Your First Environment
+While it trains, you'll see a status report like this for each iteration:
 
-Let's create a simple locomotion environment where a quadruped robot learns to walk forward. Here's a complete environment:
+```
+                           Learning iteration 149/150
 
-```python title="my_first_env.py"
-
-""" A simple Go2 robot locomotion environment"""
-
-import torch
-import genesis as gs
-from genesis_forge import ManagedEnvironment
-from genesis_forge.managers import (
-    RewardManager,
-    TerminationManager,
-    EntityManager,
-    ObservationManager,
-    ActuatorManager,
-    PositionActionManager,
-)
-from genesis_forge.mdp import reset, rewards, terminations, observations
-
-
-class MyFirstEnv(ManagedEnvironment):
-    def __init__(
-        self,
-        num_envs: int = 1,
-        dt: float = 1/50,  # 50Hz control frequency
-        max_episode_length_s: int = 20,
-        headless: bool = True,
-    ):
-        super().__init__(
-            num_envs=num_envs,
-            dt=dt,
-            max_episode_length_sec=max_episode_length_s,
-        )
-
-        # Build the simulation scene
-        self.scene = gs.Scene(
-            show_viewer=not headless,
-            sim_options=gs.options.SimOptions(dt=self.dt, substeps=2),
-        )
-        self.scene.add_entity(gs.morphs.Plane())
-        self.robot = self.scene.add_entity(
-            gs.morphs.URDF(
-                file="urdf/go2/urdf/go2.urdf", # this is loaded from the genesis lib
-                pos=[0.0, 0.0, 0.4],
-                quat=[1.0, 0.0, 0.0, 0.0],
-            ),
-        )
-
-        # Camera for recording videos during training
-        self.camera = self.scene.add_camera(
-            pos=(-2.5, -1.5, 1.0),
-            lookat=(0.0, 0.0, 0.0),
-            res=(1280, 720),
-            fov=40,
-            env_idx=0,
-        )
-
-    def config(self):
-        """Configure managers"""
-
-        # Set target velocity (forward at 0.5 m/s)
-        self.target_vel = torch.zeros((self.num_envs, 3), device=gs.device)
-        self.target_vel[:, 0] = 0.5  # X-axis velocity
-
-        # Entity Manager - Handles robot resets
-        self.robot_manager = EntityManager(
-            self,
-            entity=self.robot,
-            on_reset={
-                "position": {
-                    "fn": reset.position(
-                        position=[0.0, 0.0, 0.4],
-                        quat=[1.0, 0.0, 0.0, 0.0],
-                    ),
-                },
-            },
-        )
-
-        # Actuator/Action Managers - Maps step actions to joint positions
-        self.actuator_manager = ActuatorManager(
-            self,
-            joint_names=[".*"],  # Control all joints
-            default_pos={
-                ".*_hip_joint": 0.0,
-                "FL_thigh_joint": 0.8,
-                "FR_thigh_joint": 0.8,
-                "RL_thigh_joint": 1.0,
-                "RR_thigh_joint": 1.0,
-                ".*_calf_joint": -1.5,
-            },
-            kp=20, # PD controller positional gains
-            kv=0.5, # PD controller velocity gains
-        )
-        self.action_manager = PositionActionManager(
-            self,
-            scale=0.25,  # Scale actions
-            use_default_offset=True, # DOF actions are relative to the default_pos positions
-            actuator_manager=self.actuator_manager,
-        )
-
-        # Reward Manager - Defines what behaviors to encourage
-        RewardManager(
-            self,
-            cfg={
-                # Maintain target height
-                "base_height": {
-                    "weight": -50.0,
-                    "fn": rewards.base_height(target_height=0.3),
-                },
-                # Track forward velocity
-                "velocity_tracking": {
-                    "weight": 1.0,
-                    "fn": rewards.command_tracking_lin_vel(
-                        command=self.target_vel[:, :2],
-                    ),
-                },
-                # Minimize vertical motion
-                "vertical_velocity": {
-                    "weight": -1.0,
-                    "fn": rewards.lin_vel_z_l2(),
-                },
-                # Encourage smooth actions
-                "action_smoothness": {
-                    "weight": -0.005,
-                    "fn": rewards.action_rate_l2(),
-                },
-            },
-        )
-
-        # Termination Manager - Defines when episodes end
-        self.termination_manager = TerminationManager(
-            self,
-            logging_enabled=True,
-            term_cfg={
-                # Episode should end (timeout) when it hits the max episode length
-                "timeout": {
-                    "fn": terminations.timeout(),
-                    "time_out": True,
-                },
-                # Terminate if the robot is falling over
-                "fall_over": {
-                    "fn": terminations.bad_orientation(limit_angle=10),  # degrees
-                },
-            },
-        )
-
-        # Observation Manager - Defines what the agent observes
-        ObservationManager(
-            self,
-            cfg={
-                "angular_velocity": {
-                    "fn": lambda env: self.robot_manager.get_angular_velocity(),
-                    "scale": 0.25,
-                },
-                "linear_velocity": {
-                    "fn": lambda env: self.robot_manager.get_linear_velocity(),
-                    "scale": 2.0,
-                },
-                "projected_gravity": {
-                    "fn": lambda env: self.robot_manager.get_projected_gravity(),
-                },
-                "joint_positions": {
-                    "fn": lambda env: self.action_manager.get_dofs_position(),
-                },
-                "joint_velocities": {
-                    "fn": lambda env: self.action_manager.get_dofs_velocity(),
-                    "scale": 0.05,
-                },
-                "actions": {
-                    "fn": observations.current_actions(),
-                },
-            },
-        )
+                            Total steps: 14745600
+                       Steps per second: 53532
+                        Collection time: 1.213s
+                          Learning time: 0.623s
+                        Mean value loss: 0.0000
+                    Mean surrogate loss: -0.0035
+                      Mean entropy loss: 1.2891
+                            Mean reward: 19.36
+                    Mean episode length: 1041.63
+                        Mean action std: 0.27
+                Rewards / height_target: -0.0034
+     Rewards / angular_velocity_penalty: -0.0066
+                  Rewards / action_rate: -0.0364
+       Rewards / target_linear_velocity: 0.9864
+                 Terminations / timeout: 0.0007
+      Rewards / linear_velocity_penalty: -0.0103
+--------------------------------------------------------------------------------
+                         Iteration time: 1.84s
+                           Time elapsed: 0:05:03
+                                    ETA: 0:00:00
 ```
 
-## Training Your Agent
+This is the last iteration of my run. The line to watch is `Mean reward`. This is the robot's total score for an episode, from all of your rewards, averaged across the robots. A higher number means it's doing more of what you asked for. Mine started at -0.29 and ended at 19.36, as the robots figured out what I wanted from them.
 
-Now let's train a policy using RSL-RL:
-
-```python title="train.py"
-
-import copy
-import os
-import pickle
-
-import genesis as gs
-from genesis_forge.wrappers import RslRlWrapper, VideoWrapper
-from rsl_rl.runners import OnPolicyRunner
-from my_first_env import MyFirstEnv
-
-LOG_DIR = "./logs/my_first_robot"
-
-# Initialize Genesis
-gs.init(backend=gs.gpu)  # Use gs.cpu if no GPU available
-
-# Create environment with 4096 parallel simulations
-env = MyFirstEnv(num_envs=4096, headless=True)
-
-# Add video recording during training (optional)
-env = VideoWrapper(
-    env,
-    video_length_sec=10,
-    out_dir=f"{LOG_DIR}/videos",
-    episode_trigger=lambda ep: ep % 2 == 0,  # Record every 2nd episode
-)
-
-# Wrap for RSL-RL compatibility
-env = RslRlWrapper(env)
-env.build()
-env.reset()
-
-# PPO training configuration
-train_cfg = {
-    "algorithm": {
-        "class_name": "PPO",
-        "clip_param": 0.2,
-        "desired_kl": 0.01,
-        "entropy_coef": 0.01,
-        "gamma": 0.99,
-        "lam": 0.95,
-        "learning_rate": 0.001,
-        "max_grad_norm": 1.0,
-        "num_learning_epochs": 5,
-        "num_mini_batches": 4,
-        "schedule": "adaptive",
-        "use_clipped_value_loss": True,
-        "value_loss_coef": 1.0,
-        "rnd_cfg": None,
-        "symmetry_cfg": None,
-    },
-    "actor": {
-        "class_name": "MLPModel",
-        "hidden_dims": [512, 256, 128],
-        "activation": "elu",
-        "obs_normalization": True,
-        "distribution_cfg": {
-            "class_name": "GaussianDistribution",
-            "init_std": 1.0,
-        },
-    },
-    "critic": {
-        "class_name": "MLPModel",
-        "hidden_dims": [512, 256, 128],
-        "activation": "elu",
-        "obs_normalization": True,
-    },
-    "seed": 42,
-    "num_steps_per_env": 24,
-    "save_interval": 100,
-    "obs_groups": {"actor": ["policy"], "critic": ["policy"]},
-}
-
-# Save the config, so the eval script can load the same one
-os.makedirs(LOG_DIR, exist_ok=True)
-with open(f"{LOG_DIR}/cfgs.pkl", "wb") as f:
-    pickle.dump([train_cfg], f)
-
-# Train the agent
-runner = OnPolicyRunner(env, copy.deepcopy(train_cfg), LOG_DIR, device=gs.device)
-runner.learn(num_learning_iterations=300)
-
-print(f"Training complete! Check {LOG_DIR} for the results and video recordings.")
-```
-
-Run the training with:
+If you run out of memory, train with fewer robots. If you don't have a GPU at all, train on the CPU:
 
 ```bash
-python train.py
+uv run ./train.py -n 1024   # fewer robots
+uv run ./train.py -d cpu    # no GPU
 ```
 
-## Evaluating Your Trained Policy
+## Watch it learn
 
-After training, you can visualize your trained policy:
+The training program records a video every couple of episodes, and saves them to `./logs/go2-basic/videos`. You can watch the robot's walking improve from one video to the next.
 
-```python title="eval.py"
+To see the numbers behind it, open tensorboard in another terminal:
 
-import glob
-import pickle
-
-import torch
-import genesis as gs
-from genesis_forge.wrappers import RslRlWrapper
-from rsl_rl.runners import OnPolicyRunner
-from my_first_env import MyFirstEnv
-
-LOG_DIR = "./logs/my_first_robot"
-
-# Initialize Genesis with visualization
-gs.init(backend=gs.gpu)
-
-# Create a single environment with visualization
-env = MyFirstEnv(num_envs=1, headless=False)
-env = RslRlWrapper(env)
-env.build()
-env.reset()
-
-# Load the training config and the last saved model
-with open(f"{LOG_DIR}/cfgs.pkl", "rb") as f:
-    [train_cfg] = pickle.load(f)
-models = glob.glob(f"{LOG_DIR}/model_*.pt")
-last_model = max(models, key=lambda path: int(path.split("_")[-1].split(".")[0]))
-
-# Load the trained policy
-runner = OnPolicyRunner(env, train_cfg, LOG_DIR, device=gs.device)
-runner.load(last_model)
-policy = runner.get_inference_policy(device=gs.device)
-
-# Run the policy
-obs, _ = env.reset()
-with torch.no_grad():
-    while True:
-        actions = policy(obs)
-        obs, _, _, _ = env.step(actions)
+```bash
+uv run tensorboard --logdir ./logs/
 ```
 
-## Other examples
+Start with the "Train" section. `mean_reward` shows the robots' score climbing over the whole run. `mean_episode_length` is how long they last before an episode ends, so it jumps up once they stop falling over.
 
-Explore the complete examples in the repository:
+<figure markdown="span">
+  ![The Train section in tensorboard](../media/quickstart_tensorboard_train.webp)
+  <figcaption>The "Train" section, after 150 iterations</figcaption>
+</figure>
 
-- **[Simple Locomotion](https://github.com/jgillick/genesis-forge/tree/main/examples/basic)**: Basic forward walking
-- **[Commanded direction](https://github.com/jgillick/genesis-forge/tree/main/examples/command_direction)**: Follow velocity commands
-- **[Rough Terrain](https://github.com/jgillick/genesis-forge/tree/main/examples/rough_terrain)**: Navigate challenging terrain
-- **[Terrain Curriculum](https://github.com/jgillick/genesis-forge/tree/main/examples/terrain_curriculum)**: Work up to rougher terrain as the robot improves
+Every reward and termination in the environment also gets its own chart. Two good ones to look at next:
+
+- `Rewards / target_linear_velocity` goes up as the robot gets better at walking at the target speed.
+- `Terminations / fall_over` drops to zero as it stops falling over.
+
+## See the result
+
+Once training is done, open the trained policy in the viewer:
+
+```bash
+uv run ./eval.py
+```
+
+You should see the robot walking forward, like this:
+
+<video autoplay="" muted="" loop="" playsinline="" src="../media/quickstart_normal.webm" style="width: 100%; max-width: 480px;"></video>
+
+## How the environment works
+
+Everything the robot learned came from one file, `environment.py`. It builds the simulated scene, and then `config()` sets up a handful of managers. Each manager handles one part of the training program:
+
+| Manager                                       | What it does here                                                                                          |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| [EntityManager](managers/entity.md)           | Puts the robot back at its starting position when an episode ends                                          |
+| [ActuatorManager](managers/actuator.md)       | Sets up the leg joints: their gains and default standing pose                                              |
+| [PositionActionManager](managers/action.md)   | Turns the policy's output into a target position for each joint                                            |
+| [RewardManager](managers/reward.md)           | Scores the robot on every step. This is how you tell it what you want                                      |
+| [TerminationManager](managers/termination.md) | Ends the episode when time runs out, or the robot falls over                                               |
+| [ObservationManager](managers/observation.md) | Defines what the policy can sense: body velocity, gravity direction, joint positions, and its last actions |
+
+Here's the whole file. Read through the rewards, since that's where most of your tuning time will go. A positive weight encourages a behavior and a negative weight discourages it.
+
+```python title="examples/basic/environment.py"
+--8<-- "examples/basic/environment.py"
+```
+
+The training script, `train.py`, is mostly settings for the training algorithm. The part that matters is short. It creates the environment, adds video recording, wraps it for [RSL-RL](https://github.com/leggedrobotics/rsl_rl), and starts training:
+
+```python title="examples/basic/train.py"
+--8<-- "examples/basic/train.py:train"
+```
+
+!!! note "Genesis Simulator"
+
+    The scene is built with the [Genesis Simulator](https://genesis-world.readthedocs.io/en/latest/user_guide/overview/what_is_genesis.html). If you're new to Genesis, the [Hello, Genesis](https://genesis-world.readthedocs.io/en/latest/user_guide/getting_started/hello_genesis.html) guide covers the fundamentals.
+
+## Change something
+
+Now make it yours. One of the rewards tells the robot how high to hold its body. Open `environment.py`, find the `height_target` reward, and lower it:
+
+```python
+"height_target": {
+    "weight": -50.0,
+    "fn": rewards.base_height(
+        target_height=0.18,  # <~ was 0.3
+    ),
+},
+```
+
+Train again under a new name, so you can compare it to your first run in tensorboard:
+
+```bash
+uv run ./train.py -e go2-low
+uv run ./eval.py -e go2-low
+```
+
+The robot now crawls along the ground:
+
+<div style="display: flex; gap: 0.5em;">
+<figure style="margin: 0; flex: 1;">
+<video autoplay="" muted="" loop="" playsinline="" src="../media/quickstart_normal.webm" style="width: 100%;"></video>
+<figcaption>Target height: 0.3</figcaption>
+</figure>
+<figure style="margin: 0; flex: 1;">
+<video autoplay="" muted="" loop="" playsinline="" src="../media/quickstart_crouch.webm" style="width: 100%;"></video>
+<figcaption>Target height: 0.18</figcaption>
+</figure>
+</div>
+
+You only changed one number. You didn't tell the robot how to crawl, or where to put its legs. It worked out a new way to walk that fits the new height, and it still moves at almost the same speed. In my run, `Rewards / target_linear_velocity` ended at 0.97, compared to 0.99 in the first run.
+
+Try changing a reward weight next, and see what the robot does with it. [Designing Rewards](rewards.md) has a few experiments to try.
+
+## Start your own project
+
+When you're ready to build your own environment, create a new project and install Genesis Forge and a training library. We recommend RSL-RL:
+
+```bash
+uv init my-robot
+cd my-robot
+uv add genesis-forge tensorboard "rsl-rl-lib~=5.0"
+```
+
+If you'd rather use pip:
+
+```bash
+pip install genesis-forge tensorboard "rsl-rl-lib~=5.0"
+```
+
+Then copy `environment.py`, `train.py` and `eval.py` from the basic example as your starting point.
 
 ## Troubleshooting
 
-### GPU Memory Issues
+### Out of memory
 
-If you run out of GPU memory, reduce the number of parallel environments:
+Reduce the number of parallel environments:
 
-```python
-env = MyFirstEnv(num_envs=1024)  # Instead of 4096
+```bash
+uv run ./train.py -n 1024
 ```
 
-### Poor Policy Performance
+### The robot doesn't learn the task
 
-- Increase training iterations
-- Tune reward weights
-- Add curriculum learning for complex tasks
-- Check that observations are properly scaled
+- Train for more iterations (`-i 300`)
+- Look at the reward charts in tensorboard, to see which rewards the robot is chasing and which it's ignoring
+- Tune the reward weights. See [Designing Rewards](rewards.md) for how to read the charts and the common problems
+- Check that your observations are properly scaled
 
 ## Next Steps
 
-- Learn about the [Gamepad controller integration](gamepad.md) to drive your trained policy
-- Browse the [API Documentation](../api/index.md) for detailed reference
-- Join our [Discord community](https://discord.gg/genesis-forge) for help and discussions
+- Read [How It Works](concepts.md) to see what happens in each training step, and what the terms mean
+- Learn how to choose and tune rewards in [Designing Rewards](rewards.md)
+- Work through the [examples](https://github.com/jgillick/genesis-forge/tree/main/examples) in order. Each one builds on the last: commanded directions, contact sensors, domain randomization, rough terrain, and more.
+- Drive your trained policy with a [gamepad controller](gamepad.md)
+- Learn what each [manager](managers/index.md) can do
+- Have a robot? Read the [deployment guide](deployment.md)
 
 Happy training! 🚀

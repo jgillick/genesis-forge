@@ -10,6 +10,12 @@ Genesis Forge is a powerful robotics reinforcement learning framework using the 
 
 Today, modern robots learn to balance, walk, manipulate objects, and more, using AI/[Reinforcement Learning](https://huggingface.co/learn/deep-rl-course/en/unit1/what-is-rl) algorithms. You simply create a program that defines a task and provides feedback on the robot's performance — much like training a dog with treats and commands. Genesis Forge is a framework that makes this very easy to, with [documentation](https://docs.genesisforge.io/en/latest/guide/index.html) and [examples](https://github.com/jgillick/genesis-forge/tree/main/examples) to get you started.
 
+## Where to start
+
+- 👋 **New to this?** Run the [Quick Start](guide/quick_start.md), then work through the [Examples](guide/examples.md) one at a time. [How It Works](guide/concepts.md) explains the terms along the way.
+- 📦 **Building an environment?** Start with the [Overview](guide/index.md), then look up each [manager](guide/managers/index.md).
+- 🤖 **Have a robot?** Read [Deploy to Robot](guide/deployment.md).
+
 ## Key Features
 
 - ⚙️ Modular composable environment design
@@ -27,7 +33,7 @@ If you used Genesis Forge in your research, we would appreciate it if you could 
 ```bibtex
 @misc{Genesis-Forge,
   author = {Jeremy Gillick},
-  title = {Genesis Forge: A modular framework for RL robot environments},
+  title = {Genesis Forge: A modular reinforcement learning framework for training and deploying robot policies},
   month = {September},
   year = {2025},
   url = {https://github.com/jgillick/genesis-forge}

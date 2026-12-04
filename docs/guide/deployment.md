@@ -173,7 +173,8 @@ Anything JSON-serializable works — a git commit, a robot serial number, etc.
 Install just the runtime:
 
 ```bash
-pip install genesis-forge-runtime
+uv add genesis-forge-runtime
+# or: pip install genesis-forge-runtime
 ```
 
 Copy the bundle over, and load it:
@@ -323,7 +324,8 @@ actions. Run your exported graph with whatever engine you like — ONNX is the u
 For example, with onnx:
 
 ```bash
-pip install genesis-forge-runtime onnxruntime
+uv add genesis-forge-runtime onnxruntime
+# or: pip install genesis-forge-runtime onnxruntime
 ```
 
 ```python

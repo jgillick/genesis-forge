@@ -41,4 +41,26 @@ All managers follow a consistent lifecycle:
 2. **Step**: Called at each environment step
 3. **Reset**: Called when environments reset
 
-Explore the managers to learn more.
+## Where to start
+
+You don't need every manager to train a robot. Start with the basics, and add the others when your robot needs them.
+
+**The basics.** Nearly every environment uses these:
+
+- [Entity](entity.md) - Reset your robot at the start of each episode
+- [Actuator](actuator.md) - Configure your robot's joints
+- [Action](action.md) - Turn the policy's output into joint commands
+- [Observation](observation.md) - Define what the policy can sense
+- [Reward](reward.md) - Tell the robot what you want it to do
+- [Termination](termination.md) - Decide when an episode ends
+
+**Commands and sensing.** Add these to direct your robot and sense the world around it:
+
+- [Command](command.md) - Give your robot a velocity, a goal, or a pose to follow
+- [Contact](contact.md) - Detect foot steps and collisions
+- [Terrain](terrain.md) - Train on rough ground
+
+**Robustness and logging.** Add these to get ready for a real robot:
+
+- [Event](event.md) - Push your robot around during training
+- [Monitor](monitor.md) - Log values like motor power and torque

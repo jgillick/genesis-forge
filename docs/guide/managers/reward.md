@@ -4,6 +4,8 @@ The Reward Manager handles computing, combining, and logging reward components i
 
 You can see a full example using the reward manager in [examples/basic](https://github.com/jgillick/genesis-forge/tree/main/examples/basic).
 
+This page covers how to configure rewards. For help deciding what your rewards should be, see [Designing Rewards](../rewards.md).
+
 ## Overview
 
 The Reward Manager allows you to:

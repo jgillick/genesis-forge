@@ -109,6 +109,6 @@ class MyFirstEnv(ManagedEnvironment):
 
 ## Next Steps
 
-- Check out the [Quick Start Guide](quick_start.md) to build your first environment
-- Browse the [Examples](https://github.com/jgillick/genesis-forge/tree/main/examples) to see complete implementations
+- Learn what each [manager](managers/index.md) does, and which ones to start with
+- New here? Run the [Quick Start](quick_start.md) first, then work through the [Examples](examples.md)
 - Review the [API Documentation](../api/index.md) for detailed manager configurations

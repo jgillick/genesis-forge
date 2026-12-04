@@ -40,10 +40,16 @@ Learn more in the [documentation](https://docs.genesisforge.io/en/latest/)
 
 Before installing Genesis Forge, ensure you have:
 
-- Python >=3.10,<3.14
-- pip package manager
+- Python 3.10 or newer. The exact versions depend on [Genesis](https://genesis-world.readthedocs.io/en/latest/user_guide/overview/installation.html), and uv or pip will tell you if yours isn't supported.
+- [uv](https://docs.astral.sh/uv/) (recommended) or pip
 
 (Optional) CUDA-compatible GPU for faster training
+
+```shell
+uv add genesis-forge
+```
+
+Or with pip:
 
 ```shell
 pip install genesis-forge
@@ -53,7 +59,8 @@ To run a trained policy on a robot, install only the simulation-free runtime -- 
 depends on numpy alone, so it fits on a Raspberry Pi or Jetson:
 
 ```shell
-pip install genesis-forge-runtime
+uv add genesis-forge-runtime
+# or: pip install genesis-forge-runtime
 ```
 
 See the [deployment guide](https://docs.genesisforge.io/en/latest/guide/deployment.html)
@@ -206,7 +213,7 @@ If you used Genesis Forge in your research, we would appreciate it if you could 
 ```bibtex
 @misc{Genesis-Forge,
   author = {Jeremy Gillick},
-  title = {Genesis Forge: A modular framework for RL robot environments},
+  title = {Genesis Forge: A modular reinforcement learning framework for training and deploying robot policies},
   month = {September},
   year = {2025},
   url = {https://github.com/jgillick/genesis-forge}

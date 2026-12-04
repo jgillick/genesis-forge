@@ -8,3 +8,32 @@
 [dir="ltr"] .md-header__title{
   margin-left: .5rem;
 }
+
+/* Inline diagrams (docs/media/diagrams), themed for light and dark mode */
+.gf-diagram-wrap {
+  margin: 1.5em auto;
+  max-width: 680px;
+}
+.gf-diagram {
+  width: 100%;
+  height: auto;
+  color: var(--md-default-fg-color--light);
+  font-family: var(--md-text-font-family, inherit);
+}
+.gf-diagram .gf-line { stroke: currentColor; stroke-width: 1.5; fill: none; }
+.gf-diagram .gf-label { fill: var(--md-default-fg-color--light); font-size: 12px; }
+.gf-diagram .gf-title { font-size: 14px; font-weight: 500; }
+.gf-diagram .gf-sub { font-size: 12px; }
+.gf-diagram rect { stroke-width: 1; }
+.gf-diagram .gf-purple rect { fill: #EEEDFE; stroke: #534AB7; }
+.gf-diagram .gf-purple .gf-title { fill: #3C3489; }
+.gf-diagram .gf-purple .gf-sub { fill: #534AB7; }
+.gf-diagram .gf-teal rect { fill: #E1F5EE; stroke: #0F6E56; }
+.gf-diagram .gf-teal .gf-title { fill: #085041; }
+.gf-diagram .gf-teal .gf-sub { fill: #0F6E56; }
+[data-md-color-scheme="slate"] .gf-diagram .gf-purple rect { fill: #3C3489; stroke: #AFA9EC; }
+[data-md-color-scheme="slate"] .gf-diagram .gf-purple .gf-title { fill: #EEEDFE; }
+[data-md-color-scheme="slate"] .gf-diagram .gf-purple .gf-sub { fill: #CECBF6; }
+[data-md-color-scheme="slate"] .gf-diagram .gf-teal rect { fill: #085041; stroke: #5DCAA5; }
+[data-md-color-scheme="slate"] .gf-diagram .gf-teal .gf-title { fill: #E1F5EE; }
+[data-md-color-scheme="slate"] .gf-diagram .gf-teal .gf-sub { fill: #9FE1CB; }

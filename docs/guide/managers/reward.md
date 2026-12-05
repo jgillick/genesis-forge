@@ -1,20 +1,12 @@
 # Reward Manager
 
-The Reward Manager handles computing, combining, and logging reward components in your RL environment. It provides a clean way to define multi-objective rewards with automatic tracking and tensorboard logging.
+The Reward Manager scores your robot on every step. You give it a list of reward functions, each with a weight, and it adds them up and logs each one to tensorboard.
 
 You can see a full example using the reward manager in [examples/basic](https://github.com/jgillick/genesis-forge/tree/main/examples/basic).
 
-## Overview
+This page covers how to configure rewards. For help deciding what your rewards should be, see [Designing Rewards](../rewards.md).
 
-The Reward Manager allows you to:
-
-- Define multiple reward components with individual weights
-- Automatically sum rewards and track individual contributions
-- Log rewards to tensorboard for analysis
-- Dynamically adjust rewards during training (curriculum learning)
-- Reuse common reward functions from the MDP library
-
-## Basic Usage
+## Basic usage
 
 ```python
 from genesis_forge.managers import RewardManager
@@ -37,7 +29,7 @@ class MyEnv(ManagedEnvironment):
         )
 ```
 
-## Reward Configuration
+## Reward configuration
 
 Each reward config item requires:
 
@@ -57,7 +49,7 @@ RewardManager(
 ```
 
 A plain function paired with a **params** dict also works, and is how custom reward
-functions that take no state cam be written:
+functions that take no state can be written:
 
 ```python
 def my_reward(env, target_height=0.3):
@@ -75,7 +67,7 @@ RewardManager(
 )
 ```
 
-## Conditional Rewards
+## Conditional rewards
 
 Some rewards only make sense in certain situations, like rewarding steps only while the
 robot is commanded to move. Add a `when` function to only apply a reward where it
@@ -159,11 +151,24 @@ RewardManager(
 )
 ```
 
-## Built-in Reward Functions
+## Built-in reward functions
 
-Genesis Forge provides many common reward functions in [`genesis_forge.mdp.rewards`](../../api/mdp/rewards.md):
+Genesis Forge provides many common reward functions in [`genesis_forge.mdp.rewards`](../../api/mdp/rewards.md). Here are the ones you'll reach for most often:
 
-## Custom Reward Functions
+| What you want                          | Functions                                                                                 |
+| -------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Follow a command                       | `command_tracking_lin_vel`, `command_tracking_ang_vel`, `command_tracking_attitude`       |
+| Hold the body at a height              | `base_height`, `base_height_exp`                                                          |
+| Keep the body level and steady         | `flat_orientation_l2`, `lin_vel_z_l2`, `ang_vel_xy_l2`                                    |
+| Smooth, gentle motor commands          | `action_rate_l2`, `dof_torque_l2`, `dof_acc_l2`, `electrical_power`, `torque_saturation`  |
+| Stay near the default pose             | `dof_similar_to_default`                                                                  |
+| Take good steps (with a contact manager) | `feet_air_time`, `feet_slide`, `has_contact`, `contact_force`                           |
+| Reach a goal position                  | `position_progress`, `heading_progress`, `reached_goal`                                   |
+| Stay alive                             | `is_alive`, `terminated`                                                                  |
+
+A function ending in `_l2` returns a squared error, so it's meant to be a penalty with a negative weight. A function ending in `_exp` returns a value between 0 and 1, and is meant to be a reward with a positive weight.
+
+## Custom reward functions
 
 A custom reward function is defined as a simple dataclass with a `__call__` method that executes the reward calculation. The returned value should be a tensor (shape: `(num_envs,)`) with a `float` value for each environment.
 
@@ -189,7 +194,7 @@ RewardManager(
 )
 ```
 
-A simple reward also be defined as a plain function or lambda:
+A simple reward can also be defined as a plain function or lambda:
 
 ```python
 def stay_centered(env):
@@ -217,7 +222,7 @@ RewardManager(
 
 ## More complex reward functions
 
-If your reward needs to do some processing on the parameters, or be stateful in any way, defined the build and/or reset methods.
+If your reward needs to do some processing on its parameters, or keep state between steps, define the `build` and/or `reset` methods. Create your buffers in `build`, not `__init__`, since `self.env` isn't available until then.
 
 ```python
 @dataclass(kw_only=True, eq=False)
@@ -250,11 +255,11 @@ RewardManager(
 )
 ```
 
-## Dynamic Reward Adjustment
+## Dynamic reward adjustment
 
-### Curriculum Learning
+### Curriculum learning
 
-Adjust rewards based on training progress. Both the **weight** of a reward and the
+Adjust rewards based on training progress. See the [Curriculum guide](../curriculum.md) for when and how to use this. Both the **weight** of a reward and the
 **params** of the reward function can be changed mid-training:
 
 ```python
@@ -281,11 +286,11 @@ class MyEnv(ManagedEnvironment):
 
     def update_curriculum(self):
         """Called periodically during training."""
-        if self.step_count == 200:
+        if self.step_count == 20_000:
             # Mid training: increase speed focus
             self.reward_manager.cfg["upright"].weight = -2.0
             self.reward_manager.cfg["forward_vel"].weight = 2.0
-        elif self.step_count == 500:
+        elif self.step_count == 50_000:
             # Late training: ask the robot to stand taller
             self.reward_manager.cfg["height"].fn.target_height = 0.35
 ```
@@ -305,9 +310,11 @@ self.reward_manager.cfg["height"].fn.update(target_height=0.35, entity=self.robo
 self.reward_manager.cfg["height"].increment_param("target_height", 0.01, limit=0.4)
 ```
 
-## Logging and Analysis
+## Logging and analysis
 
-By default, individual reward components are logged to the `episode` item in the extras/infos dict. For many RL frameworks, like rsl_rl and skrl, items there will automatically be logged to tensorboard, or simular system. Rewards will be placed under the "Rewards" section.
+By default, individual reward components are logged to the `episode` item in the extras/infos dict. For many RL frameworks, like RSL-RL and skrl, items there will automatically be logged to tensorboard, or a similar system. Rewards will be placed under the "Rewards" section.
+
+Each reward is logged as its average per second over the episode, with its weight applied. This means you can compare the charts directly to see which rewards matter most to your robot. See [Read the numbers](../rewards.md#read-the-numbers) for an example.
 
 <figure markdown="span">
   ![Example tensorboard reward logging](../../media/reward_tensorboard.png)
@@ -315,3 +322,9 @@ By default, individual reward components are logged to the `episode` item in the
 </figure>
 
 To disable logging, set `logging_enabled` to `False`. To change the extras dict key that reward items are logged to, set the `extras_logging_key` param on the [environment](../../api/environments/genesis.md).
+
+## Next steps
+
+- Learn how to choose and tune your rewards in [Designing Rewards](../rewards.md)
+- End episodes with the [Termination Manager](termination.md)
+- Browse every built-in reward in the [API reference](../../api/mdp/rewards.md)

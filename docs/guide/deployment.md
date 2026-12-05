@@ -1,17 +1,15 @@
-# Deploy to your robot
+# Deploy to Robot
 
-Once a policy is trained, getting it onto a real robot means reproducing two
-pipelines exactly as training built them:
+Once your policy is trained, your robot needs to give it observations and use its actions exactly the way your environment did in training. That means recreating two things:
 
-- **Observation assembly** — where each value sits in the vector, the clip and scale
-  applied to it, and how many previous ticks are stacked alongside the current one.
-- **Action processing** — the scale, offset, and clipping applied to the policy's
-  output, and which joint each number belongs to.
+- **Observation assembly:** where each value sits in the observation, the clip and scale applied to it, and how many previous steps are stacked with the current one.
+- **Action processing:** the scale, offset and clipping applied to the policy's output, and which joint each number belongs to.
 
-Recreating those by hand is tedious and easy to get subtly wrong, and a subtle
-mistake shows up as a robot misbehaving for no obvious reason. Genesis Forge
-captures both pipelines from your built environment and gives you a simulation-free
-runtime that applies them on the robot, between your sensors and your motors.
+Recreating these by hand is tedious and easy to get slightly wrong, and a small mistake shows up as a robot that misbehaves for no obvious reason. Genesis Forge does it for you. It exports both from your environment, and gives you a small runtime that applies them on your robot, between your sensors and your motors.
+
+This page covers exporting a policy and running it on your robot. For how to train a policy that holds up on real hardware, see [Sim to Real](sim_to_real.md).
+
+You can see a full example in [examples/wheeled_robot](https://github.com/jgillick/genesis-forge/tree/main/examples/wheeled_robot), which goes from training to a real four-wheeled car.
 
 ## The two pieces
 
@@ -20,37 +18,37 @@ runtime that applies them on the robot, between your sensors and your motors.
 | `genesis-forge`                                                                                                | Your training machine | Genesis, torch, the RL framework         |
 | [`genesis-forge-runtime`](https://github.com/jgillick/genesis-forge/tree/main/packages/genesis-forge-runtime/) | The robot             | numpy (plus `onnxruntime` if you use it) |
 
-The robot never installs the simulator. That is the point of the split: a Raspberry
-Pi has no business downloading a physics engine.
+Your robot never installs the simulator. The runtime is small enough for a Raspberry Pi.
 
 ## The whole flow
 
-Once your environment has an environment with a trained policy, we can create a simple script to load and export it to a portable bundle.
-
-The export script:
+Once you have a trained policy, a short script exports your environment into a portable bundle:
 
 ```python
+import genesis as gs
+from rsl_rl.runners import OnPolicyRunner
 from genesis_forge.deployment import export
+from genesis_forge.wrappers import RslRlWrapper
 
 # Build your environment
 env = MyEnv(num_envs=1)
+env = RslRlWrapper(env)
 env.build()
 
-# Export trained policy to a portable format (onnx, TensorScript, etc)
-# ...
+# Load your trained policy and export it to ONNX.
+# This step is done by your training library, which is RSL-RL here
+runner = OnPolicyRunner(env, cfg, "./logs/go2_walk", device=gs.device)  # <~ cfg is your training settings
+runner.load("./logs/go2_walk/model_154.pt")
+runner.export_policy_to_onnx(path="./exported", filename="policy.onnx")
 
-# Export
-bundle = export(env, "./go2_walk.gfb", policy_path="policy.onnx")
+# Export the bundle
+bundle = export(env.unwrapped, "./go2_walk.gfb", policy_path="./exported/policy.onnx")
 print(bundle.describe())   # bundle summary
 ```
 
-After running the python script, copy the single file it wrote to your robot:
+This writes a single file. Copy it to your robot.
 
-```bash
-scp go2_walk.gfb robot:~/
-```
-
-Then, on the robot, write another simple script that loads the bundle and wires sensor values to observations, and actions values to actuators.
+Then, on the robot, another short script loads the bundle and turns your sensor readings into observations, and the policy's actions into motor targets:
 
 ```python
 from genesis_forge_runtime import load_bundle
@@ -66,14 +64,11 @@ while True:
     send_to_motors(targets.by_joint)
 ```
 
-[`examples/wheeled_robot`](https://github.com/jgillick/genesis-forge/tree/main/examples/wheeled_robot)
-is that whole path working on a real four-wheeled car: `train.py`, then `deploy.py`,
-and finally `on_robot/run.py` on a Raspberry Pi. It is worth reading once end to end before
-you build your own loop.
+The [wheeled robot example](https://github.com/jgillick/genesis-forge/tree/main/examples/wheeled_robot) has this whole path working on a real car: `train.py`, then `deploy.py`, and finally `on_robot/run.py` on a Raspberry Pi. Read through it once before you write your own.
 
 ## Exporting
 
-By default `export()` writes a `.gfb` file, which is a **bundle** archive, holding:
+By default, `export()` writes a `.gfb` file. This is the **bundle**, an archive that holds:
 
 ```
 manifest.json         # the deployment contract, human readable
@@ -83,9 +78,7 @@ policy/               # your exported policy, if you passed one
   policy.onnx.data    # its weights, when the export put them in a separate file
 ```
 
-A policy is not always one file: ONNX keeps tensors above a size threshold in a
-companion `.onnx.data`, and the graph is useless without it. Give all policy file paths
-to the export function:
+A policy isn't always one file. ONNX can put its weights in a separate `.onnx.data` file, and the policy won't load without it. Give the export function every file:
 
 ```python
 export(env, "./go2_walk",
@@ -96,24 +89,19 @@ export(env, "./go2_walk",
 )
 ```
 
-Then, on the robot, `bundle.policy_files` gives the policy file names, in the order you listed them, and
-`bundle.policy_dir` is the folder they sit in, relative to the bundle's root.
+On the robot, `bundle.policy_files` gives you the file names in the order you listed them, and `bundle.policy_dir` is the folder they're in, relative to the bundle's root.
 
-To look at `manifest.json` while you are working, pass `archive=False` for a plain
-directory instead of the single file:
+To look at `manifest.json` while you're working, pass `archive=False` to get a plain directory instead of a single file:
 
 ```python
 export(env, "./go2_walk", policy_path="policy.onnx", archive=False)
 ```
 
-`load_bundle` can read either form (`.gfb` file or plain directory), so nothing in your control loop changes. A `.gfb` is
-just a zip, so `unzip go2_walk.gfb` works too.
+`load_bundle` reads either one, so nothing in your control loop changes. A `.gfb` is a zip file, so `unzip go2_walk.gfb` works too.
 
-### The parity gate
+### The parity check
 
-Before anything reaches disk, export runs the deployment classes — the same code the
-robot imports — against your live training pipeline, and refuses to write if they
-disagree:
+Before it writes anything, the export runs the robot-side code against your training environment, with the same inputs. If the two disagree, it stops with an error and doesn't write the bundle:
 
 ```
 ParityError: Parity failed in action manager 'action_manager' (position). tick 2: the
@@ -122,25 +110,14 @@ Largest difference 4.500e-01 at index 1: deployment produced 1.35, training prod
 0.9 (tolerance rtol=1.3e-06, atol=1e-05). The bundle was not written.
 ```
 
-A bundle that exists is a bundle that passed.
+So if you have a bundle, it passed the check. The check covers the two halves differently:
 
-The two halves are not equally strong:
-
-- **Action processing is verified end to end.** The numpy processor is compared against
-  the manager's own `process_actions`, so scale, offset, clipping and joint order
-  cannot drift apart unnoticed.
-- **Observation assembly is verified only as far as the layout.** Feeding both sides
-  the same values proves that ordering, scaling and history stacking agree. It also
-  means your observation functions never run, so nothing checks that the `dof_pos`
-  your robot reports uses the same units, sign and zero point as training did — see
-  [Where each observation comes from](#where-each-observation-comes-from).
+- **Action processing is checked completely.** The robot-side processor is compared to the manager's own `process_actions`, so the scale, offset, clipping and joint order all have to match.
+- **Observation assembly is only checked for layout.** Both sides are given the same values, which proves that the order, scaling and history stacking agree. Your observation functions never run during the check, so it can't tell whether the `dof_pos` your robot reports uses the same units, sign and zero point as training did. See [Where each observation comes from](#where-each-observation-comes-from).
 
 ### Recording where the bundle came from
 
-When a robot misbehaves, the first question is which export produced the bundle it is
-running. Every bundle answers half of that itself: the exporter stamps the time and
-the Genesis Forge and torch versions. It cannot know which checkpoint you trained, so
-pass that yourself:
+When your robot misbehaves, the first question is which export it's running. Every bundle records when it was exported, and the Genesis Forge and torch versions. It can't know which checkpoint you trained, so pass that in yourself:
 
 ```python
 export(
@@ -155,7 +132,7 @@ export(
 )
 ```
 
-And those values land under `additional`:
+Those values are saved under `additional`:
 
 ```json
 "provenance": {
@@ -166,14 +143,15 @@ And those values land under `additional`:
 }
 ```
 
-Anything JSON-serializable works — a git commit, a robot serial number, etc.
+Anything that can be saved as JSON works, like a git commit or your robot's serial number.
 
 ## Running on the robot
 
-Install just the runtime:
+Install only the runtime:
 
 ```bash
-pip install genesis-forge-runtime
+uv add genesis-forge-runtime
+# or: pip install genesis-forge-runtime
 ```
 
 Copy the bundle over, and load it:
@@ -221,23 +199,15 @@ while True:
         my_actuators.set_position(joint_name, target)
 ```
 
-You address everything by name, never by index, and nothing is filled in for you: a
-missing, mis-sized or unrecognized entry raises, as does a policy output containing
-`NaN` or infinity.
+Everything is passed by name, and nothing is filled in for you. An entry that's missing, the wrong size, or not recognized raises an error. So does a policy output with a `NaN` or infinity in it.
 
 ### Where each observation comes from
 
-`bundle.describe()` lists what to supply each tick, but not where to get it. Every
-entry falls into one of three groups, and the third is where deployments usually go
-wrong.
+`bundle.describe()` lists what to supply on each step, but not where to get it. Every entry is one of three kinds, and the third is where deployments usually go wrong.
 
-**1. Read straight off a sensor.** Joint positions and velocities from your encoders,
-angular velocity from an IMU. Pass the raw reading — the assembler applies whatever
-scaling training used, so scaling it yourself applies it twice.
+**1. Read straight from a sensor.** Joint positions and velocities from your encoders, or angular velocity from an IMU. Pass in the raw reading. The assembler applies the same scaling as training, so if you scale it yourself, it's scaled twice.
 
-**2. Previous actions.** An entry that echoes the policy's own previous output —
-common in locomotion policies. You read it off the processor rather than off hardware.
-Which property depends on how you wrote the observation in training:
+**2. Previous actions.** Many walking policies observe their own last output. You read this from the action processor, not from hardware. Which property to use depends on how you wrote the observation in training:
 
 | In training                                        | On the robot                                             |
 | -------------------------------------------------- | -------------------------------------------------------- |
@@ -245,14 +215,9 @@ Which property depends on how you wrote the observation in training:
 | `observations.current_actions(action_manager=mgr)` | `action_processor.last_raw_actions_by_manager["<name>"]` |
 | `action_manager.get_actions()`                     | `action_processor.last_target_actions`                   |
 
-The first two are raw policy output, the third processed joint targets. Getting this
-wrong is quiet: with one action manager the two are often the same width, so the
-assembler accepts either.
+The first two are the raw policy output, and the third is the processed joint targets. Nothing warns you if you pick the wrong one. With one action manager, they're often the same size, so the assembler accepts either.
 
-**3. Derived, with no sensor behind it.** `projected_gravity`, `base_lin_vel` and
-similar read simulator state no sensor reports, so you compute them — from an
-IMU's orientation, a state estimator, or similar. If an entry has no plausible source
-on your robot at all (e.g. your robot does not have an IMU), you might be able to effectively move those observations to a privileged observer in training, to keep them off the deployed observation list (see the [wheeled_robot example](https://github.com/jgillick/genesis-forge/tree/main/examples/wheeled_robot))
+**3. Calculated, with no sensor behind it.** Values like `projected_gravity` and `base_lin_vel` come from simulator state that no sensor reports. On the robot, you calculate them from an IMU's orientation, a state estimator, or something similar. If your robot has no way to produce a value, give it to the critic only in training, so the policy doesn't need it. See [Sim to Real](sim_to_real.md#only-observe-what-you-can-sense) for how.
 
 ### Match the control rate and gains
 
@@ -268,62 +233,71 @@ for actuator in bundle.manifest.actuators:
     )
 ```
 
-The policy has no clock — it maps observations to actions. The rate matters because
-each action is _held_ until the next tick, so a slower loop applies every command for
-longer; and because stacked history spans a wall-clock window, so the same slots cover
-a different span of time. Balancing and locomotion policies are sensitive to both; a
-velocity-command robot much less so.
+The policy has no clock. It only turns observations into actions. The rate still matters, for two reasons:
 
-Match the gains for the same reason: the policy learned what a given target does to a
-joint driven at those gains. Match both before blaming the policy.
+- Each action is held until the next step, so a slower loop applies every command for longer.
+- Observation history covers a span of time, so at a different rate the same history covers a longer or shorter span.
+
+Balancing and walking policies are sensitive to both. A wheeled robot following velocity commands is much less so.
+
+Match the gains for the same reason. The policy learned what a target does to a joint with those gains. Check both before you blame the policy.
 
 ### Reset when you restart control
 
-Call `observation_assembler.reset()` and `action_processor.reset()` whenever you
-(re)start the loop. Observation history (when applicable) starts zero-filled, which is where every training episode
-began, so the robot resumes from a state the policy knows.
+Call `observation_assembler.reset()` and `action_processor.reset()` whenever you start or restart the loop. This fills the observation history with zeros, which is how every training episode began, so your robot starts from a state the policy knows.
 
 ### The first run
 
-A policy that behaved in simulation can still do something violent on a real floor.
-Put the robot on a stand or a harness, keep a hand on the power, and leave the
-processor's `check_finite` on so a `NaN` stops the loop instead of reaching a motor.
+A policy that behaved well in the simulator can still do something violent on a real floor. Put your robot on a stand or in a harness, and keep a hand on the power. Leave the processor's `check_finite` on, so a `NaN` stops the loop before it reaches a motor.
 
-Before any of that, `golden.npz` is a free bench check of the runtime itself: it holds
-the raw actions the parity gate sampled and the joint targets training produced from
-them. With the motors disconnected, reset the processor, feed it
-`bundle.golden["raw_actions"]` one tick at a time, and confirm you get
-`bundle.golden["joint_targets"]` back. The recorded actions are random samples, not
-your policy's outputs, so this checks the robot's install, not the policy; for that,
-see [Verifying the exported policy](#verifying-the-exported-policy).
+#### Check the install first
+
+Before you connect the motors, check that the runtime on your robot gives the same results it gave on your training machine. A different numpy version or a damaged copy of the bundle could change them.
+
+The bundle comes with test data for this. During the export, the parity check sent a few random actions through the action processor, and saved both the actions and the joint targets that came out. Send the same actions through the processor on your robot, and you should get the same targets:
+
+```python
+import numpy as np
+from genesis_forge_runtime import load_bundle
+
+bundle = load_bundle("go2_walk.gfb")
+action_processor = bundle.create_action_processor()
+action_processor.reset()
+
+saved_actions = bundle.golden["raw_actions"]
+saved_targets = bundle.golden["joint_targets"]
+
+for actions, expected in zip(saved_actions, saved_targets):
+    targets = action_processor.process(actions).targets
+    np.testing.assert_allclose(targets, expected, rtol=1e-4, atol=1e-5)  # <~ raises an error if they differ
+
+print("The runtime matches training")
+```
+
+This doesn't run your policy, so it only tells you the runtime is working. To check the policy itself, see [Verifying the exported policy](#verifying-the-exported-policy).
 
 ### Troubleshooting
 
-If the robot misbehaves, here's what to look for, in rough order of likelihood:
+If your robot misbehaves, here's what to look for, starting with the most likely:
 
-- **A wrong observation** — units, frame or sign disagreeing with training. Much the
-  most common, and the export cannot catch it. See
-  [Where each observation comes from](#where-each-observation-comes-from).
-- **The wrong action feedback sent to observations** — `last_raw_actions` and `last_target_actions` are
-  different vectors, and often the same width, so the wrong one passes silently.
-- **Control rate** — a loop at 30 Hz because inference and I/O were not counted is not
-  the 50 Hz the policy trained at. Pace off `bundle.manifest.dt`; see
-  [Match the control rate and gains](#match-the-control-rate-and-gains).
-- **Actuator gains** — match `bundle.manifest.actuators`.
-- **No reset** — stale history from a previous run or a long pause.
-- **The exported graph** — a normalizer left out of the ONNX graph looks fine at every
-  step above. See [Verifying the exported policy](#verifying-the-exported-policy).
+- **A wrong observation.** The units, frame or sign don't match training. This is by far the most common, and the export can't catch it. See [Where each observation comes from](#where-each-observation-comes-from).
+- **The wrong previous actions.** `last_raw_actions` and `last_target_actions` are different values, and often the same size, so the wrong one is accepted without an error.
+- **Control rate.** A loop that runs at 30 Hz, because inference and I/O time weren't counted, isn't the 50 Hz the policy trained at. Time your loop from `bundle.manifest.dt`. See [Match the control rate and gains](#match-the-control-rate-and-gains).
+- **Actuator gains.** Match `bundle.manifest.actuators`.
+- **No reset.** The history is left over from a previous run or a long pause.
+- **The exported policy.** If the observation normalizer was left out of the ONNX file, every check above still passes. See [Verifying the exported policy](#verifying-the-exported-policy).
+
+[Sim to Real](sim_to_real.md#when-it-doesnt-match-the-simulator) has more symptoms and what causes them.
 
 ## Running the policy
 
-The runtime doesn't care how you run inference. In the example above, we just used
-a fake function `policy()` to represent sending observations to the policy and receiving
-actions. Run your exported graph with whatever engine you like — ONNX is the usual choice on a Pi or Jetson, because `onnxruntime` installs without pulling in torch.
+The runtime doesn't run your policy for you. In the examples above, `policy()` stands in for sending observations to your policy and getting actions back. You can run your exported policy with whatever you like. ONNX is the usual choice on a small computer, since `onnxruntime` installs without torch.
 
-For example, with onnx:
+For example, with ONNX:
 
 ```bash
-pip install genesis-forge-runtime onnxruntime
+uv add genesis-forge-runtime onnxruntime
+# or: pip install genesis-forge-runtime onnxruntime
 ```
 
 ```python
@@ -356,7 +330,7 @@ with torch.no_grad():
 
 ### Exporting the policy
 
-**rsl_rl** ships an ONNX exporter:
+**RSL-RL** comes with an ONNX exporter:
 
 ```python
 runner = OnPolicyRunner(env, cfg)
@@ -368,35 +342,24 @@ runner.export_policy_to_onnx(
 )
 ```
 
-It fuses the observation normalizer into the graph and names the input `obs` and the
-output `actions`.
+It includes the observation normalizer in the exported file, and names the input `obs` and the output `actions`.
 
-**skrl** has no built-in exporter, so wrap the deterministic policy together with its
-state preprocessor and export that with `torch.onnx.export`. Two details matter:
-`RunningStandardScaler` keeps its statistics in float64 (cast them to float32 first),
-and it clamps normalized observations to ±5.0 — miss that and the graph will agree
-with training on ordinary inputs and diverge on extreme ones.
+**skrl** doesn't have an exporter. Wrap the deterministic policy together with its state preprocessor, and export that with `torch.onnx.export`. Two details matter:
 
-For **TorchScript**, trace or script the same wrapped policy and save it with
-`torch.jit.save`. The normalizer has to be inside what you trace, exactly as it does
-for ONNX.
+- `RunningStandardScaler` keeps its statistics in float64, so cast them to float32 first.
+- It clamps normalized observations to ±5.0. If you leave that out, the exported policy agrees with training on ordinary inputs, and differs on extreme ones.
+
+For **TorchScript**, trace or script the same wrapped policy and save it with `torch.jit.save`. The normalizer has to be inside what you trace, the same as for ONNX.
 
 ### Verifying the exported policy
 
-Genesis Forge packages the policy files but never opens them, so checking that the
-exported graph still computes what the trained policy computes is yours — and worth
-doing: a normalizer that silently failed to make it into the graph is the classic
-sim-to-real failure, and nothing else would catch it.
+Genesis Forge packages your policy files, but it never opens them. Checking that the exported policy gives the same output as the trained one is up to you, and it's worth doing. A normalizer that didn't make it into the exported file is a common reason for a policy to fail on a real robot, and nothing else would catch it.
 
-`bundle.golden["observations"]` holds the vectors the parity gate ran on, which
-are exactly the right inputs to compare against:
-
-To see an example of verifying an onnx policy, look at the [`verify_onnx_policy` function](https://github.com/jgillick/genesis-forge/tree/main/examples/wheeled_robot/deploy.py)
+`bundle.golden["observations"]` holds the observations the parity check ran on, which are good inputs to compare with. For an example, see the `verify_onnx_policy` function in the wheeled robot's [deploy.py](https://github.com/jgillick/genesis-forge/tree/main/examples/wheeled_robot/deploy.py).
 
 ## Built-in action managers
 
-All four deploy with no extra work. The bundle records which one produced each target
-as `deploy_type`:
+All four of the built-in action managers deploy with no extra work. The bundle records which one produced each target, as `deploy_type`:
 
 | Manager                             | `deploy_type`            | Targets are                                      |
 | ----------------------------------- | ------------------------ | ------------------------------------------------ |
@@ -407,12 +370,9 @@ as `deploy_type`:
 
 ## Custom action managers
 
-First check whether you need one. If your manager only scales, offsets and clips,
-subclass `AffineDofActionManager` and set `deploy_type` — `AffineProcessor` already
-handles that shape, and you write no robot-side code at all.
+First, check whether you need one. If your manager only scales, offsets and clips, subclass `AffineDofActionManager` and set `deploy_type`. The runtime's `AffineProcessor` already handles that, so you don't write any code for the robot.
 
-For anything else, the manager describes its processing as plain data and ships a
-processor that reproduces it. On the training side:
+For anything else, your manager describes its processing as plain data, and you write a processor for the robot that does the same thing. On the training side:
 
 ```python
 from genesis_forge.managers.action.base import BaseActionManager, DeploymentActionConfig
@@ -448,12 +408,16 @@ class CartesianImpedanceProcessor(ActionManagerProcessor):
         return np.asarray(actions, dtype=np.float32) * self._stiffness
 ```
 
-The parity gate checks your processor against your `process_actions` exactly as it
-checks the built-in ones, so the two cannot drift apart unnoticed.
+The parity check compares your processor to your `process_actions`, the same way it does for the built-in ones.
 
-## Trust model
+## Only load your own bundles
 
-**Only load bundles you produced.** A bundle naming a custom processor records its
-import path, and `create_action_processor()` imports that module — running whatever is
-at its top level. Since a bundle from elsewhere can name any module on the robot's
-path, treat one the way you would treat a checkpoint from a stranger.
+!!! warning "Caution"
+
+    A bundle with a custom processor records the processor's import path, and `create_action_processor()` imports that module, which runs its code. A bundle from someone else can name any module on your robot, so only load bundles you made yourself.
+
+## Next steps
+
+- Train a policy that holds up on hardware with [Sim to Real](sim_to_real.md)
+- Supply the same sensor readings in training with [Sensors](sensors.md)
+- Run the whole path on a real car with the [wheeled robot example](https://github.com/jgillick/genesis-forge/tree/main/examples/wheeled_robot)

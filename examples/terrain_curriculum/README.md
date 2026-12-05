@@ -1,5 +1,7 @@
 # Go2 - Terrain Curriculum
 
+<img src="../../docs/media/examples/terrain_curriculum.gif" alt="The Go2 crossing the roughest terrain level" width="320" />
+
 Teaches the Go2 robot to walk on rough ground by starting it on flat ground and moving it to rougher terrain as it gets better. Each robot has its own level, so the robots that learn quickly move ahead without waiting for the rest.
 
 ## The terrain

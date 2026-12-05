@@ -136,7 +136,7 @@ class WheeledRobotCommandDirectionEnv(ManagedEnvironment):
 
         ##
         # Head servos
-        self.head_sevos = ActuatorManager(
+        self.head_servos = ActuatorManager(
             self,
             joint_names=[
                 "servo-2",  # left/right
@@ -269,7 +269,7 @@ class WheeledRobotCommandDirectionEnv(ManagedEnvironment):
     def step(self, actions: torch.Tensor):
         # Keep the head from drooping by keeping the servos at position 0.0
         # This is purely cosmetic, and does not affect the training at all
-        self.head_sevos.control_dofs_position(
+        self.head_servos.control_dofs_position(
             torch.zeros((self.num_envs, 2), device=gs.device)
         )
 

@@ -1,5 +1,7 @@
 # Go2 - Commanded direction
 
+<img src="../../docs/media/examples/command_direction.gif" alt="The Go2 following a velocity command" width="320" />
+
 Train a Go2 robot to move in a commanded direction, controlled programmatically or through a gamepad controller.
 
 This builds on the [basic example](../basic/) example. The only thing necessary to convert that example from a robot that walks in a straight line on the X-axis, is adding the `VelocityCommandManager`, and related rewards and observations.

@@ -1,5 +1,7 @@
 # Wheeled Robot - Commanded direction
 
+<img src="../../docs/media/examples/wheeled_robot.gif" alt="The car turning to follow its velocity command" width="320" />
+
 Train a simplified [Freenove 4WD car](https://store.freenove.com/products/fnk0043) platform, to move in a commanded direction, controlled programmatically or through a gamepad controller.
 
 This is a ["differential steering"](https://en.wikipedia.org/wiki/Differential_steering) robot, which means, all 4 wheels are facing the same direction and turning is done by changing the speed of the wheels on either side.

@@ -1,0 +1,173 @@
+// Starting points for writing your own MDP functions, one per kind the builder can pick
+
+export interface FunctionKind {
+  /** What it's called in the builder, like "reward" */
+  noun: string;
+  /** The module it's written in, next to the spec */
+  module: string;
+  base: "MdpFn" | "ResetMdpFn" | "EventMdpFn";
+  /** The class name a new one gets, before you rename it */
+  name: string;
+  /** What it returns, said plainly, for the editor's help */
+  returns: string;
+  body: string;
+}
+
+/** Opening the code editor on one of your modules, from a field that picks a function. */
+export interface CodeRequest {
+  module: string;
+  /** The kind of function the field takes, a key of FUNCTION_KINDS */
+  category: string;
+  /** Add a new function from the kind's template */
+  create?: boolean;
+  /** The function the field has, by its full name, to try first */
+  fn?: string;
+  /** Its arguments in the field, to try it with */
+  args?: Record<string, unknown>;
+  /** Put a function, by its full name, in the field */
+  onUse?: (fn: string) => void;
+}
+
+/** The kinds of function you can write, by the category a field picks from. */
+export const FUNCTION_KINDS: Record<string, FunctionKind> = {
+  reward: {
+    noun: "reward",
+    module: "my_rewards",
+    base: "MdpFn",
+    name: "new_reward",
+    returns: "One number per environment, shape (num_envs,). Higher is better; the manager multiplies it by the weight.",
+    body: `    """Reward for keeping the robot's base near a height. This line is the help in the studio."""
+
+    # Each field is a setting you can change in the studio
+    target_height: float = 0.3
+
+    def __call__(self, env: GenesisEnv) -> torch.Tensor:
+        height = env.robot.get_pos()[:, 2]
+        # Zero at the target, more negative the further away it is
+        return -torch.square(height - self.target_height)
+`,
+  },
+  observation: {
+    noun: "observation",
+    module: "my_observations",
+    base: "MdpFn",
+    name: "new_observation",
+    returns: "One row of numbers per environment, shape (num_envs, N). This is what the policy sees.",
+    body: `    """The height of the robot's base. This line is the help in the studio."""
+
+    scale: float = 1.0
+
+    def __call__(self, env: GenesisEnv) -> torch.Tensor:
+        # [:, 2:3] keeps a column, so the shape is (num_envs, 1) rather than (num_envs,)
+        return env.robot.get_pos()[:, 2:3] * self.scale
+`,
+  },
+  termination: {
+    noun: "termination",
+    module: "my_terminations",
+    base: "MdpFn",
+    name: "new_termination",
+    returns: "True or False per environment, shape (num_envs,). True ends that environment's episode.",
+    body: `    """Ends the episode when the robot's base drops too low. This line is the help in the studio."""
+
+    min_height: float = 0.15
+
+    def __call__(self, env: GenesisEnv) -> torch.Tensor:
+        return env.robot.get_pos()[:, 2] < self.min_height
+`,
+  },
+  reset: {
+    noun: "reset",
+    module: "my_resets",
+    base: "ResetMdpFn",
+    name: "new_reset",
+    returns: "Nothing: it changes the robot (the entity) in the environments that are resetting, envs_idx.",
+    body: `    """Puts the robot's base at a height when its environment resets. This line is the help in the studio."""
+
+    height: float = 0.4
+
+    def __call__(self, env: GenesisEnv, entity, envs_idx: torch.Tensor):
+        pos = entity.get_pos(envs_idx=envs_idx)
+        pos[:, 2] = self.height
+        entity.set_pos(pos, envs_idx=envs_idx)
+`,
+  },
+  event: {
+    noun: "event",
+    module: "my_events",
+    base: "EventMdpFn",
+    name: "new_event",
+    returns: "Nothing: it changes the environments in envs_idx, partway through their episodes.",
+    body: `    """Stops the robot's joints moving, all at once. This line is the help in the studio."""
+
+    def __call__(self, env: GenesisEnv, envs_idx: torch.Tensor):
+        env.robot.zero_all_dofs_velocity(envs_idx)
+`,
+  },
+};
+
+/** What a new module starts with. */
+export const MODULE_HEADER = `"""
+Your own MDP functions for this spec. Every class here can be picked in the studio, and its
+fields are the settings shown there.
+"""
+
+from dataclasses import dataclass
+
+import genesis as gs
+import torch
+
+from genesis_forge.genesis_env import GenesisEnv
+from genesis_forge.managers.config import EventMdpFn, MdpFn, ResetMdpFn
+`;
+
+/** The classes a module defines, by name, in the order they're written. */
+export function classNames(source: string): string[] {
+  return [...source.matchAll(/^class\s+([A-Za-z_]\w*)\s*\(/gm)].map((m) => m[1]);
+}
+
+/**
+ * The two methods every kind of function can have, before its __call__. They're written out,
+ * doing nothing, so you can see where keeping something between steps goes.
+ */
+const LIFECYCLE = `    def build(self):
+        # Runs once before training starts, and again whenever a setting above changes.
+        # Make what this function keeps between steps here, one row per environment:
+        #     self.previous = torch.zeros(self.env.num_envs, device=gs.device)
+        pass
+
+    def reset(self, envs_idx: torch.Tensor):
+        # Runs when some environments start a new episode; envs_idx says which.
+        # Clear what you keep for those environments:
+        #     self.previous[envs_idx] = 0.0
+        pass
+
+`;
+
+/** A new function of ``kind`` added to the end of ``source``, with a name not already taken. */
+export function withNewFunction(source: string | null, kind: FunctionKind): { source: string; name: string } {
+  const start = source ?? MODULE_HEADER;
+  const taken = new Set(classNames(start));
+  let name = kind.name;
+  for (let n = 2; taken.has(name); n++) name = `${kind.name}_${n}`;
+  const body = kind.body.replace("    def __call__", `${LIFECYCLE}    def __call__`);
+  const code = `@dataclass(kw_only=True, eq=False)\nclass ${name}(${kind.base}):\n${body}`;
+  return { source: `${start.trimEnd()}\n\n\n${code}`, name };
+}
+
+/** Things worth knowing how to write, offered as you type. */
+export const HINTS: { label: string; detail: string }[] = [
+  { label: "env.robot.get_pos()", detail: "base position, (num_envs, 3)" },
+  { label: "env.robot.get_quat()", detail: "base orientation w, x, y, z, (num_envs, 4)" },
+  { label: "env.robot.get_vel()", detail: "base velocity, (num_envs, 3)" },
+  { label: "env.robot.get_ang()", detail: "base angular velocity, (num_envs, 3)" },
+  { label: "env.robot.get_dofs_position()", detail: "joint positions, (num_envs, n_dofs)" },
+  { label: "env.robot.get_dofs_velocity()", detail: "joint velocities, (num_envs, n_dofs)" },
+  { label: "env.num_envs", detail: "how many environments run at once" },
+  { label: "env.dt", detail: "seconds per step" },
+  { label: "torch.square(x)", detail: "x², element by element" },
+  { label: "torch.norm(x, dim=-1)", detail: "length of each row" },
+  { label: "torch.exp(-x)", detail: "1 at zero, falling towards 0" },
+  { label: "torch.clamp(x, min, max)", detail: "keep x in a range" },
+  { label: "torch.zeros(env.num_envs, device=gs.device)", detail: "a buffer, one per env" },
+];

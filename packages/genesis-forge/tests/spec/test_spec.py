@@ -1,0 +1,396 @@
+"""The JSON spec: reading it, checking it, and decoding its arguments. Nothing is built."""
+
+import copy
+import json
+from dataclasses import dataclass
+from pathlib import Path
+
+import pytest
+import torch
+
+from genesis_forge.managers import MdpFn
+from genesis_forge.managers.actuator.noisy_value import NoisyValue
+from genesis_forge.mdp import reset, rewards
+from genesis_forge.spec import (
+    Registry,
+    Resolver,
+    Spec,
+    SpecError,
+    manager_order,
+    validate,
+)
+
+BASIC_SPEC = Path(__file__).parents[4] / "examples" / "basic" / "spec.json"
+
+
+@pytest.fixture(scope="module")
+def registry() -> Registry:
+    return Registry()
+
+
+@pytest.fixture
+def basic() -> dict:
+    return json.loads(BASIC_SPEC.read_text())
+
+
+def errors_for(data: dict, registry: Registry) -> list[str]:
+    return [str(e) for e in validate(Spec.from_dict(data), registry)]
+
+
+@dataclass(kw_only=True, eq=False)
+class custom_reward(MdpFn):
+    """A reward from outside the library, for the imports tests."""
+
+    scale: float = 1.0
+
+    def __call__(self, env):
+        return torch.zeros(env.num_envs)
+
+
+"""
+Reading
+"""
+
+
+def test_basic_spec_round_trips(basic):
+    spec = Spec.from_dict(basic)
+    assert Spec.from_dict(spec.to_dict()).to_dict() == spec.to_dict()
+    assert Spec.from_json(spec.to_json()).to_dict() == spec.to_dict()
+
+
+def test_defaults_fill_in_a_minimal_spec():
+    spec = Spec.from_dict(
+        {
+            "schema_version": 1,
+            "name": "tiny",
+            "scene": {"robot": {"file": "robot.urdf"}},
+        }
+    )
+    assert spec.scene.terrain.type == "plane"
+    assert spec.scene.camera is not None
+    assert spec.training.video is not None
+    assert spec.managers == []
+
+
+def test_null_turns_off_the_camera_and_video():
+    spec = Spec.from_dict(
+        {
+            "schema_version": 1,
+            "name": "tiny",
+            "scene": {"robot": {"file": "robot.urdf"}, "camera": None},
+            "training": {"video": None},
+        }
+    )
+    assert spec.scene.camera is None
+    assert spec.training.video is None
+
+
+@pytest.mark.parametrize(
+    "change, message",
+    [
+        (lambda d: d.update(schema_version=99), "schema_version 99"),
+        (lambda d: d["managers"][1].update(id="robot_manager"), "duplicate manager id"),
+        (lambda d: d["managers"][0].update(id="robot"), "reserved"),
+        (lambda d: d["managers"][0].update(id="not an id"), "Python identifier"),
+        (lambda d: d["scene"]["robot"].update(morph="SDF"), "URDF or MJCF"),
+        (lambda d: d["scene"]["robot"].update(pos=[0, 0]), "list of 3 numbers"),
+        (lambda d: d["scene"]["sim"].update(dt=0.01), "env.dt"),
+        (lambda d: d["env"].update(dt=0), "positive"),
+        (lambda d: d["training"].update(runner="skrl"), "rsl_rl"),
+    ],
+)
+def test_malformed_specs_are_refused(basic, change, message):
+    change(basic)
+    with pytest.raises(SpecError, match=message):
+        Spec.from_dict(basic)
+
+
+def test_a_flat_terrain_grid_is_one_row():
+    spec = Spec.from_dict(
+        {
+            "schema_version": 1,
+            "name": "rough",
+            "scene": {
+                "robot": {"file": "robot.urdf"},
+                "terrain": {
+                    "type": "layout",
+                    "grid": [{"type": "Flat"}, {"type": "Wave"}],
+                },
+            },
+        }
+    )
+    assert [[cell["type"] for cell in row] for row in spec.scene.terrain.grid] == [
+        ["Flat", "Wave"]
+    ]
+
+
+"""
+Registry
+"""
+
+
+def test_registry_lists_the_library(registry):
+    assert {"RewardManager", "ActuatorManager", "EventManager"} <= set(
+        registry.managers
+    )
+    assert "BaseManager" not in registry.managers
+    assert registry.managers["PositionActionManager"].type == "action"
+    assert registry.functions["rewards.base_height"].category == "reward"
+    assert registry.functions["events.push_force"].category == "duration_event"
+    assert registry.functions["reset.position"].category == "reset"
+    # Capitalized bases the modules share are not functions a spec can use
+    assert "events.PushEvent" not in registry.functions
+    assert "Flat" in registry.subterrains
+
+
+def test_every_reference_param_knows_what_it_refers_to(registry):
+    """Hints the library only imports for type checking must still give a $ref kind."""
+    assert registry.functions["observations.read_imu"].params["imu"].ref_kinds == {
+        "IMUSensor"
+    }
+    params = registry.functions["rewards.command_tracking_lin_vel"].params
+    assert params["entity_manager"].ref_kinds == {"EntityManager"}
+    assert params["entity"].ref_kinds == {"RigidEntity"}
+    assert registry.managers["TerrainManager"].params["layout"].ref_kinds == {
+        "TerrainLayout"
+    }
+
+
+def test_registry_reads_genesis_options(registry):
+    options = json.loads(json.dumps(registry.to_dict()))["options"]
+    rigid = options["rigid"]["params"]
+    # Enums by member name, as a spec writes them
+    assert rigid["constraint_solver"]["schema"] == {"enum": ["CG", "Newton"]}
+    assert rigid["constraint_solver"]["default"] == "Newton"
+    # Described from the docstring, without the default it states
+    assert rigid["enable_collision"]["doc"] == "Whether to enable collision detection."
+    # dt is the env's
+    assert "dt" not in rigid and "dt" not in options["sim"]["params"]
+
+
+def test_registry_is_json(registry):
+    catalog = json.loads(json.dumps(registry.to_dict()))
+    cfg = catalog["managers"]["RewardManager"]["params"]["cfg"]["schema"]
+    item = cfg["additionalProperties"]
+    assert item["properties"]["fn"] == {"x-fn": "reward"}
+    # NotRequired keys, written as strings under `from __future__ import annotations`
+    assert item["required"] == ["fn", "weight"]
+    assert "env" not in catalog["managers"]["RewardManager"]["params"]
+
+
+def test_imports_add_your_own_functions():
+    registry = Registry([__name__])
+    info = registry.function(f"{__name__}.custom_reward")
+    assert info.category == "any"
+    assert info.params["scale"].default == 1.0
+
+
+def test_unknown_import_is_an_error():
+    with pytest.raises(SpecError, match="couldn't import"):
+        Registry(["not_a_real_module_anywhere"])
+
+
+"""
+Validation
+"""
+
+
+def test_basic_spec_is_valid(basic, registry):
+    assert errors_for(basic, registry) == []
+
+
+def test_validation_lists_every_problem(basic, registry):
+    managers = basic["managers"]
+    managers[5]["class"] = "NopeManager"
+    managers[2]["args"]["actuator_manager"] = {"$ref": "robot_manager"}
+    managers[3]["args"]["cfg"]["height_target"]["fn"]["args"]["bogus"] = 1
+    managers[3]["args"]["cfg"]["action_rate"]["fn"]["$fn"] = "rewards.nope"
+    managers[4]["args"]["term_cfg"]["fall_over"]["fn"]["args"]["entity_manager"] = {
+        "$ref": "missing"
+    }
+    errors = errors_for(basic, registry)
+    assert len(errors) == 5
+    assert any(
+        "(observation_manager): unknown manager class 'NopeManager'" in e
+        for e in errors
+    )
+    assert any("expected ActuatorManager" in e for e in errors)
+    assert any("unknown argument 'bogus'" in e for e in errors)
+    assert any("unknown MDP function 'rewards.nope'" in e for e in errors)
+    assert any("'missing', which isn't in the spec" in e for e in errors)
+
+
+def test_required_params_are_checked(basic, registry):
+    basic["managers"].append(
+        {
+            "id": "imu_obs",
+            "class": "ObservationManager",
+            "args": {
+                "name": "imu",
+                "cfg": {
+                    "imu": {"fn": {"$fn": "observations.read_imu"}},
+                },
+            },
+        }
+    )
+    assert any("'imu' is required" in e for e in errors_for(basic, registry))
+
+
+def test_sensors_can_be_referred_to(basic, registry):
+    basic["scene"]["sensors"] = {"imu": {"type": "IMU", "link": "base"}}
+    basic["managers"].append(
+        {
+            "id": "imu_obs",
+            "class": "ObservationManager",
+            "args": {
+                "name": "imu",
+                "cfg": {
+                    "imu": {
+                        "fn": {
+                            "$fn": "observations.read_imu",
+                            "args": {"imu": {"$ref": "sensors.imu"}},
+                        }
+                    },
+                },
+            },
+        }
+    )
+    assert errors_for(basic, registry) == []
+    basic["scene"]["sensors"]["imu"]["type"] = "Raycaster"
+    assert any("expected IMUSensor" in e for e in errors_for(basic, registry))
+
+
+def test_only_one_reward_manager(basic, registry):
+    extra = copy.deepcopy(basic["managers"][3])
+    extra["id"] = "more_rewards"
+    basic["managers"].append(extra)
+    assert any("only one reward manager" in e for e in errors_for(basic, registry))
+
+
+def test_duration_events_need_a_duration(basic, registry):
+    push = {
+        "$fn": "events.push_force",
+        "args": {"entity_manager": {"$ref": "robot_manager"}, "force": [10, 40]},
+    }
+    kick = {
+        "$fn": "events.push_velocity",
+        "args": {"entity_manager": {"$ref": "robot_manager"}},
+    }
+    basic["managers"].append(
+        {
+            "id": "events",
+            "class": "EventManager",
+            "args": {
+                "cfg": {
+                    "shove": {"fn": push, "interval_range_s": [4, 8]},
+                    "kick": {"fn": kick, "duration_range_s": 0.2},
+                }
+            },
+        }
+    )
+    errors = errors_for(basic, registry)
+    assert any("needs a 'duration_range_s'" in e for e in errors)
+    assert any("only for duration events" in e for e in errors)
+
+
+def test_terrain_cells_are_checked(basic, registry):
+    basic["scene"]["terrain"] = {
+        "type": "layout",
+        "grid": [[{"type": "Flat"}, {"type": "Lava"}]],
+    }
+    assert any("unknown subterrain 'Lava'" in e for e in errors_for(basic, registry))
+
+
+"""
+Ordering
+"""
+
+
+def test_managers_are_built_after_what_they_refer_to(basic):
+    # Move the action manager first; it refers to the actuator manager
+    basic["managers"].insert(0, basic["managers"].pop(2))
+    order = manager_order(Spec.from_dict(basic))
+    assert order.index("action_manager") > order.index("actuator_manager")
+    assert order[0] == "robot_manager"
+
+
+def test_a_reference_cycle_is_an_error(basic, registry):
+    basic["managers"][1]["args"]["entity"] = {"$ref": "action_manager"}
+    with pytest.raises(SpecError, match="cycle"):
+        manager_order(Spec.from_dict(basic))
+    assert any("cycle" in e for e in errors_for(basic, registry))
+
+
+"""
+Decoding
+"""
+
+
+def test_resolver_builds_functions_and_values(registry):
+    robot_manager = object()
+    resolver = Resolver(registry, {"robot_manager": robot_manager}, num_envs=3)
+
+    fn = resolver.decode(
+        {
+            "$fn": "reset.position",
+            "args": {"position": [0, 0, 0.4], "quat": [1, 0, 0, 0]},
+        },
+        None,
+        "x",
+    )
+    assert isinstance(fn, reset.position)
+    # JSON lists become the tuples the field is typed as
+    assert fn.position == (0, 0, 0.4)
+    assert fn.quat == (1, 0, 0, 0)
+    # Whole numbers, as JavaScript writes 1.0, are floats where floats are expected, so
+    # the tensors made from them are float tensors
+    assert all(type(v) is float for v in fn.quat)
+
+    tracking = resolver.decode(
+        {
+            "$fn": "rewards.command_tracking_lin_vel",
+            "args": {
+                "command": {"$tensor": [0.5, 0.0], "per_env": True},
+                "entity_manager": {"$ref": "robot_manager"},
+            },
+        },
+        None,
+        "x",
+    )
+    assert isinstance(tracking, rewards.command_tracking_lin_vel)
+    assert tracking.entity_manager is robot_manager
+    assert tracking.command.shape == (3, 2)
+
+    noisy = resolver.decode(
+        {"$obj": "NoisyValue", "args": {"value": 20, "noise": 2}}, None, "x"
+    )
+    assert isinstance(noisy, NoisyValue)
+
+
+def test_resolver_keeps_lists_that_are_lists(registry):
+    info = registry.managers["ActuatorManager"]
+    resolver = Resolver(registry, {}, num_envs=1)
+    args = resolver.args({"joint_names": [".*_hip", ".*_calf"]}, info.params, "x")
+    assert args["joint_names"] == [".*_hip", ".*_calf"]
+
+
+def test_resolver_shapes_config_dicts(registry):
+    info = registry.managers["EventManager"]
+    resolver = Resolver(registry, {}, num_envs=1)
+    args = resolver.args(
+        {
+            "cfg": {
+                "shove": {"fn": {"$code": "builtins:print"}, "interval_range_s": [4, 8]}
+            }
+        },
+        info.params,
+        "x",
+    )
+    assert args["cfg"]["shove"]["interval_range_s"] == (4, 8)
+    assert args["cfg"]["shove"]["fn"] is print
+
+
+def test_code_must_import(registry):
+    resolver = Resolver(registry, {}, num_envs=1)
+    with pytest.raises(SpecError, match="couldn't import"):
+        resolver.decode({"$code": "nowhere.at_all:thing"}, None, "x")

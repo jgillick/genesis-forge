@@ -1,0 +1,225 @@
+"""Finding the experiments a studio can run."""
+
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Literal
+
+ExperimentKind = Literal["code", "spec"]
+
+# Folders that are never experiments, and are slow to walk
+SKIP_DIRS = {
+    ".git",
+    ".venv",
+    "node_modules",
+    "logs",
+    ".studio",
+    "__pycache__",
+    "dist",
+    "site",
+}
+
+# The arguments the studio passes to a code experiment's train.py
+CODE_TRAIN_ARGS = ("--num_envs", "--max_iterations", "--device", "--exp_name")
+
+# A new spec that isn't copied from another: Genesis's Go2 on a plane, and no managers yet
+BLANK_SPEC = Path(__file__).parent / "templates" / "blank.json"
+
+
+@dataclass
+class Experiment:
+    """Something that can be trained: a code folder, or a spec file."""
+
+    id: str
+    kind: ExperimentKind
+    name: str
+    #: The code folder, or the spec file
+    path: Path
+    #: Why the studio can't run it, if it can't
+    unsupported: str | None = None
+    defaults: dict = field(default_factory=dict)
+
+    def to_dict(self) -> dict:
+        return {
+            "id": self.id,
+            "kind": self.kind,
+            "name": self.name,
+            "path": str(self.path),
+            "unsupported": self.unsupported,
+            "defaults": self.defaults,
+        }
+
+
+def spec_json(data: dict) -> str:
+    """
+    A spec as the studio writes it: indented, with lists of plain values like ``[0, 0, 0.4]``
+    kept on one line, so the file stays as readable as one written by hand.
+    """
+
+    def one_line(match: re.Match) -> str:
+        try:
+            return json.dumps(json.loads(match.group(0)))
+        except json.JSONDecodeError:
+            # A bracket inside a string made the match end early; leave that one be
+            return match.group(0)
+
+    return re.sub(r"\[[^\[\]{}]*\]", one_line, json.dumps(data, indent=2)) + "\n"
+
+
+def find_repo_root(start: Path) -> Path | None:
+    """The Genesis Forge checkout ``start`` is in, if it is in one."""
+    for folder in [start, *start.parents]:
+        if (folder / "packages" / "genesis-forge" / "pyproject.toml").exists():
+            return folder
+    return None
+
+
+class Workspace:
+    """
+    The folder a studio works in, and the experiments it can see.
+
+    Args:
+        root: The workspace folder. Studio state is kept in ``<root>/.studio/``.
+        extra_roots: Other folders to look for experiments in, like a checkout's ``examples/``.
+    """
+
+    def __init__(self, root: Path, extra_roots: list[Path] | None = None):
+        self.root = root.resolve()
+        self.state_dir = self.root / ".studio"
+        self.search_roots = [self.root, *[p.resolve() for p in extra_roots or []]]
+        self.repo_root = find_repo_root(self.root)
+
+    def experiments(self) -> list[Experiment]:
+        found: dict[str, Experiment] = {}
+        for search_root in self.search_roots:
+            for path in walk(search_root, max_depth=3):
+                experiment = None
+                if (
+                    path.is_dir()
+                    and (path / "train.py").exists()
+                    and (path / "environment.py").exists()
+                ):
+                    experiment = self._code_experiment(path)
+                elif path.suffix == ".json" and (
+                    path.name == "spec.json" or path.parent.name == "specs"
+                ):
+                    experiment = self._spec_experiment(path)
+                if experiment is not None:
+                    found.setdefault(experiment.id, experiment)
+        return sorted(found.values(), key=lambda e: (e.name.lower(), e.kind))
+
+    def experiment(self, experiment_id: str) -> Experiment:
+        for experiment in self.experiments():
+            if experiment.id == experiment_id:
+                return experiment
+        raise KeyError(experiment_id)
+
+    def create_spec(self, name: str, source: Path | None = None) -> Experiment:
+        """
+        Write a new spec to ``<workspace>/specs/``, as a copy of ``source`` or with only a
+        robot on a plane, and return it as an experiment.
+
+        Raises:
+            FileExistsError: If a spec with that file name is already there.
+        """
+        slug = re.sub(r"[^A-Za-z0-9_.-]+", "-", name).strip("-.") or "spec"
+        path = self.root / "specs" / f"{slug}.json"
+        if path.exists():
+            raise FileExistsError(f"{self.label(path)} already exists")
+        data = json.loads((source or BLANK_SPEC).read_text())
+        data["name"] = name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(spec_json(data))
+        experiment = self._spec_experiment(path)
+        assert experiment is not None
+        return experiment
+
+    def label(self, path: Path) -> str:
+        """
+        A path as people would recognize it: relative to the workspace or the checkout, or
+        starting at the extra folder it was found in (``examples/basic``).
+        """
+        bases = [
+            self.root,
+            self.repo_root,
+            *(root.parent for root in self.search_roots[1:]),
+        ]
+        for base in bases:
+            if base is not None and path.is_relative_to(base):
+                return str(path.relative_to(base))
+        return str(path)
+
+    def _code_experiment(self, folder: Path) -> Experiment:
+        source = (folder / "train.py").read_text(errors="replace")
+        missing = [arg for arg in CODE_TRAIN_ARGS if arg not in source]
+        defaults = {}
+        # Show the example's own defaults in the launch form, when they're plain numbers
+        for arg, key in (
+            ("--num_envs", "num_envs"),
+            ("--max_iterations", "max_iterations"),
+        ):
+            match = re.search(rf'"{arg}"[^)]*?default=([\d_]+)\s*[,)]', source)
+            if match:
+                defaults[key] = int(match.group(1).replace("_", ""))
+        return Experiment(
+            id=f"code:{self.label(folder)}",
+            kind="code",
+            name=folder.name,
+            path=folder,
+            unsupported=f"train.py has no {', '.join(missing)} argument"
+            if missing
+            else None,
+            defaults=defaults,
+        )
+
+    def _spec_experiment(self, path: Path) -> Experiment | None:
+        try:
+            data = json.loads(path.read_text())
+        except (OSError, json.JSONDecodeError):
+            return None
+        # Other JSON files can sit in a specs/ folder too
+        if (
+            not isinstance(data, dict)
+            or "schema_version" not in data
+            or "scene" not in data
+        ):
+            return None
+        training = data.get("training") or {}
+        return Experiment(
+            id=f"spec:{self.label(path)}",
+            kind="spec",
+            name=str(data.get("name") or path.parent.name),
+            path=path,
+            defaults={
+                key: training[key]
+                for key in ("num_envs", "max_iterations")
+                if key in training
+            },
+        )
+
+
+def walk(root: Path, max_depth: int, suffixes: tuple[str, ...] = (".json",)):
+    """The folders under ``root``, and the files in them with these suffixes, skipping SKIP_DIRS."""
+    if not root.is_dir():
+        return
+    stack = [(root, 0)]
+    while stack:
+        folder, depth = stack.pop()
+        try:
+            children = sorted(folder.iterdir())
+        except OSError:
+            continue
+        yield folder
+        for child in children:
+            if child.is_dir():
+                if (
+                    depth < max_depth
+                    and child.name not in SKIP_DIRS
+                    and not child.name.startswith(".")
+                ):
+                    stack.append((child, depth + 1))
+            elif child.suffix.lower() in suffixes:
+                yield child

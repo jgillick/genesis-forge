@@ -1,0 +1,296 @@
+{
+  "schema_version": 1,
+  "name": "go2-basic",
+  "imports": [],
+  "env": {
+    "dt": 0.02,
+    "max_episode_length_sec": 20,
+    "max_episode_random_scaling": 0.1
+  },
+  "scene": {
+    "sim": {
+      "substeps": 2
+    },
+    "rigid": {
+      "constraint_solver": "Newton",
+      "enable_collision": true,
+      "enable_joint_limit": true,
+      "max_collision_pairs": 30
+    },
+    "terrain": {
+      "type": "plane"
+    },
+    "robot": {
+      "morph": "URDF",
+      "file": "urdf/go2/urdf/go2.urdf",
+      "pos": [0, 0, 0.4],
+      "quat": [1, 0, 0, 0]
+    },
+    "sensors": {},
+    "camera": {
+      "pos": [-2, -1.5, 1.75],
+      "lookat": [0, 0, 0],
+      "res": [1280, 720],
+      "fov": 40,
+      "follow_robot": true
+    }
+  },
+  "managers": [
+    {
+      "id": "robot_manager",
+      "class": "EntityManager",
+      "args": {
+        "entity": {
+          "$ref": "robot"
+        },
+        "on_reset": {
+          "position": {
+            "fn": {
+              "$fn": "reset.position",
+              "args": {
+                "position": [0, 0, 0.4],
+                "quat": [1, 0, 0, 0],
+                "zero_velocity": true
+              }
+            }
+          },
+          "Test": {
+            "fn": {
+              "$fn": "reset.zero_all_dofs_velocity"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "actuator_manager",
+      "class": "ActuatorManager",
+      "args": {
+        "joint_names": [".*"],
+        "default_pos": {
+          ".*_hip_joint": 0,
+          "FL_thigh_joint": 0.8,
+          "FR_thigh_joint": 0.8,
+          "RL_thigh_joint": 1,
+          "RR_thigh_joint": 1,
+          ".*_calf_joint": -1.5
+        },
+        "kp": 20,
+        "kv": 0.5
+      }
+    },
+    {
+      "id": "action_manager",
+      "class": "PositionActionManager",
+      "args": {
+        "scale": 0.25,
+        "use_default_offset": true,
+        "actuator_manager": {
+          "$ref": "actuator_manager"
+        }
+      }
+    },
+    {
+      "id": "reward_manager",
+      "class": "RewardManager",
+      "args": {
+        "logging_enabled": true,
+        "cfg": {
+          "height_target": {
+            "weight": -50,
+            "fn": {
+              "$fn": "rewards.base_height",
+              "args": {
+                "target_height": 0.3
+              }
+            }
+          },
+          "target_linear_velocity": {
+            "weight": 1,
+            "fn": {
+              "$fn": "rewards.command_tracking_lin_vel",
+              "args": {
+                "command": {
+                  "$tensor": [0.5, 0],
+                  "per_env": true
+                },
+                "entity_manager": {
+                  "$ref": "robot_manager"
+                }
+              }
+            }
+          },
+          "linear_velocity_penalty": {
+            "weight": -2,
+            "fn": {
+              "$fn": "rewards.lin_vel_z_l2",
+              "args": {
+                "entity_manager": {
+                  "$ref": "robot_manager"
+                }
+              }
+            }
+          },
+          "angular_velocity_penalty": {
+            "weight": -0.05,
+            "fn": {
+              "$fn": "rewards.ang_vel_xy_l2",
+              "args": {
+                "entity_manager": {
+                  "$ref": "robot_manager"
+                }
+              }
+            }
+          },
+          "action_rate": {
+            "weight": -0.01,
+            "fn": {
+              "$fn": "rewards.action_rate_l2"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "termination_manager",
+      "class": "TerminationManager",
+      "args": {
+        "logging_enabled": true,
+        "term_cfg": {
+          "timeout": {
+            "fn": {
+              "$fn": "terminations.timeout"
+            },
+            "time_out": true
+          },
+          "fall_over": {
+            "fn": {
+              "$fn": "terminations.bad_orientation",
+              "args": {
+                "limit_angle": 30,
+                "entity_manager": {
+                  "$ref": "robot_manager"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "observation_manager",
+      "class": "ObservationManager",
+      "args": {
+        "cfg": {
+          "angle_velocity": {
+            "fn": {
+              "$fn": "observations.entity_angular_velocity",
+              "args": {
+                "entity_manager": {
+                  "$ref": "robot_manager"
+                }
+              }
+            }
+          },
+          "linear_velocity": {
+            "fn": {
+              "$fn": "observations.entity_linear_velocity",
+              "args": {
+                "entity_manager": {
+                  "$ref": "robot_manager"
+                }
+              }
+            }
+          },
+          "projected_gravity": {
+            "fn": {
+              "$fn": "observations.entity_projected_gravity",
+              "args": {
+                "entity_manager": {
+                  "$ref": "robot_manager"
+                }
+              }
+            }
+          },
+          "dof_position": {
+            "fn": {
+              "$fn": "observations.entity_dofs_position",
+              "args": {
+                "actuator_manager": {
+                  "$ref": "actuator_manager"
+                }
+              }
+            }
+          },
+          "dof_velocity": {
+            "fn": {
+              "$fn": "observations.entity_dofs_velocity",
+              "args": {
+                "actuator_manager": {
+                  "$ref": "actuator_manager"
+                }
+              }
+            },
+            "scale": 0.05
+          },
+          "actions": {
+            "fn": {
+              "$fn": "observations.current_actions"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "training": {
+    "runner": "rsl_rl",
+    "num_envs": 4096,
+    "max_iterations": 155,
+    "video": {
+      "every_n_iterations": 25,
+      "length_sec": 10
+    },
+    "cfg": {
+      "algorithm": {
+        "class_name": "PPO",
+        "clip_param": 0.2,
+        "desired_kl": 0.01,
+        "entropy_coef": 0.01,
+        "gamma": 0.99,
+        "lam": 0.95,
+        "learning_rate": 0.001,
+        "max_grad_norm": 1,
+        "num_learning_epochs": 5,
+        "num_mini_batches": 4,
+        "schedule": "adaptive",
+        "use_clipped_value_loss": true,
+        "value_loss_coef": 1,
+        "rnd_cfg": null,
+        "symmetry_cfg": null
+      },
+      "actor": {
+        "class_name": "MLPModel",
+        "hidden_dims": [512, 256, 128],
+        "activation": "elu",
+        "obs_normalization": true,
+        "distribution_cfg": {
+          "class_name": "GaussianDistribution",
+          "init_std": 1
+        }
+      },
+      "critic": {
+        "class_name": "MLPModel",
+        "hidden_dims": [512, 256, 128],
+        "activation": "elu",
+        "obs_normalization": true
+      },
+      "seed": 1,
+      "num_steps_per_env": 24,
+      "save_interval": 100,
+      "obs_groups": {
+        "actor": ["policy"],
+        "critic": ["policy"]
+      }
+    }
+  }
+}

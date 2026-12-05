@@ -1,0 +1,147 @@
+"""The builder's API: the catalog, reading and saving specs, and robot previews."""
+
+import json
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from genesis_forge_studio.preview import Previewer
+from genesis_forge_studio.server import create_app
+from genesis_forge_studio.workspace import Workspace
+
+SPEC_ID = "spec:specs/go2.json"
+
+
+@pytest.fixture
+def client(workspace: Workspace):
+    with TestClient(create_app(workspace)) as client:
+        yield client
+
+
+@pytest.fixture
+def spec(client: TestClient) -> dict:
+    return client.get("/api/spec", params={"experiment": SPEC_ID}).json()["spec"]
+
+
+def test_the_catalog_lists_managers_with_their_bases(client: TestClient):
+    registry = client.get("/api/registry").json()
+    assert {"managers", "functions", "values", "subterrains"} <= set(registry)
+    # What a $ref to an entity manager can stand in for
+    assert registry["managers"]["EntityManager"]["kinds"][0] == "EntityManager"
+    assert "BaseManager" in registry["managers"]["EntityManager"]["kinds"]
+
+
+def test_an_import_that_fails_is_reported(client: TestClient):
+    response = client.get("/api/registry", params={"imports": "no_such_module"})
+    assert response.status_code == 400
+    assert "no_such_module" in response.json()["detail"]
+
+
+def test_a_module_next_to_the_spec_can_be_imported(
+    client: TestClient, workspace: Workspace
+):
+    # Where the spec's training runs, so where its own functions are written
+    (workspace.root / "specs" / "studio_test_rewards.py").write_text(
+        "from dataclasses import dataclass\n"
+        "from genesis_forge.managers.config import MdpFn\n\n"
+        "@dataclass(kw_only=True, eq=False)\n"
+        "class upright(MdpFn):\n"
+        '    """Reward for standing up."""\n'
+        "    scale: float = 2.0\n\n"
+        "    def __call__(self, env):\n"
+        "        return env.robot.get_pos()[:, 2] * self.scale\n"
+    )
+    registry = client.get(
+        "/api/registry",
+        params={"experiment": SPEC_ID, "imports": "studio_test_rewards"},
+    ).json()
+    upright = registry["functions"]["studio_test_rewards.upright"]
+    assert upright["doc"] == "Reward for standing up."
+    assert upright["params"]["scale"]["default"] == 2.0
+
+
+def test_problems_are_found_where_they_are(client: TestClient, spec: dict):
+    spec["managers"] = [
+        {
+            "id": "actions",
+            "class": "PositionActionManager",
+            "args": {"actuator_manager": {"$ref": "nope"}},
+        }
+    ]
+    errors = client.post("/api/spec/validate", json=spec).json()["errors"]
+    assert {
+        "message": "'$ref' to 'nope', which isn't in the spec",
+        "where": "managers[0] (actions).actuator_manager",
+    } in errors
+
+
+def test_a_half_done_spec_is_saved_with_its_problems(
+    client: TestClient, workspace: Workspace, spec: dict
+):
+    spec["managers"] = [{"id": "rewards", "class": "RewardManager", "args": {}}]
+    response = client.put("/api/spec", params={"experiment": SPEC_ID}, json=spec)
+    assert response.status_code == 200
+    assert response.json()["errors"] == [
+        {"message": "'cfg' is required", "where": "managers[0] (rewards)"}
+    ]
+    saved = json.loads((workspace.root / "specs" / "go2.json").read_text())
+    assert saved["managers"] == spec["managers"]
+
+
+def test_a_spec_that_cant_be_read_is_not_saved(
+    client: TestClient, workspace: Workspace
+):
+    before = (workspace.root / "specs" / "go2.json").read_text()
+    response = client.put(
+        "/api/spec", params={"experiment": SPEC_ID}, json={"name": "x"}
+    )
+    assert response.status_code == 400
+    assert response.json()["detail"]["message"] == "'schema_version' is required"
+    assert (workspace.root / "specs" / "go2.json").read_text() == before
+
+
+def test_only_specs_can_be_edited(client: TestClient):
+    response = client.get("/api/spec", params={"experiment": "code:walker"})
+    assert response.status_code == 400
+
+
+def test_new_specs_are_listed(client: TestClient):
+    created = client.post(
+        "/api/specs", json={"name": "fresh", "copy_from": SPEC_ID}
+    ).json()
+    assert created["id"] == "spec:specs/fresh.json"
+    ids = {e["id"] for e in client.get("/api/experiments").json()["experiments"]}
+    assert "spec:specs/fresh.json" in ids
+    assert client.post("/api/specs", json={"name": "fresh"}).status_code == 409
+
+
+"""
+Robot previews, with the Genesis worker left out
+"""
+
+
+def test_robot_previews_are_cached_by_what_they_are_built_from(tmp_path: Path):
+    previewer = Previewer(tmp_path / "previews")
+    robot = {"morph": "URDF", "file": "go2.urdf", "pos": [0, 0, 0.4]}
+    key = previewer.robot_key(robot, tmp_path)
+    assert key == previewer.robot_key(dict(robot), tmp_path)
+    assert key != previewer.robot_key({**robot, "morph": "MJCF"}, tmp_path)
+    # Where it's placed is applied when posing it, so moving it doesn't build it again
+    assert key == previewer.robot_key(
+        {**robot, "pos": [0, 0, 0.5], "quat": [0, 0, 0, 1]}, tmp_path
+    )
+
+    # A file of the project's own is rebuilt when it changes
+    (tmp_path / "go2.urdf").write_text("<robot/>")
+    assert previewer.robot_key(robot, tmp_path) != key
+
+
+def test_robot_glbs_are_only_served_from_the_cache(tmp_path: Path):
+    previewer = Previewer(tmp_path / "previews")
+    (tmp_path / "previews").mkdir()
+    (tmp_path / "previews" / "abc123.glb").write_bytes(b"glTF")
+    (tmp_path / "secret.glb").write_bytes(b"secret")
+    assert previewer.robot_glb("abc123") == tmp_path / "previews" / "abc123.glb"
+    assert previewer.robot_glb("../secret") is None
+    assert previewer.robot_glb("missing") is None

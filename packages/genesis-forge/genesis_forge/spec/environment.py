@@ -1,0 +1,179 @@
+from __future__ import annotations
+
+import enum
+from pathlib import Path
+from typing import Any, get_args
+
+import genesis as gs
+
+from genesis_forge.managed_env import ManagedEnvironment
+from genesis_forge.terrain import TerrainLayout
+
+from .refs import Resolver, manager_order, validate
+from .registry import Registry
+from .schema import Spec, SpecError
+
+
+class SpecEnvironment(ManagedEnvironment):
+    """
+    An environment built from a :class:`~genesis_forge.spec.Spec`, with no Python of its own.
+
+    The scene is set up here, before the env is built, and the managers in :meth:`config`,
+    after, when the robot, terrain and sensors their arguments refer to exist. Managers are
+    built in dependency order, and each one is available afterwards by its spec id in
+    :attr:`managers_by_id`.
+
+    Args:
+        spec: The spec, or its JSON as a dict.
+        num_envs: The number of parallel environments.
+        headless: Whether to run without the viewer.
+
+    Example::
+
+        env = SpecEnvironment.from_file("spec.json", num_envs=4096)
+        env.build()
+
+    Raises:
+        SpecError: If the spec has problems. Every problem found is listed in the message.
+    """
+
+    def __init__(
+        self, spec: Spec | dict[str, Any], num_envs: int = 1, headless: bool = True
+    ):
+        self.spec = spec if isinstance(spec, Spec) else Spec.from_dict(spec)
+        self.registry = Registry(self.spec.imports)
+        errors = validate(self.spec, self.registry)
+        if errors:
+            raise SpecError(
+                "the spec has problems:\n" + "\n".join(f"  - {e}" for e in errors)
+            )
+
+        super().__init__(
+            num_envs=num_envs,
+            dt=self.spec.env.dt,
+            max_episode_length_sec=self.spec.env.max_episode_length_sec,
+            max_episode_random_scaling=self.spec.env.max_episode_random_scaling,
+        )
+        self.managers_by_id: dict[str, Any] = {}
+        self.sensors: dict[str, Any] = {}
+        self.terrain_layout: TerrainLayout | None = None
+        self.camera = None
+
+        scene = self.spec.scene
+        self.scene = gs.Scene(
+            show_viewer=not headless,
+            sim_options=self._options(gs.options.SimOptions, {**scene.sim, "dt": self.dt}),
+            rigid_options=self._options(gs.options.RigidOptions, scene.rigid),
+            vis_options=gs.options.VisOptions(rendered_envs_idx=[0]),
+        )
+
+        if scene.terrain.type == "layout":
+            grid = [
+                [
+                    self.registry.subterrain(cell["type"]).cls(
+                        **{k: v for k, v in cell.items() if k != "type"}
+                    )
+                    for cell in row
+                ]
+                for row in scene.terrain.grid
+            ]
+            self.terrain_layout = TerrainLayout(
+                self.scene, grid=grid, **scene.terrain.options
+            )
+            self.terrain = self.terrain_layout.entity
+        else:
+            self.terrain = self.scene.add_entity(gs.morphs.Plane())
+
+        morph = getattr(gs.morphs, scene.robot.morph)
+        self.robot = self.scene.add_entity(
+            morph(
+                file=scene.robot.file,
+                pos=scene.robot.pos,
+                quat=scene.robot.quat,
+                **scene.robot.options,
+            )
+        )
+
+        for name, sensor in scene.sensors.items():
+            self.sensors[name] = self.scene.add_sensor(
+                self._sensor_options(name, sensor)
+            )
+
+        if scene.camera is not None:
+            self.camera = self.scene.add_camera(
+                pos=scene.camera.pos,
+                lookat=scene.camera.lookat,
+                res=scene.camera.res,
+                fov=scene.camera.fov,
+                env_idx=0,
+                debug=True,
+            )
+            if scene.camera.follow_robot:
+                self.camera.follow_entity(self.robot)
+        if self.scene.viewer is not None:
+            self.scene.viewer.follow_entity(self.robot)
+
+    @classmethod
+    def from_file(cls, path: str | Path, **kwargs: Any) -> SpecEnvironment:
+        """Load the spec from a JSON file."""
+        return cls(Spec.from_file(path), **kwargs)
+
+    def config(self):
+        objects: dict[str, Any] = {"robot": self.robot, "terrain": self.terrain}
+        if self.terrain_layout is not None:
+            objects["terrain_layout"] = self.terrain_layout
+        for name, sensor in self.sensors.items():
+            objects[f"sensors.{name}"] = sensor
+
+        resolver = Resolver(self.registry, objects, self.num_envs)
+        for manager_id in manager_order(self.spec):
+            manager = self.spec.manager(manager_id)
+            info = self.registry.manager(manager.cls)
+            kwargs = resolver.args(manager.args, info.params, f"managers.{manager_id}")
+            instance = info.cls(self, **kwargs)
+            objects[manager_id] = instance
+            self.managers_by_id[manager_id] = instance
+
+    @staticmethod
+    def _options(cls: type, values: dict[str, Any]) -> Any:
+        """
+        One of Genesis's option classes, from the spec's values for it. JSON names Genesis's
+        enums by member, like ``"Newton"`` for ``gs.constraint_solver.Newton``.
+        """
+        resolved = {}
+        for name, value in values.items():
+            field = cls.model_fields.get(name)
+            kinds = (field.annotation, *get_args(field.annotation)) if field else ()
+            enum_cls = next(
+                (k for k in kinds if isinstance(k, type) and issubclass(k, enum.Enum)),
+                None,
+            )
+            resolved[name] = enum_cls[value] if enum_cls and isinstance(value, str) else value
+        return cls(**resolved)
+
+    def _sensor_options(self, name: str, sensor) -> Any:
+        """The ``gs.sensors`` options for a sensor in the spec, attached to its robot link."""
+        options = dict(sensor.options)
+        pattern = options.get("pattern")
+        if isinstance(pattern, dict):
+            pattern = dict(pattern)
+            options["pattern"] = getattr(gs.sensors, pattern.pop("type"))(**pattern)
+        if sensor.link is not None:
+            try:
+                options["link_idx_local"] = self.robot.get_link(sensor.link).idx_local
+            except Exception as e:
+                raise SpecError(
+                    f"the robot has no link '{sensor.link}'", f"scene.sensors.{name}"
+                ) from e
+        try:
+            sensor_cls = getattr(gs.sensors, sensor.type)
+        except AttributeError as e:
+            raise SpecError(
+                f"unknown sensor type '{sensor.type}'", f"scene.sensors.{name}"
+            ) from e
+        return sensor_cls(
+            entity_idx=self.robot.idx,
+            pos_offset=sensor.pos_offset,
+            euler_offset=sensor.euler_offset,
+            **options,
+        )

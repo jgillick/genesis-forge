@@ -1,0 +1,408 @@
+"""
+Turning a spec's manager arguments into Python objects, and checking them first.
+
+Arguments are written as JSON with a few tagged values (see :mod:`genesis_forge.spec.schema`).
+:func:`validate` checks them against the :class:`~genesis_forge.spec.registry.Registry` without
+building anything, so the studio can report every mistake at once. :class:`Resolver` decodes
+them inside ``config()``, when the scene objects they refer to exist.
+"""
+
+from __future__ import annotations
+
+import importlib
+import re
+import typing
+from collections.abc import Iterator, Mapping, Sequence
+from typing import Any, get_args, get_origin
+
+from .registry import Registry, _is_typeddict, _union_args, ref_kinds
+from .schema import Spec, SpecError
+
+TAGS = ("$ref", "$fn", "$obj", "$tensor", "$code")
+
+# One reward and one termination manager per env, enforced by ManagedEnvironment.add_manager
+SINGLETON_MANAGER_TYPES = ("reward", "termination")
+
+
+def tag_of(value: Any) -> str | None:
+    """The tag of a tagged value, or None for plain JSON."""
+    if isinstance(value, dict):
+        for tag in TAGS:
+            if tag in value:
+                return tag
+    return None
+
+
+def iter_refs(value: Any) -> Iterator[str]:
+    """Every ``$ref`` target inside a JSON value."""
+    if isinstance(value, dict):
+        if "$ref" in value:
+            yield value["$ref"]
+            return
+        for item in value.values():
+            yield from iter_refs(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from iter_refs(item)
+
+
+def manager_order(spec: Spec) -> list[str]:
+    """
+    The manager ids in the order to construct them: every manager after the ones it refers to,
+    and otherwise in the order the spec lists them.
+
+    Raises:
+        SpecError: If managers refer to each other in a cycle.
+    """
+    ids = [manager.id for manager in spec.managers]
+    depends = {
+        manager.id: {
+            ref for ref in iter_refs(manager.args) if ref in ids and ref != manager.id
+        }
+        for manager in spec.managers
+    }
+    order: list[str] = []
+    while len(order) < len(ids):
+        ready = next(
+            (i for i in ids if i not in order and depends[i] <= set(order)),
+            None,
+        )
+        if ready is None:
+            cycle = sorted(i for i in ids if i not in order)
+            raise SpecError(
+                f"these managers refer to each other in a cycle: {cycle}", "managers"
+            )
+        order.append(ready)
+    return order
+
+
+def scene_ref_kinds(spec: Spec) -> dict[str, frozenset[str]]:
+    """What each scene ``$ref`` target is, by class name."""
+    kinds = {"robot": frozenset({"RigidEntity"}), "terrain": frozenset({"RigidEntity"})}
+    if spec.scene.terrain.type == "layout":
+        kinds["terrain_layout"] = frozenset({"TerrainLayout"})
+    for name, sensor in spec.scene.sensors.items():
+        kinds[f"sensors.{name}"] = frozenset({sensor.kind})
+    return kinds
+
+
+"""
+Validation
+"""
+
+
+def validate(spec: Spec, registry: Registry | None = None) -> list[SpecError]:
+    """
+    Check a spec without building it.
+
+    Returns every problem found, rather than stopping at the first, so they can all be shown
+    together. An empty list means the spec should build, as far as can be told without Genesis.
+    """
+    registry = registry or Registry(spec.imports)
+    checker = _Checker(spec, registry)
+    checker.check()
+    return checker.errors
+
+
+class _Checker:
+    def __init__(self, spec: Spec, registry: Registry):
+        self.spec = spec
+        self.registry = registry
+        self.errors: list[SpecError] = []
+        self.targets: dict[str, frozenset[str]] = scene_ref_kinds(spec)
+        for manager in spec.managers:
+            try:
+                cls = registry.manager(manager.cls).cls
+                self.targets[manager.id] = frozenset(c.__name__ for c in cls.__mro__)
+            except SpecError:
+                # Reported when the manager itself is checked
+                self.targets[manager.id] = frozenset()
+
+    def error(self, message: str, where: str) -> None:
+        self.errors.append(SpecError(message, where))
+
+    def check(self) -> None:
+        try:
+            manager_order(self.spec)
+        except SpecError as e:
+            self.errors.append(e)
+
+        seen_types: dict[str, str] = {}
+        for i, manager in enumerate(self.spec.managers):
+            where = f"managers[{i}] ({manager.id})"
+            try:
+                info = self.registry.manager(manager.cls)
+            except SpecError as e:
+                self.error(str(e), where)
+                continue
+            if info.type in SINGLETON_MANAGER_TYPES:
+                if info.type in seen_types:
+                    self.error(
+                        f"only one {info.type} manager is allowed, '{seen_types[info.type]}' "
+                        "is already one",
+                        where,
+                    )
+                seen_types[info.type] = manager.id
+            self.check_args(manager.args, info.params, info.accepts_extra, where)
+            if info.type == "event":
+                self.check_events(manager.args.get("cfg"), f"{where}.cfg")
+
+        for x, row in enumerate(self.spec.scene.terrain.grid):
+            for y, cell in enumerate(row):
+                where = f"scene.terrain.grid[{x}][{y}]"
+                try:
+                    info = self.registry.subterrain(cell["type"])
+                except SpecError as e:
+                    self.error(str(e), where)
+                    continue
+                args = {k: v for k, v in cell.items() if k != "type"}
+                self.check_args(args, info.params, info.accepts_extra, where)
+
+    def check_args(
+        self, args: dict[str, Any], params: dict, accepts_extra: bool, where: str
+    ) -> None:
+        if not accepts_extra:
+            for name in sorted(set(args) - set(params)):
+                self.error(
+                    f"unknown argument '{name}', expected one of {sorted(params)}",
+                    where,
+                )
+        for name, param in params.items():
+            if name in args:
+                self.check_value(args[name], param.annotation, f"{where}.{name}")
+            elif param.required:
+                self.error(f"'{name}' is required", where)
+
+    def check_value(self, value: Any, annotation: Any, where: str) -> None:
+        tag = tag_of(value)
+        if tag == "$ref":
+            self.check_ref(value["$ref"], annotation, where)
+        elif tag == "$fn":
+            try:
+                info = self.registry.function(value["$fn"])
+            except SpecError as e:
+                self.error(str(e), where)
+                return
+            self.check_args(
+                value.get("args") or {}, info.params, False, f"{where}.args"
+            )
+        elif tag == "$obj":
+            try:
+                info = self.registry.value(value["$obj"])
+            except SpecError as e:
+                self.error(str(e), where)
+                return
+            self.check_args(
+                value.get("args") or {}, info.params, False, f"{where}.args"
+            )
+        elif tag == "$tensor":
+            if not _is_numbers(value["$tensor"]):
+                self.error(
+                    "'$tensor' must be a number or a (nested) list of numbers", where
+                )
+        elif tag == "$code":
+            path = value["$code"]
+            if not isinstance(path, str) or not re.fullmatch(
+                r"[A-Za-z_][\w.]*(:[A-Za-z_]\w*)?", path
+            ):
+                self.error(
+                    f"'$code' must be an import path like 'my_pkg.module:name', got {path!r}",
+                    where,
+                )
+        elif isinstance(value, dict):
+            hints = _item_hints(annotation)
+            for key, item in value.items():
+                self.check_value(item, hints(key), f"{where}.{key}")
+        elif isinstance(value, list):
+            item_hint = _sequence_item_hint(annotation)
+            for i, item in enumerate(value):
+                self.check_value(item, item_hint(i), f"{where}[{i}]")
+
+    def check_ref(self, target: Any, annotation: Any, where: str) -> None:
+        if target not in self.targets:
+            self.error(f"'$ref' to '{target}', which isn't in the spec", where)
+            return
+        allowed = ref_kinds(annotation)
+        target_kinds = self.targets[target]
+        if allowed and target_kinds and not (allowed & target_kinds):
+            self.error(
+                f"'{target}' can't be used here: expected {' or '.join(sorted(allowed))}",
+                where,
+            )
+
+    def check_events(self, cfg: Any, where: str) -> None:
+        """A duration event needs a duration, and nothing else may have one."""
+        if not isinstance(cfg, dict):
+            return
+        for name, item in cfg.items():
+            fn = item.get("fn") if isinstance(item, dict) else None
+            if tag_of(fn) != "$fn" or fn["$fn"] not in self.registry.functions:
+                continue
+            is_duration = (
+                self.registry.functions[fn["$fn"]].category == "duration_event"
+            )
+            has_duration = "duration_range_s" in item
+            if is_duration and not has_duration:
+                self.error(
+                    f"'{fn['$fn']}' is a duration event, so it needs a 'duration_range_s'",
+                    f"{where}.{name}",
+                )
+            elif has_duration and not is_duration:
+                self.error(
+                    f"'duration_range_s' is only for duration events, and '{fn['$fn']}' isn't one",
+                    f"{where}.{name}",
+                )
+
+
+def _is_numbers(value: Any) -> bool:
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, (int, float)):
+        return True
+    return (
+        isinstance(value, list) and bool(value) and all(_is_numbers(v) for v in value)
+    )
+
+
+"""
+Following types into nested values
+"""
+
+
+def _union_members(annotation: Any) -> tuple[Any, ...]:
+    args = _union_args(annotation)
+    return args if args is not None else (annotation,)
+
+
+def _item_hints(annotation: Any):
+    """For a dict value: a function from a key to the type of its value."""
+    for member in _union_members(annotation):
+        if _is_typeddict(member):
+            try:
+                hints = typing.get_type_hints(member)
+            except Exception:
+                hints = {}
+            return lambda key, hints=hints: _strip_required(hints.get(key))
+        origin = get_origin(member)
+        if origin in (dict, Mapping) or (
+            isinstance(origin, type) and issubclass(origin, Mapping)
+        ):
+            args = get_args(member)
+            return lambda key, args=args: args[1] if args else None
+    return lambda key: None
+
+
+def _sequence_item_hint(annotation: Any):
+    """For a list value: a function from an index to the type of that item."""
+    for member in _union_members(annotation):
+        origin = get_origin(member)
+        args = get_args(member)
+        if origin is tuple and args:
+            if len(args) == 2 and args[1] is Ellipsis:
+                return lambda i, args=args: args[0]
+            return lambda i, args=args: args[i] if i < len(args) else None
+        if origin in (list, Sequence, set, frozenset) and args:
+            return lambda i, args=args: args[0]
+    return lambda i: None
+
+
+def _strip_required(hint: Any) -> Any:
+    if get_origin(hint) in (typing.NotRequired, typing.Required):
+        return get_args(hint)[0]
+    return hint
+
+
+"""
+Decoding, inside config()
+"""
+
+
+class Resolver:
+    """
+    Decodes manager arguments into Python objects.
+
+    Args:
+        registry: Where class names are looked up.
+        objects: What a ``$ref`` can point to, by id. Managers are added as they're built.
+        num_envs: The number of environments, for ``$tensor`` values with ``per_env``.
+    """
+
+    def __init__(self, registry: Registry, objects: dict[str, Any], num_envs: int):
+        self.registry = registry
+        self.objects = objects
+        self.num_envs = num_envs
+
+    def args(self, args: dict[str, Any], params: dict, where: str) -> dict[str, Any]:
+        """Decode a constructor's arguments, using its params' types to shape them."""
+        return {
+            name: self.decode(
+                value,
+                params[name].annotation if name in params else None,
+                f"{where}.{name}",
+            )
+            for name, value in args.items()
+        }
+
+    def decode(self, value: Any, annotation: Any, where: str) -> Any:
+        tag = tag_of(value)
+        if tag == "$ref":
+            return self.objects[value["$ref"]]
+        if tag == "$fn":
+            info = self.registry.function(value["$fn"])
+            return info.cls(
+                **self.args(value.get("args") or {}, info.params, f"{where}.args")
+            )
+        if tag == "$obj":
+            info = self.registry.value(value["$obj"])
+            return info.cls(
+                **self.args(value.get("args") or {}, info.params, f"{where}.args")
+            )
+        if tag == "$tensor":
+            import genesis as gs
+            import torch
+
+            tensor = torch.tensor(value["$tensor"], device=gs.device, dtype=gs.tc_float)
+            if value.get("per_env"):
+                tensor = tensor.repeat(self.num_envs, *([1] * tensor.dim()))
+            return tensor
+        if tag == "$code":
+            module_path, _, name = value["$code"].partition(":")
+            if not name:
+                module_path, _, name = module_path.rpartition(".")
+            try:
+                return getattr(importlib.import_module(module_path), name)
+            except (ImportError, AttributeError) as e:
+                raise SpecError(
+                    f"couldn't import '{value['$code']}': {e}", where
+                ) from e
+        if isinstance(value, dict):
+            hints = _item_hints(annotation)
+            return {
+                key: self.decode(item, hints(key), f"{where}.{key}")
+                for key, item in value.items()
+            }
+        if isinstance(value, list):
+            item_hint = _sequence_item_hint(annotation)
+            items = [
+                self.decode(item, item_hint(i), f"{where}[{i}]")
+                for i, item in enumerate(value)
+            ]
+            # JSON has only lists, but some arguments are checked or used as tuples
+            return tuple(items) if _wants_tuple(annotation) else items
+        # JSON writers like JavaScript's drop the ".0" from 1.0, and a tensor made from
+        # whole numbers is an integer one, which float buffers won't take
+        if type(value) is int and _wants_float(annotation):
+            return float(value)
+        return value
+
+
+def _wants_tuple(annotation: Any) -> bool:
+    members = _union_members(annotation)
+    has_tuple = any(get_origin(m) is tuple or m is tuple for m in members)
+    has_list = any(get_origin(m) in (list, Sequence) or m is list for m in members)
+    return has_tuple and not has_list
+
+
+def _wants_float(annotation: Any) -> bool:
+    members = _union_members(annotation)
+    return float in members and int not in members

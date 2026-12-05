@@ -1,6 +1,6 @@
 .PHONY: all clean lint test smoke build build-forge build-runtime deploy deploy-forge deploy-runtime \
 	docs serve version version-forge version-runtime check-version check-tag check-tag-forge \
-	check-tag-runtime
+	check-tag-runtime studio studio-dev
 
 FORGE_PYPROJECT   = packages/genesis-forge/pyproject.toml
 RUNTIME_PYPROJECT = packages/genesis-forge-runtime/pyproject.toml
@@ -26,8 +26,10 @@ smoke:
 # variants of build, deploy, and version release one package on its own, for a
 # patch that only touches that package.
 
+# The studio is a workspace member but isn't released with these yet, so it's left out
 build: clean check-version lint test
-	uv build --all-packages
+	uv build --package genesis-forge
+	uv build --package genesis-forge-runtime
 
 build-forge: clean check-version lint test
 	uv build --package genesis-forge
@@ -43,6 +45,16 @@ deploy-forge: check-tag-forge build-forge
 
 deploy-runtime: check-tag-runtime build-runtime
 	uv run twine upload dist/*
+
+# Build the studio's frontend into the package, where gf-studio serves it from
+studio:
+	cd packages/genesis-forge-studio/frontend && npm ci && npm run build
+
+# Develop the studio's frontend: gf-studio serves the API, Vite serves the app on :5173
+studio-dev:
+	uv run gf-studio --no-browser & pid=$$!; \
+	trap 'kill $$pid' EXIT; \
+	cd packages/genesis-forge-studio/frontend && npm install && npm run dev
 
 docs:
 	uv pip install -r ./docs/requirements.txt

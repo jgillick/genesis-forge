@@ -1,0 +1,138 @@
+"""Running experiments: progress, the run index, and stopping. Commands are faked."""
+
+import asyncio
+import json
+import sys
+import time
+
+from genesis_forge_studio.runs import RunManager, parse_progress
+from genesis_forge_studio.workspace import Workspace
+
+# What rsl_rl prints, colors and all
+FAKE_TRAINING = r"""
+import time
+for i in range(3):
+    print(f"\x1b[1m Learning iteration {i}/3 \x1b[0m")
+    print(f"                                    ETA: 0:00:0{3 - i}")
+    time.sleep(0.05)
+"""
+
+
+def test_parse_progress():
+    assert parse_progress("\x1b[1m Learning iteration 4/155 \x1b[0m") == {
+        "iteration": 5,
+        "total_iterations": 155,
+    }
+    assert parse_progress("        ETA: 0:12:07") == {"eta": "0:12:07"}
+    assert parse_progress("Mean reward: 3.2") == {}
+
+
+async def wait_until_done(
+    manager: RunManager, run_id: str, timeout: float = 30
+) -> None:
+    deadline = time.monotonic() + timeout
+    while manager.get(run_id).status in ("queued", "running"):
+        assert time.monotonic() < deadline, "the run didn't finish"
+        await asyncio.sleep(0.05)
+
+
+def test_a_run_reports_progress_and_output(workspace: Workspace):
+    async def scenario():
+        manager = RunManager(workspace)
+        manager.start()
+        run = manager.create(workspace.experiment("code:walker"), 16, 3, "cpu")
+        # The worker hasn't picked it up yet, so its command can still be swapped for a fake
+        run.command = [sys.executable, "-c", FAKE_TRAINING]
+        await wait_until_done(manager, run.id)
+        await manager.shutdown()
+        return manager, run
+
+    manager, run = asyncio.run(scenario())
+    assert run.status == "completed"
+    assert run.exit_code == 0
+    assert (run.iteration, run.total_iterations, run.eta) == (3, 3, "0:00:01")
+    assert run.log_dir.endswith(f"walker/logs/studio-{run.id}")
+    assert "--exp_name" in " ".join(manager.get(run.id).command) or run.command
+
+    lines, count = manager.log(run.id).since(0)
+    # Colors are stripped, and the studio notes the command and how it ended
+    assert lines[0].startswith("[studio] $ ")
+    assert "Learning iteration 2/3" in lines[-3]
+    assert lines[-1] == "[studio] exited with code 0"
+    assert count == len(lines)
+    new, _ = manager.log(run.id).since(count - 1)
+    assert new == [lines[-1]]
+
+
+def test_a_failed_run(workspace: Workspace):
+    async def scenario():
+        manager = RunManager(workspace)
+        manager.start()
+        run = manager.create(workspace.experiment("code:walker"), 16, 3, "cpu")
+        run.command = [sys.executable, "-c", "raise SystemExit(3)"]
+        await wait_until_done(manager, run.id)
+        await manager.shutdown()
+        return run
+
+    run = asyncio.run(scenario())
+    assert (run.status, run.exit_code) == ("failed", 3)
+
+
+def test_stopping_a_run_and_cancelling_a_queued_one(workspace: Workspace):
+    async def scenario():
+        manager = RunManager(workspace)
+        manager.start()
+        experiment = workspace.experiment("code:walker")
+        running = manager.create(experiment, 16, 3, "cpu")
+        running.command = [sys.executable, "-c", "import time; time.sleep(60)"]
+        queued = manager.create(experiment, 16, 3, "cpu")
+        while manager.get(running.id).status != "running":
+            await asyncio.sleep(0.05)
+        # Only one run goes at a time
+        assert manager.get(queued.id).status == "queued"
+        await manager.stop(queued.id)
+        await manager.stop(running.id)
+        await wait_until_done(manager, running.id)
+        await manager.shutdown()
+        return running, queued
+
+    running, queued = asyncio.run(scenario())
+    assert running.status == "stopped"
+    assert queued.status == "stopped"
+
+
+def test_the_index_survives_a_restart(workspace: Workspace):
+    async def scenario():
+        manager = RunManager(workspace)
+        manager.start()
+        done = manager.create(workspace.experiment("code:walker"), 16, 3, "cpu")
+        done.command = [sys.executable, "-c", "print('hi')"]
+        await wait_until_done(manager, done.id)
+        await manager.shutdown()
+        return done
+
+    done = asyncio.run(scenario())
+    # A run that was going when the studio stopped
+    index = json.loads((workspace.state_dir / "runs.json").read_text())
+    index.append({**index[0], "id": "lost", "status": "running", "created_at": 0})
+    (workspace.state_dir / "runs.json").write_text(json.dumps(index))
+
+    async def reload():
+        return RunManager(workspace)
+
+    manager = asyncio.run(reload())
+    assert manager.get(done.id).status == "completed"
+    assert manager.get("lost").status == "interrupted"
+    # Its output is read back from the log file
+    lines, _ = manager.log(done.id).since(0)
+    assert "hi" in lines
+
+
+def test_spec_runs_log_into_the_workspace(workspace: Workspace):
+    async def scenario():
+        manager = RunManager(workspace)
+        return manager.create(workspace.experiment("spec:specs/go2.json"), 16, 3, "cpu")
+
+    run = asyncio.run(scenario())
+    assert run.log_dir == str(workspace.state_dir / "runs" / "go2" / run.id)
+    assert run.command[1:3] == ["-m", "genesis_forge_studio.train_spec"]

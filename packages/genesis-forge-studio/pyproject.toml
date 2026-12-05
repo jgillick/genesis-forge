@@ -1,0 +1,38 @@
+[build-system]
+requires = ["hatchling >= 1.26"]
+build-backend = "hatchling.build"
+
+[project]
+name = "genesis-forge-studio"
+version = "0.1.0"
+authors = [{ name = "Jeremy Gillick" }]
+description = "A local web app for running and watching Genesis Forge experiments."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+  "genesis-forge",
+  "fastapi>=0.115",
+  # opentelemetry-api 1.46 made get_logger's arguments keyword-only, which breaks every
+  # request in fastapi 0.165's built-in telemetry. Drop this once fastapi has caught up.
+  "opentelemetry-api<1.46",
+  "uvicorn>=0.30",
+  "httpx>=0.27",
+  "tensorboard>=2.22",
+]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Operating System :: OS Independent",
+]
+license = "Apache-2.0"
+
+[project.scripts]
+gf-studio = "genesis_forge_studio.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/jgillick/genesis-forge"
+Issues = "https://github.com/jgillick/genesis-forge/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["genesis_forge_studio"]
+# The built frontend is gitignored, which hatch would otherwise leave out
+artifacts = ["genesis_forge_studio/static/**"]

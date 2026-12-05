@@ -3,12 +3,23 @@
 A modular robotics RL training framework built on the Genesis physics simulator.
 Provides a manager-based architecture for building Gymnasium-compatible parallel environments.
 
-A uv workspace publishing two packages, released together by default:
+A uv workspace publishing two packages, released together by default, plus the
+studio, which isn't released yet and is left out of `make build`:
 
 | Path | Package | Runs on |
 |------|---------|---------|
 | `packages/genesis-forge/` | `genesis-forge` | the training machine; needs Genesis and torch |
 | `packages/genesis-forge-runtime/` | `genesis-forge-runtime` | the robot; numpy only, never imports torch or Genesis |
+| `packages/genesis-forge-studio/` | `genesis-forge-studio` | the training machine; a local web app (FastAPI + React) for running and watching experiments |
+
+The studio's frontend lives in `packages/genesis-forge-studio/frontend/` and is
+built into the package (gitignored) before `gf-studio` can serve it:
+
+```bash
+make studio                  # build the frontend
+uv run gf-studio             # serve it for the current folder, plus the repo's examples
+make studio-dev              # or develop it: Vite on :5173, the API on :8765
+```
 
 ## Setup
 
@@ -274,6 +285,8 @@ Paths in this section and the next are relative to
 | Wrappers | `wrappers/` |
 | Deployment export | `deployment/` — reads the contract off managers, gates it on parity |
 | Robot-side runtime | `packages/genesis-forge-runtime/genesis_forge_runtime/` (from the repo root) |
+| JSON environment specs | `spec/` — the format, a registry read off the managers and MDP functions, `SpecEnvironment` |
+| The studio web app | `packages/genesis-forge-studio/genesis_forge_studio/` (from the repo root) |
 | Examples | `examples/<name>/environment.py` (from the repo root) |
 
 ## Key classes at a glance

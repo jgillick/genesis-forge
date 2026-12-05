@@ -1,0 +1,631 @@
+// The robot in 3D, as Genesis builds it, with the spec's sensors on it
+import { Grid, Html, OrbitControls, TransformControls, useGLTF } from "@react-three/drei";
+import { Canvas, ThreeEvent, useThree } from "@react-three/fiber";
+import { MutableRefObject, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import * as THREE from "three";
+import { api, Rays, RobotLink, RobotPreview, SensorData } from "./api";
+import { isPlainObject } from "./spec";
+
+// Genesis is z-up
+THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
+
+// The 3D view's own field of view, when it isn't looking through the spec's camera
+const VIEW_FOV = 40;
+
+/** A camera as the spec places it: where it is, what it looks at, and its picture. */
+export interface CameraPlacement {
+  pos: number[];
+  lookat: number[];
+  /** Vertical, in degrees */
+  fov: number;
+  res: number[];
+}
+
+/** What the rest of the builder can do with the 3D view's camera. */
+export interface ViewHandle {
+  /** Look from where the spec's camera does, framing what it records */
+  lookThrough: (camera: CameraPlacement) => void;
+  /** Where the view is looking from and at, now */
+  current: () => { pos: number[]; lookat: number[] };
+}
+
+/** Sensors that cast rays, drawn as the rays of their pattern */
+export const RAY_SENSORS = ["Raycaster", "Lidar", "DepthCamera"];
+// Rays are drawn this long at most, so a 20 m lidar doesn't dwarf the robot
+const MAX_RAY_LENGTH = 1.0;
+
+const HOVER_COLOR = new THREE.Color("#f08a3c").multiplyScalar(0.25);
+const SELECTED_COLOR = new THREE.Color("#f08a3c").multiplyScalar(0.55);
+const XRAY_OPACITY = 0.2;
+
+export type Selection =
+  | { kind: "link"; name: string }
+  | { kind: "sensor"; name: string }
+  | { kind: "manager"; id: string }
+  | { kind: "scene"; part: ScenePart }
+  | null;
+
+export type ScenePart = "robot" | "terrain" | "camera" | "simulation" | "training" | "imports";
+
+interface RobotViewProps {
+  preview: RobotPreview | null;
+  loading: boolean;
+  error: string | null;
+  sensors: Record<string, SensorData>;
+  selection: Selection;
+  onSelect: (selection: Selection) => void;
+  /** A sensor dragged to a new offset from its link: metres, and xyz degrees */
+  onMoveSensor: (name: string, pos: number[], euler: number[]) => void;
+  onAddSensor: (link: string, type: string) => void;
+  /** Links to tint, like the ones a contact manager watches */
+  highlight: string[];
+  /** Filled in with what can be done with the view's camera */
+  viewRef?: MutableRefObject<ViewHandle | null>;
+}
+
+export function RobotView(props: RobotViewProps) {
+  const { preview, loading, error, selection, onSelect } = props;
+  const [mode, setMode] = useState<"translate" | "rotate">("translate");
+  const [showLinks, setShowLinks] = useState(false);
+  // Only how the robot is shown, to get at sensors under a panel; none of it is saved
+  const [hidden, setHidden] = useState<Set<string>>(new Set());
+  const [xray, setXray] = useState(false);
+  // The spec camera's picture being looked through: its shape, and how wide it sees
+  const [framing, setFraming] = useState<{ aspect: number; fov: number } | null>(null);
+  // It's the camera panel's, so it goes when that does
+  const onCamera = selection?.kind === "scene" && selection.part === "camera";
+  useEffect(() => {
+    if (!onCamera) setFraming(null);
+  }, [onCamera]);
+  const selectedLink = selection?.kind === "link" ? selection.name : null;
+  const selectedSensor = selection?.kind === "sensor" ? selection.name : null;
+
+  const toggleHidden = (link: string) => {
+    const next = new Set(hidden);
+    if (!next.delete(link)) next.add(link);
+    setHidden(next);
+  };
+
+  return (
+    <div className="viewer">
+      <Canvas
+        camera={{ position: [1.1, -1.3, 0.9], fov: VIEW_FOV, near: 0.01, far: 100 }}
+        dpr={[1, 2]}
+        onPointerMissed={(e) => e.type === "click" && selection?.kind === "link" && onSelect(null)}
+      >
+        <color attach="background" args={[getComputedStyle(document.documentElement).getPropertyValue("--surface-2").trim() || "#f0efec"]} />
+        <hemisphereLight args={["#ffffff", "#8a877f", 1.4]} />
+        <directionalLight position={[2, -3, 5]} intensity={1.6} />
+        <Grid
+          rotation={[Math.PI / 2, 0, 0]}
+          args={[10, 10]}
+          cellSize={0.1}
+          sectionSize={1}
+          cellColor="#9b988f"
+          sectionColor="#6d6a63"
+          fadeDistance={8}
+          infiniteGrid
+        />
+        <axesHelper args={[0.25]} />
+        {preview && (
+          <Suspense fallback={null}>
+            <Robot {...props} preview={preview} selectedLink={selectedLink} hidden={hidden} xray={xray} />
+            <Sensors {...props} preview={preview} selectedSensor={selectedSensor} mode={mode} />
+          </Suspense>
+        )}
+        <OrbitControls makeDefault />
+        <CameraRig viewRef={props.viewRef} framing={framing} onFrame={setFraming} />
+      </Canvas>
+      {framing && (
+        <div className="camera-frame" style={{ "--aspect": framing.aspect } as React.CSSProperties}>
+          <span className="camera-frame-label">
+            What the camera records
+            <button aria-label="Stop looking through the camera" title="Stop looking through the camera" onClick={() => setFraming(null)}>
+              ×
+            </button>
+          </span>
+        </div>
+      )}
+
+      <div className="viewer-toolbar">
+        {selectedSensor && (
+          <div className="segmented" role="group" aria-label="Gizmo">
+            <button className={mode === "translate" ? "on" : ""} onClick={() => setMode("translate")}>
+              Move
+            </button>
+            <button className={mode === "rotate" ? "on" : ""} onClick={() => setMode("rotate")}>
+              Rotate
+            </button>
+          </div>
+        )}
+        {selectedLink && (
+          <div className="segmented" role="group" aria-label={`Add a sensor to ${selectedLink}`}>
+            <span className="segmented-label">Add to {selectedLink}:</span>
+            {["IMU", "Raycaster", "Contact"].map((type) => (
+              <button key={type} onClick={() => props.onAddSensor(selectedLink, type)}>
+                {type}
+              </button>
+            ))}
+          </div>
+        )}
+        {selectedLink && (
+          <div className="segmented">
+            <button
+              title="Hide this link to get at what's under it"
+              onClick={() => {
+                toggleHidden(selectedLink);
+                onSelect(null);
+              }}
+            >
+              Hide
+            </button>
+          </div>
+        )}
+        {!selection && preview && <span className="viewer-hint">Click a link to add a sensor to it</span>}
+        {preview && (
+          <div className="segmented viewer-view" role="group" aria-label="View">
+            {hidden.size > 0 && (
+              <button onClick={() => setHidden(new Set())}>Show {hidden.size} hidden</button>
+            )}
+            <button
+              className={xray ? "on" : ""}
+              title="See through the robot. Pick links from the list while it's on."
+              onClick={() => setXray(!xray)}
+            >
+              X-ray
+            </button>
+          </div>
+        )}
+      </div>
+
+      {preview && (
+        <div className={`link-panel${showLinks ? " open" : ""}`}>
+          <button className="panel-title as-button" onClick={() => setShowLinks(!showLinks)}>
+            <span>
+              {preview.links.length} links · {preview.n_dofs} dofs
+            </span>
+            <span className="muted">{showLinks ? "Hide" : "Show"}</span>
+          </button>
+          {showLinks && (
+            <ul className="link-tree">
+              {linkTree(preview.links).map(({ link, depth }) => (
+                <li key={link.name} className={hidden.has(link.name) ? "hidden-link" : ""}>
+                  <button
+                    className={link.name === selectedLink ? "selected" : ""}
+                    style={{ paddingLeft: 10 + depth * 14 }}
+                    onClick={() => onSelect({ kind: "link", name: link.name })}
+                  >
+                    {link.name}
+                    {props.highlight.includes(link.name) && <span className="dot status-running" title="Matched by what you're editing, or watched for contact" />}
+                  </button>
+                  <button
+                    className="link-visibility"
+                    aria-label={`${hidden.has(link.name) ? "Show" : "Hide"} ${link.name}`}
+                    onClick={() => toggleHidden(link.name)}
+                  >
+                    {hidden.has(link.name) ? "show" : "hide"}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {(loading || error || !preview) && (
+        <div className={`viewer-overlay${error ? " error" : ""}`}>
+          {error ? (
+            <>
+              <strong>Genesis couldn't build the robot</strong>
+              <span className="mono">{error}</span>
+            </>
+          ) : (
+            <span>Building the robot with Genesis… the first time can take a minute.</span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Links in tree order, each with its depth. */
+function linkTree(links: RobotLink[]): { link: RobotLink; depth: number }[] {
+  const out: { link: RobotLink; depth: number }[] = [];
+  const visit = (parent: number, depth: number) => {
+    for (const link of links.filter((l) => l.parent === parent)) {
+      out.push({ link, depth });
+      visit(link.index, depth + 1);
+    }
+  };
+  visit(-1, 0);
+  return out;
+}
+
+function linkMatrix(link: RobotLink): THREE.Matrix4 {
+  const [w, x, y, z] = link.quat;
+  return new THREE.Matrix4().compose(
+    new THREE.Vector3(...link.pos),
+    new THREE.Quaternion(x, y, z, w),
+    new THREE.Vector3(1, 1, 1),
+  );
+}
+
+// Genesis turns a sensor's euler_offset into a rotation as roll, then pitch, then yaw
+const eulerOrder = "ZYX";
+const DEG = Math.PI / 180;
+
+function sensorMatrix(link: RobotLink, sensor: SensorData): THREE.Matrix4 {
+  const [px, py, pz] = sensor.pos_offset ?? [0, 0, 0];
+  const [rx, ry, rz] = sensor.euler_offset ?? [0, 0, 0];
+  const offset = new THREE.Matrix4().compose(
+    new THREE.Vector3(px, py, pz),
+    new THREE.Quaternion().setFromEuler(new THREE.Euler(rx * DEG, ry * DEG, rz * DEG, eulerOrder)),
+    new THREE.Vector3(1, 1, 1),
+  );
+  return linkMatrix(link).multiply(offset);
+}
+
+function Robot({
+  preview,
+  selectedLink,
+  highlight,
+  onSelect,
+  hidden,
+  xray,
+}: RobotViewProps & { preview: RobotPreview; selectedLink: string | null; hidden: Set<string>; xray: boolean }) {
+  const gltf = useGLTF(api.robotGlbUrl(preview.key));
+  const [hovered, setHovered] = useState<string | null>(null);
+
+  // The loader strips characters like "." from node names, so links are found by the stripped name
+  const byNodeName = useMemo(
+    () => new Map(preview.links.map((l) => [THREE.PropertyBinding.sanitizeNodeName(l.name), l.name])),
+    [preview],
+  );
+
+  // A copy with materials of its own, so links can be tinted
+  const scene = useMemo(() => {
+    const copy = gltf.scene.clone(true);
+    copy.traverse((object) => {
+      if (object instanceof THREE.Mesh) {
+        object.material = (object.material as THREE.MeshStandardMaterial).clone();
+        object.material.side = THREE.DoubleSide;
+      }
+    });
+    return copy;
+  }, [gltf]);
+
+  // The GLB is built at the origin; each link goes where Genesis posed it
+  useEffect(() => {
+    const parentInverse = new THREE.Matrix4();
+    for (const link of preview.links) {
+      const node = scene.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(link.name));
+      if (!node) continue;
+      node.parent?.updateWorldMatrix(true, false);
+      parentInverse.copy(node.parent?.matrixWorld ?? new THREE.Matrix4()).invert();
+      parentInverse.multiply(linkMatrix(link)).decompose(node.position, node.quaternion, node.scale);
+    }
+  }, [scene, preview.links]);
+
+  useEffect(() => {
+    scene.traverse((object) => {
+      if (!(object instanceof THREE.Mesh)) return;
+      const link = linkOf(object);
+      const material = object.material as THREE.MeshStandardMaterial;
+      object.visible = !hidden.has(link ?? "");
+      // Clicks go through hidden and see-through links, to the sensors behind them
+      object.raycast = object.visible && !xray ? THREE.Mesh.prototype.raycast : () => {};
+      if (material.transparent !== xray) {
+        material.transparent = xray;
+        material.opacity = xray ? XRAY_OPACITY : 1;
+        material.depthWrite = !xray;
+        material.needsUpdate = true;
+      }
+      material.emissive.copy(
+        link === selectedLink
+          ? SELECTED_COLOR
+          : link === hovered
+            ? HOVER_COLOR
+            : highlight.includes(link ?? "")
+              ? HOVER_COLOR
+              : new THREE.Color(0, 0, 0),
+      );
+    });
+  });
+
+  function linkOf(object: THREE.Object3D | null): string | null {
+    for (let o = object; o; o = o.parent) {
+      const name = byNodeName.get(o.name);
+      if (name) return name;
+    }
+    return null;
+  }
+
+  useFitCamera(scene, preview.key, preview.links);
+
+  return (
+    <primitive
+      object={scene}
+      onPointerOver={(e: ThreeEvent<PointerEvent>) => {
+        e.stopPropagation();
+        setHovered(linkOf(e.object));
+      }}
+      onPointerOut={() => setHovered(null)}
+      onClick={(e: ThreeEvent<MouseEvent>) => {
+        e.stopPropagation();
+        const link = linkOf(e.object);
+        if (link) onSelect({ kind: "link", name: link });
+      }}
+    />
+  );
+}
+
+/**
+ * Moves the view to where the spec's camera is, and reads back where the view is. While looking
+ * through it, the view sees as wide as the camera does, and wider if the view is narrower than
+ * the camera's picture, so all of the picture shows.
+ */
+function CameraRig({
+  viewRef,
+  framing,
+  onFrame,
+}: {
+  viewRef?: MutableRefObject<ViewHandle | null>;
+  framing: { aspect: number; fov: number } | null;
+  onFrame: (framing: { aspect: number; fov: number }) => void;
+}) {
+  const { camera, controls, size } = useThree();
+  const view = camera as THREE.PerspectiveCamera;
+  const orbit = controls as unknown as (THREE.EventDispatcher<{ start: object }> & { target: THREE.Vector3; update: () => void }) | null;
+
+  useEffect(() => {
+    if (!viewRef) return;
+    viewRef.current = {
+      lookThrough: ({ pos, lookat, fov, res }) => {
+        if (!orbit) return;
+        view.position.set(pos[0], pos[1], pos[2]);
+        orbit.target.set(lookat[0], lookat[1], lookat[2]);
+        orbit.update();
+        // Counts as moving it by hand, so the view stops following the robot's pose
+        orbit.dispatchEvent({ type: "start" });
+        onFrame({ aspect: res[0] / res[1], fov });
+      },
+      current: () => ({ pos: view.position.toArray(), lookat: orbit?.target.toArray() ?? [0, 0, 0] }),
+    };
+    return () => {
+      viewRef.current = null;
+    };
+  }, [viewRef, view, orbit, onFrame]);
+
+  useEffect(() => {
+    let fov = VIEW_FOV;
+    if (framing) {
+      const widen = Math.max(1, framing.aspect / (size.width / size.height));
+      fov = (2 * Math.atan(Math.tan((framing.fov * Math.PI) / 360) * widen) * 180) / Math.PI;
+    }
+    view.fov = fov;
+    view.updateProjectionMatrix();
+  }, [framing, size.width, size.height, view]);
+  return null;
+}
+
+/**
+ * Point the camera at a robot, from far enough to see all of it. It's shown before Genesis has
+ * posed it, so the camera follows each new pose until it's moved by hand.
+ */
+function useFitCamera(object: THREE.Object3D, key: string, links: RobotPreview["links"]) {
+  const { camera, controls } = useThree();
+  const movedByHand = useRef<string | null>(null);
+  const aimedAt = useRef<{ key: string; center: THREE.Vector3 } | null>(null);
+  useEffect(() => {
+    if (!controls) return;
+    const orbit = controls as unknown as THREE.EventDispatcher<{ start: object }>;
+    const onStart = () => (movedByHand.current = key);
+    orbit.addEventListener("start", onStart);
+    return () => orbit.removeEventListener("start", onStart);
+  }, [controls, key]);
+  useEffect(() => {
+    if (!controls || movedByHand.current === key) return;
+    const box = new THREE.Box3().setFromObject(object);
+    const center = box.getCenter(new THREE.Vector3());
+    const size = box.getSize(new THREE.Vector3()).length();
+    // Moving a joint shifts it a little, which shouldn't swing the camera about
+    const aimed = aimedAt.current;
+    if (aimed?.key === key && aimed.center.distanceTo(center) < size * 0.25) return;
+    aimedAt.current = { key, center };
+    const target = controls as unknown as { target: THREE.Vector3; update: () => void };
+    target.target.copy(center);
+    camera.position.copy(center).add(new THREE.Vector3(1, -1.2, 0.8).normalize().multiplyScalar(size * 1.6));
+    target.update();
+  }, [object, key, links, camera, controls]);
+}
+
+function Sensors({
+  preview,
+  sensors,
+  selectedSensor,
+  mode,
+  onSelect,
+  onMoveSensor,
+}: RobotViewProps & { preview: RobotPreview; selectedSensor: string | null; mode: "translate" | "rotate" }) {
+  const links = useMemo(() => new Map(preview.links.map((l) => [l.name, l])), [preview]);
+  const [selectedObject, setSelectedObject] = useState<THREE.Object3D | null>(null);
+
+  const finishMove = () => {
+    if (!selectedObject || !selectedSensor) return;
+    const sensor = sensors[selectedSensor];
+    const link = links.get(sensor?.link ?? "") ?? preview.links[0];
+    // The sensor's pose relative to its link is what the spec keeps
+    const offset = linkMatrix(link).invert().multiply(selectedObject.matrixWorld);
+    const pos = new THREE.Vector3();
+    const quat = new THREE.Quaternion();
+    offset.decompose(pos, quat, new THREE.Vector3());
+    const euler = new THREE.Euler().setFromQuaternion(quat, eulerOrder);
+    onMoveSensor(
+      selectedSensor,
+      pos.toArray().map((v) => round(v, 4)),
+      [euler.x, euler.y, euler.z].map((v) => round(v / DEG, 2)),
+    );
+  };
+
+  return (
+    <>
+      {Object.entries(sensors).map(([name, sensor]) => {
+        const link = links.get(sensor.link ?? "") ?? preview.links[0];
+        const selected = name === selectedSensor;
+        return (
+          <SensorMarker
+            key={name}
+            name={name}
+            sensor={sensor}
+            matrix={sensorMatrix(link, sensor)}
+            selected={selected}
+            onPick={() => onSelect({ kind: "sensor", name })}
+            objectRef={selected ? setSelectedObject : undefined}
+          />
+        );
+      })}
+      {selectedSensor && selectedObject && sensors[selectedSensor] && (
+        // Local, so the gizmo's axes are the sensor's own, the ones its frame lines draw
+        <TransformControls
+          ref={keepArrowsOnTheirAxes}
+          object={selectedObject}
+          mode={mode}
+          space="local"
+          size={0.7}
+          onMouseUp={finishMove}
+        />
+      )}
+    </>
+  );
+}
+
+type GizmoHandle = THREE.Object3D & { tag?: string };
+type GizmoGroups = Record<string, THREE.Object3D>;
+const patchedGizmos = new WeakSet<THREE.Object3D>();
+
+/**
+ * The gizmo turns each move arrow to whichever end of its axis faces the camera, so an arrow can
+ * point the opposite way to the sensor's frame line for that axis. Put them back on the positive ends.
+ */
+function keepArrowsOnTheirAxes(controls: unknown) {
+  const gizmo = (controls as { gizmo?: THREE.Object3D & { mode: string; picker: GizmoGroups; gizmo: GizmoGroups } } | null)
+    ?.gizmo;
+  if (!gizmo || patchedGizmos.has(gizmo)) return;
+  patchedGizmos.add(gizmo);
+  const update = gizmo.updateMatrixWorld;
+  gizmo.updateMatrixWorld = (force?: boolean) => {
+    update(force);
+    if (gizmo.mode !== "translate") return;
+    for (const handle of [...gizmo.picker.translate.children, ...gizmo.gizmo.translate.children] as GizmoHandle[]) {
+      const { scale } = handle;
+      // An axis pointing straight at the camera is shrunk to nothing, and stays that way
+      if (Math.abs(scale.x) < 1e-9) continue;
+      // Each arrow has a copy for the negative end
+      if (handle.tag === "fwd") handle.visible = true;
+      if (handle.tag === "bwd") handle.visible = false;
+      scale.set(Math.abs(scale.x), Math.abs(scale.y), Math.abs(scale.z));
+      handle.updateMatrixWorld(true);
+    }
+  };
+}
+
+const round = (value: number, places: number) => {
+  const rounded = Number(value.toFixed(places));
+  return Object.is(rounded, -0) ? 0 : rounded;
+};
+
+function SensorMarker({
+  name,
+  sensor,
+  matrix,
+  selected,
+  onPick,
+  objectRef,
+}: {
+  name: string;
+  sensor: SensorData;
+  matrix: THREE.Matrix4;
+  selected: boolean;
+  onPick: () => void;
+  objectRef?: (object: THREE.Object3D | null) => void;
+}) {
+  const group = useRef<THREE.Group>(null);
+  // Set from the spec whenever it changes; the gizmo moves the group in between
+  const pose = matrix.elements.join(",");
+  useEffect(() => {
+    if (!group.current) return;
+    matrix.decompose(group.current.position, group.current.quaternion, group.current.scale);
+    group.current.updateMatrixWorld();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pose]);
+  useEffect(() => {
+    objectRef?.(group.current);
+    return () => objectRef?.(null);
+  }, [objectRef]);
+
+  const color = selected ? "#f08a3c" : "#2f7fd9";
+  return (
+    <group ref={group}>
+      <mesh
+        onClick={(e) => {
+          e.stopPropagation();
+          onPick();
+        }}
+      >
+        {RAY_SENSORS.includes(sensor.type) ? (
+          <sphereGeometry args={[0.012, 16, 12]} />
+        ) : (
+          <boxGeometry args={[0.024, 0.024, 0.012]} />
+        )}
+        <meshStandardMaterial color={color} />
+      </mesh>
+      <axesHelper args={[0.06]} />
+      {RAY_SENSORS.includes(sensor.type) && <RayLines sensor={sensor} color={color} />}
+      {selected && (
+        <Html position={[0, 0, 0.04]} center className="sensor-label">
+          {name}
+        </Html>
+      )}
+    </group>
+  );
+}
+
+/** A raycaster's rays, from Genesis's own pattern so they're exactly where it casts them. */
+function RayLines({ sensor, color }: { sensor: SensorData; color: string }) {
+  const pattern = isPlainObject(sensor.options?.pattern) ? sensor.options!.pattern : null;
+  const key = JSON.stringify(pattern);
+  const [rays, setRays] = useState<Rays | null>(null);
+  useEffect(() => {
+    if (!pattern) return;
+    let current = true;
+    const timer = setTimeout(() => {
+      api.rays(pattern).then((r) => current && setRays(r), () => current && setRays(null));
+    }, 300);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+
+  const geometry = useMemo(() => {
+    if (!rays) return null;
+    const range = Number(sensor.options?.max_range ?? MAX_RAY_LENGTH);
+    const length = Math.min(Number.isFinite(range) ? range : MAX_RAY_LENGTH, MAX_RAY_LENGTH);
+    const points = new Float32Array(rays.starts.length * 6);
+    rays.starts.forEach((start, i) => {
+      const dir = rays.dirs[i];
+      points.set([...start, start[0] + dir[0] * length, start[1] + dir[1] * length, start[2] + dir[2] * length], i * 6);
+    });
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(points, 3));
+    return g;
+  }, [rays, sensor.options?.max_range]);
+
+  if (!geometry) return null;
+  return (
+    <lineSegments geometry={geometry}>
+      <lineBasicMaterial color={color} transparent opacity={0.45} />
+    </lineSegments>
+  );
+}

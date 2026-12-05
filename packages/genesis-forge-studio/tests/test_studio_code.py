@@ -1,0 +1,101 @@
+"""Writing your own MDP functions in modules next to a spec."""
+
+import sys
+
+import pytest
+from fastapi.testclient import TestClient
+
+from genesis_forge_studio.server import create_app
+from genesis_forge_studio.workspace import Workspace
+
+SPEC_ID = "spec:specs/go2.json"
+
+
+def reward_module(name: str, scale: float) -> str:
+    return (
+        "from dataclasses import dataclass\n"
+        "from genesis_forge.managers.config import MdpFn\n\n"
+        "@dataclass(kw_only=True, eq=False)\n"
+        f"class {name}(MdpFn):\n"
+        f'    """Reward {name}."""\n'
+        f"    scale: float = {scale}\n\n"
+        "    def __call__(self, env):\n"
+        "        return env.robot.get_pos()[:, 2] * self.scale\n"
+    )
+
+
+@pytest.fixture
+def client(workspace: Workspace):
+    with TestClient(create_app(workspace)) as client:
+        yield client
+    # Modules the tests wrote are imported by name; a later test's workspace has its own
+    for name in [n for n in sys.modules if n.startswith("studio_code_test")]:
+        del sys.modules[name]
+
+
+def save(client: TestClient, module: str, source: str):
+    return client.put(
+        f"/api/code/{module}", params={"experiment": SPEC_ID}, json={"source": source}
+    )
+
+
+def test_saving_a_module_lists_its_functions(client: TestClient, workspace: Workspace):
+    reply = save(client, "studio_code_test_a", reward_module("upright", 2.0)).json()
+    assert reply == {
+        "error": None,
+        "functions": {"studio_code_test_a.upright": "any"},
+    }
+    assert (workspace.root / "specs" / "studio_code_test_a.py").exists()
+    assert client.get("/api/code", params={"experiment": SPEC_ID}).json() == {
+        "modules": ["studio_code_test_a"]
+    }
+    source = client.get(
+        "/api/code/studio_code_test_a", params={"experiment": SPEC_ID}
+    ).json()["source"]
+    assert "class upright" in source
+
+
+def test_a_module_not_written_yet_has_no_source(client: TestClient):
+    reply = client.get("/api/code/studio_code_test_new", params={"experiment": SPEC_ID})
+    assert reply.json() == {"module": "studio_code_test_new", "source": None}
+
+
+def test_saving_again_imports_the_new_code(client: TestClient):
+    save(client, "studio_code_test_b", reward_module("upright", 2.0))
+    reply = save(client, "studio_code_test_b", reward_module("level", 3.0)).json()
+    assert list(reply["functions"]) == ["studio_code_test_b.level"]
+
+    # And the catalog the builder reads has it too, with the new default
+    registry = client.get(
+        "/api/registry",
+        params={"experiment": SPEC_ID, "imports": "studio_code_test_b"},
+    ).json()
+    assert "studio_code_test_b.upright" not in registry["functions"]
+    level = registry["functions"]["studio_code_test_b.level"]
+    assert level["params"]["scale"]["default"] == 3.0
+
+
+def test_an_error_is_reported_with_its_line(client: TestClient):
+    syntax = save(
+        client, "studio_code_test_c", "x = 1\ndef broken(:\n    pass\n"
+    ).json()
+    assert syntax["functions"] == {}
+    assert syntax["error"]["line"] == 2
+
+    raised = save(client, "studio_code_test_c", "x = 1\n\ny = undefined_name\n").json()
+    assert raised["error"] == {
+        "message": "NameError: name 'undefined_name' is not defined",
+        "line": 3,
+    }
+
+
+def test_a_module_cant_hide_another(client: TestClient):
+    reply = save(client, "json", "x = 1\n")
+    assert reply.status_code == 400
+    assert "already a module named 'json'" in reply.json()["detail"]
+
+
+def test_a_module_name_has_to_be_one(client: TestClient):
+    # A slash never reaches the handler: the router turns it away
+    assert save(client, "../escape", "x = 1\n").status_code in (404, 405)
+    assert save(client, "my-rewards", "x = 1\n").status_code == 400

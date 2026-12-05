@@ -1,0 +1,568 @@
+"""
+Previews of a spec, built by Genesis in other processes.
+
+Genesis is slow to start and keeps global state, so it never runs in the server. One worker
+process starts with the first preview and stays up, answering one request at a time:
+
+- ``robot``: the robot as a GLB with a node per link, built at the origin, plus its link tree
+  and joints.
+- ``pose``: where every link of that robot is with its base and joints set, and its lowest
+  point. The worker keeps the robot it built last, so this takes a millisecond.
+- ``rays``: the rays of a raycaster pattern, in the sensor's frame.
+- ``try``: one of your MDP functions, run on the spec's environment with the robot posed. The
+  environment is kept, and your module imported afresh each time, so trying a change is quick.
+
+Checking a spec builds the whole environment with the spec's own imports, which a long-lived
+process would keep stale copies of, so each check runs in a fresh process::
+
+    python -m genesis_forge_studio.preview --check spec.json
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import hashlib
+import json
+import os
+import sys
+from pathlib import Path
+from typing import Any
+
+# Building a robot compiles Genesis's kernels the first time, which can take minutes
+REQUEST_TIMEOUT_SEC = 600
+# Bumped when the GLB or its metadata change, so older cached previews aren't served
+PREVIEW_FORMAT = 2
+# Where the robot is placed is applied by posing it, so moving it doesn't build it again
+PLACEMENT_KEYS = ("pos", "quat")
+
+
+class PreviewError(Exception):
+    """Genesis couldn't build the preview. The message is Genesis's, for showing as is."""
+
+
+class Previewer:
+    """
+    The server's side of the preview worker: starts it, sends it requests, and caches robots.
+
+    Args:
+        cache_dir: Where robot previews are kept, by a hash of what they were built from.
+    """
+
+    def __init__(self, cache_dir: Path):
+        self.cache_dir = cache_dir
+        self._process: asyncio.subprocess.Process | None = None
+        self._lock = asyncio.Lock()
+        self._rays: dict[str, dict] = {}
+
+    async def robot(self, robot: dict, cwd: Path) -> tuple[str, dict]:
+        """
+        The preview of a spec's ``scene.robot`` section: its cache key, for fetching the GLB,
+        and its metadata.
+
+        Args:
+            robot: The spec's ``scene.robot`` section.
+            cwd: The folder the robot's file is relative to, the spec's own.
+        """
+        key = self.robot_key(robot, cwd)
+        meta_path = self.cache_dir / f"{key}.json"
+        if not meta_path.exists():
+            self.cache_dir.mkdir(parents=True, exist_ok=True)
+            meta = await self._request(
+                "robot",
+                key=key,
+                robot=self._unplaced(robot),
+                cwd=str(cwd),
+                out=str(self.cache_dir / f"{key}.glb"),
+            )
+            # Written last, so a half-done preview is never taken for a finished one
+            meta_path.write_text(json.dumps(meta))
+        return key, json.loads(meta_path.read_text())
+
+    async def pose(self, robot: dict, cwd: Path, joints: dict[str, float]) -> dict:
+        """
+        The robot placed where ``scene.robot`` says, with its joints at the given positions.
+
+        Builds the robot first if the worker doesn't have it, which takes as long as a preview.
+
+        Args:
+            robot: The spec's ``scene.robot`` section.
+            cwd: The folder the robot's file is relative to, the spec's own.
+            joints: Positions by joint name, in radians or metres. Joints left out stay where
+                    the last pose put them.
+
+        Returns:
+            ``{"links": [{"name", "pos", "quat"}, …], "lowest": z}``, with ``lowest`` the bottom
+            of the robot's collision shapes, or None if it has none.
+        """
+        placement = {
+            "pos": list(robot.get("pos", (0, 0, 0))),
+            "quat": list(robot.get("quat", (1, 0, 0, 0))),
+        }
+        return await self._request(
+            "pose",
+            key=self.robot_key(robot, cwd),
+            robot=self._unplaced(robot),
+            cwd=str(cwd),
+            joints=joints,
+            **placement,
+        )
+
+    def robot_glb(self, key: str) -> Path | None:
+        path = self.cache_dir / f"{key}.glb"
+        # Keys are hashes; anything else could reach outside the cache
+        if not key.isalnum() or not path.is_file():
+            return None
+        return path
+
+    def robot_key(self, robot: dict, cwd: Path) -> str:
+        source = {"format": PREVIEW_FORMAT, "robot": self._unplaced(robot)}
+        file = cwd / str(robot.get("file", ""))
+        # A file from Genesis's own assets isn't in cwd, and doesn't change
+        if file.is_file():
+            source["mtime"] = file.stat().st_mtime
+        text = json.dumps(source, sort_keys=True)
+        return hashlib.sha1(text.encode()).hexdigest()[:20]
+
+    @staticmethod
+    def _unplaced(robot: dict) -> dict:
+        """The robot section without where it's placed, which is all a build needs."""
+        return {k: v for k, v in robot.items() if k not in PLACEMENT_KEYS}
+
+    async def rays(self, pattern: dict) -> dict:
+        """The ``starts`` and ``dirs`` of a raycaster pattern's rays, as lists of xyz."""
+        key = json.dumps(pattern, sort_keys=True)
+        if key not in self._rays:
+            self._rays[key] = await self._request("rays", pattern=pattern)
+        return self._rays[key]
+
+    async def try_function(
+        self, spec: dict, cwd: Path, fn: dict, joints: dict[str, float]
+    ) -> dict:
+        """
+        Run one of your functions on the spec's robot as it's posed. The first try builds the
+        environment, which takes seconds; trying again after changing only code reuses it.
+        """
+        return await self._request("try", spec=spec, cwd=str(cwd), fn=fn, joints=joints)
+
+    async def check(self, spec_path: Path) -> dict:
+        """
+        Build the spec's environment with one env on the CPU, in its own process.
+
+        Returns ``{"ok": True, "observations": …, "actions": …}``, or ``{"ok": False, "error": …}``
+        with the error and the end of the output.
+        """
+        process = await asyncio.create_subprocess_exec(
+            sys.executable, "-m", "genesis_forge_studio.preview",
+            "--check", str(spec_path),
+            cwd=spec_path.parent,
+            env=_worker_env(),
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
+        )  # fmt: skip
+        try:
+            output, _ = await asyncio.wait_for(
+                process.communicate(), REQUEST_TIMEOUT_SEC
+            )
+        except asyncio.TimeoutError:
+            process.kill()
+            return {"ok": False, "error": "building the environment timed out"}
+        lines = output.decode(errors="replace").splitlines()
+        # The result is the last line; everything before it is Genesis talking
+        try:
+            return json.loads(lines[-1])
+        except (IndexError, json.JSONDecodeError):
+            return {
+                "ok": False,
+                "error": f"the check exited with code {process.returncode}",
+                "output": "\n".join(lines[-40:]),
+            }
+
+    async def shutdown(self) -> None:
+        if self._process is not None and self._process.returncode is None:
+            self._process.kill()
+            await self._process.wait()
+
+    async def _request(self, kind: str, **args: Any) -> Any:
+        async with self._lock:
+            process = await self._worker()
+            assert process.stdin is not None and process.stdout is not None
+            process.stdin.write(
+                (json.dumps({"kind": kind, "args": args}) + "\n").encode()
+            )
+            await process.stdin.drain()
+            try:
+                line = await asyncio.wait_for(
+                    process.stdout.readline(), REQUEST_TIMEOUT_SEC
+                )
+            except asyncio.TimeoutError:
+                process.kill()
+                raise PreviewError(
+                    "Genesis took too long to build the preview"
+                ) from None
+            if not line:
+                # It died, maybe in Genesis's native code; the next request starts another
+                raise PreviewError(
+                    f"the preview worker exited with code {await process.wait()}"
+                )
+            reply = json.loads(line)
+            if not reply["ok"]:
+                raise PreviewError(reply["error"])
+            return reply["result"]
+
+    async def _worker(self) -> asyncio.subprocess.Process:
+        if self._process is None or self._process.returncode is not None:
+            self._process = await asyncio.create_subprocess_exec(
+                sys.executable, "-m", "genesis_forge_studio.preview", "--serve",
+                env=_worker_env(),
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                # Genesis's own output goes to the studio's terminal, where its errors help
+                stderr=None,
+                limit=2**24,
+            )  # fmt: skip
+        return self._process
+
+
+def _worker_env() -> dict[str, str]:
+    return {**os.environ, "PYTHONUNBUFFERED": "1"}
+
+
+"""
+The worker
+"""
+
+
+def serve() -> None:
+    """Answer requests, one JSON line on stdin each, with one JSON line on stdout."""
+    # Genesis and the compilers under it print to stdout, so replies get a channel of their
+    # own and everything else goes to stderr
+    replies = os.fdopen(os.dup(1), "w", buffering=1)
+    os.dup2(2, 1)
+    sys.stdout = sys.stderr
+
+    import genesis as gs
+
+    gs.init(backend=gs.cpu, logging_level="warning")
+    handlers = {
+        "robot": export_robot,
+        "pose": pose_robot,
+        "rays": pattern_rays,
+        "try": try_function,
+    }
+    for line in sys.stdin:
+        request = json.loads(line)
+        try:
+            reply = {"ok": True, "result": handlers[request["kind"]](**request["args"])}
+        except Exception as e:  # reported to the studio, and the worker keeps going
+            reply = {"ok": False, "error": f"{type(e).__name__}: {e}"}
+        replies.write(json.dumps(reply) + "\n")
+
+
+# The robot the worker built last, by its preview key. Only one is kept: Genesis can't free a
+# scene, and the builder shows one robot at a time.
+_built: dict[str, Any] = {}
+
+
+def _robot_entity(key: str, robot: dict, cwd: str) -> Any:
+    """The robot entity for ``key``, building a scene with only it, at the origin, if need be."""
+    if key in _built:
+        return _built[key]
+    import genesis as gs
+
+    from genesis_forge.spec.schema import RobotSpec
+
+    spec = RobotSpec.from_dict(robot)
+    os.chdir(cwd)
+    scene = gs.Scene(show_viewer=False)
+    entity = scene.add_entity(
+        getattr(gs.morphs, spec.morph)(file=spec.file, **spec.options)
+    )
+    scene.build()
+    _built.clear()
+    _built[key] = entity
+    return entity
+
+
+def export_robot(key: str, robot: dict, cwd: str, out: str) -> dict:
+    """Build the robot at the origin, write its GLB to ``out``, and describe its links."""
+    import numpy as np
+    import trimesh
+    from genesis.utils.geom import quat_to_R
+
+    entity = _robot_entity(key, robot, cwd)
+
+    def transform(pos: Any, quat: Any) -> np.ndarray:
+        matrix = np.eye(4)
+        matrix[:3, :3] = quat_to_R(np.asarray(quat, dtype=np.float64))
+        matrix[:3, 3] = np.asarray(pos, dtype=np.float64)
+        return matrix
+
+    # A link's parent_idx counts across the whole scene
+    local_idx = {link.idx: link.idx_local for link in entity.links}
+    glb = trimesh.Scene()
+    links = []
+    for link in entity.links:
+        pos = link.get_pos().cpu().numpy().reshape(-1)[:3]
+        quat = link.get_quat().cpu().numpy().reshape(-1)[:4]
+        # Links are siblings at their world poses; the tree is in the metadata instead
+        glb.graph.update(
+            frame_from=glb.graph.base_frame,
+            frame_to=link.name,
+            matrix=transform(pos, quat),
+        )
+        for i, vgeom in enumerate(link.vgeoms):
+            mesh = vgeom.get_trimesh().copy()
+            mesh.apply_transform(transform(vgeom.init_pos, vgeom.init_quat))
+            glb.add_geometry(
+                mesh,
+                geom_name=f"{link.name}/{i}",
+                node_name=f"{link.name}/{i}",
+                parent_node_name=link.name,
+            )
+        links.append(
+            {
+                "name": link.name,
+                "index": link.idx_local,
+                "parent": local_idx.get(link.parent_idx, -1),
+                "pos": pos.tolist(),
+                "quat": quat.tolist(),
+            }
+        )
+    glb.export(out, file_type="glb")
+
+    joints = []
+    for joint in entity.joints:
+        limits = np.asarray(joint.dofs_limit, dtype=np.float64).reshape(-1, 2)
+        joints.append(
+            {
+                "name": joint.name,
+                "type": getattr(joint.type, "name", str(joint.type)).lower(),
+                "link": joint.link.name,
+                "dofs": [int(i) for i in joint.dofs_idx_local],
+                # JSON has no infinity, so an unlimited dof gets None
+                "limits": [
+                    [float(v) if np.isfinite(v) else None for v in pair]
+                    for pair in limits
+                ],
+            }
+        )
+    return {"links": links, "joints": joints, "n_dofs": int(entity.n_dofs)}
+
+
+def pose_robot(
+    key: str,
+    robot: dict,
+    cwd: str,
+    joints: dict[str, float],
+    pos: list[float],
+    quat: list[float],
+) -> dict:
+    """Place the robot's base and set its one-dof joints, then report its links and lowest point."""
+    entity = _robot_entity(key, robot, cwd)
+    entity.set_pos(pos)
+    entity.set_quat(quat)
+    movable = [j for j in entity.joints if j.n_dofs == 1 and j.name in joints]
+    if movable:
+        entity.set_dofs_position(
+            [float(joints[j.name]) for j in movable],
+            dofs_idx_local=[j.dofs_idx_local[0] for j in movable],
+            zero_velocity=True,
+        )
+    links_pos = entity.get_links_pos().cpu().numpy()
+    links_quat = entity.get_links_quat().cpu().numpy()
+    return {
+        "links": [
+            {
+                "name": link.name,
+                "pos": links_pos[link.idx_local].tolist(),
+                "quat": links_quat[link.idx_local].tolist(),
+            }
+            for link in entity.links
+        ],
+        # The collision shapes, not the visual meshes, are what touch the ground
+        "lowest": float(entity.get_AABB()[0, 2]) if entity.n_geoms else None,
+    }
+
+
+# The environment built last for trying functions on, by a hash of its spec. Building one
+# takes seconds, and trying a function again after changing its code doesn't change the spec.
+_tried: dict[str, Any] = {}
+
+
+def try_function(spec: dict, cwd: str, fn: dict, joints: dict[str, float]) -> dict:
+    """
+    Build the spec's environment with one env (or reuse the last one), pose its robot, and
+    run ``fn`` on it with its module imported afresh.
+
+    Returns ``{"ok": True, "shape", "dtype", "value", "printed"}`` with the value for the one
+    env, or ``{"ok": False, "stage": "build" | "function", "error": {"message", "line"}}``.
+    """
+    import contextlib
+    import io
+
+    import torch
+
+    from genesis_forge.managers.config import DurationEventMdpFn, EventMdpFn, ResetMdpFn
+    from genesis_forge.spec import Registry, SpecEnvironment
+    from genesis_forge.spec.refs import Resolver
+
+    from .code import error_report, forget_modules
+
+    os.chdir(cwd)
+    if cwd not in sys.path:
+        sys.path.insert(0, cwd)
+    forget_modules(Path(cwd))
+    module = str(fn.get("$fn", "")).rpartition(".")[0]
+    file = Path(cwd) / f"{module}.py"
+
+    # The imports are left out of the key, so adding the one being written keeps the env
+    key = hashlib.sha256(
+        json.dumps({**spec, "imports": None}, sort_keys=True).encode()
+    ).hexdigest()
+    if key not in _tried:
+        _tried.clear()
+        try:
+            env = SpecEnvironment(spec, num_envs=1)
+            env.build()
+            env.reset()
+        except Exception as e:  # reported to the editor
+            return {"ok": False, "stage": "build", "error": error_report(e, file)}
+        _tried[key] = env
+    env = _tried[key]
+
+    robot = env.robot
+    placement = env.spec.scene.robot
+    robot.set_pos([list(placement.pos)])
+    robot.set_quat([list(placement.quat)])
+    movable = [j for j in robot.joints if j.n_dofs == 1 and j.name in joints]
+    robot.zero_all_dofs_velocity()
+    if movable:
+        robot.set_dofs_position(
+            [[float(joints[j.name]) for j in movable]],
+            dofs_idx_local=[j.dofs_idx_local[0] for j in movable],
+            zero_velocity=True,
+        )
+
+    printed = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(printed):
+            registry = Registry(spec.get("imports") or [])
+            objects = {
+                "robot": env.robot,
+                "terrain": env.terrain,
+                **{f"sensors.{name}": s for name, s in env.sensors.items()},
+                **env.managers_by_id,
+            }
+            if env.terrain_layout is not None:
+                objects["terrain_layout"] = env.terrain_layout
+            function = Resolver(registry, objects, env.num_envs).decode(fn, None, "fn")
+            envs_idx = torch.arange(env.num_envs, device=robot.get_pos().device)
+            if isinstance(function, ResetMdpFn):
+                function.context(env, robot)
+            else:
+                function.context(env)
+            function.safe_build()
+            function.reset(envs_idx)
+            # Resets and events act rather than return a value: what they did shows in the
+            # robot afterwards
+            if isinstance(function, ResetMdpFn):
+                function(env, robot, envs_idx)
+                value = None
+            elif isinstance(function, DurationEventMdpFn):
+                function.start(envs_idx)
+                function.step(envs_idx)
+                value = None
+            elif isinstance(function, EventMdpFn):
+                function(env, envs_idx)
+                value = None
+            else:
+                value = function(env)
+    except Exception as e:  # reported to the editor
+        return {
+            "ok": False,
+            "stage": "function",
+            "error": error_report(e, file),
+            "printed": printed.getvalue()[-4000:],
+        }
+
+    result: dict[str, Any] = {"ok": True, "printed": printed.getvalue()[-4000:]}
+    if value is None:
+        result["robot"] = {
+            "pos": robot.get_pos()[0].cpu().tolist(),
+            "quat": robot.get_quat()[0].cpu().tolist(),
+        }
+    elif isinstance(value, torch.Tensor):
+        result["shape"] = list(value.shape)
+        result["dtype"] = str(value.dtype).removeprefix("torch.")
+        # The one env's value, which is what the shape's first dimension counts
+        first = value[0] if value.dim() else value
+        result["value"] = first.detach().cpu().tolist()
+    else:
+        result["value"] = repr(value)[:200]
+        result["dtype"] = type(value).__name__
+    return result
+
+
+def pattern_rays(pattern: dict) -> dict:
+    """The rays of a raycaster pattern given as ``{"type": "GridPattern", ...}``."""
+    import genesis as gs
+
+    args = dict(pattern)
+    built = getattr(gs.sensors, args.pop("type"))(**args)
+    return {
+        "starts": built.ray_starts.reshape(-1, 3).cpu().tolist(),
+        "dirs": built.ray_dirs.reshape(-1, 3).cpu().tolist(),
+    }
+
+
+def check(spec_path: Path) -> dict:
+    """Build the spec's environment with one env, reporting what it built or why it couldn't."""
+    import traceback
+
+    try:
+        import genesis as gs
+        import torch
+
+        from genesis_forge.spec import SpecEnvironment
+
+        torch.set_default_device("cpu")
+        gs.init(backend=gs.cpu, logging_level="warning")
+        env = SpecEnvironment.from_file(spec_path, num_envs=1)
+        env.build()
+        env.reset()
+        observations = {
+            manager.name: int(manager.observation_space.shape[-1])
+            for manager in env.managers["observation"]
+        }
+        return {
+            "ok": True,
+            "actions": int(env.action_space.shape[-1]),
+            "observations": observations,
+            "managers": list(env.managers_by_id),
+        }
+    except Exception as e:
+        return {
+            "ok": False,
+            "error": f"{type(e).__name__}: {e}",
+            "where": getattr(e, "where", ""),
+            "output": traceback.format_exc(limit=-6),
+        }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Build previews of a spec with Genesis."
+    )
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--serve", action="store_true", help="answer requests on stdin")
+    mode.add_argument("--check", type=Path, metavar="SPEC", help="build a spec's env")
+    args = parser.parse_args()
+    if args.serve:
+        serve()
+    else:
+        print(json.dumps(check(args.check)))
+
+
+if __name__ == "__main__":
+    main()

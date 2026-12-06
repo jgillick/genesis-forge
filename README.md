@@ -4,6 +4,8 @@
 
 # Genesis Forge
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24887924.svg)](https://doi.org/10.5281/zenodo.24887924)
+
 Genesis Forge is an open-source reinforcement learning framework for robotics, built on the [Genesis](https://genesis-world.readthedocs.io/en/latest/) physics simulator. It's simple, modular, runs on any computer, and is built to be the fastest path from simulation to a real robot.
 
 👋 **[Quick Start](https://docs.genesisforge.io/en/latest/guide/quick_start.html)** &nbsp;·&nbsp; 📖 **[Documentation](https://docs.genesisforge.io/en/latest/guide/index.html)** &nbsp;·&nbsp; 🤖 **[Examples](https://github.com/jgillick/genesis-forge/tree/main/examples)** &nbsp;·&nbsp; 🚀 **[Deployment guide](https://docs.genesisforge.io/en/latest/guide/deployment.html)**
@@ -161,7 +163,8 @@ If you used Genesis Forge in your research, we would appreciate it if you could 
   title = {Genesis Forge: A modular reinforcement learning framework for training and deploying robot policies},
   month = {September},
   year = {2025},
-  url = {https://github.com/jgillick/genesis-forge}
+  url = {https://github.com/jgillick/genesis-forge},
+  doi = {10.5281/zenodo.24887924}
 }
 ```
 

@@ -43,6 +43,7 @@ If you used Genesis Forge in your research, we would appreciate it if you could 
   title = {Genesis Forge: A modular reinforcement learning framework for training and deploying robot policies},
   month = {September},
   year = {2025},
-  url = {https://github.com/jgillick/genesis-forge}
+  url = {https://github.com/jgillick/genesis-forge},
+  doi = {10.5281/zenodo.24887924}
 }
 ```

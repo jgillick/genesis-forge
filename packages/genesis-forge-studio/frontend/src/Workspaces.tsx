@@ -1,0 +1,144 @@
+// Picking the workspace: the folder a studio keeps its specs, code and runs in
+import { FormEvent, useEffect, useState } from "react";
+import { api, errorMessage, FolderListing, WorkspaceInfo } from "./api";
+import { NO_AUTOFILL } from "./inputs";
+
+/**
+ * Pick a workspace: one opened before, or any folder, browsed to or typed. A folder that
+ * isn't there yet can be made. Shown on its own the first time, and over the studio to switch.
+ */
+export function WorkspacePicker({
+  info,
+  onOpened,
+  onCancel,
+}: {
+  info: WorkspaceInfo;
+  onOpened: (info: WorkspaceInfo) => void;
+  /** Leave it as it was. Left out the first time, when there's no workspace to go back to. */
+  onCancel?: () => void;
+}) {
+  const [listing, setListing] = useState<FolderListing | null>(null);
+  const [typed, setTyped] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  // The folder typed isn't there, so opening it offers to make it
+  const [missing, setMissing] = useState(false);
+  const [opening, setOpening] = useState(false);
+
+  const browse = async (path?: string) => {
+    try {
+      const next = await api.folders(path);
+      setListing(next);
+      setTyped(next.path);
+      setError(null);
+      setMissing(false);
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  };
+  useEffect(() => {
+    browse();
+  }, []);
+
+  const open = async (path: string, create = false) => {
+    setOpening(true);
+    try {
+      onOpened(await api.openWorkspace(path, create));
+    } catch (e) {
+      const message = errorMessage(e);
+      setMissing(message.endsWith("isn't a folder"));
+      setError(message);
+    } finally {
+      setOpening(false);
+    }
+  };
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (typed.trim()) open(typed.trim());
+  };
+
+  return (
+    <div className={onCancel ? "modal-backdrop" : "workspace-page"}>
+      <div className="modal workspace-picker" role="dialog" aria-label="Pick a workspace">
+        <header>
+          <h2>{onCancel ? "Switch workspace" : "Pick a workspace"}</h2>
+          <p className="muted small">
+            The folder your specs, your own code and your training runs are kept in. The studio opens to it next
+            time too.
+          </p>
+        </header>
+
+        {info.recent.length > 0 && (
+          <section>
+            <div className="nav-heading">Opened before</div>
+            {info.recent.map((path) => (
+              <button key={path} className="nav-item workspace-recent" disabled={opening} onClick={() => open(path)}>
+                <span className="nav-name">{path.split("/").pop()}</span>
+                <span className="nav-path">{path}</span>
+              </button>
+            ))}
+          </section>
+        )}
+
+        <form className="workspace-browse" onSubmit={submit}>
+          <div className="nav-heading">A folder</div>
+          <div className="workspace-path">
+            <input
+              className="input mono"
+              value={typed}
+              onChange={(e) => {
+                setTyped(e.target.value);
+                setMissing(false);
+              }}
+              aria-label="Folder"
+              {...NO_AUTOFILL}
+            />
+            <button className="button primary" type="submit" disabled={opening || !typed.trim()}>
+              Open
+            </button>
+          </div>
+          {listing && (
+            <ul className="folder-list">
+              {listing.parent && (
+                <li>
+                  <button type="button" onClick={() => browse(listing.parent!)}>
+                    ‹ Up
+                  </button>
+                </li>
+              )}
+              {listing.folders.map((name) => (
+                <li key={name}>
+                  <button type="button" onClick={() => browse(`${listing.path}/${name}`)}>
+                    {name}
+                  </button>
+                </li>
+              ))}
+              {!listing.folders.length && <li className="muted small">No folders in it.</li>}
+            </ul>
+          )}
+        </form>
+
+        {error && (
+          <p className="bad small">
+            {error}
+            {missing && (
+              <>
+                {" "}
+                <button className="link" onClick={() => open(typed.trim(), true)}>
+                  Make it and open it
+                </button>
+              </>
+            )}
+          </p>
+        )}
+        {onCancel && (
+          <div className="row-actions">
+            <button className="button secondary" onClick={onCancel}>
+              Cancel
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -767,7 +767,7 @@ class command_tracking_lin_vel(MdpFn):
     Args:
         command: The commanded XY linear velocity in the shape (num_envs, 2)
         vel_cmd_manager: The velocity command manager
-        sensitivity: A lower value means the reward is more sensitive to the error
+        sensitivity: A lower value means the reward is more sensitive to the error.
                      If not defined, the sensitivity will be derived from the command manager's range on every step
                      using the formulation: (0.5 * max_command) ** 2, where max_command is the largest commanded
                      speed the range allows (the norm of the largest absolute lin_vel_x and lin_vel_y values).
@@ -837,7 +837,7 @@ class command_tracking_ang_vel(MdpFn):
     Args:
         commanded_ang_vel: The commanded angular velocity in the shape (num_envs, 1)
         vel_cmd_manager: The velocity command manager
-        sensitivity: A lower value means the reward is more sensitive to the error
+        sensitivity: A lower value means the reward is more sensitive to the error.
                      If not defined, the sensitivity will be derived from the command manager's range on every step
                      using the formulation: (0.5 * max_command) ** 2, where max_command is the largest absolute value of the command range.
         entity_manager: The entity manager for the robot/entity the reward is being computed for.

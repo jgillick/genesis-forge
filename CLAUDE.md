@@ -17,7 +17,7 @@ built into the package (gitignored) before `gf-studio` can serve it:
 
 ```bash
 make studio                  # build the frontend
-uv run gf-studio             # serve it for the current folder, plus the repo's examples
+uv run gf-studio -w .        # serve it for this folder, plus the repo's examples
 make studio-dev              # or develop it: Vite on :5173, the API on :8765
 ```
 
@@ -305,7 +305,7 @@ Paths in this section and the next are relative to
 | Deployment export | `deployment/` — reads the contract off managers, gates it on parity |
 | Robot-side runtime | `packages/genesis-forge-runtime/genesis_forge_runtime/` (from the repo root) |
 | JSON environment specs | `spec/` — the format, a registry read off the managers and MDP functions, `SpecEnvironment`, and `codegen.py`, which writes a spec out as a plain-Python project |
-| The studio web app | `packages/genesis-forge-studio/genesis_forge_studio/` (from the repo root) |
+| The studio web app | `packages/genesis-forge-studio/genesis_forge_studio/` (from the repo root); its tools for AI assistants are the MCP server in `mcp_server.py`, served at `/mcp` |
 | Examples | `examples/<name>/environment.py` (from the repo root) |
 
 ## Key classes at a glance

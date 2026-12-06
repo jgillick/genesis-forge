@@ -14,21 +14,16 @@ from pathlib import Path
 from .workspace import SKIP_DIRS, Workspace, walk
 
 # Robots in Genesis's own assets, as a spec refers to them. Its assets hold many more files,
-# mostly test scenes and parts, so these are picked by hand. `fixed` bolts a URDF's base to the
-# world; an MJCF says that itself, by whether its base has a free joint, and Genesis refuses the
-# option for one.
+# mostly test scenes and parts, so these are picked by hand: robots that get around on legs,
+# which is what Genesis Forge's managers and examples are made for. Arms, hands and drones need
+# tasks it has no rewards or actions for yet, though their files can still be browsed to.
+# A robot can set `fixed`, which bolts a URDF's base to the world.
 BUILT_IN = [
     {"label": "Unitree Go2", "kind": "Quadruped", "file": "urdf/go2/urdf/go2.urdf"},
     {"label": "ANYmal C", "kind": "Quadruped", "file": "urdf/anymal_c/urdf/anymal_c.urdf"},
     {"label": "Ant", "kind": "Quadruped", "file": "xml/ant.xml"},
     {"label": "Humanoid", "kind": "Humanoid", "file": "xml/humanoid.xml"},
     {"label": "Walker", "kind": "Biped, in a plane", "file": "xml/walker.xml"},
-    {"label": "Franka Panda", "kind": "Arm", "file": "xml/franka_emika_panda/panda.xml"},
-    {"label": "KUKA iiwa", "kind": "Arm", "file": "urdf/kuka_iiwa/model.urdf", "fixed": True},
-    {"label": "UR5e", "kind": "Arm", "file": "xml/universal_robots_ur5e/ur5e.xml"},
-    {"label": "Shadow Hand", "kind": "Hand", "file": "urdf/shadow_hand/shadow_hand.urdf", "fixed": True},
-    {"label": "Crazyflie 2.X", "kind": "Drone", "file": "urdf/drones/cf2x.urdf"},
-    {"label": "Two-link arm", "kind": "Arm, for trying things", "file": "urdf/simple/two_link_arm.urdf", "fixed": True},
 ]  # fmt: skip
 
 ROBOT_SUFFIXES = (".urdf", ".xml", ".mjcf")

@@ -33,9 +33,15 @@ export const onTheRobot = (selection: Selection) =>
   selection.kind === "sensor" ||
   (selection.kind === "scene" && ["robot", "terrain", "camera"].includes(selection.part));
 
-/** The selection a URL's "item" names, like "manager:rewards" or "link:base". */
-export function selectionFromHash(): Selection | undefined {
-  const item = hashParams().get("item");
+/**
+ * The selection a URL's "item" names, like "manager:rewards" or "link:base", while the URL is
+ * the experiment's. A spec just opened can read the URL before it's moved off the last one,
+ * whose item isn't in this spec.
+ */
+export function selectionFromHash(experimentId: string): Selection | undefined {
+  const params = hashParams();
+  if (params.get("experiment") !== experimentId) return undefined;
+  const item = params.get("item");
   const cut = item?.indexOf(":") ?? -1;
   if (!item || cut < 0) return undefined;
   const [kind, name] = [item.slice(0, cut), item.slice(cut + 1)];

@@ -25,8 +25,12 @@ SKIP_DIRS = {
 # The arguments the studio passes to a code experiment's train.py
 CODE_TRAIN_ARGS = ("--num_envs", "--max_iterations", "--device", "--exp_name")
 
-# A new spec that isn't copied from another: Genesis's Go2 on a plane, and no managers yet
-BLANK_SPEC = Path(__file__).parent / "templates" / "blank.json"
+TEMPLATES = Path(__file__).parent / "templates"
+# A new spec with nothing filled in: Genesis's Go2 on a plane, and the managers every environment
+# has, empty, except for the actions, which are the first thing to pick
+BLANK_SPEC = TEMPLATES / "blank.json"
+# Specs a new one can start from that train as they are, each named by its own "name"
+EXAMPLES_DIR = TEMPLATES / "examples"
 
 
 @dataclass
@@ -92,6 +96,13 @@ class Workspace:
         self.search_roots = [self.root, *[p.resolve() for p in extra_roots or []]]
         self.repo_root = find_repo_root(self.root)
 
+    @classmethod
+    def open(cls, root: Path) -> Workspace:
+        """A workspace for ``root``, which also has the checkout's examples when it's in one."""
+        repo = find_repo_root(root.resolve())
+        examples = repo / "examples" if repo is not None else None
+        return cls(root, [examples] if examples and examples.is_dir() else [])
+
     def experiments(self) -> list[Experiment]:
         found: dict[str, Experiment] = {}
         for search_root in self.search_roots:
@@ -117,10 +128,38 @@ class Workspace:
                 return experiment
         raise KeyError(experiment_id)
 
+    def examples(self) -> list[dict]:
+        """The examples a new spec can start from, by the id :meth:`starting_point` takes."""
+        return [
+            {"id": f"example:{path.stem}", "name": json.loads(path.read_text())["name"]}
+            for path in sorted(EXAMPLES_DIR.glob("*.json"))
+        ]
+
+    def starting_point(self, start_from: str | None) -> Path:
+        """
+        The file a new spec is a copy of.
+
+        Args:
+            start_from: ``None`` or ``"blank"`` for a blank spec, an example's id from
+                :meth:`examples`, or a spec experiment's id.
+
+        Raises:
+            KeyError: If there's no such example or spec.
+        """
+        if not start_from or start_from == "blank":
+            return BLANK_SPEC
+        for example in self.examples():
+            if example["id"] == start_from:
+                return EXAMPLES_DIR / f"{start_from.removeprefix('example:')}.json"
+        experiment = self.experiment(start_from)
+        if experiment.kind != "spec":
+            raise KeyError(start_from)
+        return experiment.path
+
     def create_spec(self, name: str, source: Path | None = None) -> Experiment:
         """
-        Write a new spec to ``<workspace>/specs/``, as a copy of ``source`` or with only a
-        robot on a plane, and return it as an experiment.
+        Write a new spec to ``<workspace>/specs/``, as a copy of ``source`` or a blank one,
+        and return it as an experiment.
 
         Raises:
             FileExistsError: If a spec with that file name is already there.

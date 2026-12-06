@@ -1,7 +1,8 @@
-// Picking an MDP function by typing: there are dozens of rewards alone, and a name like
+// Picking from a long list by typing. There are dozens of rewards alone, and a name like
 // "flat_orientation_l2" is found as easily by "tilt" or "level", which are in what it does.
 // Or by browsing one tag, like "posture", which its docstring ends with.
 import {
+  CSSProperties,
   KeyboardEvent,
   useContext,
   useEffect,
@@ -13,76 +14,61 @@ import { FormContext, WRITE_YOUR_OWN } from "./formContext";
 import { aboutOf, fitsCategory } from "./spec";
 import { FUNCTION_KINDS } from "./templates";
 
-interface Choice {
-  /** Its registry name, like "rewards.base_height", or WRITE_YOUR_OWN */
+export interface Choice {
+  /** What's picked, like the registry name "rewards.base_height", or WRITE_YOUR_OWN */
   name: string;
+  /** What the list shows for it */
   short: string;
-  module: string;
+  /** The heading it's listed under while browsing, like its module */
+  group: string;
   about: string;
   tags: string[];
-  /** Everything typing is matched against: its name, module, tags and whole docstring */
+  /** Everything typing is matched against: its name, group, tags and whole docstring */
   text: string;
+  /** Set apart at the end of the list, like writing your own */
+  extra?: boolean;
 }
 
-interface FnPickerProps {
-  category: string;
-  /** The function picked now, if any */
+interface PickerProps {
+  choices: Choice[];
+  /** The one picked now, if any */
   value?: string;
   /** What it says while nothing is picked, like "+ Add a reward…" */
   placeholder: string;
   onPick: (name: string) => void;
   className?: string;
+  /** What the search field says before anything's typed */
+  searchHint?: string;
+  /**
+   * Place the list against the window rather than the picker, for a picker in something
+   * that scrolls and would cut it off, like the outline. It opens upward when there's no
+   * room below.
+   */
+  floating?: boolean;
 }
 
-export function FnPicker({
-  category,
+// Room the list needs below a floating picker to open downward
+const FLOATING_ROOM_PX = 380;
+
+/** A button that opens into a search over the choices, with their tags to browse by. */
+export function Picker({
+  choices,
   value,
   placeholder,
   onPick,
   className = "",
-}: FnPickerProps) {
-  const { registry, code } = useContext(FormContext);
+  searchHint = "Type to find one, by name or by what it does",
+  floating = false,
+}: PickerProps) {
   const [open, setOpen] = useState(false);
+  const [place, setPlace] = useState<CSSProperties | undefined>(undefined);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const [tag, setTag] = useState<string | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLUListElement>(null);
 
-  const choices = useMemo(() => {
-    const all: Choice[] = Object.entries(registry?.functions ?? {})
-      .filter(([, f]) => fitsCategory(f.category, category))
-      .map(([name, f]) => {
-        const module = name.includes(".")
-          ? name.slice(0, name.lastIndexOf("."))
-          : "";
-        const short = name.slice(module ? module.length + 1 : 0);
-        const tags = f.tags ?? [];
-        return {
-          name,
-          short,
-          module,
-          about: aboutOf(f.doc),
-          tags,
-          text: `${name} ${tags.join(" ")} ${f.doc ?? ""}`.toLowerCase(),
-        };
-      });
-    const kind = FUNCTION_KINDS[category];
-    if (kind && code) {
-      const label = `Write your own ${kind.noun}…`;
-      all.push({
-        name: WRITE_YOUR_OWN,
-        short: label,
-        module: "",
-        about: "A new function in your own module, from a template",
-        tags: [],
-        text: label.toLowerCase(),
-      });
-    }
-    return all;
-  }, [registry, code, category]);
-
-  // The tags these functions have, the most used first, to browse by
+  // The tags these choices have, the most used first, to browse by
   const tags = useMemo(() => {
     const counts = new Map<string, number>();
     choices.forEach((c) =>
@@ -120,6 +106,17 @@ export function FnPicker({
 
   // Opened on the one picked now, so the arrows move from it
   const start = () => {
+    const box = root.current?.getBoundingClientRect();
+    if (floating && box) {
+      const below = window.innerHeight - box.bottom >= FLOATING_ROOM_PX;
+      setPlace({
+        position: "fixed",
+        left: box.left,
+        ...(below
+          ? { top: box.bottom + 4 }
+          : { top: "auto", bottom: window.innerHeight - box.top + 4 }),
+      });
+    }
     setOpen(true);
     setActive(
       Math.max(
@@ -157,11 +154,9 @@ export function FnPicker({
   };
 
   const current = choices.find((c) => c.name === value);
-  // Headed by module while browsing, when there's more than one; typing ranks them instead
+  // Headed by group while browsing, when there's more than one; typing ranks them instead
   const headed =
-    !query &&
-    new Set(shown.filter((c) => c.name !== WRITE_YOUR_OWN).map((c) => c.module))
-      .size > 1;
+    !query && new Set(shown.filter((c) => !c.extra).map((c) => c.group)).size > 1;
   return (
     <div className={`fn-picker ${className}`} ref={root}>
       {open ? (
@@ -174,14 +169,11 @@ export function FnPicker({
           aria-activedescendant={
             shown[active] ? `fn-option-${active}` : undefined
           }
-          placeholder={
-            current
-              ? current.short
-              : "Type to find one, by name or by what it does"
-          }
+          placeholder={current ? current.short : searchHint}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={onKeyDown}
+          autoComplete="off"
         />
       ) : (
         <button
@@ -200,7 +192,7 @@ export function FnPicker({
         </button>
       )}
       {open && (
-        <div className="fn-picker-pop">
+        <div className="fn-picker-pop" style={place}>
           {tags.length > 1 && (
             // Pressed without taking the focus from the search, so typing carries on
             <div
@@ -234,24 +226,22 @@ export function FnPicker({
             )}
             {shown.map((c, i) => (
               <li key={c.name} role="presentation">
-                {headed &&
-                  c.name !== WRITE_YOUR_OWN &&
-                  c.module !== shown[i - 1]?.module && (
-                    <div className="fn-picker-module">{c.module}</div>
-                  )}
+                {headed && !c.extra && c.group !== shown[i - 1]?.group && (
+                  <div className="fn-picker-module">{c.group}</div>
+                )}
                 <div
                   id={`fn-option-${i}`}
                   role="option"
                   aria-selected={c.name === value}
-                  className={`fn-option${i === active ? " active" : ""}${c.name === value ? " current" : ""}${c.name === WRITE_YOUR_OWN ? " write" : ""}`}
+                  className={`fn-option${i === active ? " active" : ""}${c.name === value ? " current" : ""}${c.extra ? " write" : ""}`}
                   onPointerMove={() => setActive(i)}
                   onClick={() => pick(c)}
                 >
                   <span className="fn-option-name">
                     <span>
-                      {c.name === WRITE_YOUR_OWN ? `✎ ${c.short}` : c.short}
-                      {query && c.module && (
-                        <span className="faint"> · {c.module}</span>
+                      {c.extra ? `✎ ${c.short}` : c.short}
+                      {query && c.group && (
+                        <span className="faint"> · {c.group}</span>
                       )}
                     </span>
                     {c.tags.length > 0 && (
@@ -271,4 +261,52 @@ export function FnPicker({
       )}
     </div>
   );
+}
+
+interface FnPickerProps {
+  category: string;
+  /** The function picked now, if any */
+  value?: string;
+  /** What it says while nothing is picked, like "+ Add a reward…" */
+  placeholder: string;
+  onPick: (name: string) => void;
+  className?: string;
+}
+
+/** Picking an MDP function of one category, or writing your own. */
+export function FnPicker({ category, ...props }: FnPickerProps) {
+  const { registry, code } = useContext(FormContext);
+  const choices = useMemo(() => {
+    const all: Choice[] = Object.entries(registry?.functions ?? {})
+      .filter(([, f]) => fitsCategory(f.category, category))
+      .map(([name, f]) => {
+        const module = name.includes(".")
+          ? name.slice(0, name.lastIndexOf("."))
+          : "";
+        const tags = f.tags ?? [];
+        return {
+          name,
+          short: name.slice(module ? module.length + 1 : 0),
+          group: module,
+          about: aboutOf(f.doc),
+          tags,
+          text: `${name} ${tags.join(" ")} ${f.doc ?? ""}`.toLowerCase(),
+        };
+      });
+    const kind = FUNCTION_KINDS[category];
+    if (kind && code) {
+      const label = `Write your own ${kind.noun}…`;
+      all.push({
+        name: WRITE_YOUR_OWN,
+        short: label,
+        group: "",
+        about: "A new function in your own module, from a template",
+        tags: [],
+        text: label.toLowerCase(),
+        extra: true,
+      });
+    }
+    return all;
+  }, [registry, code, category]);
+  return <Picker choices={choices} {...props} />;
 }

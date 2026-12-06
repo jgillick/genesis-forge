@@ -32,7 +32,7 @@ from typing import Any
 # Building a robot compiles Genesis's kernels the first time, which can take minutes
 REQUEST_TIMEOUT_SEC = 600
 # Bumped when the GLB or its metadata change, so older cached previews aren't served
-PREVIEW_FORMAT = 2
+PREVIEW_FORMAT = 3
 # Where the robot is placed is applied by posing it, so moving it doesn't build it again
 PLACEMENT_KEYS = ("pos", "quat")
 
@@ -286,6 +286,7 @@ def _robot_entity(key: str, robot: dict, cwd: str) -> Any:
 
 def export_robot(key: str, robot: dict, cwd: str, out: str) -> dict:
     """Build the robot at the origin, write its GLB to ``out``, and describe its links."""
+    import genesis as gs
     import numpy as np
     import trimesh
     from genesis.utils.geom import quat_to_R
@@ -347,7 +348,28 @@ def export_robot(key: str, robot: dict, cwd: str, out: str) -> dict:
                 ],
             }
         )
-    return {"links": links, "joints": joints, "n_dofs": int(entity.n_dofs)}
+    # A URDF's links on fixed joints are merged into their parents, unless links_to_keep
+    # names them, so the builder lists those to pick from as well
+    merged = []
+    morph = entity.morph
+    if isinstance(morph, gs.morphs.URDF) and morph.merge_fixed_links:
+        from genesis.ext import urdfpy
+        from genesis.utils.misc import get_assets_dir
+
+        # A xacro file has already been read into a URDF object
+        urdf = (
+            morph.file
+            if isinstance(morph.file, urdfpy.URDF)
+            else urdfpy.URDF.load(os.path.join(get_assets_dir(), morph.file))
+        )
+        built = {link.name for link in entity.links}
+        merged = [link.name for link in urdf.links if link.name not in built]
+    return {
+        "links": links,
+        "merged_links": merged,
+        "joints": joints,
+        "n_dofs": int(entity.n_dofs),
+    }
 
 
 def pose_robot(

@@ -1,4 +1,4 @@
-"""The studio's web server: the API, the TensorBoard proxy, and the built frontend."""
+"""The studio's web server: the API, the MCP server, the TensorBoard proxy, and the frontend."""
 
 from __future__ import annotations
 
@@ -16,9 +16,12 @@ from fastapi.responses import (
     RedirectResponse,
 )
 from fastapi.staticfiles import StaticFiles
+from mcp.server.transport_security import TransportSecuritySettings
 
+from .mcp_server import create_mcp_server
 from .preview import PreviewError
-from .routes import code, robot, runs, specs
+from .routes import code, robot, runs, specs, workspaces
+from .settings import Settings
 from .studio import Studio
 from .tensorboard import PATH_PREFIX
 from .workspace import Workspace
@@ -29,21 +32,34 @@ LOOPBACK_HOSTS = ("localhost", "127.0.0.1", "::1")
 
 
 def create_app(
-    workspace: Workspace, allowed_hosts: Collection[str] = LOOPBACK_HOSTS
+    workspace: Workspace | None,
+    allowed_hosts: Collection[str] = LOOPBACK_HOSTS,
+    settings: Settings | None = None,
 ) -> FastAPI:
     """
     The studio's app.
 
     Args:
-        workspace: Where its experiments are.
+        workspace: Where its experiments are, or ``None`` to ask for a workspace in the browser.
         allowed_hosts: The names it answers to, without ports. ``*`` answers to any.
+        settings: Where the workspaces opened are remembered. Defaults to the user's settings.
     """
-    studio = Studio(workspace)
+    studio = Studio(workspace, settings or Settings())
+    mcp = create_mcp_server(studio)
+    mcp_app = mcp.streamable_http_app(
+        streamable_http_path="/mcp",
+        # The same_site_only middleware below already checks the host and origin of every
+        # request, against the names this studio was told to answer to
+        transport_security=TransportSecuritySettings(
+            enable_dns_rebinding_protection=False
+        ),
+    )
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        studio.runs.start()
-        yield
+        studio.start()
+        async with mcp.session_manager.run():
+            yield
         await studio.shutdown()
 
     app = FastAPI(title="Genesis Forge Studio", lifespan=lifespan)
@@ -68,13 +84,16 @@ def create_app(
             return PlainTextResponse(f"Requests from {origin} aren't allowed", 403)
         return await call_next(request)
 
-    for module in (runs, specs, robot, code):
+    for module in (workspaces, runs, specs, robot, code):
         app.include_router(module.router)
 
     @app.exception_handler(PreviewError)
     async def preview_failed(request: Request, error: PreviewError):
         # Genesis couldn't build what was asked for, which the spec is most likely to blame for
         return JSONResponse({"detail": str(error)}, status_code=422)
+
+    # The tools for AI assistants, like Claude Code. See mcp_server.py.
+    app.router.routes.extend(mcp_app.routes)
 
     """
     TensorBoard

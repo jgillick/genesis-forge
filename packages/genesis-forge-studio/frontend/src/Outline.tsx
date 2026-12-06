@@ -1,5 +1,6 @@
 // The builder's outline: the spec's managers, grouped by what they're for, and the scene
 import type { ManagerData, Registry, SpecData, SpecProblem } from "./api";
+import { type Choice, Picker } from "./FnPicker";
 import type { ScenePart, Selection } from "./RobotView";
 import { aboutOf, groupBy, managerPath, managerType } from "./spec";
 import { selectionFor } from "./selection";
@@ -13,11 +14,19 @@ import { selectionFor } from "./selection";
 const PURPOSES: { title: string; icon: string; types: Record<string, string> }[] = [
   { title: "Robot and world", icon: "⌂", types: { terrain: "Terrain map" } },
   { title: "How it moves", icon: "⚙\uFE0E", types: { actuator: "Actuators", action: "Actions" } },
-  { title: "What it senses", icon: "◉", types: { observation: "Observations", command: "Commands", contact: "Contacts" } },
+  { title: "What it senses", icon: "◉", types: { observation: "Observations", contact: "Contacts" } },
+  { title: "What it's asked to do", icon: "→", types: { command: "Commands" } },
   { title: "What it learns from", icon: "★\uFE0E", types: { reward: "Rewards", termination: "Terminations" } },
   { title: "During episodes", icon: "↻", types: { entity: "Resets", event: "Events" } },
   { title: "Watching", icon: "◔", types: { monitor: "Monitors" } },
 ];
+/** The managers an environment can't train without, as Train's warning words them. */
+export const NEEDED_TO_TRAIN: Record<string, string> = {
+  action: "Actions, for what the policy controls",
+  observation: "Observations, for what the policy sees",
+  reward: "Rewards, for what it learns from",
+};
+
 const purposeOf = (type: string) => {
   const i = PURPOSES.findIndex((p) => type in p.types);
   return i < 0 ? PURPOSES.length : i;
@@ -75,10 +84,43 @@ export function Outline({
     return item({ kind: "manager", id: m.id }, title, plain ? m.id : undefined, problems.some((p) => p.where.startsWith(path)));
   };
   const byPurpose = groupBy(spec.managers, (m) => String(purposeOf(managerType(registry, m))));
-  const managersFor = (i: number) => (byPurpose.find(([k]) => k === String(i))?.[1] ?? []).map(managerItem);
-  const addable = groupBy(Object.entries(registry?.managers ?? {}), ([, info]) => String(purposeOf(info.type))).sort(
-    ([a], [b]) => Number(a) - Number(b),
-  );
+  // A manager it can't train without, which it has none of, is a box in its place, which adds one
+  const needed = (i: number) =>
+    Object.keys(NEEDED_TO_TRAIN)
+      .filter((type) => type in (PURPOSES[i]?.types ?? {}))
+      .filter((type) => registry && !spec.managers.some((m) => managerType(registry, m) === type))
+      .map((type) => (
+        <Picker
+          key={type}
+          className="add-manager needed-manager"
+          choices={addable.filter((c) => registry?.managers[c.name]?.type === type)}
+          placeholder={PURPOSES[i].types[type]}
+          searchHint={`Find a manager for the ${PURPOSES[i].types[type].toLowerCase()}`}
+          onPick={onAddManager}
+          floating
+        />
+      ));
+  const managersFor = (i: number) => [
+    ...(byPurpose.find(([k]) => k === String(i))?.[1] ?? []).map(managerItem),
+    ...needed(i),
+  ];
+  // Every manager there is, under the group the outline would put it in, found by its name,
+  // by what the outline calls it (like "Resets"), or by what it does
+  const addable: Choice[] = Object.entries(registry?.managers ?? {})
+    .map(([name, info]) => {
+      const purpose = PURPOSES[purposeOf(info.type)];
+      const plain = purpose?.types[info.type] ?? "";
+      return {
+        name,
+        short: name,
+        group: purpose?.title ?? "Other",
+        about: aboutOf(info.doc),
+        tags: [],
+        text: `${name} ${plain} ${purpose?.title ?? ""} ${info.doc}`.toLowerCase(),
+        order: purposeOf(info.type),
+      };
+    })
+    .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
 
   return (
     <nav className="outline" aria-label="Spec">
@@ -115,29 +157,14 @@ export function Outline({
         </div>
       )}
       <div className="outline-group outline-adds">
-        <select
-          className="input add-manager"
-          value=""
-          onChange={(e) => e.target.value && onAddManager(e.target.value)}
-          disabled={!registry}
-          aria-label="Add a manager"
-        >
-          <option value="">+ Add a manager…</option>
-          {addable.map(([purpose, classes]) => (
-            <optgroup key={purpose} label={PURPOSES[Number(purpose)]?.title ?? "Other"}>
-              {classes.map(([name, info]) => {
-                // Its docstring's first sentence says what it's for
-                const about = aboutOf(info.doc);
-                return (
-                  <option key={name} value={name} title={about}>
-                    {name}
-                    {about && ` — ${about.length > 70 ? `${about.slice(0, 68)}…` : about}`}
-                  </option>
-                );
-              })}
-            </optgroup>
-          ))}
-        </select>
+        <Picker
+          className="add-manager"
+          choices={addable}
+          placeholder="+ Add a manager…"
+          searchHint="Find a manager, by name or by what it does"
+          onPick={onAddManager}
+          floating
+        />
       </div>
       <div className="outline-group">
         <OutlineHeading title="Training" icon={"▶\uFE0E"} />

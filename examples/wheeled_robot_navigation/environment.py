@@ -120,7 +120,7 @@ class WheeledRobotNavigationEnv(ManagedEnvironment):
                 noise=0.003,
                 resolution=0.003,
                 draw_debug=True,
-                debug_ray_start_color=(0.0, 0.0, 0.0, 0.0)
+                debug_ray_start_color=(0.0, 0.0, 0.0, 0.0),
             )
         )
 
@@ -380,19 +380,29 @@ class WheeledRobotNavigationEnv(ManagedEnvironment):
             cfg={
                 # The goal from the robot's own point of view: how far ahead it is, how
                 # far to the left, and how far to turn to face the right way on arrival.
-                "goal_pose": {"fn": self.pose_command.observation},
+                "goal_pose": {
+                    "fn": observations.command(command_manager=self.pose_command)
+                },
                 "angle_velocity": {
-                    "fn": lambda env: self.robot_manager.get_angular_velocity(),
+                    "fn": observations.entity_angular_velocity(
+                        entity_manager=self.robot_manager
+                    ),
                 },
                 "linear_velocity": {
-                    "fn": lambda env: self.robot_manager.get_linear_velocity(),
+                    "fn": observations.entity_linear_velocity(
+                        entity_manager=self.robot_manager
+                    ),
                 },
                 "dof_velocity": {
-                    "fn": lambda env: self.wheel_action_manager.get_dofs_velocity(),
+                    "fn": observations.entity_dofs_velocity(
+                        action_manager=self.wheel_action_manager
+                    ),
                     "scale": 0.05,
                 },
                 "head_pan": {
-                    "fn": lambda env: self.head_action_manager.get_dofs_position(),
+                    "fn": observations.entity_dofs_position(
+                        action_manager=self.head_action_manager
+                    ),
                 },
                 "actions": {
                     "fn": observations.current_actions(),

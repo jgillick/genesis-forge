@@ -27,6 +27,9 @@ SCHEMA_VERSION = 1
 # Ids a manager can't take, because a $ref to them already means something else
 RESERVED_IDS = frozenset({"robot", "terrain", "terrain_layout", "sensors", "camera"})
 
+# The gs.morphs classes a robot can be loaded with
+ROBOT_MORPHS = ("URDF", "MJCF")
+
 
 class SpecError(ValueError):
     """A spec that can't be read, or that doesn't describe a buildable environment."""
@@ -126,7 +129,7 @@ class RobotSpec:
     def from_dict(cls, data: Any, where: str = "scene.robot") -> RobotSpec:
         data = _object(data, where)
         morph = data.get("morph", "URDF")
-        if morph not in ("URDF", "MJCF"):
+        if morph not in ROBOT_MORPHS:
             raise SpecError(f"'morph' must be URDF or MJCF, got {morph!r}", where)
         return cls(
             file=str(_require(data, "file", where)),

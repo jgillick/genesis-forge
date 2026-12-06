@@ -176,6 +176,23 @@ def test_registry_reads_genesis_options(registry):
     assert "dt" not in rigid and "dt" not in options["sim"]["params"]
 
 
+def test_registry_reads_robot_morph_options(registry):
+    # allow_nan=False, as the studio's server sends it: JSON has no infinity
+    morphs = json.loads(json.dumps(registry.to_dict(), allow_nan=False))["morphs"]
+    urdf = morphs["URDF"]["params"]
+    assert urdf["links_to_keep"]["schema"] == {
+        "type": "array",
+        "items": {"type": "string"},
+    }
+    assert urdf["merge_fixed_links"]["doc"]
+    # An infinite default reads as none
+    assert urdf["decompose_robot_error_threshold"]["default"] is None
+    # The spec's robot sets its file and pose itself
+    for name in ("file", "pos", "quat", "euler"):
+        assert name not in urdf and name not in morphs["MJCF"]["params"]
+    assert "links_to_keep" not in morphs["MJCF"]["params"]
+
+
 def test_registry_reads_function_tags(registry):
     functions = registry.to_dict()["functions"]
     assert functions["rewards.dof_similar_to_default"]["tags"] == ["posture", "joints"]
@@ -183,6 +200,26 @@ def test_registry_reads_function_tags(registry):
     assert all(f.get("tags") for f in functions.values())
     # Last in the docstring, they stay out of the summary
     assert "Tags" not in functions["rewards.is_alive"]["doc"]
+
+
+def test_registry_reads_parameter_docs(registry):
+    params = registry.functions["observations.entity_dofs_position"].params
+    # A description that runs on to the next line is read whole
+    assert params["actuator_manager"].doc == (
+        "The actuator manager for the robot/entity. "
+        "This bypasses the need for dofs_idx and entity parameters."
+    )
+    # A manager documents its arguments too
+    assert registry.managers["RewardManager"].params["cfg"].doc
+    # Every built-in function and manager says what each of its params is for
+    undocumented = [
+        f"{name}.{param}"
+        for entries in (registry.functions, registry.managers)
+        for name, info in entries.items()
+        for param, p in info.params.items()
+        if not p.doc
+    ]
+    assert undocumented == []
 
 
 def test_registry_reads_genesis_sensors(registry):

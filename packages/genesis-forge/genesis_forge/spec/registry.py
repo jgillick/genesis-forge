@@ -36,7 +36,7 @@ from genesis_forge.managers.config.mdp_fn import (
 from genesis_forge.managers.monitor import MotorSpec
 from genesis_forge.terrain.subterrains import Subterrain
 
-from .schema import SpecError
+from .schema import ROBOT_MORPHS, SpecError
 
 FunctionCategory = Literal[
     "reward", "termination", "observation", "reset", "event", "duration_event", "any"
@@ -87,6 +87,13 @@ GENESIS_OPTIONS: dict[str, tuple[str, frozenset[str]]] = {
     "sim": ("SimOptions", frozenset({"dt"})),
     "rigid": ("RigidOptions", frozenset({"dt"})),
 }
+
+# The options left out of the robot's morph's form: the spec sets the file and pose itself,
+# CoacdOptions is a class of its own, and custom visual vertices are for Genesis's
+# deformable entities
+ROBOT_MORPH_LEFT_OUT = frozenset(
+    {"file", "pos", "quat", "euler", "coacd_options", "enable_custom_vverts"}
+)
 
 
 def option_enum(cls: type, name: str) -> type[enum.Enum] | None:
@@ -234,6 +241,8 @@ class Registry:
         self.subterrains: dict[str, ManagerInfo] = {}
         #: Genesis's option classes, by the scene key that holds them, like "rigid"
         self.options: dict[str, ManagerInfo] = {}
+        #: The options of the robot's morph, by morph, like "URDF"
+        self.morphs: dict[str, ManagerInfo] = {}
         #: Genesis's sensors that attach to a link, by the name a spec's sensor type gives
         self.sensors: dict[str, SensorInfo] = {}
         #: The patterns a ray-casting sensor casts its rays in, like GridPattern
@@ -262,6 +271,10 @@ class Registry:
         for key, (class_name, left_out) in GENESIS_OPTIONS.items():
             self.options[key] = self._options_info(
                 getattr(gs.options, class_name), left_out, type="options"
+            )
+        for name in ROBOT_MORPHS:
+            self.morphs[name] = self._options_info(
+                getattr(gs.morphs, name), ROBOT_MORPH_LEFT_OUT, type="morph"
             )
         self._add_sensors()
 
@@ -329,6 +342,7 @@ class Registry:
                 name: info.to_dict() for name, info in self.subterrains.items()
             },
             "options": {key: info.to_dict() for key, info in self.options.items()},
+            "morphs": {name: info.to_dict() for name, info in self.morphs.items()},
             "sensors": {name: info.to_dict() for name, info in self.sensors.items()},
             "patterns": {name: info.to_dict() for name, info in self.patterns.items()},
         }
@@ -403,6 +417,7 @@ class Registry:
             params[param.name] = self._param(
                 param.name, hints.get(param.name), has_default, param.default
             )
+        self._document(params, cls)
         return ManagerInfo(
             name=name,
             cls=cls,
@@ -497,7 +512,14 @@ class Registry:
             params[f.name] = self._param(
                 f.name, hints.get(f.name), has_default, default
             )
+        self._document(params, cls)
         return params
+
+    def _document(self, params: dict[str, ParamInfo], cls: type) -> None:
+        """Give each parameter its description from the class's docstrings."""
+        docs = self._parameter_docs_by_class(cls)
+        for name, param in params.items():
+            param.doc = docs.get(name, param.doc)
 
     def _param(
         self, name: str, annotation: Any, has_default: bool, default: Any
@@ -593,20 +615,24 @@ class Registry:
     def _parameter_docs_by_class(cls: type) -> dict[str, str]:
         """
         Each parameter's description, from the class that declares it: Genesis documents the
-        options its sensors share, like ``noise``, on the base classes they come from.
+        options its sensors share, like ``noise``, on the base classes they come from. A class
+        may document its arguments on its ``__init__`` instead.
         """
         docs: dict[str, str] = {}
         for klass in reversed(cls.__mro__):
             docs.update(_parameter_docs(klass.__doc__))
+            init = vars(klass).get("__init__")
+            docs.update(_parameter_docs(getattr(init, "__doc__", None)))
         return docs
 
     @classmethod
     def _json_default(cls, value: Any) -> Any:
         if isinstance(value, tuple):
             value = [cls._json_default(v) for v in value]
+        # JSON has no infinity, the default of a morph's decompose_robot_error_threshold
         try:
-            json.dumps(value)
-        except TypeError:
+            json.dumps(value, allow_nan=False)
+        except (TypeError, ValueError):
             return None
         return value
 
@@ -628,11 +654,49 @@ def _function_category(cls: type, default: FunctionCategory | None) -> FunctionC
 
 def _parameter_docs(doc: str | None) -> dict[str, str]:
     """
-    Each parameter's description in a numpydoc "Parameters" section, without the sentence
-    giving its default, which the studio shows anyway.
+    Each parameter's description in a docstring: a Google-style "Args:" section, as Genesis
+    Forge writes them, or a numpydoc "Parameters" section, as Genesis does.
     """
     if not doc:
         return {}
+    return _google_args(doc) or _numpydoc_parameters(doc)
+
+
+def _google_args(doc: str) -> dict[str, str]:
+    """
+    The entries of an "Args:" section: ``name: text`` or ``name (type): text``, each at the
+    section's indent, with any lines indented further continuing it.
+    """
+    lines = inspect.cleandoc(doc).splitlines()
+    try:
+        start = next(i for i, line in enumerate(lines) if line.strip() == "Args:")
+    except StopIteration:
+        return {}
+    docs: dict[str, list[str]] = {}
+    name = None
+    indent = None
+    for line in lines[start + 1 :]:
+        if not line.strip():
+            continue
+        depth = len(line) - len(line.lstrip())
+        # The section ends where the docstring's own indent comes back, like at "Example::"
+        if depth == 0:
+            break
+        entry = re.match(r"\s*(\w+)\s*(?:\([^)]*\))?\s*:\s*(.*)$", line)
+        if entry and (indent is None or depth == indent):
+            indent = depth
+            name = entry.group(1)
+            docs[name] = [entry.group(2)]
+        elif name:
+            docs[name].append(line.strip())
+    return {name: " ".join(text).strip() for name, text in docs.items()}
+
+
+def _numpydoc_parameters(doc: str) -> dict[str, str]:
+    """
+    The entries of a numpydoc "Parameters" section, without the sentence giving the
+    default, which the studio shows anyway.
+    """
     section = re.search(
         r"^Parameters\n-+\n(.*?)(?=^\S[^\n]*\n-+\n|\Z)",
         inspect.cleandoc(doc),

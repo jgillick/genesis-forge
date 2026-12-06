@@ -7,7 +7,8 @@ import threading
 import webbrowser
 from pathlib import Path
 
-from .workspace import Workspace, find_repo_root
+from .settings import Settings
+from .workspace import Workspace
 
 
 def main() -> None:
@@ -16,8 +17,9 @@ def main() -> None:
         description="Run and watch Genesis Forge experiments in the browser.",
     )
     parser.add_argument(
-        "-w", "--workspace", type=Path, default=Path.cwd(),
-        help="The folder to find experiments in and keep studio state in. Defaults to this one.",
+        "-w", "--workspace", type=Path,
+        help="The folder to find experiments in and keep studio state in. Defaults to the one "
+        "opened last; the first time, the studio asks for one.",
     )  # fmt: skip
     parser.add_argument(
         "--host", default="127.0.0.1",
@@ -35,12 +37,14 @@ def main() -> None:
 
     from .server import LOOPBACK_HOSTS, create_app
 
-    root = args.workspace.resolve()
-    extra = []
-    repo = find_repo_root(root)
-    if repo is not None and (repo / "examples").is_dir():
-        extra.append(repo / "examples")
-    workspace = Workspace(root, extra)
+    settings = Settings()
+    root = args.workspace or settings.workspace
+    workspace = None
+    if root is not None:
+        if not root.is_dir():
+            parser.error(f"{root} isn't a folder")
+        workspace = Workspace.open(root)
+        settings.opened(workspace.root)
 
     allowed_hosts = LOOPBACK_HOSTS
     if args.host not in LOOPBACK_HOSTS:
@@ -53,11 +57,16 @@ def main() -> None:
         )
 
     url = f"http://{args.host}:{args.port}"
-    print(f"Genesis Forge Studio: {url}  (workspace {workspace.root})")
+    where = (
+        f"workspace {workspace.root}"
+        if workspace
+        else "pick a workspace in the browser"
+    )
+    print(f"Genesis Forge Studio: {url}  ({where})")
     if not args.no_browser:
         threading.Timer(1.0, webbrowser.open, args=[url]).start()
     uvicorn.run(
-        create_app(workspace, allowed_hosts),
+        create_app(workspace, allowed_hosts, settings),
         host=args.host,
         port=args.port,
         log_level="warning",

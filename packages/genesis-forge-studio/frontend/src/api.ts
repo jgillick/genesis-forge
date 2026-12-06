@@ -22,6 +22,26 @@ export interface Experiment {
   defaults: { num_envs?: number; max_iterations?: number };
 }
 
+/** A spec a new one can start from, which comes with the studio */
+export interface Example {
+  id: string;
+  name: string;
+}
+
+/** The workspace that's open, if one is, and the others opened before, the latest first */
+export interface WorkspaceInfo {
+  workspace: string | null;
+  recent: string[];
+}
+
+/** A folder's subfolders, to pick a workspace from */
+export interface FolderListing {
+  path: string;
+  parent: string | null;
+  home: string;
+  folders: string[];
+}
+
 export type RunStatus = "queued" | "running" | "completed" | "failed" | "stopped" | "interrupted";
 
 export interface Run {
@@ -119,6 +139,8 @@ export interface Registry {
   subterrains: Record<string, ClassInfo>;
   /** Genesis's own option classes, by the scene key that holds them: "sim" and "rigid" */
   options?: Record<string, ClassInfo>;
+  /** The options of the robot's morph, by morph: "URDF" and "MJCF" */
+  morphs?: Record<string, ClassInfo>;
   /** Genesis's sensors that attach to a link, by type; their link and offset are left out */
   sensors?: Record<string, SensorInfo>;
   /** The patterns a ray-casting sensor casts its rays in, like GridPattern */
@@ -176,6 +198,8 @@ export interface RobotJoint {
 export interface RobotPreview {
   key: string;
   links: RobotLink[];
+  /** A URDF's links on fixed joints, merged into their parents unless links_to_keep names them */
+  merged_links?: string[];
   joints: RobotJoint[];
   n_dofs: number;
 }
@@ -279,7 +303,13 @@ export const errorMessage = (e: unknown) => (e instanceof Error ? e.message : St
 const runPath = (runId: string) => `/api/runs/${encodeURIComponent(runId)}`;
 
 export const api = {
-  experiments: () => request<{ workspace: string; experiments: Experiment[] }>("/api/experiments"),
+  experiments: () => request<{ workspace: string; experiments: Experiment[]; examples: Example[] }>("/api/experiments"),
+
+  workspace: () => request<WorkspaceInfo>("/api/workspace"),
+
+  openWorkspace: (path: string, create = false) => request<WorkspaceInfo>("/api/workspace", json("POST", { path, create })),
+
+  folders: (path?: string) => request<FolderListing>(`/api/folders${path ? `?path=${encodeURIComponent(path)}` : ""}`),
 
   runs: (experimentId?: string) =>
     request<Run[]>(`/api/runs${experimentId ? `?experiment=${encodeURIComponent(experimentId)}` : ""}`),
@@ -331,8 +361,8 @@ export const api = {
   exportSpec: (experimentId: string, folder: string, overwrite: boolean) =>
     request<ExportResult>(`/api/spec/export${specQuery(experimentId)}`, json("POST", { folder, overwrite })),
 
-  newSpec: (name: string, copyFrom?: string) =>
-    request<Experiment>("/api/specs", json("POST", { name, copy_from: copyFrom ?? null })),
+  /** startFrom: "blank", an example's id, or a spec experiment's id */
+  newSpec: (name: string, startFrom: string) => request<Experiment>("/api/specs", json("POST", { name, start_from: startFrom })),
 
   robotPreview: (experimentId: string, robot: unknown) =>
     request<RobotPreview>("/api/preview/robot", json("POST", { experiment_id: experimentId, robot })),

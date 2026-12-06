@@ -1,5 +1,5 @@
-import torch
 import genesis as gs
+import torch
 
 from genesis_forge import ManagedEnvironment
 from genesis_forge.managers import (
@@ -9,7 +9,6 @@ from genesis_forge.managers import (
     PositionActionManager,
     RewardManager,
     TerminationManager,
-    VelocityCommandManager,
 )
 from genesis_forge.mdp import observations, reset, rewards, terminations
 
@@ -198,19 +197,29 @@ class Go2BasicEnv(ManagedEnvironment):
             self,
             cfg={
                 "angle_velocity": {
-                    "fn": lambda env: self.robot_manager.get_angular_velocity(),
+                    "fn": observations.entity_angular_velocity(
+                        entity_manager=self.robot_manager
+                    ),
                 },
                 "linear_velocity": {
-                    "fn": lambda env: self.robot_manager.get_linear_velocity(),
+                    "fn": observations.entity_linear_velocity(
+                        entity_manager=self.robot_manager
+                    ),
                 },
                 "projected_gravity": {
-                    "fn": lambda env: self.robot_manager.get_projected_gravity(),
+                    "fn": observations.entity_projected_gravity(
+                        entity_manager=self.robot_manager
+                    ),
                 },
                 "dof_position": {
-                    "fn": lambda env: self.action_manager.get_dofs_position(),
+                    "fn": observations.entity_dofs_position(
+                        action_manager=self.action_manager
+                    ),
                 },
                 "dof_velocity": {
-                    "fn": lambda env: self.action_manager.get_dofs_velocity(),
+                    "fn": observations.entity_dofs_velocity(
+                        action_manager=self.action_manager
+                    ),
                     "scale": 0.05,
                 },
                 "actions": {

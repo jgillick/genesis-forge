@@ -2,6 +2,12 @@
 import { ReactNode, useEffect, useState } from "react";
 import { humanize, isPlainObject, tagOf } from "./spec";
 
+/**
+ * For a text field in a form. The studio has no sign-ins, but password managers like
+ * 1Password still offer to save what's typed into a form, so they're told to stay away.
+ */
+export const NO_AUTOFILL = { autoComplete: "off", "data-1p-ignore": "", "data-lpignore": "true" } as const;
+
 /** Low and high, as clip and limit take them. */
 export function RangeInput({ value, onChange }: { value: unknown; onChange: (v: unknown) => void }) {
   const [low, high] = Array.isArray(value) ? value : [null, null];

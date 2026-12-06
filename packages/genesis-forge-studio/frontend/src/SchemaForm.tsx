@@ -5,7 +5,7 @@ import { FnPicker } from "./FnPicker";
 import { itemFunction, itemNoun, newItem } from "./items";
 import { FormContext, WRITE_YOUR_OWN } from "./formContext";
 import { AnyInput, DocText, NoisyNumber, NumberInput, RenameInput, Row } from "./inputs";
-import { NamesField, perNameShape, PerNameValues } from "./NameFields";
+import { KeptLinksField, NamesField, perNameShape, PerNameValues } from "./NameFields";
 import {
   defaultFor,
   fitsRef,
@@ -57,6 +57,7 @@ export function ValueField({ schema, value, onChange, path }: FieldProps) {
   // its tag says whatever type the argument was given
   const tag = tagOf(value);
   const names = namesKindAt(path);
+  if (/(^|\.)links_to_keep$/.test(path)) return <KeptLinksField value={value} onChange={onChange} />;
   if (names && (schema.anyOf ?? [schema]).some((v) => v.type === "array" && v.items?.type === "string")) {
     const nullable = Boolean(schema.anyOf?.some((v) => v.type === "null"));
     return <NamesField kind={names} value={value} onChange={onChange} nullable={nullable} />;
@@ -167,7 +168,15 @@ export function ParamsForm({
   // An entity, or a DOF index, is only needed where no manager was given for it; with a
   // manager on offer, that's the one to pick, so the other is shown only once it's set
   const replaced = (name: string) => REPLACED_BY[name]?.some((by) => by in params) && !(name in args);
-  const entries = Object.entries(params).filter(([name]) => !NOT_SHOWN.has(name) && !replaced(name));
+  // A tensor is for code to pass, like a command manager's command, and has no good way to
+  // be typed in, so an optional one is only shown once it's set
+  const tensorOnly = (name: string, param: ParamInfo) =>
+    !param.required &&
+    !(name in args) &&
+    (param.schema.anyOf ?? [param.schema]).every((s) => s["x-tensor"] || s.type === "null");
+  const entries = Object.entries(params).filter(
+    ([name, param]) => !NOT_SHOWN.has(name) && !replaced(name) && !tensorOnly(name, param),
+  );
   const shown = (name: string, param: ParamInfo) =>
     name in args || param.required || problems.some((p) => p.where.startsWith(`${path}.${name}`));
   const unsetCount = entries.filter(([name, param]) => !shown(name, param)).length;
@@ -229,6 +238,7 @@ export function ParamsForm({
                   )}
                 </button>
               )}
+              {/* What it's for, in a sentence; the name's hover has the rest */}
               <Problems path={`${path}.${name}`} />
             </div>
           </div>

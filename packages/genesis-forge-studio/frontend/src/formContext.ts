@@ -11,8 +11,11 @@ export interface FormContextValue {
   problems: SpecProblem[];
   /** Your own modules next to the spec, and opening one in the code editor */
   code?: { modules: string[]; open: (request: CodeRequest) => void };
-  /** The robot's movable joints and its links by name, for picking them rather than typing */
-  names?: { joint: string[]; link: string[] };
+  /**
+   * The robot's movable joints and its links by name, for picking them rather than typing,
+   * and the links its file has that were merged into their parents
+   */
+  names?: { joint: string[]; link: string[]; merged: string[] };
   /** Show these joints or links on the robot, while a field naming them is hovered or in use */
   pointAt?: (how: "hover" | "focus", target: NameTarget | null) => void;
   /** Go to what a $ref points to, like a manager by its id */

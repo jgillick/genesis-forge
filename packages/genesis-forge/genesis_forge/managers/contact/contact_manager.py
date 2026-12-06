@@ -25,9 +25,9 @@ class ContactManager(BaseManager):
 
     Args:
         env: The environment to track the contact forces for.
+        entity: The entity with the links we're tracking. Defaults to `env.robot`.
         link_names: The names, or name regex patterns, of the entity links to track the contact forces for.
                     Defaults to all of the entity's links.
-        entity: The entity with the links we're tracking. Defaults to `env.robot`.
         with_entity: Filter the contact forces to only include contacts with this entity,
                      or with any entity in this list.
         with_links_names: Filter the contact forces to only include contacts with these links.
@@ -150,8 +150,8 @@ class ContactManager(BaseManager):
     def __init__(
         self,
         env: GenesisEnv,
-        link_names: list[str] | None = None,
         entity: RigidEntity | None = None,
+        link_names: list[str] | None = None,
         with_entity: RigidEntity | list[RigidEntity] | None = None,
         with_links_names: list[str] | None = None,
         track_air_time: bool = False,

@@ -7,8 +7,8 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from ..code import CodeError, CodeFiles, error_report
-from ..studio import Studio, StudioDep
+from ..code import CodeError
+from ..studio import StudioDep
 
 router = APIRouter(prefix="/api/code")
 
@@ -27,13 +27,9 @@ class TryRequest(BaseModel):
     joints: dict[str, float]
 
 
-def _files(studio: Studio, experiment: str) -> CodeFiles:
-    return CodeFiles(studio.spec_folder(experiment))
-
-
 @router.get("")
 def list_code(studio: StudioDep, experiment: str):
-    return {"modules": _files(studio, experiment).modules()}
+    return {"modules": studio.code_files(experiment).modules()}
 
 
 @router.post("/try")
@@ -46,36 +42,12 @@ async def try_function(studio: StudioDep, body: TryRequest):
 @router.get("/{module}")
 def get_code(studio: StudioDep, experiment: str, module: str):
     try:
-        return {"module": module, "source": _files(studio, experiment).read(module)}
+        return {"module": module, "source": studio.code_files(experiment).read(module)}
     except CodeError as e:
         raise HTTPException(400, str(e)) from None
 
 
 @router.put("/{module}")
 def save_code(studio: StudioDep, experiment: str, module: str, body: CodeRequest):
-    """
-    Save a module and import it again, reporting the error it raises, if it does, and the
-    functions in it.
-    """
-    files = _files(studio, experiment)
-    try:
-        files.write(module, body.source)
-    except CodeError as e:
-        raise HTTPException(400, str(e)) from None
-    studio.forget_code(files.folder)
-    try:
-        catalog = studio.registry([module], experiment)
-    except Exception as e:  # your code can fail any way at all
-        # A failed import is reported as a SpecError; what failed is the cause
-        return {
-            "error": error_report(e.__cause__ or e, files.path(module)),
-            "functions": {},
-        }
-    return {
-        "error": None,
-        "functions": {
-            name: info.category
-            for name, info in catalog.functions.items()
-            if name.startswith(f"{module}.")
-        },
-    }
+    """Save a module and import it again. See :meth:`Studio.save_code`."""
+    return studio.save_code(experiment, module, body.source)

@@ -2,6 +2,7 @@
 // What's exported is the saved spec, so edits have to be saved first.
 import { useEffect, useState } from "react";
 import { api, errorMessage, type ExportResult } from "./api";
+import { NO_AUTOFILL } from "./inputs";
 
 interface ExportCodeProps {
   experimentId: string;
@@ -89,6 +90,7 @@ export function ExportCode({ experimentId, dirty, problems, onOpen, onClose }: E
               onKeyDown={(e) => e.key === "Enter" && !blocked && folder && run()}
               spellCheck={false}
               autoFocus
+              {...NO_AUTOFILL}
             />
           </label>
           <p className="muted small">Relative to the workspace, unless it starts with /.</p>

@@ -8,9 +8,13 @@
     "max_episode_random_scaling": 0.1
   },
   "scene": {
-    "sim": {"substeps": 2},
+    "sim": {
+      "substeps": 2
+    },
     "rigid": {},
-    "terrain": {"type": "plane"},
+    "terrain": {
+      "type": "plane"
+    },
     "robot": {
       "morph": "URDF",
       "file": "urdf/go2/urdf/go2.urdf",
@@ -26,12 +30,53 @@
       "follow_robot": true
     }
   },
-  "managers": [],
+  "managers": [
+    {
+      "id": "robot_manager",
+      "class": "EntityManager",
+      "args": {
+        "entity": {
+          "$ref": "robot"
+        }
+      }
+    },
+    {
+      "id": "actuator_manager",
+      "class": "ActuatorManager",
+      "args": {
+        "joint_names": [".*"]
+      }
+    },
+    {
+      "id": "observation_manager",
+      "class": "ObservationManager",
+      "args": {
+        "cfg": {}
+      }
+    },
+    {
+      "id": "reward_manager",
+      "class": "RewardManager",
+      "args": {
+        "cfg": {}
+      }
+    },
+    {
+      "id": "termination_manager",
+      "class": "TerminationManager",
+      "args": {
+        "term_cfg": {}
+      }
+    }
+  ],
   "training": {
     "runner": "rsl_rl",
     "num_envs": 4096,
     "max_iterations": 500,
-    "video": {"every_n_iterations": 25, "length_sec": 10},
+    "video": {
+      "every_n_iterations": 25,
+      "length_sec": 10
+    },
     "cfg": {
       "algorithm": {
         "class_name": "PPO",
@@ -55,7 +100,10 @@
         "hidden_dims": [512, 256, 128],
         "activation": "elu",
         "obs_normalization": true,
-        "distribution_cfg": {"class_name": "GaussianDistribution", "init_std": 1.0}
+        "distribution_cfg": {
+          "class_name": "GaussianDistribution",
+          "init_std": 1.0
+        }
       },
       "critic": {
         "class_name": "MLPModel",
@@ -66,7 +114,10 @@
       "seed": 1,
       "num_steps_per_env": 24,
       "save_interval": 100,
-      "obs_groups": {"actor": ["policy"], "critic": ["policy"]}
+      "obs_groups": {
+        "actor": ["policy"],
+        "critic": ["policy"]
+      }
     }
   }
 }

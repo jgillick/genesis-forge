@@ -116,6 +116,7 @@ nav:
           - How It Works: guide/index.md
           - Building an Environment: guide/environment.md
           - Training and Evaluating: guide/training.md
+          - Genesis Forge Studio: guide/studio.md
           - Designing Rewards: guide/rewards.md
           - Curriculum: guide/curriculum.md
           - Videos and Debug Visuals: guide/recording.md

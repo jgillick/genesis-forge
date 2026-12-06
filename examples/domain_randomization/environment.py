@@ -270,23 +270,33 @@ class Go2DomainRandomizationEnv(ManagedEnvironment):
                     "fn": self.velocity_command.observation,
                 },
                 "angle_velocity": {
-                    "fn": lambda env: self.robot_manager.get_angular_velocity(),
+                    "fn": observations.entity_angular_velocity(
+                        entity_manager=self.robot_manager
+                    ),
                     "noise": 0.1,
                 },
                 "linear_velocity": {
-                    "fn": lambda env: self.robot_manager.get_linear_velocity(),
+                    "fn": observations.entity_linear_velocity(
+                        entity_manager=self.robot_manager
+                    ),
                     "noise": 0.1,
                 },
                 "projected_gravity": {
-                    "fn": lambda env: self.robot_manager.get_projected_gravity(),
+                    "fn": observations.entity_projected_gravity(
+                        entity_manager=self.robot_manager
+                    ),
                     "noise": 0.05,
                 },
                 "dof_position": {
-                    "fn": lambda env: self.action_manager.get_dofs_position(),
+                    "fn": observations.entity_dofs_position(
+                        action_manager=self.action_manager
+                    ),
                     "noise": 0.01,
                 },
                 "dof_velocity": {
-                    "fn": lambda env: self.action_manager.get_dofs_velocity(),
+                    "fn": observations.entity_dofs_velocity(
+                        action_manager=self.action_manager
+                    ),
                     "scale": 0.02,
                     "noise": 1.5,
                 },

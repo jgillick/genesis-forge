@@ -108,12 +108,28 @@ def test_only_specs_can_be_edited(client: TestClient):
 
 def test_new_specs_are_listed(client: TestClient):
     created = client.post(
-        "/api/specs", json={"name": "fresh", "copy_from": SPEC_ID}
+        "/api/specs", json={"name": "fresh", "start_from": SPEC_ID}
     ).json()
     assert created["id"] == "spec:specs/fresh.json"
     ids = {e["id"] for e in client.get("/api/experiments").json()["experiments"]}
     assert "spec:specs/fresh.json" in ids
     assert client.post("/api/specs", json={"name": "fresh"}).status_code == 409
+    missing = client.post(
+        "/api/specs", json={"name": "x", "start_from": "example:nope"}
+    )
+    assert missing.status_code == 404
+
+
+def test_a_new_spec_can_start_from_an_example(client: TestClient):
+    examples = client.get("/api/experiments").json()["examples"]
+    example = {"id": "example:go2-stay-upright", "name": "Go2 learning to stay upright"}
+    assert example in examples
+    created = client.post(
+        "/api/specs", json={"name": "upright", "start_from": example["id"]}
+    ).json()
+    spec = client.get("/api/spec", params={"experiment": created["id"]}).json()["spec"]
+    assert spec["name"] == "upright"
+    assert any(m["class"] == "PositionActionManager" for m in spec["managers"])
 
 
 def test_a_spec_exports_to_a_code_experiment(client: TestClient, workspace: Workspace):

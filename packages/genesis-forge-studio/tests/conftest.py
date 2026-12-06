@@ -16,6 +16,12 @@ parser.add_argument("-e", "--exp_name", type=str, default="walk")
 """
 
 
+@pytest.fixture(autouse=True)
+def own_settings(tmp_path_factory, monkeypatch):
+    """Settings of the tests' own, so no test changes the workspace a real studio opens."""
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path_factory.mktemp("config")))
+
+
 @pytest.fixture
 def workspace(tmp_path: Path) -> Workspace:
     """A workspace with one code experiment and one spec experiment."""

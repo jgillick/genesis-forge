@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
 
@@ -17,6 +17,8 @@ function themeColor(name: string): string {
 export function Chart({ title, points, height = 200 }: ChartProps) {
   const container = useRef<HTMLDivElement>(null);
   const plot = useRef<uPlot | null>(null);
+  // The point under the pointer, and where it is in the plot, for the tooltip
+  const [hover, setHover] = useState<{ x: number; y: number; step: number; value: number } | null>(null);
 
   const data: uPlot.AlignedData = [
     (points ?? []).map((p) => p[0]),
@@ -39,7 +41,8 @@ export function Chart({ title, points, height = 200 }: ChartProps) {
         width: element.clientWidth,
         height,
         legend: { show: false },
-        cursor: { points: { size: 6 } },
+        // Hovering shows a point's value; dragging doesn't zoom, so a chart always shows the whole run
+        cursor: { points: { size: 6 }, drag: { x: false, y: false, setScale: false } },
         scales: { x: { time: false } },
         axes: [
           // Steps are whole numbers, so a short run doesn't get ticks at 3.1, 3.2…
@@ -50,6 +53,26 @@ export function Chart({ title, points, height = 200 }: ChartProps) {
           {},
           { label: title, stroke: themeColor("--accent"), width: 2, points: { show: false } },
         ],
+        hooks: {
+          // The cursor snaps to the nearest step; the plotting area sits inside the axes, so its
+          // offset is added to put the tooltip on the point
+          setCursor: [
+            (u) => {
+              const i = u.cursor.idx;
+              const value = i == null ? null : u.data[1][i];
+              if (i == null || value == null) return setHover(null);
+              const step = u.data[0][i];
+              const over = u.over.getBoundingClientRect();
+              const frame = element.getBoundingClientRect();
+              setHover({
+                x: over.left - frame.left + u.valToPos(step, "x"),
+                y: over.top - frame.top + u.valToPos(value, "y"),
+                step,
+                value,
+              });
+            },
+          ],
+        },
       },
       data,
       element,
@@ -76,7 +99,19 @@ export function Chart({ title, points, height = 200 }: ChartProps) {
         <span className="chart-title">{title}</span>
         <span className="chart-value">{last === undefined ? "—" : formatValue(last)}</span>
       </figcaption>
-      <div ref={container} className="chart-plot" style={{ height }} />
+      <div className="chart-plot-frame">
+        <div ref={container} className="chart-plot" style={{ height }} />
+        {hover && (
+          // Opens toward the middle, so a point near either edge keeps its tooltip in the chart
+          <div
+            className={`chart-tooltip${hover.x > (container.current?.clientWidth ?? 0) / 2 ? " left" : ""}`}
+            style={{ left: hover.x, top: hover.y }}
+          >
+            <span className="chart-tooltip-value">{formatValue(hover.value)}</span>
+            <span className="chart-tooltip-step">step {hover.step.toLocaleString()}</span>
+          </div>
+        )}
+      </div>
       {!points?.length && <div className="chart-empty">No data yet</div>}
     </figure>
   );

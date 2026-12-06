@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from genesis_forge.spec import Spec
+from genesis_forge.spec import Registry, Spec, validate
 from genesis_forge_studio.workspace import Workspace, spec_json
 
 
@@ -61,14 +61,35 @@ def test_extra_roots_are_labelled_from_their_own_folder(
     assert "code:examples/hopper" in {e.id for e in with_examples.experiments()}
 
 
-def test_a_new_spec_is_a_robot_on_a_plane(workspace: Workspace):
+def test_a_blank_spec_has_empty_managers_and_no_actions(workspace: Workspace):
     experiment = workspace.create_spec("Go2 Walk")
     assert experiment.id == "spec:specs/Go2-Walk.json"
     spec = Spec.from_file(experiment.path)
     assert spec.name == "Go2 Walk"
-    assert spec.managers == []
-    # Enough to train once managers are added
+    registry = Registry()
+    types = {registry.manager(m.cls).type for m in spec.managers}
+    # The actions are left for the studio to ask for
+    assert types == {"entity", "actuator", "observation", "reward", "termination"}
+    assert validate(spec, registry) == []
     assert spec.training.cfg["algorithm"]["class_name"] == "PPO"
+
+
+def test_an_example_trains_as_it_is(workspace: Workspace):
+    (example,) = workspace.examples()
+    spec = Spec.from_file(workspace.starting_point(example["id"]))
+    registry = Registry()
+    types = {registry.manager(m.cls).type for m in spec.managers}
+    assert {"action", "observation", "reward", "termination"} <= types
+    assert validate(spec, registry) == []
+
+
+def test_starting_points(workspace: Workspace):
+    assert workspace.starting_point(None) == workspace.starting_point("blank")
+    spec = workspace.root / "specs" / "go2.json"
+    assert workspace.starting_point("spec:specs/go2.json") == spec
+    for missing in ("example:nope", "code:walker", "spec:nope.json"):
+        with pytest.raises(KeyError):
+            workspace.starting_point(missing)
 
 
 def test_a_new_spec_can_copy_another(workspace: Workspace):

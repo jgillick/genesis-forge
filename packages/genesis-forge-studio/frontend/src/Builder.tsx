@@ -13,8 +13,8 @@ import { ItemTable } from "./ItemTable";
 import { actionColumns, jointsOf, JointTable } from "./JointTable";
 import { CommandView } from "./CommandView";
 import { ExportCode } from "./ExportCode";
-import { exactPattern, fullMatch, isPlainObject, managerPath, managerType, nameMatches, newManagerId, refTargets } from "./spec";
-import { managerTitle, Outline, PageSwitcher } from "./Outline";
+import { exactPattern, fitsRef, fullMatch, isPlainObject, managerPath, managerType, nameMatches, newManagerId, refTargets } from "./spec";
+import { managerTitle, NEEDED_TO_TRAIN, Outline, PageSwitcher } from "./Outline";
 import { hasJointPage, Inspector } from "./Inspectors";
 import { itemsOf } from "./items";
 import { DEFAULT_EPISODE_SEC } from "./SceneInspector";
@@ -24,6 +24,9 @@ import { LastBuild, useCatalog, useLastBuild, useProblems, useRobotPreview } fro
 
 // The editor brings CodeMirror, so it's loaded the first time it's opened
 const CodeEditor = lazy(() => import("./CodeEditor"));
+
+// How often an open spec is compared with its file, which an AI assistant may have changed
+const DISK_CHECK_MS = 2000;
 
 // The pattern a new ray-casting sensor starts with, by its type: a lidar sweeps around it, and
 // anything else looks down in a grid, like a height scan, when it can
@@ -54,16 +57,20 @@ function ContactLinks({ manager, links }: { manager: ManagerData; links: string[
   );
 }
 
+// The managers a run can't do without, by type: it fails without actions or observations, and
+// learns nothing without rewards
 interface BuilderProps {
   experiment: Experiment;
   onDirtyChange: (dirty: boolean) => void;
+  /** The managers it can't train without, for Train to warn of, as NEEDED_TO_TRAIN words them */
+  onMissingChange: (missing: string[]) => void;
   /** Where in the top bar to put undo, the save state and the like, while the builder shows */
   toolbar: HTMLElement | null;
   /** Open another experiment, like the code a spec was exported to */
   onOpen: (experimentId: string) => void;
 }
 
-export function Builder({ experiment, onDirtyChange, toolbar, onOpen }: BuilderProps) {
+export function Builder({ experiment, onDirtyChange, onMissingChange, toolbar, onOpen }: BuilderProps) {
   // The spec, as last saved and as edited, and what the server says about it
   const { spec, specRef, steps, reset, edit, undo, redo } = useSpecHistory();
   const [saved, setSaved] = useState("");
@@ -80,12 +87,14 @@ export function Builder({ experiment, onDirtyChange, toolbar, onOpen }: BuilderP
   const [check, setCheck] = useState<CheckResult | "running" | null>(null);
 
   // What's selected, and how the panels around the 3D view are laid out
-  const [selection, setSelection] = useState<Selection>(() => selectionFromHash() ?? { kind: "scene", part: "robot" });
+  const [selection, setSelection] = useState<Selection>(() => selectionFromHash(experiment.id) ?? { kind: "scene", part: "robot" });
   // The inspector can be closed to give the 3D view the room, and selecting something opens it
   const [inspectorOpen, setInspectorOpen] = useState(true);
   const [poseOpen, setPoseOpen] = useState(false);
   // The 3D view kept large while something that isn't in it is edited
   const [pinned, setPinned] = useState(false);
+  // Only for the page it was made large on: another page that isn't on the robot shrinks it
+  useEffect(() => setPinned(false), [selection]);
   // Whether a page's own settings were asked for, rather than just arrived at: narrow, the
   // inspector is a sheet over the table, and only opens for them when asked
   const [settingsAsked, setSettingsAsked] = useState(false);
@@ -117,7 +126,59 @@ export function Builder({ experiment, onDirtyChange, toolbar, onOpen }: BuilderP
 
   const text = useMemo(() => (spec ? JSON.stringify(spec) : ""), [spec]);
   const dirty = Boolean(spec) && text !== saved;
+
+  // The spec's file, when something else changed it while you had edits of your own
+  const [onDisk, setOnDisk] = useState<SpecData | null>(null);
+  // Read by the checks below, which shouldn't start over with every edit
+  const latest = useRef({ text, saved, dirty, saving: false, ignored: "" });
+  latest.current = { ...latest.current, text, saved, dirty };
+
+  /** Take the file's version, as an edit, so undo goes back to what you had. */
+  const takeDisk = useCallback(
+    (next: SpecData) => {
+      edit((draft) => {
+        for (const key of Object.keys(draft)) delete (draft as Record<string, unknown>)[key];
+        Object.assign(draft, structuredClone(next));
+      });
+      setSaved(JSON.stringify(next));
+      setOnDisk(null);
+      rereadCatalog();
+    },
+    [edit, rereadCatalog],
+  );
+
+  // An AI assistant connected to the studio saves specs to their files. A change you
+  // haven't made edits over is taken as it is; otherwise you're asked which to keep.
+  useEffect(() => {
+    const compare = async () => {
+      if (document.visibilityState !== "visible" || latest.current.saving) return;
+      let next: SpecData;
+      try {
+        next = (await api.spec(experiment.id)).spec;
+      } catch {
+        return;
+      }
+      const now = latest.current;
+      const disk = JSON.stringify(next);
+      if (now.saving || disk === now.saved || disk === now.ignored) return;
+      if (disk === now.text) setSaved(disk);
+      else if (!now.dirty) takeDisk(next);
+      else setOnDisk(next);
+    };
+    const timer = window.setInterval(compare, DISK_CHECK_MS);
+    window.addEventListener("focus", compare);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", compare);
+    };
+  }, [experiment.id, takeDisk]);
   useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
+  // Joined, so an edit that doesn't add or remove a manager doesn't tell the page again
+  const missing = Object.entries(NEEDED_TO_TRAIN)
+    .filter(([type]) => spec && registry && !spec.managers.some((m) => managerType(registry, m) === type))
+    .map(([, what]) => what)
+    .join("\n");
+  useEffect(() => onMissingChange(missing ? missing.split("\n") : []), [missing, onMissingChange]);
   useEffect(() => {
     if (!dirty) return;
     const warn = (e: BeforeUnloadEvent) => e.preventDefault();
@@ -137,7 +198,7 @@ export function Builder({ experiment, onDirtyChange, toolbar, onOpen }: BuilderP
   useEffect(() => {
     const onPop = () => {
       if (hashParams().get("experiment") !== experiment.id) return;
-      setSelection(selectionFromHash() ?? { kind: "scene", part: "robot" });
+      setSelection(selectionFromHash(experiment.id) ?? { kind: "scene", part: "robot" });
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
@@ -147,22 +208,37 @@ export function Builder({ experiment, onDirtyChange, toolbar, onOpen }: BuilderP
     (how: "hover" | "focus", target: NameTarget | null) => setPointed((p) => ({ ...p, [how]: target })),
     [],
   );
+  const selectionRef = useRef(selection);
+  selectionRef.current = selection;
   // A field that's gone with the selection gets no mouseleave or blur to say so
   useEffect(() => setPointed({ hover: null, focus: null }), [selection]);
 
+  // A link is looked at on the way to something else, so what was open before it is kept,
+  // to go back to when the link is closed
+  const beforeLink = useRef<Selection>(null);
   /** Show something in the inspector, opening it if it was closed. */
   const select = useCallback((next: Selection) => {
     navigate();
+    const current = selectionRef.current;
+    if (next?.kind === "link") {
+      if (current?.kind !== "link") beforeLink.current = current;
+    } else if (!next && current?.kind === "link" && beforeLink.current) {
+      next = beforeLink.current;
+    }
+    if (next?.kind !== "link") beforeLink.current = null;
     setSelection(next);
     setSettingsAsked(false);
     setShowOutline(false);
     if (next) setInspectorOpen(true);
   }, []);
+  /** Close the inspector, or go back from a link to what was open before it. */
+  const closeInspector = useCallback(() => {
+    if (selectionRef.current?.kind === "link" && beforeLink.current) select(null);
+    else setInspectorOpen(false);
+  }, [select]);
 
   // Esc goes from an item back to its manager, and then closes the inspector, unless it's
   // ending an edit in a field
-  const selectionRef = useRef(selection);
-  selectionRef.current = selection;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
@@ -171,19 +247,21 @@ export function Builder({ experiment, onDirtyChange, toolbar, onOpen }: BuilderP
       if (current?.kind === "manager" && current.item) {
         setSelection({ kind: "manager", id: current.id });
         setSettingsAsked(false);
-      } else setInspectorOpen(false);
+      } else closeInspector();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [closeInspector]);
 
   const save = useCallback(async () => {
     if (!spec) return;
     setSaving(true);
+    latest.current.saving = true;
     setSaveError(null);
     try {
       const result = await api.saveSpec(experiment.id, spec);
       setSaved(JSON.stringify(spec));
+      setOnDisk(null);
       setProblems(result.errors);
       return true;
     } catch (e) {
@@ -191,6 +269,7 @@ export function Builder({ experiment, onDirtyChange, toolbar, onOpen }: BuilderP
       return false;
     } finally {
       setSaving(false);
+      latest.current.saving = false;
     }
   }, [experiment.id, spec, setProblems]);
 
@@ -244,7 +323,11 @@ export function Builder({ experiment, onDirtyChange, toolbar, onOpen }: BuilderP
       problems,
       code: { modules: codeModules, open: setCoding },
       names: preview
-        ? { joint: movableJoints(preview).map((j) => j.name), link: preview.links.map((l) => l.name) }
+        ? {
+            joint: movableJoints(preview).map((j) => j.name),
+            link: preview.links.map((l) => l.name),
+            merged: preview.merged_links ?? [],
+          }
         : undefined,
       pointAt,
       open: (ref: string) => {
@@ -323,10 +406,10 @@ export function Builder({ experiment, onDirtyChange, toolbar, onOpen }: BuilderP
           createPortal(
             <div className="builder-tools">
               <button className="icon-button" onClick={undo} disabled={!steps.undo} title="Undo (⌘Z)" aria-label="Undo">
-                ↶
+                <HistoryIcon />
               </button>
               <button className="icon-button" onClick={redo} disabled={!steps.redo} title="Redo (⌘⇧Z)" aria-label="Redo">
-                ↷
+                <HistoryIcon redo />
               </button>
               <button
                 className={`status-button${problems.length ? " has-problems" : ""}`}
@@ -390,6 +473,29 @@ export function Builder({ experiment, onDirtyChange, toolbar, onOpen }: BuilderP
                 </ul>
               )}
               {check && check !== "running" && <CheckBanner result={check} onClose={() => setCheck(null)} />}
+              {onDisk && (
+                <div className="popover check-banner disk-change" role="alert">
+                  <div>
+                    <strong>The spec's file changed</strong> while you had edits that aren't saved, maybe by
+                    an AI assistant.
+                  </div>
+                  <div className="disk-change-actions">
+                    <button className="button secondary" onClick={() => takeDisk(onDisk)} title="Undo takes you back to your edits">
+                      Load it
+                    </button>
+                    <button
+                      className="button ghost"
+                      onClick={() => {
+                        latest.current.ignored = JSON.stringify(onDisk);
+                        setOnDisk(null);
+                      }}
+                      title="Saving replaces the file with your edits"
+                    >
+                      Keep mine
+                    </button>
+                  </div>
+                </div>
+              )}
               {exporting && (
                 <ExportCode
                   experimentId={experiment.id}
@@ -437,7 +543,16 @@ export function Builder({ experiment, onDirtyChange, toolbar, onOpen }: BuilderP
             onSelect={select}
             onAddManager={(cls) => {
               const id = newManagerId(cls, spec.managers.map((m) => m.id));
+              // A reference it needs is filled in when there's only one thing it could be, like
+              // the robot for an EntityManager, so a new manager doesn't start out with a problem.
+              // The ground fits wherever the robot does, but is rarely what's meant.
+              const targets = refTargets(spec, registry).filter((t) => t.id !== "terrain");
               const args: Record<string, unknown> = {};
+              for (const [name, param] of Object.entries(registry?.managers[cls]?.params ?? {})) {
+                const allowed = param.schema["x-ref"];
+                const fits = allowed ? targets.filter((t) => fitsRef(t, allowed)) : [];
+                if (param.required && fits.length === 1) args[name] = { $ref: fits[0].id };
+              }
               edit((d) => {
                 d.managers.push({ id, class: cls, args });
               });
@@ -574,7 +689,7 @@ export function Builder({ experiment, onDirtyChange, toolbar, onOpen }: BuilderP
                   className="icon-button inspector-close"
                   aria-label="Close the inspector"
                   title="Close (Esc)"
-                  onClick={() => setInspectorOpen(false)}
+                  onClick={closeInspector}
                 >
                   ×
                 </button>
@@ -638,6 +753,8 @@ function highlightedLinks(
     preview.joints.filter((j) => patterns.some((p) => fullMatch(p, j.name))).map((j) => j.link);
 
   if (pointed) return pointed.kind === "joint" ? jointLinks(pointed.patterns) : matching(links, pointed.patterns);
+  // A link picked to look at is shown alone, by the selection's own color
+  if (selection?.kind === "link") return [];
 
   const selected = selection?.kind === "manager" ? spec.managers.find((m) => m.id === selection.id) : undefined;
   if (selected && managerType(registry, selected) === "actuator") {
@@ -664,6 +781,27 @@ function observationSizes(manager: ManagerData, param: string, built: LastBuild 
       const same = isPlainObject(then) && source(then[key]) === source(now[key]);
       return [key, same && key in sizes ? sizes[key] : null];
     }),
+  );
+}
+
+/** The usual undo arrow, curving back to the left, or mirrored for redo. */
+function HistoryIcon({ redo = false }: { redo?: boolean }) {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+      style={redo ? { transform: "scaleX(-1)" } : undefined}
+    >
+      <path d="M9 14 4 9l5-5" />
+      <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+    </svg>
   );
 }
 

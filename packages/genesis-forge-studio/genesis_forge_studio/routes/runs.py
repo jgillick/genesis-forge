@@ -31,9 +31,11 @@ class RunRequest(BaseModel):
 
 @router.get("/experiments")
 def experiments(studio: StudioDep):
+    workspace = studio.workspace
     return {
-        "workspace": str(studio.workspace.root),
-        "experiments": [e.to_dict() for e in studio.workspace.experiments()],
+        "workspace": str(workspace.root),
+        "experiments": [e.to_dict() for e in workspace.experiments()],
+        "examples": workspace.examples(),
     }
 
 

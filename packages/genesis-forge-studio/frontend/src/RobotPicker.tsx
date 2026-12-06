@@ -1,6 +1,7 @@
 // Picking the robot: one of Genesis's own, one in the workspace, or any file on this computer
 import { useEffect, useState } from "react";
 import { api, errorMessage, Folder, RobotChoice, SpecData } from "./api";
+import { NO_AUTOFILL } from "./inputs";
 
 type Robot = SpecData["scene"]["robot"];
 
@@ -143,7 +144,7 @@ function FileBrowser({
           <button type="button" className="button secondary" disabled={!folder?.parent} onClick={() => open(folder!.parent!)}>
             ↑ Up
           </button>
-          <input className="input mono" value={typed} onChange={(e) => setTyped(e.target.value)} aria-label="Folder" />
+          <input className="input mono" value={typed} onChange={(e) => setTyped(e.target.value)} aria-label="Folder" {...NO_AUTOFILL} />
           <button type="button" className="button secondary" onClick={() => open(folder?.home)}>
             Home
           </button>

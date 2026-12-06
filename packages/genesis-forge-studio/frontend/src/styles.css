@@ -309,6 +309,14 @@ h4 {
 .launch-form .button {
   justify-content: center;
 }
+.launch-missing {
+  font-size: 12px;
+  color: var(--warn);
+}
+.launch-missing ul {
+  margin: 4px 0 0;
+  padding-left: 16px;
+}
 .launch-warning {
   font-size: 13px;
   color: var(--warn);
@@ -594,6 +602,36 @@ h4 {
 .chart-plot {
   width: 100%;
 }
+.chart-plot-frame {
+  position: relative;
+}
+/* The hovered point's value, beside it */
+.chart-tooltip {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  padding: 4px 7px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.15);
+  transform: translate(10px, -50%);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.chart-tooltip.left {
+  transform: translate(calc(-100% - 10px), -50%);
+}
+.chart-tooltip-value {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.chart-tooltip-step {
+  font-size: 11px;
+  color: var(--text-muted);
+}
 .chart-empty {
   position: absolute;
   inset: 34px 0 0;
@@ -794,6 +832,8 @@ select.input {
   font-size: 16px;
   line-height: 1;
   cursor: pointer;
+  display: inline-grid;
+  place-items: center;
 }
 .icon-button:hover {
   background: var(--surface-2);
@@ -1000,6 +1040,17 @@ select.input {
   margin-left: 0;
   align-self: flex-start;
 }
+/* A spec whose file changed while it had unsaved edits: which to keep */
+.check-banner.disk-change {
+  flex-direction: column;
+}
+.check-banner.disk-change strong {
+  color: var(--warn);
+}
+.disk-change-actions {
+  display: flex;
+  gap: 8px;
+}
 .check-banner pre {
   font: 11px/1.45 var(--font-mono);
   white-space: pre-wrap;
@@ -1062,12 +1113,21 @@ select.input {
   padding: 4px 8px 16px;
 }
 .outline-group {
-  padding-top: 14px;
+  padding-top: 12px;
 }
+/* A line between groups, so where one ends is plain; adding a manager sits within the line */
+.outline-group + .outline-group:not(.outline-adds) {
+  margin-top: 10px;
+  border-top: 1px solid var(--border);
+}
+/* Set apart from the items under it, which are the same size */
 .outline-heading {
-  font-size: 12px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
   color: var(--text-muted);
-  padding: 0 8px 4px;
+  padding: 0 8px 6px;
 }
 .outline-item {
   display: grid;
@@ -1116,11 +1176,22 @@ select.input {
   color: var(--text-muted);
   margin: 2px 8px 4px;
 }
-.add-manager {
+.add-manager .fn-picker-button {
+  width: 100%;
+  text-align: left;
   font-size: 12px;
   color: var(--text-muted);
   border-style: dashed;
   background: none;
+}
+/* A manager the environment can't train without, which it doesn't have yet */
+.needed-manager {
+  margin: 2px 0;
+}
+.needed-manager .fn-picker-button {
+  border: 1.5px dashed var(--bad);
+  color: var(--bad);
+  font-size: 13px;
 }
 
 .viewer-host {
@@ -1550,6 +1621,8 @@ select.input {
   flex-direction: column;
   gap: 2px;
   min-width: 0;
+  /* So a row can lay itself out by the room it has */
+  container-type: inline-size;
 }
 .param {
   display: grid;
@@ -1687,15 +1760,23 @@ select.input {
 }
 .tuple-cell .axis {
   position: absolute;
-  left: 8px;
+  left: 7px;
   top: 50%;
   transform: translateY(-50%);
   font-size: 11px;
   color: var(--text-muted);
   pointer-events: none;
 }
+/* Four to a row can leave little room, so it all goes to the number */
 .tuple-cell .input {
-  padding-left: 22px;
+  padding-left: 18px;
+  padding-right: 4px;
+  -moz-appearance: textfield;
+}
+.tuple-cell .input::-webkit-inner-spin-button,
+.tuple-cell .input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
 }
 .list,
 .map {
@@ -2322,6 +2403,16 @@ select.input {
     padding-top: 0;
   }
 }
+/* A vector of three or more, like a position or rotation, needs the row to itself sooner */
+@container (max-width: 420px) {
+  .param:has(> .param-value .tuple-cell:nth-child(3)) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+  .param:has(> .param-value .tuple-cell:nth-child(3)) > .param-name {
+    padding-top: 0;
+  }
+}
 
 /* Adding a reward or the like starts with its function */
 .term-groups {
@@ -2478,6 +2569,20 @@ select.input {
 .names-field p {
   margin: 0;
 }
+.kept-links {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 4px 12px;
+}
+/* A long link name wraps in its own column, rather than running into the next */
+.kept-links .toggle {
+  align-items: flex-start;
+  min-width: 0;
+}
+.kept-links .toggle span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .chips {
   display: flex;
   flex-wrap: wrap;
@@ -2574,6 +2679,8 @@ select.input {
   display: grid;
   grid-template-columns: subgrid;
   row-gap: 2px;
+  /* A container's size can't come from its rows, which a subgrid's names column does */
+  container-type: normal;
 }
 .inspector-body > .param,
 .inspector-body > .params > .param {
@@ -2878,22 +2985,24 @@ select.input {
     background: var(--surface);
   }
   /* Open while pointed at, reached by the keyboard, or picking a manager to add */
-  .outline:is(:hover, :has(:focus-visible), :has(select:focus)) {
+  .outline:is(:hover, :has(:focus-visible), :has(.fn-picker-search)) {
     width: 236px;
     box-shadow: 8px 0 24px rgb(0 0 0 / 0.25);
   }
-  .outline:not(:hover, :has(:focus-visible), :has(select:focus)) :is(.outline-item, .outline-heading-text, .outline-empty, .outline-adds) {
+  .outline:not(:hover, :has(:focus-visible), :has(.fn-picker-search)) :is(.outline-item, .outline-heading-text, .outline-empty, .outline-adds) {
     display: none;
   }
-  .outline:not(:hover, :has(:focus-visible), :has(select:focus)) .outline-group {
+  .outline:not(:hover, :has(:focus-visible), :has(.fn-picker-search)) .outline-group {
     padding-top: 8px;
+    margin-top: 0;
+    border-top: 0;
   }
-  .outline:not(:hover, :has(:focus-visible), :has(select:focus)) .outline-heading {
+  .outline:not(:hover, :has(:focus-visible), :has(.fn-picker-search)) .outline-heading {
     display: flex;
     justify-content: center;
     padding: 0;
   }
-  .outline:not(:hover, :has(:focus-visible), :has(select:focus)) .outline-icon {
+  .outline:not(:hover, :has(:focus-visible), :has(.fn-picker-search)) .outline-icon {
     position: relative;
     display: grid;
     place-items: center;
@@ -2904,13 +3013,13 @@ select.input {
     color: var(--text-muted);
   }
   /* The group of what's open */
-  .outline:not(:hover, :has(:focus-visible), :has(select:focus)) .outline-group:has(.outline-item.selected) .outline-icon {
+  .outline:not(:hover, :has(:focus-visible), :has(.fn-picker-search)) .outline-group:has(.outline-item.selected) .outline-icon {
     background: var(--surface-2);
     color: var(--text);
     box-shadow: inset 2px 0 0 var(--accent);
   }
   /* A group with problems in it */
-  .outline:not(:hover, :has(:focus-visible), :has(select:focus)) .outline-group:has(.status-failed) .outline-icon::after {
+  .outline:not(:hover, :has(:focus-visible), :has(.fn-picker-search)) .outline-group:has(.status-failed) .outline-icon::after {
     content: "";
     position: absolute;
     top: 5px;
@@ -2942,63 +3051,10 @@ select.input {
   margin: -4px 0 18px;
   font-size: 12.5px;
 }
-.plane-box {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 18px 28px;
-  margin-bottom: 22px;
-}
-.plane-box svg {
-  max-width: 100%;
-  height: auto;
-  touch-action: none;
-  user-select: none;
-}
-.plane-bg {
-  fill: var(--bg);
-  stroke: var(--border);
-}
-.plane-grid {
-  stroke: var(--grid);
-}
-.plane-axis {
-  stroke: var(--text-muted);
-  stroke-opacity: 0.5;
-}
-.plane-tick {
-  font: 10px var(--font-mono);
-  fill: var(--text-muted);
-}
-.plane-label {
-  font: 11px var(--font-sans);
-  fill: var(--text-muted);
-}
-.plane-range {
-  fill: var(--accent-soft);
-  stroke: var(--accent);
-  stroke-width: 1.5;
-}
-.plane-edge {
-  fill: transparent;
-}
-.plane-edge.horizontal {
-  cursor: ns-resize;
-}
-.plane-edge.vertical {
-  cursor: ew-resize;
-}
-.plane-edge:hover {
-  fill: var(--accent);
-  fill-opacity: 0.25;
-}
-.plane-values,
-.command-bars {
+.command-ranges {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-}
-.command-bars {
+  gap: 12px;
   max-width: 620px;
 }
 .range-inputs {
@@ -3012,54 +3068,10 @@ select.input {
 .range-label .muted {
   font-size: 11px;
 }
-.range-track {
-  position: relative;
-  height: 24px;
-  margin: 8px 7px 12px;
-  touch-action: none;
-  user-select: none;
-}
-.range-track::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 10px;
-  height: 4px;
-  border-radius: 2px;
-  background: var(--surface-2);
-}
-.range-zero {
-  position: absolute;
-  top: 4px;
-  width: 1px;
-  height: 16px;
-  background: var(--text-muted);
-  opacity: 0.5;
-}
-.range-fill {
-  position: absolute;
-  top: 10px;
-  height: 4px;
-  border-radius: 2px;
-  background: var(--accent);
-}
-.range-end {
-  position: absolute;
-  top: 5px;
-  width: 14px;
-  height: 14px;
-  margin-left: -7px;
-  border-radius: 50%;
-  background: var(--surface);
-  border: 2px solid var(--accent);
-  cursor: ew-resize;
-}
-.range-scale {
-  position: absolute;
-  top: 22px;
-  font: 10px var(--font-mono);
-  color: var(--text-muted);
+.range-backward {
+  grid-column: 2 / -1;
+  font-size: 12px;
+  color: var(--warn);
 }
 .command-unset {
   display: flex;
@@ -3067,10 +3079,6 @@ select.input {
   gap: 10px;
   margin: 0 0 16px;
   font-size: 13px;
-}
-.plane-caption {
-  margin: 0;
-  max-width: 360px;
 }
 
 /* Observations: where each item sits in what the policy is given */
@@ -3421,9 +3429,15 @@ select.input {
   padding: 8px 8px 3px;
   font-size: 11px;
   font-weight: 600;
-  color: var(--text-muted);
+  color: var(--text);
   text-transform: uppercase;
   letter-spacing: 0.04em;
+}
+/* A line above each group but the first, so where one ends is plain */
+li:not(:first-child) > .fn-picker-module {
+  margin-top: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
 }
 .fn-option {
   display: flex;
@@ -3506,4 +3520,79 @@ select.input {
 .export-code-actions {
   display: flex;
   gap: 6px;
+}
+
+/* Picking a workspace: a page of its own the first time, and a dialog to switch */
+.workspace-page {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  background: var(--surface-2);
+}
+.workspace-picker {
+  gap: 14px;
+  overflow: auto;
+}
+.workspace-picker h2 {
+  margin: 0 0 4px;
+}
+.workspace-picker p {
+  margin: 0;
+}
+.workspace-picker .nav-heading {
+  padding-left: 0;
+}
+.workspace-recent .nav-path {
+  overflow-wrap: anywhere;
+}
+.workspace-path {
+  display: flex;
+  gap: 8px;
+}
+.workspace-path .input {
+  flex: 1;
+  min-width: 0;
+}
+.folder-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 4px;
+  max-height: 220px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.folder-list button {
+  display: block;
+  width: 100%;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  text-align: left;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.folder-list button:hover {
+  background: var(--surface-2);
+}
+.folder-list .muted {
+  padding: 4px 8px;
+}
+.picker-workspace .nav-heading .link {
+  margin-left: 8px;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+/* An empty workspace's first spec */
+.welcome p {
+  max-width: 460px;
+  margin: 0 auto;
+}
+.welcome-form {
+  width: min(340px, 100%);
+  margin: 24px auto 0;
+  text-align: left;
 }

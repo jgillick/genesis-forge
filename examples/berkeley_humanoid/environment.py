@@ -234,21 +234,33 @@ class BerkeleyHumanoidEnv(ManagedEnvironment):
         ObservationManager(
             self,
             cfg={
-                "velocity_cmd": {"fn": self.velocity_command.observation},
+                "velocity_cmd": {
+                    "fn": observations.command(command_manager=self.velocity_command)
+                },
                 "angle_velocity": {
-                    "fn": lambda env: self.robot_manager.get_angular_velocity(),
+                    "fn": observations.entity_angular_velocity(
+                        entity_manager=self.robot_manager
+                    ),
                 },
                 "linear_velocity": {
-                    "fn": lambda env: self.robot_manager.get_linear_velocity(),
+                    "fn": observations.entity_linear_velocity(
+                        entity_manager=self.robot_manager
+                    ),
                 },
                 "projected_gravity": {
-                    "fn": lambda env: self.robot_manager.get_projected_gravity(),
+                    "fn": observations.entity_projected_gravity(
+                        entity_manager=self.robot_manager
+                    ),
                 },
                 "dof_position": {
-                    "fn": lambda env: self.action_manager.get_dofs_position(),
+                    "fn": observations.entity_dofs_position(
+                        action_manager=self.action_manager
+                    ),
                 },
                 "dof_velocity": {
-                    "fn": lambda env: self.action_manager.get_dofs_velocity(),
+                    "fn": observations.entity_dofs_velocity(
+                        action_manager=self.action_manager
+                    ),
                     "scale": 0.05,
                 },
                 "actions": {

@@ -18,7 +18,6 @@ const any: Schema = { type: "object" };
 const ROBOT_PARAMS: Record<string, ParamInfo> = {
   pos: { required: false, schema: vector(3), default: [0, 0, 0] },
   quat: { required: false, schema: vector(4), default: [1, 0, 0, 0] },
-  options: { required: false, schema: any, default: {} },
 };
 const CAMERA_PARAMS: Record<string, ParamInfo> = {
   pos: { required: false, schema: vector(3), default: [-2, -1.5, 1.75] },
@@ -76,7 +75,9 @@ export function SceneInspector({ experimentId, spec, registry, edit, part, view 
   switch (part) {
     case "robot": {
       // The picker sets these, so the form leaves them out rather than listing them as extra
-      const { file, morph, ...placement } = spec.scene.robot;
+      const { file, morph, options = {}, ...placement } = spec.scene.robot;
+      const morphInfo = registry?.morphs?.[morph];
+      const setOptions = (value: unknown) => edit((d) => void (d.scene.robot.options = value as Record<string, unknown>));
       return (
         <InspectorSection title="Robot" doc="One of Genesis's own robots, or your own URDF or MJCF file.">
           <RobotPicker
@@ -94,11 +95,19 @@ export function SceneInspector({ experimentId, spec, registry, edit, part, view 
             path="scene.robot"
             onChange={(args) =>
               edit((d) => {
-                d.scene.robot = { file, morph, ...args };
+                d.scene.robot = { file, morph, options, ...args };
               })
             }
           />
           <p className="doc">Pose its joints, and stand it on the ground, from Pose at the bottom left of the 3D view.</p>
+          <h4 title={`gs.morphs.${morph}`}>{morph} options</h4>
+          <p className="doc">How Genesis loads the file: its collision shapes, which links it merges, and the joints' armature.</p>
+          {morphInfo ? (
+            <ParamsForm params={morphInfo.params} args={options} path="scene.robot.options" onChange={setOptions} />
+          ) : (
+            // An older genesis-forge doesn't describe them, so they're keys and values
+            <ValueField schema={any} value={options} onChange={setOptions} path="scene.robot.options" />
+          )}
         </InspectorSection>
       );
     }

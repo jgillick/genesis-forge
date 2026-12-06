@@ -1,0 +1,432 @@
+"""
+The studio's tools for AI assistants, as an MCP server at ``/mcp``.
+
+An assistant like Claude Code connects to the running studio and works on the same
+experiments you see in the browser: it reads and edits specs, searches the catalog of
+functions, writes your own, checks the build, and starts and watches training runs. Every
+tool calls the same code as the studio's own routes, so nothing here works differently.
+"""
+
+from __future__ import annotations
+
+import functools
+import inspect
+import json
+from pathlib import Path
+from typing import Any, Literal
+
+from fastapi import HTTPException
+from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import ToolAnnotations
+
+from .code import CodeError
+from .metrics import TRAINING_TAGS, group_tags
+from .studio import Studio
+
+INSTRUCTIONS = """
+Genesis Forge Studio builds and trains reinforcement learning environments for robots,
+with the Genesis Forge framework. An experiment is either a spec (a JSON file that
+describes the whole environment, which these tools can edit) or a code project (a folder
+with environment.py and train.py, which they can only train).
+
+A spec has a `scene` (the robot, terrain, sensors and camera), a list of `managers`, and
+the `training` settings. Each manager is {"id", "class", "args"}. In args:
+- {"$ref": "<manager id>"}, {"$ref": "robot"} or {"$ref": "sensors.<name>"} points at
+  another part of the environment.
+- {"$fn": "<function>", "args": {...}} is an MDP function: a reward, termination,
+  observation, reset or event. Built-in ones are named like "rewards.base_height"; your
+  own like "my_rewards.stay_upright", for a module next to the spec, which the spec
+  lists in its "imports".
+
+To change an environment: read_spec, find what to add with search_catalog and describe,
+then save_spec with the whole edited spec, which returns any problems it finds. Some
+problems only show when Genesis builds the environment, so check_build afterwards. When
+no built-in function fits, write_code a module next to the spec, try_function it, and
+add it to the spec. Then start_run, and follow it with get_run and run_metrics.
+
+When the person would rather go on in code, export_to_code writes the spec out as a plain
+Python project, which is then a code experiment of its own.
+
+The person may have the same spec open in the studio. It reloads a spec that changed on
+disk when it has no unsaved edits of its own, and asks them first when it does.
+"""
+
+READ_ONLY = ToolAnnotations(readOnlyHint=True)
+EDITS = ToolAnnotations(readOnlyHint=False, destructiveHint=False)
+
+
+def create_mcp_server(studio: Studio) -> MCPServer:
+    """The MCP server for a studio, with its tools bound to it."""
+    mcp = MCPServer(
+        "genesis-forge-studio",
+        title="Genesis Forge Studio",
+        instructions=INSTRUCTIONS.strip(),
+    )
+
+    def tool(annotations: ToolAnnotations):
+        """
+        Register a tool. The studio reports what went wrong as an HTTPException or a
+        CodeError, which MCP would hide behind a generic error, so the message is passed on.
+        """
+
+        def _message(error: Exception) -> str:
+            return str(error.detail if isinstance(error, HTTPException) else error)
+
+        def register(fn):
+            if inspect.iscoroutinefunction(fn):
+
+                @functools.wraps(fn)
+                async def wrapper(*args, **kwargs):
+                    try:
+                        return await fn(*args, **kwargs)
+                    except (HTTPException, CodeError) as e:
+                        raise ToolError(_message(e)) from e
+
+            else:
+
+                @functools.wraps(fn)
+                def wrapper(*args, **kwargs):
+                    try:
+                        return fn(*args, **kwargs)
+                    except (HTTPException, CodeError) as e:
+                        raise ToolError(_message(e)) from e
+
+            return mcp.tool(annotations=annotations)(wrapper)
+
+        return register
+
+    def catalog_for(experiment: str | None):
+        """The catalog a spec sees: the built-in one, plus its imports and its own modules."""
+        if experiment is None:
+            return studio.registry([])
+        path = studio.spec_experiment(experiment).path
+        imports = json.loads(path.read_text()).get("imports", [])
+        modules = studio.code_files(experiment).modules()
+        try:
+            return studio.registry([*imports, *modules], experiment)
+        except Exception as e:  # an import that fails can fail any way at all
+            raise ToolError(f"{type(e).__name__}: {e}") from e
+
+    """
+    Experiments and specs
+    """
+
+    @tool(READ_ONLY)
+    def list_experiments() -> dict:
+        """
+        Every experiment in the studio's workspace: its id (which the other tools take), its
+        kind ("spec" or "code"), its name and path, and its training defaults. Also the
+        examples a new spec can start from.
+        """
+        workspace = studio.workspace
+        return {
+            "workspace": str(workspace.root),
+            "experiments": [e.to_dict() for e in workspace.experiments()],
+            "examples": workspace.examples(),
+        }
+
+    @tool(EDITS)
+    async def open_workspace(path: str, create: bool = False) -> dict:
+        """
+        Switch the studio to another workspace folder, which it opens to from then on, and
+        return it with the workspaces opened before. The person sees the switch in the
+        browser too. Refused while a run is training. create makes the folder if it isn't
+        there.
+        """
+        await studio.open_workspace(Path(path), create)
+        return studio.workspace_info()
+
+    @tool(EDITS)
+    def new_spec(name: str, start_from: str | None = None) -> dict:
+        """
+        Start a new spec in the workspace's specs/ folder. start_from is one of:
+        - "blank" (the default): Genesis's Go2 robot on a plane, with empty actuators,
+          observations, rewards, terminations and resets, and no actions yet.
+        - an example's id, from list_experiments' "examples", which trains as it is.
+        - a spec experiment's id, to copy it.
+        """
+        workspace = studio.workspace
+        try:
+            source = workspace.starting_point(start_from)
+        except KeyError:
+            raise ToolError(f"nothing to start from called '{start_from}'") from None
+        try:
+            return workspace.create_spec(name, source).to_dict()
+        except FileExistsError as e:
+            raise ToolError(str(e)) from None
+
+    @tool(READ_ONLY)
+    def read_spec(experiment: str) -> dict:
+        """A spec experiment's JSON, as saved, and the problems found in it."""
+        path = studio.spec_experiment(experiment).path
+        spec = json.loads(path.read_text())
+        return {
+            "path": str(path),
+            "spec": spec,
+            "errors": studio.spec_errors(spec, experiment),
+        }
+
+    @tool(EDITS)
+    def save_spec(experiment: str, spec: dict[str, Any]) -> dict:
+        """
+        Replace a spec experiment's JSON with this one, the whole spec. A spec that can't be
+        read isn't saved. One with other problems is, and they're returned in "errors",
+        each with "where" it is, like "managers[2].args.cfg.height.fn".
+        """
+        return {"errors": studio.save_spec(experiment, spec)}
+
+    @tool(READ_ONLY)
+    async def check_build(experiment: str) -> dict:
+        """
+        Build the saved spec's environment once, with one env on the CPU, to find what only
+        building it shows, like a link name the robot doesn't have. Takes a few seconds to a
+        minute. Returns the observation and action sizes when it builds, or the error.
+        """
+        return await studio.previewer.check(studio.spec_experiment(experiment).path)
+
+    @tool(EDITS)
+    def export_to_code(
+        experiment: str, folder: str | None = None, overwrite: bool = False
+    ) -> dict:
+        """
+        Write the saved spec out as a project of plain Python, like the Genesis Forge
+        examples: environment.py (a ManagedEnvironment with its managers written out),
+        train.py, eval.py and pyproject.toml. The code doesn't read the spec, so from then on
+        the code is what changes.
+
+        folder is relative to the workspace, unless it's absolute. Leave it out for one
+        named after the spec, beside the spec's folder. A folder that already has a project
+        isn't written over unless overwrite is true, so ask the person first. Returns the
+        folder, the files written, and the experiment id of the new code experiment, which
+        start_run takes, when the studio finds it.
+        """
+        return studio.export_spec(experiment, folder, overwrite)
+
+    """
+    The catalog: what a spec can name
+    """
+
+    @tool(READ_ONLY)
+    def search_catalog(
+        query: str = "",
+        category: Literal[
+            "manager",
+            "reward",
+            "termination",
+            "observation",
+            "reset",
+            "event",
+            "duration_event",
+        ]
+        | None = None,
+        experiment: str | None = None,
+    ) -> list[dict]:
+        """
+        Search the managers and MDP functions a spec can use, by words in their name,
+        documentation or tags (like "posture", "contact" or "gait"). An empty query lists
+        everything in the category. Give a spec experiment to include its own functions and
+        imports. Use describe for an entry's settings.
+        """
+        catalog = catalog_for(experiment)
+        words = query.lower().split()
+        entries = [
+            {"name": name, "category": "manager", "doc": info.doc}
+            for name, info in catalog.managers.items()
+        ] + [
+            {
+                "name": name,
+                "category": info.category,
+                "doc": info.doc,
+                "tags": info.tags,
+            }
+            for name, info in catalog.functions.items()
+        ]
+        # A function of yours that isn't in a module named for its kind, like rewards, can
+        # be used as any kind, so it's found in each
+        kinds = {category, "any"} - {"manager"} if category else None
+        found = []
+        for entry in entries:
+            if (
+                category
+                and entry["category"] != category
+                and entry["category"] not in kinds
+            ):
+                continue
+            text = " ".join(
+                [entry["name"], entry["doc"], *entry.get("tags", [])]
+            ).lower()
+            if all(word in text for word in words):
+                found.append(entry)
+        return found
+
+    @tool(READ_ONLY)
+    def describe(name: str, experiment: str | None = None) -> dict:
+        """
+        A manager or MDP function from the catalog, by the name search_catalog gives: what
+        it's for, and each of its settings with its JSON schema, its default and whether
+        it's required. A setting with "x-ref" in its schema takes a {"$ref": ...} to
+        one of those kinds.
+        """
+        catalog = catalog_for(experiment)
+        for kind, entries in (
+            ("manager", catalog.managers),
+            ("function", catalog.functions),
+            ("sensor", catalog.sensors),
+        ):
+            if name in entries:
+                return {"name": name, "kind": kind, **entries[name].to_dict()}
+        raise ToolError(f"there's nothing named '{name}' in the catalog")
+
+    """
+    Your own functions, in modules next to a spec
+    """
+
+    @tool(READ_ONLY)
+    def read_code(experiment: str, module: str | None = None) -> dict:
+        """
+        The Python modules next to a spec, or one module's source. These hold the spec's
+        own MDP functions, like a my_rewards module.
+        """
+        files = studio.code_files(experiment)
+        if module is None:
+            return {"folder": str(files.folder), "modules": files.modules()}
+        return {"module": module, "source": files.read(module)}
+
+    @tool(EDITS)
+    def write_code(experiment: str, module: str, source: str) -> dict:
+        """
+        Write a module next to a spec, and import it. Returns the error importing it raised,
+        with its line, or the functions in it by name (like "my_rewards.stay_upright"),
+        which the spec can then use in {"$fn": ...}, once the module is in its "imports".
+
+        A function with settings is a dataclass that subclasses MdpFn, with each setting a
+        field, and its docstring's last line naming its tags:
+
+            @dataclass(kw_only=True, eq=False)
+            class stay_upright(MdpFn):
+                \"\"\"
+                Reward for keeping the base level.
+
+                Tags: posture
+                \"\"\"
+
+                limit: float = 0.3
+
+                def __call__(self, env: GenesisEnv) -> torch.Tensor:
+                    ...  # one value for each env: shape (num_envs,)
+        """
+        return studio.save_code(experiment, module, source)
+
+    @tool(READ_ONLY)
+    async def try_function(
+        experiment: str,
+        fn: dict[str, Any],
+        joints: dict[str, float] | None = None,
+    ) -> dict:
+        """
+        Run one MDP function once on the saved spec's robot, and return what it returned or
+        the error it raised. fn is as in a spec: {"$fn": "my_rewards.stay_upright",
+        "args": {...}}. joints poses the robot, in radians or metres by joint name; joints
+        left out stay at their starting positions. The first try builds the environment,
+        which takes a few seconds.
+        """
+        spec_experiment = studio.spec_experiment(experiment)
+        spec = json.loads(spec_experiment.path.read_text())
+        # A function is usually tried before the spec uses it, so its module may not be
+        # imported yet. It is for the try, as the studio's own Try it does.
+        module = str(fn.get("$fn", "")).rpartition(".")[0]
+        imports = spec.get("imports", [])
+        if module in studio.code_files(experiment).modules() and module not in imports:
+            spec["imports"] = [*imports, module]
+        return await studio.previewer.try_function(
+            spec, spec_experiment.path.parent, fn, joints or {}
+        )
+
+    """
+    Training
+    """
+
+    @tool(EDITS)
+    async def start_run(
+        experiment: str,
+        num_envs: int | None = None,
+        max_iterations: int | None = None,
+        device: Literal["gpu", "cpu"] = "gpu",
+    ) -> dict:
+        """
+        Train an experiment, as it's saved. Leave num_envs and max_iterations out for the
+        experiment's own defaults. The studio runs one training at a time, so this one may
+        be queued behind another. Returns the run, with the id the other run tools take.
+        """
+        found = studio.experiment(experiment)
+        num_envs = num_envs or found.defaults.get("num_envs", 4096)
+        max_iterations = max_iterations or found.defaults.get("max_iterations", 500)
+        try:
+            run = studio.runs.create(found, num_envs, max_iterations, device)
+        except ValueError as e:
+            raise ToolError(str(e)) from None
+        return run.to_dict()
+
+    @tool(READ_ONLY)
+    async def list_runs(experiment: str | None = None) -> list[dict]:
+        """Training runs, newest first, of one experiment or of all of them."""
+        return [run.to_dict() for run in studio.runs.list_runs(experiment)]
+
+    @tool(READ_ONLY)
+    async def get_run(run_id: str, log_lines: int = 40) -> dict:
+        """
+        A run's status ("queued", "running", "completed", "failed", "stopped", or
+        "interrupted" when the studio stopped while it ran), the iteration it's on and about
+        how long it has left, and the last lines it printed. Training only logs the mean
+        reward and episode length once episodes start ending, which a very short run may
+        not reach.
+        """
+        run = studio.run(run_id)
+        log = studio.runs.log(run.id)
+        _, count = log.since(0, 0)
+        lines, _ = log.since(max(0, count - log_lines), log_lines)
+        return {**run.to_dict(), "output": lines}
+
+    @tool(EDITS)
+    async def stop_run(run_id: str) -> dict:
+        """Stop a run, or take it out of the queue. Its checkpoints so far are kept."""
+        run = studio.run(run_id)
+        await studio.runs.stop(run.id)
+        return run.to_dict()
+
+    @tool(READ_ONLY)
+    def run_metrics(
+        run_id: str, tags: list[str] | None = None, points: int = 20
+    ) -> dict:
+        """
+        What a run has logged so far. For each tag: how many steps it has, its first, last,
+        lowest and highest values, and about `points` evenly spaced [step, value] pairs.
+        Leave tags out for the mean reward and episode length, plus every tag there is,
+        grouped, like each reward and termination on its own under "Rewards" and
+        "Terminations".
+        """
+        reader = studio.reader(studio.run(run_id))
+        summary = {}
+        for tag, values in reader.scalars(list(tags or TRAINING_TAGS)).items():
+            if not values:
+                summary[tag] = {"steps": 0}
+                continue
+            numbers = [v for _, v in values]
+            sampled = values[:: max(1, len(values) // max(1, points))]
+            # Always end on the latest value
+            if sampled[-1] != values[-1]:
+                sampled.append(values[-1])
+            summary[tag] = {
+                "steps": len(values),
+                "first": values[0],
+                "last": values[-1],
+                "min": min(numbers),
+                "max": max(numbers),
+                "points": sampled,
+            }
+        if tags:
+            return {"metrics": summary}
+        return {"metrics": summary, "tags": group_tags(reader.tags())}
+
+    return mcp

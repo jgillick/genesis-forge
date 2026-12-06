@@ -300,21 +300,29 @@ class Go2MasqLocomotionEnv(ManagedEnvironment):
             self,
             name=OBS_SHARED_KEY,
             cfg={
-                "velocity_cmd": {"fn": self.velocity_command.observation},
+                "velocity_cmd": {
+                    "fn": observations.command(command_manager=self.velocity_command)
+                },
                 "angle_velocity": {
-                    "fn": lambda env: self.robot_manager.get_angular_velocity(),
+                    "fn": observations.entity_angular_velocity(
+                        entity_manager=self.robot_manager
+                    ),
                 },
                 "linear_velocity": {
-                    "fn": lambda env: self.robot_manager.get_linear_velocity(),
+                    "fn": observations.entity_linear_velocity(
+                        entity_manager=self.robot_manager
+                    ),
                 },
                 "projected_gravity": {
-                    "fn": lambda env: self.robot_manager.get_projected_gravity(),
+                    "fn": observations.entity_projected_gravity(
+                        entity_manager=self.robot_manager
+                    ),
                 },
             },
         )
 
         ##
-        # Observations for each leg (bind mgr= per iteration — bare action_manager is late-bound to RR)
+        # Observations for each leg, reading only the joints that leg's action manager controls
         for agent in self.AGENTS:
             action_manager = self.leg_action_managers[agent]
             ObservationManager(
@@ -322,10 +330,14 @@ class Go2MasqLocomotionEnv(ManagedEnvironment):
                 name=agent,
                 cfg={
                     "dof_position": {
-                        "fn": lambda env, mgr=action_manager: mgr.get_dofs_position(),
+                        "fn": observations.entity_dofs_position(
+                            action_manager=action_manager
+                        ),
                     },
                     "dof_velocity": {
-                        "fn": lambda env, mgr=action_manager: mgr.get_dofs_velocity(),
+                        "fn": observations.entity_dofs_velocity(
+                            action_manager=action_manager
+                        ),
                         "scale": 0.05,
                     },
                     "actions": {

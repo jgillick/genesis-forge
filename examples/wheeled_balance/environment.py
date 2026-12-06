@@ -1,12 +1,9 @@
 import math
-import torch
-from dataclasses import dataclass
 from typing import Literal
 
 import genesis as gs
-from genesis.utils.geom import transform_by_quat
 
-from genesis_forge import ManagedEnvironment, GenesisEnv, terrain
+from genesis_forge import ManagedEnvironment, terrain
 from genesis_forge.managers import (
     ActuatorManager,
     AttitudeCommandManager,
@@ -410,24 +407,38 @@ class PuckEnv(ManagedEnvironment):
             self,
             name="policy",
             cfg={
-                "velocity_cmd": {"fn": self.velocity_command.observation},
-                "height_cmd": {"fn": self.height_command.observation},
-                "attitude_cmd": {"fn": self.attitude_command.observation},
+                "velocity_cmd": {
+                    "fn": observations.command(command_manager=self.velocity_command)
+                },
+                "height_cmd": {
+                    "fn": observations.command(command_manager=self.height_command)
+                },
+                "attitude_cmd": {
+                    "fn": observations.command(command_manager=self.attitude_command)
+                },
                 "angle_velocity": {
-                    "fn": lambda env: self.robot_manager.get_angular_velocity(),
+                    "fn": observations.entity_angular_velocity(
+                        entity_manager=self.robot_manager
+                    ),
                     "scale": 0.25,
                     "clip": (-100.0, 100.0),
                 },
                 "leg_dof_position": {
-                    "fn": lambda env: self.leg_actions.get_dofs_position(),
+                    "fn": observations.entity_dofs_position(
+                        action_manager=self.leg_actions
+                    ),
                 },
                 "leg_dof_velocity": {
-                    "fn": lambda env: self.leg_actions.get_dofs_velocity(),
+                    "fn": observations.entity_dofs_velocity(
+                        action_manager=self.leg_actions
+                    ),
                     "scale": 0.05,
                     "clip": (-100.0, 100.0),
                 },
                 "wheel_dof_velocity": {
-                    "fn": lambda env: self.wheel_actions.get_dofs_velocity(),
+                    "fn": observations.entity_dofs_velocity(
+                        action_manager=self.wheel_actions
+                    ),
                     "scale": 0.05,
                     "clip": (-100.0, 100.0),
                 },
@@ -451,14 +462,18 @@ class PuckEnv(ManagedEnvironment):
             name="privileged",
             cfg={
                 "linear_velocity": {
-                    "fn": lambda env: self.robot_manager.get_linear_velocity(),
+                    "fn": observations.entity_linear_velocity(
+                        entity_manager=self.robot_manager
+                    ),
                     "clip": (-100.0, 100.0),
                 },
                 "base_height": {
-                    "fn": lambda env: self.robot_manager.base_pos[:, 2:3],
+                    "fn": observations.base_height(entity_manager=self.robot_manager),
                 },
                 "projected_gravity": {
-                    "fn": lambda env: self.robot_manager.get_projected_gravity(),
+                    "fn": observations.entity_projected_gravity(
+                        entity_manager=self.robot_manager
+                    ),
                 },
             },
         )

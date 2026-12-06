@@ -144,6 +144,32 @@ export function NamesField({
 }
 
 /**
+ * The links a URDF keeps apart instead of merging into their parents, like an IMU's mount.
+ * They're exact names, not patterns, picked from the links on fixed joints. Each stays in
+ * the list once kept, sorted by name so it doesn't move as it's ticked.
+ */
+export function KeptLinksField({ value, onChange }: { value: unknown; onChange: (v: unknown) => void }) {
+  const { names } = useContext(FormContext);
+  const kept = Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
+  const all = [...new Set([...kept, ...(names?.merged ?? [])])].sort();
+  if (!all.length) return <p className="muted small">{names ? "None of its links are merged into others." : "The robot hasn't loaded yet."}</p>;
+  return (
+    <div className="kept-links">
+      {all.map((name) => (
+        <label key={name} className="toggle">
+          <input
+            type="checkbox"
+            checked={kept.includes(name)}
+            onChange={(e) => onChange(e.target.checked ? [...kept, name] : kept.filter((n) => n !== name))}
+          />
+          <span className="mono">{name}</span>
+        </label>
+      ))}
+    </div>
+  );
+}
+
+/**
  * Picking a joint or link: a + that opens a typeahead over every one, the groups they fall
  * into like every hip, and each by name. What's typed can be added as a pattern of its own.
  */

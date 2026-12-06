@@ -282,7 +282,11 @@ export function humanize(name: string): string {
   const words = name.split("_").filter(Boolean);
   const unit = words.length > 1 ? UNITS[words[words.length - 1].toLowerCase()] : undefined;
   if (unit) words.pop();
-  const text = words.map((w) => WORDS[w.toLowerCase()] ?? w.toLowerCase()).join(" ");
+  // A num at the end is the count of what comes before it, like decimate_face_num
+  const last = words.length - 1;
+  const text = words
+    .map((w, i) => (i > 0 && i === last && w === "num" ? "count" : (WORDS[w.toLowerCase()] ?? w.toLowerCase())))
+    .join(" ");
   const label = text.charAt(0).toUpperCase() + text.slice(1);
   return unit ? `${label} (${unit})` : label;
 }

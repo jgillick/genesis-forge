@@ -11,6 +11,7 @@ from genesis import gs
 from genesis_forge.genesis_env import GenesisEnv
 from genesis_forge.managers import (
     ActuatorManager,
+    CommandManager,
     ContactManager,
     EntityManager,
     MdpFn,
@@ -103,6 +104,39 @@ class entity_projected_gravity(MdpFn):
             return self.entity_manager.get_projected_gravity()
         entity = self.entity if self.entity is not None else env.robot
         return get_entity_projected_gravity(entity)
+
+
+@dataclass(kw_only=True, eq=False)
+class base_height(MdpFn):
+    """
+    The height of the entity's base link, as a single value. Your real robot probably can't
+    measure this, so it's most useful as a privileged observation for the critic.
+
+    Args:
+        entity_manager: The entity manager for the robot/entity.
+        entity: The entity to measure. Defaults to `env.robot`. This isn't necessary if `entity_manager` is provided.
+        terrain_manager: Measure the height above the terrain under the base, rather than above the world's origin.
+
+    Tags: posture, terrain
+    """
+
+    entity_manager: EntityManager | None = None
+    entity: RigidEntity | None = None
+    terrain_manager: TerrainManager | None = None
+
+    def __call__(self, env: GenesisEnv) -> torch.Tensor:
+        if self.entity_manager is not None:
+            base_pos = self.entity_manager.base_pos
+        else:
+            entity = self.entity if self.entity is not None else env.robot
+            base_pos = cast(torch.Tensor, entity.get_pos())
+        height = base_pos[:, 2:3]
+        if self.terrain_manager is not None:
+            ground = self.terrain_manager.get_terrain_height(
+                base_pos[:, 0], base_pos[:, 1]
+            )
+            height = height - ground.unsqueeze(-1)
+        return height
 
 
 """
@@ -453,6 +487,8 @@ class entity_dofs_position(MdpFn):
     Args:
         actuator_manager: The actuator manager for the robot/entity.
                           This bypasses the need for dofs_idx and entity parameters.
+        action_manager: Read only the DOFs this action manager controls, such as just the legs
+                        when another action manager drives the wheels. Takes the place of `actuator_manager`.
         entity: The entity to read DOFs from. Defaults to `env.robot`. This isn't necessary if `actuator_manager` is provided.
         dofs_idx: The indices of the DOFs to get the position of. This isn't necessary if `actuator_manager` is provided.
 
@@ -460,10 +496,13 @@ class entity_dofs_position(MdpFn):
     """
 
     actuator_manager: ActuatorManager | None = None
+    action_manager: BaseActionManager | None = None
     entity: RigidEntity | None = None
     dofs_idx: list[int] | None = None
 
     def __call__(self, env: GenesisEnv) -> torch.Tensor:
+        if self.action_manager is not None:
+            return self.action_manager.get_dofs_position()
         if self.actuator_manager is not None:
             return self.actuator_manager.get_dofs_position()
         entity: RigidEntity = self.entity if self.entity is not None else env.robot
@@ -478,6 +517,8 @@ class entity_dofs_velocity(MdpFn):
     Args:
         actuator_manager: The actuator manager for the robot/entity.
                           This bypasses the need for dofs_idx and entity parameters.
+        action_manager: Read only the DOFs this action manager controls, such as just the legs
+                        when another action manager drives the wheels. Takes the place of `actuator_manager`.
         entity: The entity to read DOFs from. Defaults to `env.robot`. This isn't necessary if `actuator_manager` is provided.
         dofs_idx: The indices of the DOFs to get the velocity of. This isn't necessary if `actuator_manager` is provided.
 
@@ -485,10 +526,13 @@ class entity_dofs_velocity(MdpFn):
     """
 
     actuator_manager: ActuatorManager | None = None
+    action_manager: BaseActionManager | None = None
     entity: RigidEntity | None = None
     dofs_idx: list[int] | None = None
 
     def __call__(self, env: GenesisEnv) -> torch.Tensor:
+        if self.action_manager is not None:
+            return self.action_manager.get_dofs_velocity()
         if self.actuator_manager is not None:
             return self.actuator_manager.get_dofs_velocity()
         entity: RigidEntity = self.entity if self.entity is not None else env.robot
@@ -506,6 +550,8 @@ class entity_dofs_force(MdpFn):
     Args:
         actuator_manager: The actuator manager for the robot/entity.
                           This bypasses the need for dofs_idx and entity parameters.
+        action_manager: Read only the DOFs this action manager controls, such as just the legs
+                        when another action manager drives the wheels. Takes the place of `actuator_manager`.
         entity: The entity to read DOFs from. Defaults to `env.robot`. This isn't necessary if `actuator_manager` is provided.
         dofs_idx: The indices of the DOFs to get the force of. This isn't necessary if `actuator_manager` is provided.
         clip_to_max_force: Clip the force to the maximum force defined in the `actuator_manager`.
@@ -514,11 +560,16 @@ class entity_dofs_force(MdpFn):
     """
 
     actuator_manager: ActuatorManager | None = None
+    action_manager: BaseActionManager | None = None
     entity: RigidEntity | None = None
     dofs_idx: list[int] | None = None
     clip_to_max_force: bool = False
 
     def __call__(self, env: GenesisEnv) -> torch.Tensor:
+        if self.action_manager is not None:
+            return self.action_manager.get_dofs_force(
+                clip_to_max_force=self.clip_to_max_force
+            )
         if self.actuator_manager is not None:
             return self.actuator_manager.get_dofs_force(
                 clip_to_max_force=self.clip_to_max_force
@@ -581,6 +632,29 @@ class current_actions(MdpFn):
         if env.actions is None:
             return torch.zeros((env.num_envs, env.num_actions), device=gs.device)
         return env.actions
+
+
+"""
+Commands
+"""
+
+
+@dataclass(kw_only=True, eq=False)
+class command(MdpFn):
+    """
+    The command the policy is asked to follow, like a target velocity or pose, from a
+    command manager. The same as passing the manager's own ``observation`` method.
+
+    Args:
+        command_manager: The command manager, such as a VelocityCommandManager or Pose2dCommand.
+
+    Tags: commands
+    """
+
+    command_manager: CommandManager
+
+    def __call__(self, env: GenesisEnv) -> torch.Tensor:
+        return self.command_manager.observation(env)
 
 
 """

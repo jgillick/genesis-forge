@@ -8,18 +8,15 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Body, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from genesis_forge.spec import Spec, SpecError, export
-
 from ..studio import StudioDep
-from ..workspace import spec_json
 
 router = APIRouter(prefix="/api")
 
 
 class NewSpecRequest(BaseModel):
     name: str = Field(min_length=1)
-    #: The id of a spec experiment to copy, or none for a robot on a plane
-    copy_from: str | None = None
+    #: "blank", an example's id, or a spec experiment's id. See Workspace.starting_point.
+    start_from: str | None = None
 
 
 class ExportRequest(BaseModel):
@@ -53,19 +50,8 @@ def get_spec(studio: StudioDep, experiment: str):
 def save_spec(
     studio: StudioDep, experiment: str, spec: Annotated[dict[str, Any], Body()]
 ):
-    """
-    Save a spec. One that can't be read isn't saved; one with other problems is, since
-    it may be half done, and its problems are returned.
-    """
-    path = studio.spec_experiment(experiment).path
-    try:
-        Spec.from_dict(spec)
-    except SpecError as e:
-        raise HTTPException(400, {"message": e.message, "where": e.where}) from None
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(spec_json(spec))
-    tmp.replace(path)
-    return {"errors": studio.spec_errors(spec, experiment)}
+    """Save a spec, and return its problems. See :meth:`Studio.save_spec`."""
+    return {"errors": studio.save_spec(experiment, spec)}
 
 
 @router.post("/spec/validate")
@@ -85,9 +71,15 @@ async def check_spec(studio: StudioDep, experiment: str):
 
 @router.post("/specs")
 def new_spec(studio: StudioDep, body: NewSpecRequest):
-    source = studio.spec_experiment(body.copy_from).path if body.copy_from else None
+    workspace = studio.workspace
     try:
-        return studio.workspace.create_spec(body.name, source).to_dict()
+        source = workspace.starting_point(body.start_from)
+    except KeyError:
+        raise HTTPException(
+            404, f"nothing to start from called '{body.start_from}'"
+        ) from None
+    try:
+        return workspace.create_spec(body.name, source).to_dict()
     except FileExistsError as e:
         raise HTTPException(409, str(e)) from None
 
@@ -95,41 +87,11 @@ def new_spec(studio: StudioDep, body: NewSpecRequest):
 @router.get("/spec/export")
 def export_folder(studio: StudioDep, experiment: str):
     """Where the saved spec's code would go by default, and whether that's taken."""
-    path = studio.spec_experiment(experiment).path
-    name = json.loads(path.read_text()).get("name") or path.stem
-    folder = studio.workspace.code_folder(path, str(name))
+    folder = studio.export_folder(experiment)
     return {"folder": studio.workspace.shown_path(folder), "exists": folder.exists()}
 
 
 @router.post("/spec/export")
 def export_spec(studio: StudioDep, experiment: str, body: ExportRequest):
-    """
-    Write the saved spec out as a project of plain Python, which is then an experiment of
-    its own, if it's in a folder the studio looks in.
-    """
-    workspace = studio.workspace
-    path = studio.spec_experiment(experiment).path
-    folder = workspace.typed_path(body.folder)
-    try:
-        spec = Spec.from_file(path)
-        catalog = studio.registry(spec.imports, experiment)
-        written = export(spec, path, folder, overwrite=body.overwrite, registry=catalog)
-    except SpecError as e:
-        raise HTTPException(400, str(e)) from None
-    except FileExistsError:
-        raise HTTPException(
-            409, f"{workspace.shown_path(folder)} already has a project in it"
-        ) from None
-    found = next(
-        (
-            e.id
-            for e in workspace.experiments()
-            if e.kind == "code" and e.path.resolve() == folder
-        ),
-        None,
-    )
-    return {
-        "folder": workspace.shown_path(folder),
-        "files": sorted(p.name for p in written),
-        "experiment_id": found,
-    }
+    """Write the saved spec out as code. See :meth:`Studio.export_spec`."""
+    return studio.export_spec(experiment, body.folder, body.overwrite)

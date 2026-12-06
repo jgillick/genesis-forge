@@ -4,8 +4,9 @@ import { api, errorMessage, FolderListing, WorkspaceInfo } from "./api";
 import { NO_AUTOFILL } from "./inputs";
 
 /**
- * Pick a workspace: one opened before, or any folder, browsed to or typed. A folder that
- * isn't there yet can be made. Shown on its own the first time, and over the studio to switch.
+ * Pick a workspace: with the system's folder dialog, one opened before, or any folder browsed to
+ * or typed here, for when there's no dialog. A folder that isn't there yet can be made. Shown on
+ * its own the first time, and over the studio to switch.
  */
 export function WorkspacePicker({
   info,
@@ -23,6 +24,8 @@ export function WorkspacePicker({
   // The folder typed isn't there, so opening it offers to make it
   const [missing, setMissing] = useState(false);
   const [opening, setOpening] = useState(false);
+  // The system's dialog is open, and the studio waits for it
+  const [choosing, setChoosing] = useState(false);
 
   const browse = async (path?: string) => {
     try {
@@ -52,6 +55,20 @@ export function WorkspacePicker({
     }
   };
 
+  const choose = async () => {
+    setChoosing(true);
+    setError(null);
+    try {
+      const { path } = await api.chooseFolder();
+      if (path) await open(path);
+    } catch (e) {
+      // Like on a machine with no display: the folders below still work
+      setError(errorMessage(e));
+    } finally {
+      setChoosing(false);
+    }
+  };
+
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (typed.trim()) open(typed.trim());
@@ -68,6 +85,10 @@ export function WorkspacePicker({
           </p>
         </header>
 
+        <button className="button primary workspace-choose" onClick={choose} disabled={choosing || opening} autoFocus>
+          {choosing ? "Waiting for the folder dialog…" : "Choose a folder…"}
+        </button>
+
         {info.recent.length > 0 && (
           <section>
             <div className="nav-heading">Opened before</div>
@@ -81,7 +102,7 @@ export function WorkspacePicker({
         )}
 
         <form className="workspace-browse" onSubmit={submit}>
-          <div className="nav-heading">A folder</div>
+          <div className="nav-heading">Or type or browse to one</div>
           <div className="workspace-path">
             <input
               className="input mono"
@@ -93,7 +114,7 @@ export function WorkspacePicker({
               aria-label="Folder"
               {...NO_AUTOFILL}
             />
-            <button className="button primary" type="submit" disabled={opening || !typed.trim()}>
+            <button className="button secondary" type="submit" disabled={opening || !typed.trim()}>
               Open
             </button>
           </div>

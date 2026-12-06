@@ -13,7 +13,7 @@ pip install genesis-forge-studio
 gf-studio
 ```
 
-It opens in your browser at [http://127.0.0.1:8765](http://127.0.0.1:8765). The first time, it asks you to pick a workspace: the folder where it looks for experiments and keeps its own files. After that, it opens to the workspace you used last. To change workspaces, open the menu at the top left and click **Switch…**, where the workspaces you've opened before are listed too.
+It opens in your browser at [http://127.0.0.1:8765](http://127.0.0.1:8765). The first time, it asks you to pick a workspace: the folder where it looks for experiments and keeps its own files. **Choose a folder…** opens your computer's own folder dialog. After that, it opens to the workspace you used last. To change workspaces, open the menu at the top left and click **Switch…**, where the workspaces you've opened before are listed too.
 
 The studio remembers your workspaces in `~/.config/genesis-forge-studio/settings.json` (or under `$XDG_CONFIG_HOME`, if you've set it).
 

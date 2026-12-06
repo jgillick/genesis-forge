@@ -1,9 +1,13 @@
-"""Remembering workspaces, and switching to another while the studio runs."""
+"""Remembering workspaces, switching to another while the studio runs, and picking one."""
 
+import sys
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
+from genesis_forge_studio import folder_dialog
+from genesis_forge_studio.routes import workspaces
 from genesis_forge_studio.server import create_app
 from genesis_forge_studio.settings import MAX_RECENT, Settings, settings_path
 from genesis_forge_studio.workspace import Workspace
@@ -76,3 +80,40 @@ def test_browsing_folders(workspace: Workspace):
         assert (
             client.get("/api/folders", params={"path": "/no/such"}).status_code == 400
         )
+
+
+def test_choosing_a_folder_with_the_systems_dialog(workspace: Workspace, monkeypatch):
+    answers = iter([Path("/picked"), None])
+    monkeypatch.setattr(workspaces, "choose_folder", lambda title, start: next(answers))
+    with TestClient(create_app(workspace), base_url="http://localhost") as client:
+        assert client.post("/api/workspace/choose").json() == {"path": "/picked"}
+        # Cancelled
+        assert client.post("/api/workspace/choose").json() == {"path": None}
+
+        def no_dialog(title, start):
+            raise folder_dialog.NoFolderDialog("there's no display to open a dialog on")
+
+        monkeypatch.setattr(workspaces, "choose_folder", no_dialog)
+        response = client.post("/api/workspace/choose")
+        assert response.status_code == 501
+        assert "no display" in response.json()["detail"]
+
+
+def test_the_dialogs_answers(monkeypatch, tmp_path: Path):
+    def dialog(code: str, cancelled: frozenset[int] = frozenset()):
+        """Stand in for the dialog with Python that prints and exits as ``code`` says."""
+        monkeypatch.setattr(
+            folder_dialog,
+            "_command",
+            lambda title, start: ([sys.executable, "-c", code], set(cancelled)),
+        )
+        return folder_dialog.choose_folder("Pick", tmp_path)
+
+    assert dialog("print('/a/folder/')") == Path("/a/folder")
+    # Tk prints nothing when it's cancelled; zenity exits with 1; AppleScript errs with -128
+    assert dialog("print('')") is None
+    assert dialog("raise SystemExit(1)", frozenset({1})) is None
+    cancel = "import sys; sys.stderr.write('User canceled. (-128)'); sys.exit(1)"
+    assert dialog(cancel) is None
+    with pytest.raises(folder_dialog.NoFolderDialog):
+        dialog("import sys; sys.stderr.write('no session'); sys.exit(1)")

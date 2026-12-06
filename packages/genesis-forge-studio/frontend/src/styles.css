@@ -3634,3 +3634,7 @@ li:not(:first-child) > .fn-picker-module {
   flex: 1;
   min-width: 0;
 }
+
+.workspace-choose {
+  align-self: flex-start;
+}

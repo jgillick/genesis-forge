@@ -309,6 +309,9 @@ export const api = {
 
   openWorkspace: (path: string, create = false) => request<WorkspaceInfo>("/api/workspace", json("POST", { path, create })),
 
+  /** Ask for a folder with the system's own dialog, which the server opens. Null if cancelled. */
+  chooseFolder: () => request<{ path: string | null }>("/api/workspace/choose", { method: "POST" }),
+
   folders: (path?: string) => request<FolderListing>(`/api/folders${path ? `?path=${encodeURIComponent(path)}` : ""}`),
 
   runs: (experimentId?: string) =>

@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+from ..folder_dialog import NoFolderDialog, choose_folder
 from ..studio import StudioDep
 from ..workspace import SKIP_DIRS
 
@@ -28,6 +30,22 @@ def get_workspace(studio: StudioDep):
 async def open_workspace(studio: StudioDep, body: OpenWorkspaceRequest):
     await studio.open_workspace(Path(body.path), body.create)
     return studio.workspace_info()
+
+
+@router.post("/workspace/choose")
+async def choose_workspace(studio: StudioDep):
+    """
+    Ask for a folder with the system's own dialog, on the computer the studio runs on, and
+    return its path, or none if the dialog was cancelled. It doesn't open the folder.
+    """
+    current = studio.workspace_info()["workspace"]
+    start = Path(current) if current else Path.home()
+    try:
+        # It waits for the person, so it's kept off the event loop
+        path = await asyncio.to_thread(choose_folder, "Pick a workspace folder", start)
+    except NoFolderDialog as e:
+        raise HTTPException(501, f"Couldn't open a folder dialog: {e}") from None
+    return {"path": str(path) if path else None}
 
 
 @router.get("/folders")

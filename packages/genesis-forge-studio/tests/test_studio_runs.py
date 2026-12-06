@@ -13,9 +13,11 @@ from genesis_forge_studio.runs import Run, RunManager, parse_progress
 from genesis_forge_studio.server import create_app
 from genesis_forge_studio.workspace import Workspace
 
-# What rsl_rl prints, colors and all
+# What a train.py and rsl_rl print, colors and all
 FAKE_TRAINING = r"""
 import time
+print("Logging to: logs/walker")
+print("Actor Model: MLPModel(")
 for i in range(3):
     print(f"\x1b[1m Learning iteration {i}/3 \x1b[0m")
     print(f"                                    ETA: 0:00:0{3 - i}")
@@ -30,6 +32,10 @@ def test_parse_progress():
     }
     assert parse_progress("        ETA: 0:12:07") == {"eta": "0:12:07"}
     assert parse_progress("Mean reward: 3.2") == {}
+    # The stages before the first iteration
+    assert parse_progress("Logging to: logs/go2") == {"stage": "building"}
+    assert parse_progress("Resolved observation sets:") == {"stage": "first_iteration"}
+    assert parse_progress("Actor MLP: Sequential(") == {"stage": "first_iteration"}
 
 
 async def wait_until_done(
@@ -57,6 +63,8 @@ def test_a_run_reports_progress_and_output(workspace: Workspace):
     assert run.status == "completed"
     assert run.exit_code == 0
     assert (run.iteration, run.total_iterations, run.eta) == (3, 3, "0:00:01")
+    # Its stages ended with the first iteration
+    assert (run.stage, run.stage_at) == (None, None)
     assert run.log_dir.endswith(f"walker/logs/studio-{run.id}")
     assert command == [
         "uv", "run", "--directory", str(workspace.root / "walker"),
@@ -96,6 +104,29 @@ def test_an_unsupported_experiment_cant_be_run(workspace: Workspace):
 
     with pytest.raises(ValueError, match="can't be run"):
         asyncio.run(scenario())
+
+
+def test_a_run_says_what_stage_it_failed_in(workspace: Workspace):
+    async def scenario():
+        manager = RunManager(workspace)
+        manager.start()
+        run = manager.create(workspace.experiment("code:walker"), 16, 3, "cpu")
+        stages = []
+        run.command = [
+            sys.executable, "-c",
+            "import time; print('Logging to: logs', flush=True); time.sleep(0.5); raise SystemExit(1)",
+        ]  # fmt: skip
+        while manager.get(run.id).status in ("queued", "running"):
+            if run.stage and run.stage not in stages:
+                stages.append(run.stage)
+            await asyncio.sleep(0.01)
+        await manager.shutdown()
+        return run, stages
+
+    run, stages = asyncio.run(scenario())
+    assert stages == ["loading", "building"]
+    assert run.status == "failed"
+    assert run.stage == "building"
 
 
 def test_a_failed_run(workspace: Workspace):

@@ -26,6 +26,9 @@ RunStatus = Literal[
 ]
 ACTIVE_STATUSES = ("queued", "running")
 
+# What a running run is doing before its first iteration, which can take minutes
+RunStage = Literal["loading", "building", "first_iteration"]
+
 # How many lines of output each run keeps in memory; the whole log is also written to a file
 LOG_BUFFER_LINES = 5000
 
@@ -38,10 +41,20 @@ ITERATION_RE = re.compile(r"Learning iteration (\d+)/(\d+)")
 ETA_RE = re.compile(r"ETA:\s*([0-9:.]+)")
 # rsl_rl's checkpoints, by the iteration they were saved at
 CHECKPOINT_RE = re.compile(r"model_(\d+)\.pt")
+# The lines that start each stage. The examples' train.py and the studio's both print where
+# they log to before building the environment, and rsl_rl describes its models once it's built.
+# "Actor MLP" is how rsl_rl before 3.0 says it.
+STAGE_RES: dict[RunStage, re.Pattern] = {
+    "building": re.compile(r"^Logging to:"),
+    "first_iteration": re.compile(r"Resolved observation sets|Actor Model|Actor MLP"),
+}
 
 
 def parse_progress(line: str) -> dict:
-    """The progress a line of rsl_rl output reports, if any: the iteration, its total, or the ETA."""
+    """
+    The progress a line of training output reports, if any: the iteration, its total, the ETA,
+    or the stage it's reached before the first iteration.
+    """
     line = ANSI_RE.sub("", line)
     if match := ITERATION_RE.search(line):
         return {
@@ -50,6 +63,9 @@ def parse_progress(line: str) -> dict:
         }
     if match := ETA_RE.search(line):
         return {"eta": match.group(1)}
+    for stage, pattern in STAGE_RES.items():
+        if pattern.search(line):
+            return {"stage": stage}
     return {}
 
 
@@ -72,6 +88,9 @@ class Run:
     iteration: int = 0
     total_iterations: int | None = None
     eta: str | None = None
+    #: Until the first iteration, and when it got there, so the page can say how long it's taken
+    stage: RunStage | None = None
+    stage_at: float | None = None
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -333,7 +352,8 @@ class RunManager:
         self._process = process
         self._running_id = run.id
         run.status = "running"
-        run.started_at = time.time()
+        run.started_at = run.stage_at = time.time()
+        run.stage = "loading"
         self._save()
 
         assert process.stdout is not None
@@ -342,11 +362,19 @@ class RunManager:
                 text = ANSI_RE.sub("", line.decode(errors="replace").rstrip())
                 log.append(text)
                 progress = parse_progress(text)
-                if progress:
-                    for key, value in progress.items():
-                        setattr(run, key, value)
-                    if "iteration" in progress:
-                        self._save()
+                if "stage" in progress:
+                    # Only before the first iteration, whatever the training prints later
+                    if run.iteration:
+                        del progress["stage"]
+                    else:
+                        run.stage_at = time.time()
+                if "iteration" in progress:
+                    # Its stages are over
+                    progress["stage"] = run.stage_at = None
+                for key, value in progress.items():
+                    setattr(run, key, value)
+                if progress.keys() & {"iteration", "stage"}:
+                    self._save()
         except BaseException:
             # Whatever stopped the reading (a line over the limit, a log that can't be
             # written), the training mustn't go on unwatched after the run is marked failed

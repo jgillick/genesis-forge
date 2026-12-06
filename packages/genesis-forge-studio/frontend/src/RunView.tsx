@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, isActive, Run, Scalars, TagGroup, Video } from "./api";
 import { Chart } from "./Chart";
+import { Stage, StageList } from "./Stages";
 import { TrainedWith } from "./TrainedWith";
 
 // How many lines of output the log panel keeps
@@ -11,6 +12,23 @@ const TRAINING_TITLES: Record<string, string> = {
   "Train/mean_reward": "Mean reward",
   "Train/mean_episode_length": "Mean episode length",
 };
+
+/** What a run does before its first iteration, which can take minutes. */
+function runStages(run: Run): Stage[] {
+  return [
+    { id: "loading", label: "Loading Genesis and PyTorch" },
+    {
+      id: "building",
+      label: "Building the environment",
+      hint: "Genesis compiles its simulator the first time, which can take a few minutes.",
+    },
+    {
+      id: "first_iteration",
+      label: "Running the first iteration",
+      hint: `Each of the ${run.num_envs.toLocaleString()} robots tries the task, then the policy learns from how they did.`,
+    },
+  ];
+}
 
 interface RunViewProps {
   initial: Run;
@@ -88,6 +106,7 @@ export function RunView({ initial, onChange }: RunViewProps) {
   const total = run.total_iterations ?? run.max_iterations;
   const fraction = total ? Math.min(run.iteration / total, 1) : 0;
   const metricCount = groups.reduce((n, g) => n + g.tags.length, 0);
+  const stage = run.status === "running" ? run.stage : null;
 
   return (
     <section className="run">
@@ -111,7 +130,7 @@ export function RunView({ initial, onChange }: RunViewProps) {
         </div>
       </header>
 
-      <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={run.iteration}>
+      <div className={`progress${stage ? " waiting" : ""}`} role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={run.iteration}>
         <div className={`progress-fill status-${run.status}`} style={{ width: `${fraction * 100}%` }} />
       </div>
       <div className="progress-text">
@@ -120,6 +139,7 @@ export function RunView({ initial, onChange }: RunViewProps) {
         </span>
         <span className="muted">{progressNote(run)}</span>
       </div>
+      {stage && <StageList stages={runStages(run)} current={stage} since={run.stage_at} />}
       <TrainedWith run={run} />
 
       <div className="section-bar">
@@ -170,7 +190,8 @@ function progressNote(run: Run): string {
     case "queued":
       return "Waiting for the run before it to finish";
     case "running":
-      return run.eta ? `ETA ${run.eta}` : "Starting…";
+      // Before the first iteration, its stages are listed below instead
+      return run.eta ? `ETA ${run.eta}` : run.stage ? "" : "Starting…";
     case "completed":
       return `Finished in ${duration(run)}`;
     case "failed":

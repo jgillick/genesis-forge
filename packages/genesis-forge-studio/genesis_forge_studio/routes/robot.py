@@ -37,6 +37,13 @@ async def preview_robot(studio: StudioDep, body: RobotPreviewRequest):
     return {"key": key, **meta}
 
 
+@router.get("/preview/stage")
+def preview_stage(studio: StudioDep):
+    """What the preview worker is doing, polled while a robot preview is slow to come."""
+    previewer = studio.previewer
+    return {"stage": previewer.stage, "stage_at": previewer.stage_at}
+
+
 @router.get("/preview/robot/{key}.glb")
 def preview_robot_glb(studio: StudioDep, key: str):
     path = studio.previewer.robot_glb(key)

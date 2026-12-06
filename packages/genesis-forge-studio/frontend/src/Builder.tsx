@@ -77,7 +77,13 @@ export function Builder({ experiment, onDirtyChange, onMissingChange, toolbar, o
   const [loadError, setLoadError] = useState<string | null>(null);
   const { registry, error: registryError, modules: codeModules, reread: rereadCatalog } = useCatalog(experiment.id, spec);
   const [problems, setProblems] = useProblems(experiment.id, spec);
-  const { preview, error: previewError, loading: previewLoading, ready } = useRobotPreview(experiment.id, spec?.scene.robot);
+  const {
+    preview,
+    error: previewError,
+    loading: previewLoading,
+    stage: previewStage,
+    ready,
+  } = useRobotPreview(experiment.id, spec?.scene.robot);
   const { posing, posed } = usePosing(experiment.id, spec, preview, ready);
   const { built, remember: rememberBuild } = useLastBuild(experiment.id);
 
@@ -630,6 +636,7 @@ export function Builder({ experiment, onDirtyChange, onMissingChange, toolbar, o
               viewRef={view}
               preview={posed}
               loading={previewLoading}
+              stage={previewStage}
               error={previewError}
               sensors={sensors}
               selection={selection}

@@ -1,11 +1,12 @@
 // What the builder reads from the server about the spec being built, each kept up to date
 // as it's edited: the catalog, the spec's problems, the robot, and the last build
 import { useCallback, useEffect, useState } from "react";
-import { api, CheckResult, errorMessage, Registry, RobotPreview, SpecData, SpecProblem } from "./api";
+import { api, CheckResult, errorMessage, PreviewStage, Registry, RobotPreview, SpecData, SpecProblem } from "./api";
 
 // How long edits settle before the spec is checked again, or the robot rebuilt
 const VALIDATE_DELAY_MS = 400;
 const PREVIEW_DELAY_MS = 800;
+const PREVIEW_STAGE_POLL_MS = 1000;
 
 /**
  * The catalog of managers and functions, and the modules of your own next to the spec.
@@ -93,7 +94,28 @@ export function useRobotPreview(experimentId: string, robot: SpecData["scene"]["
     };
   }, [experimentId, robotJson]);
 
-  return { preview, error, loading, ready: Boolean(preview) && !loading && !error };
+  // What Genesis is doing while it builds, asked for every second, since the first build is slow
+  const [stage, setStage] = useState<PreviewStage | null>(null);
+  useEffect(() => {
+    if (!loading) {
+      setStage(null);
+      return;
+    }
+    let current = true;
+    const ask = () =>
+      api.previewStage().then(
+        (s) => current && setStage(s),
+        () => {}, // Only a progress note: the preview's own request reports what went wrong
+      );
+    ask();
+    const timer = setInterval(ask, PREVIEW_STAGE_POLL_MS);
+    return () => {
+      current = false;
+      clearInterval(timer);
+    };
+  }, [loading]);
+
+  return { preview, error, loading, stage, ready: Boolean(preview) && !loading && !error };
 }
 
 /** A build that worked, and the spec it built. */

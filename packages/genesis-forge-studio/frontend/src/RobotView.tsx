@@ -3,11 +3,23 @@ import { Grid, Html, OrbitControls, TransformControls, useGLTF } from "@react-th
 import { Canvas, ThreeEvent, useFrame, useThree } from "@react-three/fiber";
 import { MutableRefObject, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
-import { api, Rays, RobotLink, RobotPreview, SensorData } from "./api";
+import { api, PreviewStage, Rays, RobotLink, RobotPreview, SensorData } from "./api";
 import { isPlainObject } from "./spec";
+import { Stage, StageList } from "./Stages";
 
 // Genesis is z-up
 THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
+
+// What Genesis does to show a robot, the first time: start, build it, and send its meshes over
+const PREVIEW_STAGES: Stage[] = [
+  { id: "starting", label: "Starting Genesis" },
+  {
+    id: "building",
+    label: "Building the robot",
+    hint: "Genesis compiles its simulator the first time, which can take a minute or two.",
+  },
+  { id: "exporting", label: "Sending it to the 3D view" },
+];
 
 // The 3D view's own field of view, when it isn't looking through the spec's camera
 const VIEW_FOV = 40;
@@ -60,6 +72,8 @@ export type ScenePart = "robot" | "terrain" | "camera" | "simulation" | "trainin
 interface RobotViewProps {
   preview: RobotPreview | null;
   loading: boolean;
+  /** What Genesis is doing while it loads */
+  stage: PreviewStage | null;
   error: string | null;
   sensors: Record<string, SensorData>;
   selection: Selection;
@@ -74,7 +88,7 @@ interface RobotViewProps {
 }
 
 export function RobotView(props: RobotViewProps) {
-  const { preview, loading, error, selection, onSelect } = props;
+  const { preview, loading, stage, error, selection, onSelect } = props;
   const [mode, setMode] = useState<"translate" | "rotate">("translate");
   const [showLinks, setShowLinks] = useState(false);
   // Only how the robot is shown, to get at sensors under a panel; none of it is saved
@@ -229,8 +243,10 @@ export function RobotView(props: RobotViewProps) {
               <strong>Genesis couldn't build the robot</strong>
               <span className="mono">{error}</span>
             </>
+          ) : stage?.stage ? (
+            <StageList stages={PREVIEW_STAGES} current={stage.stage} since={stage.stage_at} />
           ) : (
-            <span>Building the robot with Genesis… the first time can take a minute.</span>
+            <span>Loading the robot…</span>
           )}
         </div>
       )}

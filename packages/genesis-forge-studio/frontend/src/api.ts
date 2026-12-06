@@ -61,6 +61,9 @@ export interface Run {
   iteration: number;
   total_iterations: number | null;
   eta: string | null;
+  /** What it's doing before its first iteration, and since when */
+  stage: "loading" | "building" | "first_iteration" | null;
+  stage_at: number | null;
   /** What was run to train it */
   command: string[];
 }
@@ -193,6 +196,12 @@ export interface RobotJoint {
   link: string;
   dofs: number[];
   limits: [number | null, number | null][];
+}
+
+/** What the preview worker is doing, and since when */
+export interface PreviewStage {
+  stage: "starting" | "building" | "exporting" | null;
+  stage_at: number | null;
 }
 
 export interface RobotPreview {
@@ -369,6 +378,8 @@ export const api = {
 
   robotPreview: (experimentId: string, robot: unknown) =>
     request<RobotPreview>("/api/preview/robot", json("POST", { experiment_id: experimentId, robot })),
+
+  previewStage: () => request<PreviewStage>("/api/preview/stage"),
 
   robotGlbUrl: (key: string) => `/api/preview/robot/${key}.glb`,
 

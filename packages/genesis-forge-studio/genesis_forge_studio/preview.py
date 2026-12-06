@@ -2,7 +2,8 @@
 Previews of a spec, built by Genesis in other processes.
 
 Genesis is slow to start and keeps global state, so it never runs in the server. One worker
-process starts with the first preview and stays up, answering one request at a time:
+process starts with the first preview and stays up, answering one request at a time. A slow
+one reports its stages first, which the studio shows while it waits:
 
 - ``robot``: the robot as a GLB with a node per link, built at the origin, plus its link tree
   and joints.
@@ -26,8 +27,9 @@ import hashlib
 import json
 import os
 import sys
+import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, TextIO
 
 # Building a robot compiles Genesis's kernels the first time, which can take minutes
 REQUEST_TIMEOUT_SEC = 600
@@ -35,6 +37,9 @@ REQUEST_TIMEOUT_SEC = 600
 PREVIEW_FORMAT = 3
 # Where the robot is placed is applied by posing it, so moving it doesn't build it again
 PLACEMENT_KEYS = ("pos", "quat")
+
+# What the worker is doing: loading Genesis, building a robot's scene, or writing its meshes
+PreviewStage = Literal["starting", "building", "exporting"]
 
 
 class PreviewError(Exception):
@@ -54,6 +59,9 @@ class Previewer:
         self._process: asyncio.subprocess.Process | None = None
         self._lock = asyncio.Lock()
         self._rays: dict[str, dict] = {}
+        #: What the request being answered is doing, and since when, or None between requests
+        self.stage: PreviewStage | None = None
+        self.stage_at: float | None = None
 
     async def robot(self, robot: dict, cwd: Path) -> tuple[str, dict]:
         """
@@ -191,27 +199,41 @@ class Previewer:
                 (json.dumps({"kind": kind, "args": args}) + "\n").encode()
             )
             await process.stdin.drain()
+            deadline = time.monotonic() + REQUEST_TIMEOUT_SEC
             try:
-                line = await asyncio.wait_for(
-                    process.stdout.readline(), REQUEST_TIMEOUT_SEC
-                )
+                # Its stages, then its reply
+                while True:
+                    line = await asyncio.wait_for(
+                        process.stdout.readline(), deadline - time.monotonic()
+                    )
+                    if not line:
+                        # It died, maybe in Genesis's native code; the next request starts another
+                        raise PreviewError(
+                            f"the preview worker exited with code {await process.wait()}"
+                        )
+                    reply = json.loads(line)
+                    if "stage" not in reply:
+                        break
+                    self._set_stage(reply["stage"])
             except asyncio.TimeoutError:
                 process.kill()
                 raise PreviewError(
                     "Genesis took too long to build the preview"
                 ) from None
-            if not line:
-                # It died, maybe in Genesis's native code; the next request starts another
-                raise PreviewError(
-                    f"the preview worker exited with code {await process.wait()}"
-                )
-            reply = json.loads(line)
+            finally:
+                self._set_stage(None)
             if not reply["ok"]:
                 raise PreviewError(reply["error"])
             return reply["result"]
 
+    def _set_stage(self, stage: PreviewStage | None) -> None:
+        self.stage = stage
+        self.stage_at = None if stage is None else time.time()
+
     async def _worker(self) -> asyncio.subprocess.Process:
         if self._process is None or self._process.returncode is not None:
+            # Until it reads the request, it's importing and starting Genesis
+            self._set_stage("starting")
             self._process = await asyncio.create_subprocess_exec(
                 sys.executable, "-m", "genesis_forge_studio.preview", "--serve",
                 env=self._worker_env(),
@@ -233,11 +255,22 @@ The worker
 """
 
 
+# The worker's channel to the studio, for its replies and the stages before them
+_replies: TextIO | None = None
+
+
+def _report_stage(stage: PreviewStage) -> None:
+    """Tell the studio what a slow request is doing. Nothing to tell when checking a spec."""
+    if _replies is not None:
+        _replies.write(json.dumps({"stage": stage}) + "\n")
+
+
 def serve() -> None:
-    """Answer requests, one JSON line on stdin each, with one JSON line on stdout."""
+    """Answer requests, one JSON line on stdin each, with JSON lines on stdout: its stages, then its reply."""
+    global _replies
     # Genesis and the compilers under it print to stdout, so replies get a channel of their
     # own and everything else goes to stderr
-    replies = os.fdopen(os.dup(1), "w", buffering=1)
+    _replies = replies = os.fdopen(os.dup(1), "w", buffering=1)
     os.dup2(2, 1)
     sys.stdout = sys.stderr
 
@@ -272,6 +305,7 @@ def _robot_entity(key: str, robot: dict, cwd: str) -> Any:
 
     from genesis_forge.spec.schema import RobotSpec
 
+    _report_stage("building")
     spec = RobotSpec.from_dict(robot)
     os.chdir(cwd)
     scene = gs.Scene(show_viewer=False)
@@ -292,6 +326,7 @@ def export_robot(key: str, robot: dict, cwd: str, out: str) -> dict:
     from genesis.utils.geom import quat_to_R
 
     entity = _robot_entity(key, robot, cwd)
+    _report_stage("exporting")
 
     def transform(pos: Any, quat: Any) -> np.ndarray:
         matrix = np.eye(4)

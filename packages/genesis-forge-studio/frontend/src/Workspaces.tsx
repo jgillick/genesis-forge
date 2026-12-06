@@ -26,6 +26,9 @@ export function WorkspacePicker({
   const [opening, setOpening] = useState(false);
   // The system's dialog is open, and the studio waits for it
   const [choosing, setChoosing] = useState(false);
+  // Typing or browsing to a folder in the page: in the switcher, or the first time only when
+  // the system's dialog couldn't open, as there's no other way then
+  const [browsing, setBrowsing] = useState(Boolean(onCancel));
 
   const browse = async (path?: string) => {
     try {
@@ -64,6 +67,7 @@ export function WorkspacePicker({
     } catch (e) {
       // Like on a machine with no display: the folders below still work
       setError(errorMessage(e));
+      setBrowsing(true);
     } finally {
       setChoosing(false);
     }
@@ -80,8 +84,8 @@ export function WorkspacePicker({
         <header>
           <h2>{onCancel ? "Switch workspace" : "Pick a workspace"}</h2>
           <p className="muted small">
-            The folder your specs, your own code and your training runs are kept in. The studio opens to it next
-            time too.
+            The folder your specs, your own code and your training runs are kept in. The studio opens to it next time
+            too.
           </p>
         </header>
 
@@ -101,43 +105,45 @@ export function WorkspacePicker({
           </section>
         )}
 
-        <form className="workspace-browse" onSubmit={submit}>
-          <div className="nav-heading">Or type or browse to one</div>
-          <div className="workspace-path">
-            <input
-              className="input mono"
-              value={typed}
-              onChange={(e) => {
-                setTyped(e.target.value);
-                setMissing(false);
-              }}
-              aria-label="Folder"
-              {...NO_AUTOFILL}
-            />
-            <button className="button secondary" type="submit" disabled={opening || !typed.trim()}>
-              Open
-            </button>
-          </div>
-          {listing && (
-            <ul className="folder-list">
-              {listing.parent && (
-                <li>
-                  <button type="button" onClick={() => browse(listing.parent!)}>
-                    ‹ Up
-                  </button>
-                </li>
-              )}
-              {listing.folders.map((name) => (
-                <li key={name}>
-                  <button type="button" onClick={() => browse(`${listing.path}/${name}`)}>
-                    {name}
-                  </button>
-                </li>
-              ))}
-              {!listing.folders.length && <li className="muted small">No folders in it.</li>}
-            </ul>
-          )}
-        </form>
+        {browsing && (
+          <form className="workspace-browse" onSubmit={submit}>
+            <div className="nav-heading">Or type or browse to one</div>
+            <div className="workspace-path">
+              <input
+                className="input mono"
+                value={typed}
+                onChange={(e) => {
+                  setTyped(e.target.value);
+                  setMissing(false);
+                }}
+                aria-label="Folder"
+                {...NO_AUTOFILL}
+              />
+              <button className="button secondary" type="submit" disabled={opening || !typed.trim()}>
+                Open
+              </button>
+            </div>
+            {listing && (
+              <ul className="folder-list">
+                {listing.parent && (
+                  <li>
+                    <button type="button" onClick={() => browse(listing.parent!)}>
+                      ‹ Up
+                    </button>
+                  </li>
+                )}
+                {listing.folders.map((name) => (
+                  <li key={name}>
+                    <button type="button" onClick={() => browse(`${listing.path}/${name}`)}>
+                      {name}
+                    </button>
+                  </li>
+                ))}
+                {!listing.folders.length && <li className="muted small">No folders in it.</li>}
+              </ul>
+            )}
+          </form>
+        )}
 
         {error && (
           <p className="bad small">

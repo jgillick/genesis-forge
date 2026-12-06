@@ -1,9 +1,11 @@
 // The scene's own settings: the robot, terrain, camera, simulation, training and imports
-import { Fragment, MutableRefObject, useEffect, useState } from "react";
+import { FormEvent, Fragment, MutableRefObject, useContext, useEffect, useState } from "react";
 import { errorMessage, ParamInfo, Registry, Schema, SpecData } from "./api";
 import { RobotPicker } from "./RobotPicker";
 import { CameraPlacement, ScenePart, ViewHandle } from "./RobotView";
-import { Row } from "./inputs";
+import { FormContext } from "./formContext";
+import { NO_AUTOFILL, Row } from "./inputs";
+import { FUNCTION_KINDS } from "./templates";
 import { ParamsForm, Problems, ValueField } from "./SchemaForm";
 import { vector } from "./spec";
 import type { SpecEdit } from "./useSpecHistory";
@@ -216,18 +218,128 @@ export function SceneInspector({ experimentId, spec, registry, edit, part, view 
     case "training":
       return <TrainingInspector spec={spec} edit={edit} />;
     case "imports":
-      return (
-        <InspectorSection title="Your code" doc="Optional. Python modules of your own rewards, observations and other functions, or managers. Once a module is listed here, what's in it can be picked like the built-in ones.">
-          <ValueField
-            schema={{ type: "array", items: { type: "string" } }}
-            value={spec.imports ?? []}
-            onChange={(imports) => edit((d) => void (d.imports = imports as string[]))}
-            path="imports"
-          />
-          <Problems path="imports" />
-        </InspectorSection>
-      );
+      return <YourCode spec={spec} registry={registry} edit={edit} />;
   }
+}
+
+/**
+ * Your own code: the modules next to the spec, which the studio writes and imports itself, and
+ * modules from elsewhere, like a package of your own, which are imported by name.
+ */
+function YourCode({ spec, registry, edit }: { spec: SpecData; registry: Registry | null; edit: SpecEdit }) {
+  const { code } = useContext(FormContext);
+  const [typed, setTyped] = useState("");
+  const imports = spec.imports ?? [];
+  const own = code?.modules ?? [];
+  const elsewhere = imports.filter((m) => !own.includes(m));
+  const functionsIn = (module: string) =>
+    Object.entries(registry?.functions ?? {}).filter(([name]) => name.startsWith(`${module}.`));
+  // A module of one kind of function opens on that kind's help
+  const kindOf = (module: string) =>
+    functionsIn(module)[0]?.[1].category ??
+    Object.keys(FUNCTION_KINDS).find((k) => FUNCTION_KINDS[k].module === module) ??
+    "reward";
+
+  const add = (e: FormEvent) => {
+    e.preventDefault();
+    const module = typed.trim();
+    if (module && !imports.includes(module)) edit((d) => void (d.imports = [...imports, module]));
+    setTyped("");
+  };
+
+  return (
+    <InspectorSection
+      title="Your code"
+      doc="Rewards, observations and other functions of your own, and managers. Once a module is imported, what's in it can be picked like the built-in ones."
+    >
+      <h4>Next to the spec</h4>
+      {own.length ? (
+        <ul className="code-modules">
+          {own.map((module) => {
+            const functions = functionsIn(module);
+            return (
+              <li key={module}>
+                <div className="code-module-head">
+                  <span className="mono">{module}.py</span>
+                  {!imports.includes(module) && (
+                    <button
+                      className="link"
+                      title="It's not in the spec's imports, so what's in it can't be picked"
+                      onClick={() => edit((d) => void (d.imports = [...imports, module]))}
+                    >
+                      Import it
+                    </button>
+                  )}
+                  <button className="button ghost" onClick={() => code?.open({ module, category: kindOf(module) })}>
+                    Open
+                  </button>
+                </div>
+                <p className="muted small">
+                  {functions.length
+                    ? functions
+                        .map(([name, info]) => `${name.slice(module.length + 1)}${info.category === "any" ? "" : ` (${info.category})`}`)
+                        .join(", ")
+                    : "No functions in it yet."}
+                </p>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <p className="muted small">None yet. Start one with a function of its kind:</p>
+      )}
+      <div className="code-new">
+        {Object.entries(FUNCTION_KINDS).map(([category, kind]) => (
+          <button
+            key={category}
+            className="button secondary"
+            title={`Add a ${kind.noun} to ${kind.module}.py`}
+            disabled={!code}
+            onClick={() => code?.open({ module: kind.module, category, create: true })}
+          >
+            + {kind.noun[0].toUpperCase() + kind.noun.slice(1)}
+          </button>
+        ))}
+      </div>
+
+      <h4>From elsewhere</h4>
+      <p className="muted small">
+        A module that's installed in the studio's environment, like a package of your own, by its import name. Custom
+        managers go here too, or in a module next to the spec: once it's imported, they're in Add a manager.
+      </p>
+      {elsewhere.length > 0 && (
+        <ul className="code-modules">
+          {elsewhere.map((module) => (
+            <li key={module} className="code-module-head">
+              <span className="mono">{module}</span>
+              <button
+                className="icon-button"
+                aria-label={`Stop importing ${module}`}
+                title="Stop importing it"
+                onClick={() => edit((d) => void (d.imports = imports.filter((m) => m !== module)))}
+              >
+                ×
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <form className="code-import" onSubmit={add}>
+        <input
+          className="input mono"
+          value={typed}
+          onChange={(e) => setTyped(e.target.value)}
+          placeholder="my_package.rewards"
+          aria-label="Module to import"
+          {...NO_AUTOFILL}
+        />
+        <button className="button secondary" type="submit" disabled={!typed.trim()}>
+          Import
+        </button>
+      </form>
+      <Problems path="imports" />
+    </InspectorSection>
+  );
 }
 
 function InspectorSection({ title, doc, children }: { title: string; doc?: string; children: React.ReactNode }) {

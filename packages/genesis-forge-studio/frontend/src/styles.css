@@ -3596,3 +3596,41 @@ li:not(:first-child) > .fn-picker-module {
   margin: 24px auto 0;
   text-align: left;
 }
+
+/* Your code: the spec's own modules, and those imported from elsewhere */
+.code-modules {
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 0;
+}
+.code-modules li {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+}
+.code-modules p {
+  margin: 2px 0 0;
+}
+.code-module-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.code-module-head .mono {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.code-new {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 18px;
+}
+.code-import {
+  display: flex;
+  gap: 8px;
+}
+.code-import .input {
+  flex: 1;
+  min-width: 0;
+}

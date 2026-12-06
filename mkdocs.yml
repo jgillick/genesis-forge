@@ -26,7 +26,9 @@ theme:
         name: Switch to light mode
   features:
     - navigation.tabs
+    - navigation.sections
     - navigation.path
+    - navigation.footer
     - content.action.edit
     - content.code.copy
 
@@ -40,7 +42,9 @@ markdown_extensions:
   - pymdownx.highlight:
       anchor_linenums: true
   - pymdownx.inlinehilite
-  - pymdownx.snippets
+  - pymdownx.snippets:
+      check_paths: true
+      dedent_subsections: true
   - attr_list
   - md_in_html
   - pymdownx.magiclink
@@ -101,24 +105,38 @@ plugins:
 nav:
   - Home:
       - Genesis Forge: index.md
-      - 💡 Overview: guide/index.md
-      - ⚙️ Installation: guide/installation.md
-      - 👋 Quick Start: guide/quick_start.md
-      - 🎮 Gamepad: guide/gamepad.md
+      - 🚀 Get Started:
+          - 👋 Quick Start: guide/quick_start.md
+          - ⚙️ Installation: guide/installation.md
+          - 🤖 Examples: guide/examples.md
+      - 📖 Guide:
+          - How It Works: guide/index.md
+          - Building an Environment: guide/environment.md
+          - Training and Evaluating: guide/training.md
+          - Designing Rewards: guide/rewards.md
+          - Curriculum: guide/curriculum.md
+          - Videos and Debug Visuals: guide/recording.md
+          - Gamepad: guide/gamepad.md
+          - Sensors: guide/sensors.md
+          - Sim to Real: guide/sim_to_real.md
+          - Deploy to Robot: guide/deployment.md
+          - Coming from Isaac Lab: guide/isaac_lab.md
       - 📦 Managers:
-          - guide/managers/index.md
-          - Actuator: guide/managers/actuator.md
-          - Action: guide/managers/action.md
-          - Command: guide/managers/command.md
-          - Contact: guide/managers/contact.md
-          - Entity: guide/managers/entity.md
-          - Event: guide/managers/event.md
-          - Monitor: guide/managers/monitor.md
-          - Observation: guide/managers/observation.md
-          - Reward: guide/managers/reward.md
-          - Termination: guide/managers/termination.md
-          - Terrain: guide/managers/terrain.md
-      - 🤖 Deploy to Robot: guide/deployment.md
+          - Overview: guide/managers/index.md
+          - The Basics:
+              - Entity: guide/managers/entity.md
+              - Actuator: guide/managers/actuator.md
+              - Action: guide/managers/action.md
+              - Observation: guide/managers/observation.md
+              - Reward: guide/managers/reward.md
+              - Termination: guide/managers/termination.md
+          - Commands and Sensing:
+              - Command: guide/managers/command.md
+              - Contact: guide/managers/contact.md
+              - Terrain: guide/managers/terrain.md
+          - Robustness and Logging:
+              - Event: guide/managers/event.md
+              - Monitor: guide/managers/monitor.md
   - API Reference:
       - api/index.md
       - Environments:
@@ -137,12 +155,14 @@ nav:
           - RewardManager: api/managers/reward.md
           - TerrainManager: api/managers/terrain.md
           - TerminationManager: api/managers/termination.md
+          - Config Items: api/managers/config_item.md
           - Action Managers:
               - api/managers/action/index.md
               - PositionActionManager: api/managers/action/position.md
               - PositionWithinLimitsActionManager: api/managers/action/position_w_limits.md
               - VelocityActionManager: api/managers/action/velocity.md
               - TorqueActionManager: api/managers/action/torque.md
+              - AffineDofActionManager: api/managers/action/affine.md
               - ActionDelayBuffer: api/managers/action/delay_buffer.md
           - Command Managers:
               - api/managers/command/index.md
@@ -152,6 +172,7 @@ nav:
               - AttitudeCommandManager: api/managers/command/attitude.md
       - MDP:
           - Overview: api/mdp/index.md
+          - MdpFn Base Classes: api/mdp/mdp_fn.md
           - Events: api/mdp/events.md
           - Observations: api/mdp/observations.md
           - Reset: api/mdp/reset.md

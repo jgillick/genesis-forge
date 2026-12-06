@@ -29,6 +29,13 @@ Anything touching the simulator is verified by running an example briefly:
 uv run --directory examples/stand_up python train.py -n 16 --max_iterations 1
 ```
 
+To run every example this way (one iteration, 16 envs, CPU) against the repo's code:
+
+```bash
+make smoke                           # all of them
+make smoke EXAMPLES="basic contacts" # only these
+```
+
 Each example has its own venv holding a **non-editable** copy of genesis-forge,
 so repo changes are not picked up by default. Either shadow it:
 

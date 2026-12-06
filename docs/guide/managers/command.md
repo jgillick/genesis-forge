@@ -1,11 +1,6 @@
 # Command Manager
 
-The Command Manager generates high-level commands for goal-conditioned RL tasks. It handles command generation, resampling, visualization, and gamepad control for interactive testing.
-
-- Generates random commands from specified ranges
-- Resamples commands at regular intervals
-- Provides debug visualization
-- Supports gamepad control for testing
+A command manager gives your robot an instruction to follow, like a direction to walk in or a position to reach. The command is part of the policy's observations, and your rewards score how well the robot follows it. During training, each robot gets a random command from the ranges you set, and a new one every few seconds.
 
 You can see a full example using the command manager in [examples/command_direction](https://github.com/jgillick/genesis-forge/tree/main/examples/command_direction).
 
@@ -29,9 +24,6 @@ class MyEnv(ManagedEnvironment):
             },
             resample_time_sec=10,  # Resample new commands every 10 seconds
             debug_visualizer=True, # Show command arrows
-            debug_visualizer_cfg={
-                "envs_idx": [0],  # only debug env 0
-            }
         )
 ```
 
@@ -45,13 +37,12 @@ VelocityCommandManager(
     range={...},
     debug_visualizer=True,
     debug_visualizer_cfg={
-        "envs_idx": [0],  # Only add this to environment zero
         "arrow_offset": 0.5,  # Height above robot
     },
 )
 ```
 
-When `debug_visualizer` is `True`, arrows will be displayed above your robot showing which direction is commanded v.s. which direction your robot is actually moving.
+When `debug_visualizer` is `True`, arrows will be displayed above your robot showing which direction is commanded vs which direction your robot is actually moving.
 
 - **Green Arrow**: Commanded velocity (robot-relative, shown in world frame)
 - **Blue Arrow**: Actual robot velocity (world frame)
@@ -72,9 +63,16 @@ When `debug_visualizer` is `True`, arrows will be displayed above your robot sho
 
     The debug arrows can slow down the simulation since they need to be calculated and rendered for each environment on every step.
 
-    It's recommended to only enable them for a small number of environments at a time with the `envs_idx` configuration setting.
+    To keep it fast, only render a few environments by setting `rendered_envs_idx` on your scene:
 
-### Standing Probability
+    ```python
+    self.scene = gs.Scene(
+        vis_options=gs.options.VisOptions(rendered_envs_idx=[0]),  # <~ only the first environment
+        # ...
+    )
+    ```
+
+### Standing probability
 
 Include periods where the robot should stand still:
 
@@ -86,7 +84,7 @@ VelocityCommandManager(
 )
 ```
 
-### Using Velocity Commands in Rewards
+### Using velocity commands in rewards
 
 Track how well the robot follows commands:
 
@@ -124,7 +122,7 @@ gate it with `when_moving()` or `when_stopped()`. See
 },
 ```
 
-### Using Commands in Observations
+### Using commands in observations
 
 Include commands in the observation space:
 
@@ -139,7 +137,7 @@ ObservationManager(
 )
 ```
 
-### Gamepad Control
+### Gamepad control
 
 After your policy is trained, you can control the commanded values with a physical game controller:
 
@@ -189,9 +187,9 @@ class MyEnv(ManagedEnvironment):
         )
 ```
 
-The position and the heading are sampled independently, so the goal heading is not simply the direction the robot happened to approach from — it has to both get there and turn to face the right way. This is what a real arrival often needs: backing into a charging dock, or pulling up to a shelf facing it.
+The position and the heading are sampled independently, so the goal heading isn't just the direction the robot approached from. The robot has to get there, and then turn to face the right way. This is what a real arrival often needs, like backing into a charging dock, or pulling up to a shelf facing it.
 
-A goal counts as reached once the robot is within `goal_reached_threshold` of the position _and_ within `heading_reached_threshold` of the goal heading. A new goal is drawn on reset, on arrival (with `resample_on_reached`), and — if you set `resample_time_sec` — once the robot has spent too long on the one it has.
+A goal counts as reached once the robot is within `goal_reached_threshold` of the position _and_ within `heading_reached_threshold` of the goal heading. A new goal is drawn on reset, and on arrival (with `resample_on_reached`). If you set `resample_time_sec`, a new goal is also drawn once the robot has spent too long on the one it has.
 
 If you only care about the position, leave the `heading` range out (or set it to `None`). The goal is then just a point to reach, arrived at facing any direction, and the heading drops out of the command, the observation, and the arrival check.
 
@@ -213,7 +211,6 @@ self.pose_command = Pose2dCommand(
     terrain_manager=self.terrain_manager,
     debug_visualizer=True,
     debug_visualizer_cfg={
-        "envs_idx": [0],       # only draw the first environment's goal
         "marker_height": 0.05, # how far above the ground the marker floats
     },
 )
@@ -221,7 +218,7 @@ self.pose_command = Pose2dCommand(
 
 As with the velocity arrows, a camera only renders the marker if it was created with `debug=True` (see [Debug visualization](#debug-visualization)).
 
-### Using Pose Commands in Observations
+### Using pose commands in observations
 
 The observation is the goal from the robot's own point of view, in seven numbers: the goal vector (ahead, left), the distance, the cosine/sine of the bearing (which way to drive), and the cosine/sine of the heading error (which way to turn to face the goal heading). A position-only goal has no heading error, so its observation is the first five.
 
@@ -234,9 +231,9 @@ ObservationManager(
 )
 ```
 
-### Using Pose Commands in Rewards
+### Using pose commands in rewards
 
-Arriving is a rare event, so the bonus for it is far too sparse to learn from on its own. Pair it with a reward for _getting closer_, and — if you care which way the robot ends up facing — one for turning the right way:
+Arriving is a rare event, so the bonus for it is too sparse to learn from on its own. Pair it with a reward for getting closer. If you care which way the robot ends up facing, add one for turning the right way too:
 
 ```python
 from genesis_forge.mdp import rewards
@@ -272,7 +269,7 @@ RewardManager(
 )
 ```
 
-By default, `heading_progress` asks for the goal heading at every distance — right for a legged or omnidirectional robot, which can travel one way while facing another. A robot that has to point where it is going (like a car) should set the `lines_up_within` arg, so it steers toward the goal until it is close, and only then lines up with the goal heading.
+By default, `heading_progress` asks for the goal heading at every distance. This works for a legged or omnidirectional robot, which can travel one way while facing another. A robot that has to point where it is going (like a car) should set the `lines_up_within` arg, so it steers toward the goal until it is close, and only then lines up with the goal heading.
 
 `position_progress` and `heading_progress` pay for _changing_ rather than for _being_: an entity that stands still earns exactly nothing from either.
 
@@ -301,7 +298,7 @@ class MyEnv(ManagedEnvironment):
         )
 ```
 
-### Using Attitude Commands in Rewards
+### Using attitude commands in rewards
 
 Reward the robot for holding the commanded pitch and roll:
 
@@ -336,7 +333,7 @@ RewardManager(
 
 `command_tracking_attitude` gives little signal when the robot is far from the command, like when it's lying on the ground. If your robot starts there, add `flat_orientation_l2` with the same `attitude_command` and a negative weight. It keeps pulling the robot toward the command from any distance.
 
-### Using Attitude Commands in Observations
+### Using attitude commands in observations
 
 ```python
 ObservationManager(
@@ -349,7 +346,7 @@ ObservationManager(
 )
 ```
 
-### Gamepad Control
+### Gamepad control
 
 Map a gamepad axis to the pitch, the roll, or both. An angle without an axis stays level. Pushing the pitch stick forward tips the nose down:
 
@@ -385,3 +382,9 @@ env.height_command.use_gamepad(gamepad, range_axis=3)
 
 # Run policy...
 ```
+
+## Next steps
+
+- Drive your trained policy with a [gamepad](../gamepad.md)
+- Reward the robot for following a command with the [Reward Manager](reward.md)
+- See commands in a full environment in the [command direction example](https://github.com/jgillick/genesis-forge/tree/main/examples/command_direction)

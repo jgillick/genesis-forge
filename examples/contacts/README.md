@@ -1,5 +1,7 @@
 # Go2 - Contact detection and foot air time rewards
 
+<img src="../../docs/media/examples/contacts.gif" alt="The Go2 walking, with its foot contacts marked in red" width="320" />
+
 This builds on the [command direction example](../command_direction/), and we add the contact manager to track
 foot step "air time", so we can reward the robot for taking longer steps.
 

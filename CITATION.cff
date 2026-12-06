@@ -1,0 +1,25 @@
+cff-version: 1.2.0
+message: "If you use Genesis Forge in your research, please cite it as below."
+type: software
+title: "Genesis Forge: A modular reinforcement learning framework for training and deploying robot policies"
+abstract: "An open-source reinforcement learning framework for robotics, built on the Genesis physics simulator, with a runtime for deploying trained policies to real robots."
+authors:
+  - family-names: Gillick
+    given-names: Jeremy
+repository-code: "https://github.com/jgillick/genesis-forge"
+url: "https://docs.genesisforge.io"
+license: Apache-2.0
+keywords:
+  - reinforcement learning
+  - robotics
+  - simulation
+  - sim-to-real
+preferred-citation:
+  type: software
+  title: "Genesis Forge: A modular reinforcement learning framework for training and deploying robot policies"
+  authors:
+    - family-names: Gillick
+      given-names: Jeremy
+  year: 2025
+  month: 9
+  url: "https://github.com/jgillick/genesis-forge"

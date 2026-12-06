@@ -84,8 +84,7 @@ export function WorkspacePicker({
         <header>
           <h2>{onCancel ? "Switch workspace" : "Pick a workspace"}</h2>
           <p className="muted small">
-            The folder your specs, your own code and your training runs are kept in. The studio opens to it next time
-            too.
+            The folder where your training environments live. The studio opens it again next time.
           </p>
         </header>
 

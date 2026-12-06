@@ -588,7 +588,7 @@ function NewSpecForm({
       <label>
         Start from
         <select className="input" value={startFrom} onChange={(e) => setStartFrom(e.target.value)}>
-          <option value="blank">Blank</option>
+          <option value="blank">Blank template</option>
           {examples.length > 0 && (
             <optgroup label="Examples">
               {examples.map((example) => (

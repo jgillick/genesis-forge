@@ -304,8 +304,10 @@ function YourCode({ spec, registry, edit }: { spec: SpecData; registry: Registry
 
       <h4>From elsewhere</h4>
       <p className="muted small">
-        A module that's installed in the studio's environment, like a package of your own, by its import name. Custom
-        managers go here too, or in a module next to the spec: once it's imported, they're in Add a manager.
+        Code that isn't next to the spec, by its import name, like <span className="mono">my_robots.rewards</span>. It
+        has to be installed in the same Python environment as the studio, with{" "}
+        <span className="mono">pip install -e</span> for your own. Custom managers work the same way: once their module
+        is imported, they're in Add a manager.
       </p>
       {elsewhere.length > 0 && (
         <ul className="code-modules">

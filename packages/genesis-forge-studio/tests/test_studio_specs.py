@@ -122,13 +122,13 @@ def test_new_specs_are_listed(client: TestClient):
 
 def test_a_new_spec_can_start_from_an_example(client: TestClient):
     examples = client.get("/api/experiments").json()["examples"]
-    example = {"id": "example:go2-stay-upright", "name": "Go2 learning to stay upright"}
+    example = {"id": "example:go2-walking", "name": "Go2 walking"}
     assert example in examples
     created = client.post(
-        "/api/specs", json={"name": "upright", "start_from": example["id"]}
+        "/api/specs", json={"name": "walking", "start_from": example["id"]}
     ).json()
     spec = client.get("/api/spec", params={"experiment": created["id"]}).json()["spec"]
-    assert spec["name"] == "upright"
+    assert spec["name"] == "walking"
     assert any(m["class"] == "PositionActionManager" for m in spec["managers"])
 
 

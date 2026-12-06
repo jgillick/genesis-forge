@@ -8,6 +8,9 @@ import { WorkspacePicker } from "./Workspaces";
 // three.js is most of the builder's weight, so it's loaded only once a spec is opened
 const Builder = lazy(() => import("./Builder").then((m) => ({ default: m.Builder })));
 
+// The arguments the studio passes a code experiment's train.py, as workspace.py checks for them
+const CODE_TRAIN_ARGS = "--num_envs, --max_iterations, --device and --exp_name";
+
 // How often the run list is refreshed, to catch runs started or finished elsewhere
 const RUNS_REFRESH_MS = 5000;
 
@@ -19,7 +22,7 @@ function readHash(): { experiment?: string; run?: string; view?: View } {
   return {
     experiment: params.get("experiment") ?? undefined,
     run: params.get("run") ?? undefined,
-    view: params.get("view") === "build" ? "build" : undefined,
+    view: params.get("view") === "runs" ? "runs" : undefined,
   };
 }
 
@@ -27,8 +30,11 @@ function writeHash(experiment?: string, run?: string, view?: View) {
   const old = hashParams();
   const params = new URLSearchParams();
   if (experiment) params.set("experiment", experiment);
-  if (view === "build") params.set("view", view);
-  else if (run) params.set("run", run);
+  // A spec opens in the builder, so only its runs are written
+  if (experiment && view === "runs") {
+    params.set("view", view);
+    if (run) params.set("run", run);
+  }
   // What the builder has open, which it writes itself. It's kept while the runs are shown, so
   // going back opens it again, and dropped with the experiment, as it's another spec's.
   const item = old.get("item");
@@ -46,7 +52,7 @@ export function App() {
   const [selectedId, setSelectedId] = useState<string | undefined>(readHash().experiment);
   const [runs, setRuns] = useState<Run[]>([]);
   const [selectedRunId, setSelectedRunId] = useState<string | undefined>(readHash().run);
-  const [view, setView] = useState<View>(readHash().view ?? "runs");
+  const [view, setView] = useState<View>(readHash().view ?? "build");
   const [error, setError] = useState<string | null>(null);
   // Where the builder puts its own controls, in the top bar, so there's one bar and not two
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
@@ -66,8 +72,8 @@ export function App() {
           setExperiments(data.experiments);
           setExamples(data.examples);
           setLoaded(true);
-          // Otherwise the first one in the sidebar, where specs come first
-          const first = data.experiments.find((e) => e.kind === "spec") ?? data.experiments[0];
+          // Otherwise the first spec, or none, so a workspace of only code starts on a new spec
+          const first = data.experiments.find((e) => e.kind === "spec");
           setSelectedId((current) =>
             current && data.experiments.some((e) => e.id === current) ? current : first?.id,
           );
@@ -95,7 +101,7 @@ export function App() {
     setRuns([]);
     setSelectedId(undefined);
     setSelectedRunId(undefined);
-    setView("runs");
+    setView("build");
     setError(null);
     navigate();
     setWorkspaceInfo(info);
@@ -129,7 +135,7 @@ export function App() {
       arrived();
       setSelectedId(id);
       setSelectedRunId(run);
-      setView(nextView ?? "runs");
+      setView(nextView ?? "build");
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
@@ -270,13 +276,19 @@ export function App() {
                 ) : (
                   <div className="empty">
                     <h2>No runs yet</h2>
-                    <p className="muted">Start one with Train, above. Its progress, charts and videos will show here.</p>
+                    {experiment.unsupported ? (
+                      <p className="muted">
+                        The studio can't train it until its train.py takes the settings the studio passes: {CODE_TRAIN_ARGS}.
+                      </p>
+                    ) : (
+                      <p className="muted">Start one with Train, above. Its progress, charts and videos will show here.</p>
+                    )}
                   </div>
                 )}
               </>
             )}
           </>
-        ) : loaded && !experiments.length ? (
+        ) : loaded && !experiments.some((e) => e.kind === "spec") ? (
           <div className="empty welcome">
             <h2>Start your first spec</h2>
             <p className="muted">

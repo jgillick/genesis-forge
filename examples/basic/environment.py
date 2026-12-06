@@ -1,5 +1,5 @@
-import torch
 import genesis as gs
+import torch
 
 from genesis_forge import ManagedEnvironment
 from genesis_forge.managers import (
@@ -9,7 +9,6 @@ from genesis_forge.managers import (
     PositionActionManager,
     RewardManager,
     TerminationManager,
-    VelocityCommandManager,
 )
 from genesis_forge.mdp import observations, reset, rewards, terminations
 

@@ -6,6 +6,7 @@ This will replace the logs for each example with a fresh run.
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import os
 import shutil
 import subprocess
@@ -15,12 +16,6 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 EXAMPLES = REPO / "examples"
-
-# The shortest run each train.py allows. Most take a number of training iterations.
-DEFAULT_ARGS = ["--max_iterations", "1"]
-EXAMPLE_ARGS = {
-    "multi_agent_rl": ["--timesteps", "32"],
-}
 
 parser = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])
 parser.add_argument("examples", nargs="*", help="Example names. Defaults to all.")
@@ -42,6 +37,7 @@ env["PYTHONPATH"] = os.pathsep.join(
         env.get("PYTHONPATH", ""),
     ]
 )
+# env.setdefault("GS_ENABLE_ZEROCOPY", "0")
 
 failed = []
 for name in names:
@@ -54,7 +50,7 @@ for name in names:
     # The train command
     cmd = [
         # --frozen keeps uv from rewriting the example's uv.lock
-        "uv", "run", "--frozen", "--directory", str(example_dir), "python", "train.py",
+        "uv", "run", "--frozen", "--directory", str(example_dir), "python", "train.py", "--device", "gpu",
     ]  # fmt: skip
 
     print(f"{name} ... ", end="", flush=True)
@@ -68,14 +64,14 @@ for name in names:
             text=True,
         )
         ok, output = result.returncode == 0, result.stdout
-    except:
+    except Exception as e:
         ok = False
         output = e.stdout or ""
         if isinstance(output, bytes):
             output = output.decode(errors="replace")
     elapsed = time.monotonic() - start
 
-    print(f"{'ok' if ok else 'FAILED'} ({elapsed:.0f}s)")
+    print(f"{'ok' if ok else 'FAILED'} ({dt.timedelta(seconds=elapsed)})")
     if not ok:
         failed.append(name)
         # The traceback is at the end of the output

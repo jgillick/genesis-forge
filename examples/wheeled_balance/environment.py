@@ -1,12 +1,9 @@
 import math
-import torch
-from dataclasses import dataclass
 from typing import Literal
 
 import genesis as gs
-from genesis.utils.geom import transform_by_quat
 
-from genesis_forge import ManagedEnvironment, GenesisEnv, terrain
+from genesis_forge import ManagedEnvironment, terrain
 from genesis_forge.managers import (
     ActuatorManager,
     AttitudeCommandManager,

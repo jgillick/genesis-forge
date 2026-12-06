@@ -9,6 +9,10 @@ Genesis Forge installs like any other Python package. If you only want to try it
 
 You don't need an NVIDIA GPU. Genesis Forge trains on a Mac, an AMD or NVIDIA GPU, or a CPU.
 
+!!! note "Training on a Mac"
+
+    On a Mac, a training run can occasionally stop with a `NaN` error. This is a known intermittent issue with Mac's MPS GPU backend. Starting it again usually works. See [Training stops with a NaN error](training.md#training-stops-with-a-nan-error) for what to do.
+
 ## Install Genesis Forge
 
 ### With uv (recommended)

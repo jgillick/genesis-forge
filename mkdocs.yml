@@ -57,35 +57,77 @@ exclude_docs: |
   brainstorms/
   plans/
 
+# Runs after the llmstxt plugin, to keep llms-full.txt to the guide
+hooks:
+  - scripts/docs_llms.py
+
 plugins:
   - search
   - llmstxt:
       full_output: llms-full.txt
+      # Removes the source listings and fixes the tables, in the LLM copies only
+      preprocess: scripts/docs_llms.py
       markdown_description: |
-        Genesis Forge is a modular robotics reinforcement learning framework built on the
-        Genesis physics simulator. It provides a manager-based architecture for constructing
-        Gymnasium-compatible parallel RL environments.
+        Genesis Forge is an open-source reinforcement learning framework for robotics, built on
+        the Genesis physics simulator. You describe your robot's task with managers (actions,
+        observations, rewards, terminations and more) in one Python class, train it with a
+        library like RSL-RL, and export the result to run on a real robot.
 
         Install: pip install genesis-forge
         Source: https://github.com/jgillick/genesis-forge
+        Examples: https://github.com/jgillick/genesis-forge/tree/main/examples
+
+        Start with the Guide. It explains how the pieces fit together, with working code. Use the
+        API reference to look up the exact settings of a class or function.
       sections:
-        Project:
-          - index.md
-        Environments:
-          - api/environments/*.md
+        Get started:
+          - index.md: What Genesis Forge is, and what it looks like
+          - guide/quick_start.md: Train a robot dog to walk in a few minutes, then change it
+          - guide/installation.md: Install with uv or pip, on your computer and on your robot
+          - guide/examples.md: Every example, in the order to work through them
+        Guide:
+          - guide/index.md: What happens in each training step, and what the terms mean
+          - guide/environment.md: How to build an environment class, from the scene to the managers
+          - guide/training.md: The training script, what gets saved, evaluating, and troubleshooting
+          - guide/rewards.md: How to choose rewards, read the charts, and fix common problems
+          - guide/curriculum.md: Make the task harder as the robot improves
+          - guide/recording.md: Record videos, and draw debug arrows and markers
+          - guide/gamepad.md: Drive your robot with a game controller
+          - guide/sensors.md: Add an IMU and other sensors, and match them to the real ones
+          - guide/sim_to_real.md: Noise, randomization and delays, so the policy works on a real robot
+          - guide/deployment.md: Export a bundle and run the policy on your robot
+          - guide/isaac_lab.md: Where things are for someone who knows Isaac Lab
         Managers:
+          - guide/managers/index.md: What each manager does, and the order they run in
+          - guide/managers/entity.md: Reset the robot, and read its position and velocity
+          - guide/managers/actuator.md: Joint gains, limits, default positions and randomization
+          - guide/managers/action.md: Turn the policy's actions into joint targets
+          - guide/managers/observation.md: What the policy sees, with noise, clipping and scaling
+          - guide/managers/reward.md: Reward config, built-in rewards, and writing your own
+          - guide/managers/termination.md: When an episode ends, and timeouts
+          - guide/managers/command.md: Velocity, pose and attitude commands for the robot to follow
+          - guide/managers/contact.md: Detect contacts and read contact forces
+          - guide/managers/terrain.md: Build terrain, and place robots on it
+          - guide/managers/event.md: Things that happen during an episode, like random pushes
+          - guide/managers/monitor.md: Log joint, power and actuator values during training
+        "API reference: Environments":
+          - api/index.md
+          - api/environments/*.md
+        "API reference: Managers":
           - api/managers/*.md
           - api/managers/action/*.md
           - api/managers/command/*.md
-        MDP Functions:
+        "API reference: MDP functions":
           - api/mdp/*.md
-        Wrappers:
+        "API reference: Terrain":
+          - api/subterrains/*.md
+        "API reference: Wrappers":
           - api/wrappers/*.md
-        Deployment:
+        "API reference: Deployment":
           - api/deployment/*.md
-        Runtime:
+        "API reference: Runtime":
           - api/runtime/*.md
-        Other:
+        "API reference: Other":
           - api/other/*.md
   - mkdocstrings:
       default_handler: python

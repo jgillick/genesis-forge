@@ -45,6 +45,8 @@ class entity_linear_velocity(MdpFn):
         entity_manager: The entity manager for the robot/entity the observation is being computed for.
                         This is slightly more performant than using the `entity` parameter.
         entity: The entity to compute the observation for. Defaults to `env.robot`. This isn't necessary if `entity_manager` is provided.
+
+    Tags: motion
     """
 
     entity_manager: EntityManager | None = None
@@ -66,6 +68,8 @@ class entity_angular_velocity(MdpFn):
         entity_manager: The entity manager for the robot/entity the observation is being computed for.
                         This is slightly more performant than using the `entity` parameter.
         entity: The entity to compute the observation for. Defaults to `env.robot`. This isn't necessary if `entity_manager` is provided.
+
+    Tags: motion
     """
 
     entity_manager: EntityManager | None = None
@@ -87,6 +91,8 @@ class entity_projected_gravity(MdpFn):
         entity_manager: The entity manager for the robot/entity the observation is being computed for.
                         This is slightly more performant than using the `entity` parameter.
         entity: The entity to compute the observation for. Defaults to `env.robot`. This isn't necessary if `entity_manager` is provided.
+
+    Tags: posture
     """
 
     entity_manager: EntityManager | None = None
@@ -131,6 +137,8 @@ class read_imu(MdpFn):
                 },
             }
         )
+
+    Tags: sensors, motion
     """
 
     imu: gs.sensors.IMUSensor
@@ -195,6 +203,8 @@ class imu_projected_gravity(MdpFn):
                 },
             }
         )
+
+    Tags: sensors, posture
     """
 
     imu_sensor: IMUSensor
@@ -280,6 +290,8 @@ class raycaster_distance(MdpFn):
                 },
             },
         )
+
+    Tags: sensors
     """
 
     sensor: gs.sensors.RaycasterSensor
@@ -359,6 +371,8 @@ class height_scan(MdpFn):
                 },
             },
         )
+
+    Tags: sensors, terrain
     """
 
     terrain_manager: TerrainManager
@@ -441,6 +455,8 @@ class entity_dofs_position(MdpFn):
                           This bypasses the need for dofs_idx and entity parameters.
         entity: The entity to read DOFs from. Defaults to `env.robot`. This isn't necessary if `actuator_manager` is provided.
         dofs_idx: The indices of the DOFs to get the position of. This isn't necessary if `actuator_manager` is provided.
+
+    Tags: joints
     """
 
     actuator_manager: ActuatorManager | None = None
@@ -464,6 +480,8 @@ class entity_dofs_velocity(MdpFn):
                           This bypasses the need for dofs_idx and entity parameters.
         entity: The entity to read DOFs from. Defaults to `env.robot`. This isn't necessary if `actuator_manager` is provided.
         dofs_idx: The indices of the DOFs to get the velocity of. This isn't necessary if `actuator_manager` is provided.
+
+    Tags: joints
     """
 
     actuator_manager: ActuatorManager | None = None
@@ -491,6 +509,8 @@ class entity_dofs_force(MdpFn):
         entity: The entity to read DOFs from. Defaults to `env.robot`. This isn't necessary if `actuator_manager` is provided.
         dofs_idx: The indices of the DOFs to get the force of. This isn't necessary if `actuator_manager` is provided.
         clip_to_max_force: Clip the force to the maximum force defined in the `actuator_manager`.
+
+    Tags: joints, energy
     """
 
     actuator_manager: ActuatorManager | None = None
@@ -524,6 +544,8 @@ class dof_power(MdpFn):
 
     Args:
         power_monitor: The power monitor estimating the motor power.
+
+    Tags: energy, joints
     """
 
     power_monitor: PowerMonitor
@@ -547,6 +569,8 @@ class current_actions(MdpFn):
     Args:
         action_manager: The action manager to source actions from. If not provided,
                         all actions are read from `env.actions`.
+
+    Tags: smoothness
     """
 
     action_manager: BaseActionManager | None = None
@@ -572,6 +596,8 @@ class contact_force(MdpFn):
 
     Args:
         contact_manager: The contact manager to check for contact
+
+    Tags: contact
     """
 
     contact_manager: ContactManager
@@ -590,6 +616,8 @@ class has_contact(MdpFn):
     Args:
         contact_manager: The contact manager to check for contact
         threshold: The minimum force necessary for contact detection (default: 1.0)
+
+    Tags: contact
     """
 
     contact_manager: ContactManager

@@ -15,7 +15,7 @@ import typing
 from collections.abc import Iterator, Mapping, Sequence
 from typing import Any, get_args, get_origin
 
-from .registry import Registry, _is_typeddict, _union_args, ref_kinds
+from .registry import Registry, is_typeddict, ref_kinds, union_args
 from .schema import Spec, SpecError
 
 TAGS = ("$ref", "$fn", "$obj", "$tensor", "$code")
@@ -31,6 +31,14 @@ def tag_of(value: Any) -> str | None:
             if tag in value:
                 return tag
     return None
+
+
+def split_code_path(path: str) -> tuple[str, str]:
+    """A ``$code`` path's module and name, from ``"module:name"`` or ``"module.name"``."""
+    module, sep, name = path.partition(":")
+    if not sep:
+        module, _, name = path.rpartition(".")
+    return module, name
 
 
 def iter_refs(value: Any) -> Iterator[str]:
@@ -196,7 +204,7 @@ class _Checker:
                 value.get("args") or {}, info.params, False, f"{where}.args"
             )
         elif tag == "$tensor":
-            if not _is_numbers(value["$tensor"]):
+            if not self._is_numbers(value["$tensor"]):
                 self.error(
                     "'$tensor' must be a number or a (nested) list of numbers", where
                 )
@@ -210,11 +218,11 @@ class _Checker:
                     where,
                 )
         elif isinstance(value, dict):
-            hints = _item_hints(annotation)
+            hints = item_hints(annotation)
             for key, item in value.items():
                 self.check_value(item, hints(key), f"{where}.{key}")
         elif isinstance(value, list):
-            item_hint = _sequence_item_hint(annotation)
+            item_hint = sequence_item_hint(annotation)
             for i, item in enumerate(value):
                 self.check_value(item, item_hint(i), f"{where}[{i}]")
 
@@ -253,15 +261,17 @@ class _Checker:
                     f"{where}.{name}",
                 )
 
-
-def _is_numbers(value: Any) -> bool:
-    if isinstance(value, bool):
-        return False
-    if isinstance(value, (int, float)):
-        return True
-    return (
-        isinstance(value, list) and bool(value) and all(_is_numbers(v) for v in value)
-    )
+    @classmethod
+    def _is_numbers(cls, value: Any) -> bool:
+        if isinstance(value, bool):
+            return False
+        if isinstance(value, (int, float)):
+            return True
+        return (
+            isinstance(value, list)
+            and bool(value)
+            and all(cls._is_numbers(v) for v in value)
+        )
 
 
 """
@@ -270,14 +280,14 @@ Following types into nested values
 
 
 def _union_members(annotation: Any) -> tuple[Any, ...]:
-    args = _union_args(annotation)
+    args = union_args(annotation)
     return args if args is not None else (annotation,)
 
 
-def _item_hints(annotation: Any):
+def item_hints(annotation: Any):
     """For a dict value: a function from a key to the type of its value."""
     for member in _union_members(annotation):
-        if _is_typeddict(member):
+        if is_typeddict(member):
             try:
                 hints = typing.get_type_hints(member)
             except Exception:
@@ -292,7 +302,7 @@ def _item_hints(annotation: Any):
     return lambda key: None
 
 
-def _sequence_item_hint(annotation: Any):
+def sequence_item_hint(annotation: Any):
     """For a list value: a function from an index to the type of that item."""
     for member in _union_members(annotation):
         origin = get_origin(member)
@@ -366,9 +376,7 @@ class Resolver:
                 tensor = tensor.repeat(self.num_envs, *([1] * tensor.dim()))
             return tensor
         if tag == "$code":
-            module_path, _, name = value["$code"].partition(":")
-            if not name:
-                module_path, _, name = module_path.rpartition(".")
+            module_path, name = split_code_path(value["$code"])
             try:
                 return getattr(importlib.import_module(module_path), name)
             except (ImportError, AttributeError) as e:
@@ -376,33 +384,33 @@ class Resolver:
                     f"couldn't import '{value['$code']}': {e}", where
                 ) from e
         if isinstance(value, dict):
-            hints = _item_hints(annotation)
+            hints = item_hints(annotation)
             return {
                 key: self.decode(item, hints(key), f"{where}.{key}")
                 for key, item in value.items()
             }
         if isinstance(value, list):
-            item_hint = _sequence_item_hint(annotation)
+            item_hint = sequence_item_hint(annotation)
             items = [
                 self.decode(item, item_hint(i), f"{where}[{i}]")
                 for i, item in enumerate(value)
             ]
             # JSON has only lists, but some arguments are checked or used as tuples
-            return tuple(items) if _wants_tuple(annotation) else items
+            return tuple(items) if wants_tuple(annotation) else items
         # JSON writers like JavaScript's drop the ".0" from 1.0, and a tensor made from
         # whole numbers is an integer one, which float buffers won't take
-        if type(value) is int and _wants_float(annotation):
+        if type(value) is int and wants_float(annotation):
             return float(value)
         return value
 
 
-def _wants_tuple(annotation: Any) -> bool:
+def wants_tuple(annotation: Any) -> bool:
     members = _union_members(annotation)
     has_tuple = any(get_origin(m) is tuple or m is tuple for m in members)
     has_list = any(get_origin(m) in (list, Sequence) or m is list for m in members)
     return has_tuple and not has_list
 
 
-def _wants_float(annotation: Any) -> bool:
+def wants_float(annotation: Any) -> bool:
     members = _union_members(annotation)
     return float in members and int not in members

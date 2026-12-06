@@ -31,6 +31,8 @@ The value can either be a distinct value, or a tuple of (min, max) values to ran
 class zero_all_dofs_velocity(ResetMdpFn):
     """
     Zero the velocity of all dofs of the entity.
+
+    Tags: joints
     """
 
     def __call__(self, env: GenesisEnv, entity: RigidEntity, envs_idx: torch.Tensor):
@@ -47,6 +49,8 @@ class set_rotation(ResetMdpFn):
         x: The x angle or range to set the rotation to.
         y: The y angle or range to set the rotation to.
         z: The z angle or range to set the rotation to.
+
+    Tags: randomization, posture
     """
 
     x: float | tuple[float, float] = 0
@@ -76,6 +80,8 @@ class position(ResetMdpFn):
         quat: The quaternion to set the entity to.
         zero_velocity: Whether to zero the velocity of all the entity's dofs.
                        Defaults to True. This is a safety measure after a sudden change in entity pose.
+
+    Tags: navigation
     """
 
     position: tuple[float, float, float]
@@ -140,6 +146,8 @@ class randomize_terrain_position(ResetMdpFn):
                   Set to None to not set a rotation.
         zero_velocity: Whether to zero the velocity of all the entity's dofs.
                        Defaults to True. This is a safety measure after a sudden change in entity pose.
+
+    Tags: randomization, navigation, terrain
     """
 
     terrain_manager: TerrainManager
@@ -237,6 +245,8 @@ class randomize_annulus_position(ResetMdpFn):
                   Set to None to not set a rotation.
         zero_velocity: Whether to zero the velocity of all the entity's dofs.
                        Defaults to True. This is a safety measure after a sudden change in entity pose.
+
+    Tags: randomization, navigation
     """
 
     radius_range: tuple[float, float]
@@ -326,6 +336,8 @@ class randomize_link_mass_shift(ResetMdpFn):
         min_step_count_between_reset: Skip a reset if the mass was changed fewer than this many steps ago
                                       (default 0, change it on every reset). Environments reset during a
                                       skipped call keep their previous random mass.
+
+    Tags: randomization
     """
 
     link_name: str | list[str]

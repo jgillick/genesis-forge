@@ -6,6 +6,7 @@ import asyncio
 import socket
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import httpx
@@ -47,26 +48,37 @@ class TensorBoardProxy:
 
     Args:
         log_roots: The folders of runs to show, by the name TensorBoard lists them under.
+            It's called again each time TensorBoard's page is opened, which restarts it if
+            they've changed.
     """
 
-    def __init__(self, log_roots: dict[str, Path]):
+    def __init__(self, log_roots: Callable[[], dict[str, Path]]):
         self.log_roots = log_roots
+        self._roots: dict[str, Path] = {}
         self.port: int | None = None
         self._process: subprocess.Popen | None = None
         self._client: httpx.AsyncClient | None = None
         self._starting = asyncio.Lock()
 
-    async def ensure_started(self) -> None:
+    async def ensure_started(self, reload_roots: bool = False) -> None:
         async with self._starting:
-            if self._process is not None and self._process.poll() is None:
+            running = self._process is not None and self._process.poll() is None
+            if running and not reload_roots:
                 return
-            for path in self.log_roots.values():
+            roots = self.log_roots()
+            if running:
+                if roots == self._roots:
+                    return
+                # An experiment was added or removed since it started
+                self._process.terminate()
+            self._roots = roots
+            for path in roots.values():
                 path.mkdir(parents=True, exist_ok=True)
-            self.port = _free_port()
+            self.port = self._free_port()
             self._process = subprocess.Popen(
                 [
                     sys.executable, "-m", "tensorboard.main",
-                    "--logdir_spec", logdir_spec(self.log_roots),
+                    "--logdir_spec", logdir_spec(roots),
                     "--path_prefix", PATH_PREFIX,
                     "--host", "127.0.0.1",
                     "--port", str(self.port),
@@ -75,6 +87,8 @@ class TensorBoardProxy:
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )  # fmt: skip
+            if self._client is not None:
+                await self._client.aclose()
             self._client = httpx.AsyncClient(
                 base_url=f"http://127.0.0.1:{self.port}", timeout=60
             )
@@ -88,11 +102,17 @@ class TensorBoardProxy:
                     return
                 except httpx.TransportError:
                     await asyncio.sleep(0.5)
-            raise RuntimeError("TensorBoard didn't start in time")
+            # Stopped, so the next request starts it again rather than finding it running
+            self._process.terminate()
+            self._process = None
+            raise RuntimeError(
+                f"TensorBoard didn't start in {START_TIMEOUT_SEC} seconds; reload to try again"
+            )
 
     async def forward(self, request: Request, path: str) -> Response:
         try:
-            await self.ensure_started()
+            # Only opening the page looks for new experiments, not each request it makes
+            await self.ensure_started(reload_roots=not path)
         except RuntimeError as e:
             return Response(str(e), status_code=502)
         assert self._client is not None
@@ -107,7 +127,10 @@ class TensorBoardProxy:
             },
             content=await request.body(),
         )
-        response = await self._client.send(upstream, stream=True)
+        try:
+            response = await self._client.send(upstream, stream=True)
+        except httpx.TransportError as e:
+            return Response(f"TensorBoard didn't answer: {e}", status_code=502)
         # aiter_bytes decodes any gzip, which is why content-encoding isn't passed along
         return StreamingResponse(
             response.aiter_bytes(),
@@ -124,8 +147,8 @@ class TensorBoardProxy:
         if self._client is not None:
             await self._client.aclose()
 
-
-def _free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+    @staticmethod
+    def _free_port() -> int:
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            return s.getsockname()[1]

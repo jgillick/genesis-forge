@@ -1,6 +1,6 @@
 // The robot in 3D, as Genesis builds it, with the spec's sensors on it
 import { Grid, Html, OrbitControls, TransformControls, useGLTF } from "@react-three/drei";
-import { Canvas, ThreeEvent, useThree } from "@react-three/fiber";
+import { Canvas, ThreeEvent, useFrame, useThree } from "@react-three/fiber";
 import { MutableRefObject, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { api, Rays, RobotLink, RobotPreview, SensorData } from "./api";
@@ -29,10 +29,19 @@ export interface ViewHandle {
   current: () => { pos: number[]; lookat: number[] };
 }
 
-/** Sensors that cast rays, drawn as the rays of their pattern */
-export const RAY_SENSORS = ["Raycaster", "Lidar", "DepthCamera"];
-// Rays are drawn this long at most, so a 20 m lidar doesn't dwarf the robot
+/** The sensors offered first for adding to a link; any other comes from the sensor's own type */
+export const QUICK_SENSORS = ["IMU", "Raycaster", "Contact"];
+// Rays are drawn this long at most, so a 20 m lidar doesn't dwarf the robot; where one meets
+// the ground further out, its dot still shows where
 const MAX_RAY_LENGTH = 1.0;
+// How many rays are drawn at full strength; more are fainter, so a lidar's thousands don't
+// hide the robot behind them
+const CLEAR_RAYS = 400;
+// What Genesis casts to when a sensor doesn't say
+const DEFAULT_MAX_RANGE = 20;
+
+/** Whether a sensor casts rays, which it does when it has a pattern to cast them in. */
+const castsRays = (sensor: SensorData) => isPlainObject(sensor.options?.pattern);
 
 const HOVER_COLOR = new THREE.Color("#f08a3c").multiplyScalar(0.25);
 const SELECTED_COLOR = new THREE.Color("#f08a3c").multiplyScalar(0.55);
@@ -41,7 +50,8 @@ const XRAY_OPACITY = 0.2;
 export type Selection =
   | { kind: "link"; name: string }
   | { kind: "sensor"; name: string }
-  | { kind: "manager"; id: string }
+  /** A manager, and maybe one of its items, like a reward, by name */
+  | { kind: "manager"; id: string; item?: string }
   | { kind: "scene"; part: ScenePart }
   | null;
 
@@ -141,7 +151,7 @@ export function RobotView(props: RobotViewProps) {
         {selectedLink && (
           <div className="segmented" role="group" aria-label={`Add a sensor to ${selectedLink}`}>
             <span className="segmented-label">Add to {selectedLink}:</span>
-            {["IMU", "Raycaster", "Contact"].map((type) => (
+            {QUICK_SENSORS.map((type) => (
               <button key={type} onClick={() => props.onAddSensor(selectedLink, type)}>
                 {type}
               </button>
@@ -572,7 +582,7 @@ function SensorMarker({
           onPick();
         }}
       >
-        {RAY_SENSORS.includes(sensor.type) ? (
+        {castsRays(sensor) ? (
           <sphereGeometry args={[0.012, 16, 12]} />
         ) : (
           <boxGeometry args={[0.024, 0.024, 0.012]} />
@@ -580,7 +590,7 @@ function SensorMarker({
         <meshStandardMaterial color={color} />
       </mesh>
       <axesHelper args={[0.06]} />
-      {RAY_SENSORS.includes(sensor.type) && <RayLines sensor={sensor} color={color} />}
+      {castsRays(sensor) && <RayLines sensor={sensor} color={color} />}
       {selected && (
         <Html position={[0, 0, 0.04]} center className="sensor-label">
           {name}
@@ -590,7 +600,10 @@ function SensorMarker({
   );
 }
 
-/** A raycaster's rays, from Genesis's own pattern so they're exactly where it casts them. */
+/**
+ * A raycaster's rays, from Genesis's own pattern so they're exactly where it casts them, with a
+ * dot where each meets the ground: what a height scan reads.
+ */
 function RayLines({ sensor, color }: { sensor: SensorData; color: string }) {
   const pattern = isPlainObject(sensor.options?.pattern) ? sensor.options!.pattern : null;
   const key = JSON.stringify(pattern);
@@ -608,24 +621,76 @@ function RayLines({ sensor, color }: { sensor: SensorData; color: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
 
+  const number = (value: unknown, otherwise: number) => (typeof value === "number" && Number.isFinite(value) ? value : otherwise);
+  const maxRange = number(sensor.options?.max_range, DEFAULT_MAX_RANGE);
+  const minRange = number(sensor.options?.min_range, 0);
   const geometry = useMemo(() => {
     if (!rays) return null;
-    const range = Number(sensor.options?.max_range ?? MAX_RAY_LENGTH);
-    const length = Math.min(Number.isFinite(range) ? range : MAX_RAY_LENGTH, MAX_RAY_LENGTH);
-    const points = new Float32Array(rays.starts.length * 6);
-    rays.starts.forEach((start, i) => {
-      const dir = rays.dirs[i];
-      points.set([...start, start[0] + dir[0] * length, start[1] + dir[1] * length, start[2] + dir[2] * length], i * 6);
+    const lines = new THREE.BufferGeometry();
+    lines.setAttribute("position", new THREE.BufferAttribute(new Float32Array(rays.starts.length * 6), 3));
+    const hits = new THREE.BufferGeometry();
+    hits.setAttribute("position", new THREE.BufferAttribute(new Float32Array(rays.starts.length * 3), 3));
+    return { lines, hits };
+  }, [rays]);
+  useEffect(
+    () => () => {
+      geometry?.lines.dispose();
+      geometry?.hits.dispose();
+    },
+    [geometry],
+  );
+
+  // Where each ray ends depends on where the sensor is in the world, which the gizmo changes
+  // between saves, so it's worked out again whenever that moves
+  const segments = useRef<THREE.LineSegments>(null);
+  const placed = useRef("");
+  useFrame(() => {
+    const frame = segments.current?.parent;
+    if (!rays || !geometry || !frame) return;
+    const at = `${frame.matrixWorld.elements.join(",")} ${minRange} ${maxRange}`;
+    if (at === placed.current) return;
+    placed.current = at;
+
+    const toWorld = frame.matrixWorld;
+    const line = geometry.lines.getAttribute("position") as THREE.BufferAttribute;
+    const hit = geometry.hits.getAttribute("position") as THREE.BufferAttribute;
+    const start = new THREE.Vector3();
+    const dir = new THREE.Vector3();
+    const worldStart = new THREE.Vector3();
+    const worldDir = new THREE.Vector3();
+    let hits = 0;
+    rays.starts.forEach((s, i) => {
+      start.fromArray(s);
+      dir.fromArray(rays.dirs[i]).normalize();
+      worldStart.copy(start).applyMatrix4(toWorld);
+      worldDir.copy(dir).transformDirection(toWorld);
+      // The ground is z = 0, where the view draws it; a ray only meets it going down
+      const toGround = worldDir.z < -1e-6 ? -worldStart.z / worldDir.z : Infinity;
+      const meets = toGround >= minRange && toGround <= maxRange;
+      const end = start.clone().addScaledVector(dir, Math.min(meets ? toGround : maxRange, MAX_RAY_LENGTH));
+      line.setXYZ(i * 2, start.x, start.y, start.z);
+      line.setXYZ(i * 2 + 1, end.x, end.y, end.z);
+      if (meets) {
+        const ground = start.addScaledVector(dir, toGround);
+        hit.setXYZ(hits++, ground.x, ground.y, ground.z);
+      }
     });
-    const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.BufferAttribute(points, 3));
-    return g;
-  }, [rays, sensor.options?.max_range]);
+    line.needsUpdate = true;
+    hit.needsUpdate = true;
+    geometry.hits.setDrawRange(0, hits);
+    geometry.lines.computeBoundingSphere();
+    geometry.hits.computeBoundingSphere();
+  });
 
   if (!geometry) return null;
   return (
-    <lineSegments geometry={geometry}>
-      <lineBasicMaterial color={color} transparent opacity={0.45} />
-    </lineSegments>
+    <>
+      <lineSegments ref={segments} geometry={geometry.lines} raycast={() => null}>
+        <lineBasicMaterial color={color} transparent opacity={0.35 * Math.min(1, Math.sqrt(CLEAR_RAYS / rays!.starts.length))} />
+      </lineSegments>
+      <points geometry={geometry.hits} raycast={() => null}>
+        <pointsMaterial color={color} size={4} sizeAttenuation={false} />
+      </points>
+    </>
   );
 }

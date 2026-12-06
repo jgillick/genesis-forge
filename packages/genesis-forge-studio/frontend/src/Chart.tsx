@@ -41,7 +41,11 @@ export function Chart({ title, points, height = 200 }: ChartProps) {
         legend: { show: false },
         cursor: { points: { size: 6 } },
         scales: { x: { time: false } },
-        axes: [axis, { ...axis, size: 56 }],
+        axes: [
+          // Steps are whole numbers, so a short run doesn't get ticks at 3.1, 3.2…
+          { ...axis, incrs: STEP_INCREMENTS, values: (_u, splits) => splits.map((v) => v.toLocaleString()) },
+          { ...axis, size: 60, values: (_u, splits, _axis, _space, incr) => splits.map((v) => formatTick(v, incr)) },
+        ],
         series: [
           {},
           { label: title, stroke: themeColor("--accent"), width: 2, points: { show: false } },
@@ -76,6 +80,23 @@ export function Chart({ title, points, height = 200 }: ChartProps) {
       {!points?.length && <div className="chart-empty">No data yet</div>}
     </figure>
   );
+}
+
+const STEP_INCREMENTS = [1, 2, 5].flatMap((m) => [1, 10, 100, 1e3, 1e4, 1e5, 1e6].map((p) => m * p)).sort((a, b) => a - b);
+
+/**
+ * A tick, with just enough digits to tell it from the next one: a learning rate of 1e-5
+ * moving by 1e-7 reads 1.00e-5, 1.01e-5, rather than 0, 0, 0.
+ */
+function formatTick(value: number, step: number): string {
+  if (value === 0) return "0";
+  const magnitude = Math.abs(value);
+  const stepDigits = Math.max(0, -Math.floor(Math.log10(step)));
+  if (magnitude < 1e-3 || magnitude >= 1e6) {
+    const digits = Math.max(0, Math.floor(Math.log10(magnitude)) - Math.floor(Math.log10(step)));
+    return value.toExponential(Math.min(digits, 6));
+  }
+  return value.toFixed(Math.min(stepDigits, 8));
 }
 
 function formatValue(value: number): string {

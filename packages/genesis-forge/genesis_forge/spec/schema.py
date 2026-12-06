@@ -53,10 +53,17 @@ def _object(data: Any, where: str) -> dict[str, Any]:
     return dict(data)
 
 
+def _number(data: Any, kind: type[int] | type[float], where: str) -> Any:
+    # A bool is an int to Python, but not a number anyone means in a spec
+    if isinstance(data, bool) or not isinstance(data, (int, float)):
+        raise SpecError(f"expected a number, got {data!r}", where)
+    return kind(data)
+
+
 def _vector(data: Any, size: int, where: str) -> tuple[float, ...]:
     if not isinstance(data, (list, tuple)) or len(data) != size:
         raise SpecError(f"expected a list of {size} numbers, got {data!r}", where)
-    return tuple(float(v) for v in data)
+    return tuple(_number(v, float, where) for v in data)
 
 
 @dataclass
@@ -77,7 +84,21 @@ class EnvOptions:
         }
         if unknown:
             raise SpecError(f"unknown option(s) {sorted(unknown)}", where)
-        options = cls(**data)
+        defaults = cls()
+        length = data.get("max_episode_length_sec", defaults.max_episode_length_sec)
+        options = cls(
+            dt=_number(data.get("dt", defaults.dt), float, f"{where}.dt"),
+            max_episode_length_sec=None
+            if length is None
+            else _number(length, float, f"{where}.max_episode_length_sec"),
+            max_episode_random_scaling=_number(
+                data.get(
+                    "max_episode_random_scaling", defaults.max_episode_random_scaling
+                ),
+                float,
+                f"{where}.max_episode_random_scaling",
+            ),
+        )
         if options.dt <= 0:
             raise SpecError(f"'dt' must be positive, got {options.dt}", where)
         return options
@@ -234,12 +255,12 @@ class CameraSpec:
         if unknown:
             raise SpecError(f"unknown option(s) {sorted(unknown)}", where)
         defaults = cls()
-        res = data.get("res", defaults.res)
+        width, height = _vector(data.get("res", defaults.res), 2, f"{where}.res")
         return cls(
             pos=_vector(data.get("pos", defaults.pos), 3, f"{where}.pos"),
             lookat=_vector(data.get("lookat", defaults.lookat), 3, f"{where}.lookat"),
-            res=(int(res[0]), int(res[1])),
-            fov=float(data.get("fov", defaults.fov)),
+            res=(int(width), int(height)),
+            fov=_number(data.get("fov", defaults.fov), float, f"{where}.fov"),
             follow_robot=bool(data.get("follow_robot", defaults.follow_robot)),
         )
 
@@ -342,7 +363,23 @@ class VideoSpec:
 
     @classmethod
     def from_dict(cls, data: Any, where: str = "training.video") -> VideoSpec:
-        return cls(**_object(data, where))
+        data = _object(data, where)
+        unknown = set(data) - {"every_n_iterations", "length_sec"}
+        if unknown:
+            raise SpecError(f"unknown option(s) {sorted(unknown)}", where)
+        defaults = cls()
+        return cls(
+            every_n_iterations=_number(
+                data.get("every_n_iterations", defaults.every_n_iterations),
+                int,
+                f"{where}.every_n_iterations",
+            ),
+            length_sec=_number(
+                data.get("length_sec", defaults.length_sec),
+                float,
+                f"{where}.length_sec",
+            ),
+        )
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -371,10 +408,12 @@ class TrainingSpec:
             )
         return cls(
             runner=runner,
-            num_envs=int(data.get("num_envs", 4096)),
-            max_iterations=int(data.get("max_iterations", 500)),
+            num_envs=_number(data.get("num_envs", 4096), int, f"{where}.num_envs"),
+            max_iterations=_number(
+                data.get("max_iterations", 500), int, f"{where}.max_iterations"
+            ),
             cfg=copy.deepcopy(_object(data.get("cfg"), f"{where}.cfg")),
-            video=VideoSpec.from_dict(data.get("video"))
+            video=VideoSpec.from_dict(data.get("video"), f"{where}.video")
             if data.get("video", {}) is not None
             else None,
         )

@@ -137,6 +137,29 @@ class Workspace:
         assert experiment is not None
         return experiment
 
+    def code_folder(self, spec_path: Path, name: str) -> Path:
+        """
+        Where a spec's code goes by default: beside the spec's folder, named after the spec, so
+        ``specs/Animal.json`` becomes ``animal/`` and ``examples/basic/spec.json``
+        ``examples/go2-basic/``. Either way it's found as an experiment of its own.
+        """
+        slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "experiment"
+        return spec_path.resolve().parent.parent / slug
+
+    def shown_path(self, path: Path) -> str:
+        """A path as typed into the studio: relative to the workspace when it's in it."""
+        path = path.resolve()
+        return (
+            str(path.relative_to(self.root))
+            if path.is_relative_to(self.root)
+            else str(path)
+        )
+
+    def typed_path(self, typed: str) -> Path:
+        """A path typed into the studio: relative to the workspace, unless it's absolute."""
+        path = Path(typed).expanduser()
+        return (path if path.is_absolute() else self.root / path).resolve()
+
     def label(self, path: Path) -> str:
         """
         A path as people would recognize it: relative to the workspace or the checkout, or

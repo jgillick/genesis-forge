@@ -1,5 +1,5 @@
 // Reading and changing a spec as plain JSON
-import type { Registry, Schema, SpecData, SpecProblem } from "./api";
+import type { ManagerData, Registry, Schema, SpecData, SpecProblem } from "./api";
 
 export type Tag = "$ref" | "$fn" | "$obj" | "$tensor" | "$code";
 const TAGS: Tag[] = ["$ref", "$fn", "$obj", "$tensor", "$code"];
@@ -42,6 +42,18 @@ export function refTargets(spec: SpecData, registry: Registry | null): RefTarget
 
 export const fitsRef = (target: RefTarget, allowed: string[]) =>
   !allowed.length || !target.kinds.length || target.kinds.some((k) => allowed.includes(k));
+
+/** What a docstring says something does: its first sentence, as plain text without the full stop. */
+export function aboutOf(doc: string | null | undefined): string {
+  return (doc ?? "")
+    .split(/\n\s*\n/)[0]
+    .replace(/:\w+:`~?([^`]+)`/g, "$1")
+    .replace(/\s+/g, " ")
+    .replace(/`/g, "")
+    .trim()
+    .split(/(?<=\.)\s/)[0]
+    .replace(/\.$/, "");
+}
 
 /** Whether an MDP function of ``category`` can go where ``wanted`` is asked for. */
 export function fitsCategory(category: string, wanted: string): boolean {
@@ -161,7 +173,22 @@ export function variantLabel(schema: Schema): string {
 export const problemsAt = (problems: SpecProblem[], path: string) => problems.filter((p) => p.where === path);
 
 /** Where a manager's problems are reported, as the server's validate() writes it. */
+/** A manager's type, like "reward", as the catalog has it, or "unknown" before it's read. */
+export const managerType = (registry: Registry | null, manager: ManagerData) =>
+  registry?.managers[manager.class]?.type ?? "unknown";
+
 export const managerPath = (index: number, id: string) => `managers[${index}] (${id})`;
+
+/**
+ * Which of a manager's arguments holds the item of this name, like "cfg" for a reward: a dict
+ * whose items each hold a function.
+ */
+export function itemParam(manager: ManagerData, key: string): string | undefined {
+  return Object.keys(manager.args).find((param) => {
+    const items = manager.args[param];
+    return isPlainObject(items) && isPlainObject(items[key]) && "fn" in items[key];
+  });
+}
 
 /** Each $ref in a value, for finding what points at a manager. */
 export function countRefs(value: unknown, id: string): number {
@@ -195,6 +222,9 @@ export function fullMatch(pattern: string, name: string): boolean {
     return false;
   }
 }
+
+/** Like genesis_forge.utils.name_matches: the exact name, or a regex matching all of it. */
+export const nameMatches = (pattern: string, name: string) => pattern === name || fullMatch(pattern, name);
 
 /** A name as a pattern that matches just it, for names with dots and the like in them. */
 export const exactPattern = (name: string) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -266,3 +296,6 @@ export function groupBy<T>(items: T[], key: (item: T) => string): [string, T[]][
   }
   return [...groups.entries()];
 }
+
+/** The schema of a list of n numbers, like a position or a quaternion. */
+export const vector = (n: number): Schema => ({ type: "array", prefixItems: Array(n).fill({ type: "number" }) });

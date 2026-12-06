@@ -1,134 +1,136 @@
 // Building a spec: its managers, scene and sensors, with the robot in 3D
-import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import {
-  api,
-  CheckResult,
-  Experiment,
-  ManagerData,
-  ParamInfo,
-  Registry,
-  RobotPose,
-  RobotPreview,
-  Schema,
-  SensorData,
-  SpecData,
-  SpecProblem,
-} from "./api";
-import { actuatorManagers, defaultPose, movableJoints, saveDefaultPose } from "./pose";
-import { JointSlider, PosePanel, Posing } from "./PosePanel";
+import { api, CheckResult, errorMessage, Experiment, ManagerData, Registry, RobotPreview, SensorData, SpecData } from "./api";
+import { actuatorManagers, movableJoints, saveDefaultPose } from "./pose";
+import { JsonView } from "./JsonView";
+import { PosePanel, usePosing } from "./PosePanel";
 import { hashParams, navigate, setHash } from "./nav";
-import { RobotPicker } from "./RobotPicker";
 import { CodeRequest } from "./templates";
+import { RobotView, Selection, ViewHandle } from "./RobotView";
+import { FormContext, FormContextValue, NameTarget } from "./formContext";
+import { ItemTable } from "./ItemTable";
+import { actionColumns, jointsOf, JointTable } from "./JointTable";
+import { CommandView } from "./CommandView";
+import { ExportCode } from "./ExportCode";
+import { exactPattern, fullMatch, isPlainObject, managerPath, managerType, nameMatches, newManagerId, refTargets } from "./spec";
+import { managerTitle, Outline, PageSwitcher } from "./Outline";
+import { hasJointPage, Inspector } from "./Inspectors";
+import { itemsOf } from "./items";
+import { DEFAULT_EPISODE_SEC } from "./SceneInspector";
+import { onTheRobot, selectionFor, selectionFromHash, selectionHashItem } from "./selection";
+import { useSpecHistory } from "./useSpecHistory";
+import { LastBuild, useCatalog, useLastBuild, useProblems, useRobotPreview } from "./builderData";
 
 // The editor brings CodeMirror, so it's loaded the first time it's opened
 const CodeEditor = lazy(() => import("./CodeEditor"));
-import { CameraPlacement, RAY_SENSORS, RobotView, ScenePart, Selection, ViewHandle } from "./RobotView";
-import { FormContext, FormContextValue, NameTarget, ParamsForm, Problems, Row, ValueField } from "./SchemaForm";
-import { countRefs, fullMatch, groupBy, isPlainObject, managerPath, newManagerId, refTargets, renameRefs } from "./spec";
 
-// How long edits settle before the spec is checked again, or the robot rebuilt
-const VALIDATE_DELAY_MS = 400;
-const PREVIEW_DELAY_MS = 800;
-// Edits closer together than this are one step to undo, so typing a number isn't a step a digit
-const UNDO_GROUP_MS = 500;
-const UNDO_STEPS = 200;
-
-/**
- * Managers by what they're for, in about the order an environment is put together, with what
- * the outline calls a manager of each type when it's the only one. The first group's managers
- * go with the scene.
- */
-const PURPOSES: { title: string; types: Record<string, string> }[] = [
-  { title: "Robot and world", types: { terrain: "Terrain map" } },
-  { title: "How it moves", types: { actuator: "Actuators", action: "Actions" } },
-  { title: "What it senses", types: { observation: "Observations", command: "Commands", contact: "Contacts" } },
-  { title: "What it learns from", types: { reward: "Rewards", termination: "Terminations" } },
-  { title: "During episodes", types: { entity: "Resets", event: "Events" } },
-  { title: "Watching", types: { monitor: "Monitors" } },
-];
-const purposeOf = (type: string) => {
-  const i = PURPOSES.findIndex((p) => type in p.types);
-  return i < 0 ? PURPOSES.length : i;
+// The pattern a new ray-casting sensor starts with, by its type: a lidar sweeps around it, and
+// anything else looks down in a grid, like a height scan, when it can
+const FIRST_PATTERN: Record<string, string> = { Lidar: "SphericalPattern" };
+const FIRST_PATTERN_ARGS: Record<string, Record<string, unknown>> = {
+  GridPattern: { resolution: 0.1, size: [1.0, 1.0], direction: [0, 0, -1] },
 };
 
-const SENSOR_TYPES = ["IMU", "Raycaster", "Lidar", "DepthCamera", "Contact", "ContactForce"];
-const PATTERN_TYPES = ["GridPattern", "SphericalPattern", "DepthCameraPattern"];
-
-const vector = (n: number): Schema => ({ type: "array", prefixItems: Array(n).fill({ type: "number" }) });
-const any: Schema = { type: "object" };
-
-/**
- * The parts of a scene the builder lays out itself, as params so ParamsForm can show them.
- * The robot's file and morph are picked with RobotPicker instead.
- */
-const ROBOT_PARAMS: Record<string, ParamInfo> = {
-  pos: { required: false, schema: vector(3), default: [0, 0, 0] },
-  quat: { required: false, schema: vector(4), default: [1, 0, 0, 0] },
-  options: { required: false, schema: any, default: {} },
-};
-const CAMERA_PARAMS: Record<string, ParamInfo> = {
-  pos: { required: false, schema: vector(3), default: [-2, -1.5, 1.75] },
-  lookat: { required: false, schema: vector(3), default: [0, 0, 0] },
-  res: { required: false, schema: { type: "array", prefixItems: [{ type: "integer" }, { type: "integer" }] }, default: [1280, 720] },
-  fov: { required: false, schema: { type: "number" }, default: 40 },
-  follow_robot: { required: false, schema: { type: "boolean" }, default: true },
-};
-const ENV_PARAMS: Record<string, ParamInfo> = {
-  dt: { required: false, schema: { type: "number" }, default: 0.02 },
-  max_episode_length_sec: {
-    required: false,
-    schema: { anyOf: [{ type: "number" }, { type: "null" }], "x-none-label": "No limit" },
-    default: 20,
-    doc: "Leave it empty for episodes that only end on a termination.",
-  },
-  max_episode_random_scaling: { required: false, schema: { type: "number" }, default: 0 },
-};
-const TRAINING_PARAMS: Record<string, ParamInfo> = {
-  num_envs: { required: false, schema: { type: "integer" }, default: 4096 },
-  max_iterations: { required: false, schema: { type: "integer" }, default: 500 },
-  video: {
-    required: false,
-    schema: {
-      anyOf: [
-        {
-          type: "object",
-          title: "recorded",
-          properties: { every_n_iterations: { type: "integer" }, length_sec: { type: "number" } },
-          required: ["every_n_iterations", "length_sec"],
-        },
-        { type: "null" },
-      ],
-    },
-    default: { every_n_iterations: 25, length_sec: 10 },
-  },
-};
+/** The links a contact manager watches, said over the robot they're lit up on. */
+function ContactLinks({ manager, links }: { manager: ManagerData; links: string[] }) {
+  const raw = manager.args.link_names;
+  const patterns = Array.isArray(raw) ? raw.filter((p): p is string => typeof p === "string") : null;
+  // Without link names it watches every link
+  const watched = patterns ? links.filter((name) => patterns.some((p) => nameMatches(p, name))) : links;
+  return (
+    <div className="contact-links" title={watched.join(", ")}>
+      <strong>{manager.id}</strong>{" "}
+      {patterns ? (
+        <>
+          watches {watched.length} link{watched.length === 1 ? "" : "s"}
+          {watched.length > 0 && watched.length <= 6 && <span className="mono">: {watched.join(", ")}</span>}
+          {!watched.length && <span className="bad"> — its link names match none of the robot's</span>}
+        </>
+      ) : (
+        "watches every link"
+      )}
+    </div>
+  );
+}
 
 interface BuilderProps {
   experiment: Experiment;
   onDirtyChange: (dirty: boolean) => void;
   /** Where in the top bar to put undo, the save state and the like, while the builder shows */
   toolbar: HTMLElement | null;
+  /** Open another experiment, like the code a spec was exported to */
+  onOpen: (experimentId: string) => void;
 }
 
-export function Builder({ experiment, onDirtyChange, toolbar }: BuilderProps) {
-  const [spec, setSpec] = useState<SpecData | null>(null);
+export function Builder({ experiment, onDirtyChange, toolbar, onOpen }: BuilderProps) {
+  // The spec, as last saved and as edited, and what the server says about it
+  const { spec, specRef, steps, reset, edit, undo, redo } = useSpecHistory();
   const [saved, setSaved] = useState("");
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [registry, setRegistry] = useState<Registry | null>(null);
-  const [registryError, setRegistryError] = useState<string | null>(null);
-  // Your own modules next to the spec, the one open in the code editor, and a count of saves
-  // to them, which the catalog is read again on
-  const [codeModules, setCodeModules] = useState<string[]>([]);
-  const [coding, setCoding] = useState<CodeRequest | null>(null);
-  const [codeSaves, setCodeSaves] = useState(0);
-  const [problems, setProblems] = useState<SpecProblem[]>([]);
+  const { registry, error: registryError, modules: codeModules, reread: rereadCatalog } = useCatalog(experiment.id, spec);
+  const [problems, setProblems] = useProblems(experiment.id, spec);
+  const { preview, error: previewError, loading: previewLoading, ready } = useRobotPreview(experiment.id, spec?.scene.robot);
+  const { posing, posed } = usePosing(experiment.id, spec, preview, ready);
+  const { built, remember: rememberBuild } = useLastBuild(experiment.id);
+
+  // Saving it, and building it to check it
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [check, setCheck] = useState<CheckResult | "running" | null>(null);
+
+  // What's selected, and how the panels around the 3D view are laid out
   const [selection, setSelection] = useState<Selection>(() => selectionFromHash() ?? { kind: "scene", part: "robot" });
+  // The inspector can be closed to give the 3D view the room, and selecting something opens it
+  const [inspectorOpen, setInspectorOpen] = useState(true);
+  const [poseOpen, setPoseOpen] = useState(false);
+  // The 3D view kept large while something that isn't in it is edited
+  const [pinned, setPinned] = useState(false);
+  // Whether a page's own settings were asked for, rather than just arrived at: narrow, the
+  // inspector is a sheet over the table, and only opens for them when asked
+  const [settingsAsked, setSettingsAsked] = useState(false);
+  // Narrower than a phone, one column shows at a time, and the outline is one of them
+  const [showOutline, setShowOutline] = useState(false);
+  const view = useRef<ViewHandle | null>(null);
+  // The joints or links of the field being hovered, or else of the one being typed in, shown on
+  // the robot in place of the selection's
+  const [pointed, setPointed] = useState<{ hover: NameTarget | null; focus: NameTarget | null }>({
+    hover: null,
+    focus: null,
+  });
+
+  // What's open over it: the code editor on a module of your own, export, problems, the JSON
+  const [coding, setCoding] = useState<CodeRequest | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const [showProblems, setShowProblems] = useState(false);
+  const [showJson, setShowJson] = useState(false);
+
+  useEffect(() => {
+    api.spec(experiment.id).then(
+      ({ spec }) => {
+        reset(spec);
+        setSaved(JSON.stringify(spec));
+      },
+      (e) => setLoadError(errorMessage(e)),
+    );
+  }, [experiment.id, reset]);
+
+  const text = useMemo(() => (spec ? JSON.stringify(spec) : ""), [spec]);
+  const dirty = Boolean(spec) && text !== saved;
+  useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+
   // What's open is kept in the URL, so a reload opens it again
   useEffect(() => {
     const params = hashParams();
-    if (!selection) params.delete("item");
-    else params.set("item", `${selection.kind}:${selection.kind === "manager" ? selection.id : selection.kind === "scene" ? selection.part : selection.name}`);
+    const item = selectionHashItem(selection);
+    if (item) params.set("item", item);
+    else params.delete("item");
     setHash(params);
   }, [selection]);
   // Back and Forward open what the URL they went to names, while it's this spec's
@@ -140,27 +142,7 @@ export function Builder({ experiment, onDirtyChange, toolbar }: BuilderProps) {
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, [experiment.id]);
-  const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
-  const [check, setCheck] = useState<CheckResult | "running" | null>(null);
-  const [showProblems, setShowProblems] = useState(false);
-  const [preview, setPreview] = useState<RobotPreview | null>(null);
-  const [previewError, setPreviewError] = useState<string | null>(null);
-  const [previewLoading, setPreviewLoading] = useState(false);
-  // The joint positions the robot is shown in, which start as the spec's default_pos
-  const [joints, setJoints] = useState<Record<string, number> | null>(null);
-  // The inspector can be closed to give the 3D view the room, and selecting something opens it
-  const [inspectorOpen, setInspectorOpen] = useState(true);
-  const [poseOpen, setPoseOpen] = useState(false);
-  // The 3D view kept large while something that isn't in it is edited
-  const [pinned, setPinned] = useState(false);
-  const view = useRef<ViewHandle | null>(null);
-  // The joints or links of the field being hovered, or else of the one being typed in, shown on
-  // the robot in place of the selection's
-  const [pointed, setPointed] = useState<{ hover: NameTarget | null; focus: NameTarget | null }>({
-    hover: null,
-    focus: null,
-  });
+
   const pointAt = useCallback(
     (how: "hover" | "focus", target: NameTarget | null) => setPointed((p) => ({ ...p, [how]: target })),
     [],
@@ -172,180 +154,28 @@ export function Builder({ experiment, onDirtyChange, toolbar }: BuilderProps) {
   const select = useCallback((next: Selection) => {
     navigate();
     setSelection(next);
+    setSettingsAsked(false);
+    setShowOutline(false);
     if (next) setInspectorOpen(true);
   }, []);
 
-  // Esc closes the inspector, unless it's ending an edit in a field
+  // Esc goes from an item back to its manager, and then closes the inspector, unless it's
+  // ending an edit in a field
+  const selectionRef = useRef(selection);
+  selectionRef.current = selection;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
       if ((e.target as HTMLElement | null)?.closest?.("input, select, textarea, .modal")) return;
-      setInspectorOpen(false);
+      const current = selectionRef.current;
+      if (current?.kind === "manager" && current.item) {
+        setSelection({ kind: "manager", id: current.id });
+        setSettingsAsked(false);
+      } else setInspectorOpen(false);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
-
-  const text =useMemo(() => (spec ? JSON.stringify(spec) : ""), [spec]);
-  const dirty = Boolean(spec) && text !== saved;
-  useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
-
-  // What undo and redo go back and forth through. The spec is mirrored in a ref so an edit can
-  // record what it replaces without a state updater, which StrictMode runs twice.
-  const specRef = useRef<SpecData | null>(null);
-  const history = useRef({ past: [] as SpecData[], future: [] as SpecData[], lastEdit: 0 });
-  const [steps, setSteps] = useState({ undo: 0, redo: 0 });
-  const show = useCallback((next: SpecData) => {
-    specRef.current = next;
-    setSpec(next);
-    setSteps({ undo: history.current.past.length, redo: history.current.future.length });
-  }, []);
-
-  useEffect(() => {
-    api.spec(experiment.id).then(
-      ({ spec }) => {
-        history.current = { past: [], future: [], lastEdit: 0 };
-        show(spec);
-        setSaved(JSON.stringify(spec));
-      },
-      (e) => setLoadError(String(e.message ?? e)),
-    );
-  }, [experiment.id]);
-
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
-
-  // The catalog depends on the spec's imports, which may add functions and managers
-  const imports = JSON.stringify(spec?.imports ?? []);
-  useEffect(() => {
-    if (!spec) return;
-    api.registry(experiment.id, JSON.parse(imports)).then(
-      (r) => {
-        setRegistry(r);
-        setRegistryError(null);
-      },
-      (e) => setRegistryError(String(e.message ?? e)),
-    );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [experiment.id, imports, codeSaves, Boolean(spec)]);
-
-  useEffect(() => {
-    api.codeModules(experiment.id).then((r) => setCodeModules(r.modules), () => undefined);
-  }, [experiment.id, codeSaves]);
-
-  useEffect(() => {
-    if (!spec) return;
-    const timer = setTimeout(() => {
-      api.validateSpec(experiment.id, spec).then((r) => setProblems(r.errors), () => undefined);
-    }, VALIDATE_DELAY_MS);
-    return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [text]);
-
-  // The robot is rebuilt by Genesis only when its own section changes
-  const robotText = JSON.stringify(spec?.scene.robot ?? null);
-  useEffect(() => {
-    if (!spec) return;
-    let current = true;
-    setPreviewLoading(true);
-    const timer = setTimeout(() => {
-      api.robotPreview(experiment.id, spec.scene.robot).then(
-        (p) => {
-          if (!current) return;
-          setPreview(p);
-          setPreviewError(null);
-          setPreviewLoading(false);
-        },
-        (e) => {
-          if (!current) return;
-          setPreviewError(String(e.message ?? e));
-          setPreviewLoading(false);
-        },
-      );
-    }, PREVIEW_DELAY_MS);
-    return () => {
-      current = false;
-      clearTimeout(timer);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [robotText, experiment.id]);
-
-  // The robot stands in the spec's default_pos, and moves to it again whenever that changes.
-  // Other edits leave alone the joints someone is posing.
-  const stance = useMemo(
-    () => (spec && preview ? JSON.stringify(defaultPose(spec, movableJoints(preview))) : null),
-    [spec, preview],
-  );
-  useEffect(() => {
-    if (stance) setJoints(JSON.parse(stance));
-  }, [stance]);
-
-  const ready = Boolean(preview) && !previewLoading && !previewError;
-  const { pose, error: poseError } = usePose(experiment.id, spec?.scene.robot, joints, ready);
-
-  // The preview with its links where Genesis posed them, for the 3D view and the inspector
-  const posed = useMemo((): RobotPreview | null => {
-    if (!preview || !pose) return preview;
-    const byName = new Map(pose.links.map((l) => [l.name, l]));
-    return {
-      ...preview,
-      links: preview.links.map((l) => {
-        const p = byName.get(l.name);
-        return p ? { ...l, pos: p.pos, quat: p.quat } : l;
-      }),
-    };
-  }, [preview, pose]);
-
-  const posing: Posing = {
-    joints,
-    setJoint: (name, value) => setJoints((current) => ({ ...(current ?? {}), [name]: value })),
-    loadDefaults: () => spec && preview && setJoints(defaultPose(spec, movableJoints(preview))),
-    pose,
-    error: poseError,
-  };
-
-  /** Change the spec through a copy, so React sees a new one, and so it can be undone. */
-  const edit = useCallback(
-    (change: (draft: SpecData) => void) => {
-      const current = specRef.current;
-      if (!current) return;
-      const draft = structuredClone(current);
-      change(draft);
-      const h = history.current;
-      const now = Date.now();
-      if (now - h.lastEdit > UNDO_GROUP_MS) {
-        h.past.push(current);
-        if (h.past.length > UNDO_STEPS) h.past.shift();
-      }
-      h.lastEdit = now;
-      h.future = [];
-      show(draft);
-    },
-    [show],
-  );
-
-  const undo = useCallback(() => {
-    const h = history.current;
-    const previous = h.past.pop();
-    if (!previous || !specRef.current) return;
-    h.future.push(specRef.current);
-    // The next edit starts a step of its own, rather than joining the one undone
-    h.lastEdit = 0;
-    show(previous);
-  }, [show]);
-
-  const redo = useCallback(() => {
-    const h = history.current;
-    const next = h.future.pop();
-    if (!next || !specRef.current) return;
-    h.past.push(specRef.current);
-    h.lastEdit = 0;
-    show(next);
-  }, [show]);
 
   const save = useCallback(async () => {
     if (!spec) return;
@@ -357,20 +187,24 @@ export function Builder({ experiment, onDirtyChange, toolbar }: BuilderProps) {
       setProblems(result.errors);
       return true;
     } catch (e) {
-      setSaveError(String((e as Error).message ?? e));
+      setSaveError(errorMessage(e));
       return false;
     } finally {
       setSaving(false);
     }
-  }, [experiment.id, spec]);
+  }, [experiment.id, spec, setProblems]);
 
+  // It's the saved spec that's built, so the edits are saved first
   const runCheck = async () => {
     if (dirty && !(await save())) return;
     setCheck("running");
+    const checked = spec;
     try {
-      setCheck(await api.checkSpec(experiment.id));
+      const result = await api.checkSpec(experiment.id);
+      setCheck(result);
+      if (result.ok && checked) rememberBuild({ result, spec: checked });
     } catch (e) {
-      setCheck({ ok: false, error: String((e as Error).message ?? e) });
+      setCheck({ ok: false, error: errorMessage(e) });
     }
   };
 
@@ -413,8 +247,14 @@ export function Builder({ experiment, onDirtyChange, toolbar }: BuilderProps) {
         ? { joint: movableJoints(preview).map((j) => j.name), link: preview.links.map((l) => l.name) }
         : undefined,
       pointAt,
+      open: (ref: string) => {
+        if (ref === "robot" || ref === "terrain") select({ kind: "scene", part: ref });
+        else if (ref === "terrain_layout") select({ kind: "scene", part: "terrain" });
+        else if (ref.startsWith("sensors.")) select({ kind: "sensor", name: ref.slice("sensors.".length) });
+        else select({ kind: "manager", id: ref });
+      },
     }),
-    [registry, spec, problems, codeModules, preview, pointAt],
+    [registry, spec, problems, codeModules, preview, pointAt, select],
   );
 
   /** A module was saved: import it if the spec doesn't yet, and read the catalog again. */
@@ -424,7 +264,7 @@ export function Builder({ experiment, onDirtyChange, toolbar }: BuilderProps) {
         d.imports = [...(d.imports ?? []), module];
       });
     }
-    setCodeSaves((n) => n + 1);
+    rereadCatalog();
   };
 
   if (loadError) return <div className="banner error">{loadError}</div>;
@@ -432,8 +272,29 @@ export function Builder({ experiment, onDirtyChange, toolbar }: BuilderProps) {
 
   const sensors = spec.scene.sensors ?? {};
   const highlight = highlightedLinks(spec, registry, preview, selection, pointed.hover ?? pointed.focus);
-  // The robot gets the room only while what's edited is on it; otherwise the settings do
-  const sceneLayout = pinned || !inspectorOpen || onTheRobot(selection);
+  // A manager with items, like rewards, or with joints, has them as a table in the middle, and
+  // the one selected, or else the manager's own settings, in the inspector
+  const selectedIndex = selection?.kind === "manager" ? spec.managers.findIndex((m) => m.id === selection.id) : -1;
+  const selectedManager = spec.managers[selectedIndex];
+  const items = itemsOf(selectedManager, registry);
+  const jointPage = hasJointPage(selectedManager, registry);
+  const selectedInfo = selectedManager && registry?.managers[selectedManager.class];
+  // A command manager's ranges are drawn, and a contact manager's links shown on the robot
+  const commandRange = selectedInfo?.type === "command" ? selectedInfo.params.range?.schema : undefined;
+  const contactPage = selectedInfo?.type === "contact";
+  const itemLayout = (Boolean(items) || jointPage || Boolean(commandRange)) && !pinned;
+  // Otherwise the robot gets the room only while what's edited is on it, and the settings do
+  const sceneLayout = !itemLayout && (pinned || !inspectorOpen || contactPage || onTheRobot(selection));
+  const layout = itemLayout ? "items" : sceneLayout ? "scene" : "editor";
+  const switcher = selectedManager && (
+    <PageSwitcher spec={spec} registry={registry} current={selectedManager.id} onSelect={(id) => select({ kind: "manager", id })} />
+  );
+  const unasked = layout === "items" && selection?.kind === "manager" && !selection.item && !settingsAsked;
+  const showSettings = () => {
+    if (!selectedManager) return;
+    select({ kind: "manager", id: selectedManager.id });
+    setSettingsAsked(true);
+  };
   // The open ActuatorManager, whose default_pos the robot's current pose can be written into
   const poseTarget =
     selection?.kind === "manager" && preview
@@ -444,11 +305,10 @@ export function Builder({ experiment, onDirtyChange, toolbar }: BuilderProps) {
     let name = type.toLowerCase();
     for (let n = 2; name in sensors; n++) name = `${type.toLowerCase()}_${n}`;
     const sensor: SensorData = { type, link, pos_offset: [0, 0, 0], euler_offset: [0, 0, 0] };
-    if (RAY_SENSORS.includes(type)) {
-      sensor.options = {
-        pattern: { type: "GridPattern", resolution: 0.1, size: [1.0, 1.0], direction: [0, 0, -1] },
-        max_range: 1.0,
-      };
+    const patterns = registry?.sensors?.[type]?.patterns ?? [];
+    if (patterns.length) {
+      const pattern = [FIRST_PATTERN[type], "GridPattern"].find((p) => p && patterns.includes(p)) ?? patterns[0];
+      sensor.options = { pattern: { type: pattern, ...FIRST_PATTERN_ARGS[pattern] } };
     }
     edit((d) => {
       d.scene.sensors = { ...(d.scene.sensors ?? {}), [name]: sensor };
@@ -489,6 +349,9 @@ export function Builder({ experiment, onDirtyChange, toolbar }: BuilderProps) {
                   Not saved
                 </span>
               )}
+              <button className="button ghost" onClick={() => setShowJson(true)} title="The spec as JSON, read only">
+                {"{ }"} JSON
+              </button>
               <button
                 className="button ghost"
                 onClick={runCheck}
@@ -496,6 +359,14 @@ export function Builder({ experiment, onDirtyChange, toolbar }: BuilderProps) {
                 title="Build the environment once, on the CPU, to find what only building it shows"
               >
                 {check === "running" ? "Building…" : "Check build"}
+              </button>
+              <button
+                className="button ghost"
+                onClick={() => setExporting(!exporting)}
+                aria-expanded={exporting}
+                title="Write the spec as a project of plain Python, to go on in code"
+              >
+                Export to code
               </button>
               {dirty && (
                 <button className="button secondary" onClick={save} disabled={saving} title="⌘S">
@@ -519,11 +390,45 @@ export function Builder({ experiment, onDirtyChange, toolbar }: BuilderProps) {
                 </ul>
               )}
               {check && check !== "running" && <CheckBanner result={check} onClose={() => setCheck(null)} />}
+              {exporting && (
+                <ExportCode
+                  experimentId={experiment.id}
+                  dirty={dirty}
+                  problems={problems.length}
+                  onOpen={onOpen}
+                  onClose={() => setExporting(false)}
+                />
+              )}
             </div>,
             toolbar,
           )}
 
-        <div className={`builder-body ${sceneLayout ? "scene" : "editor"}${inspectorOpen ? "" : " no-inspector"}`}>
+        <div
+          className={`builder-body ${layout}${inspectorOpen ? "" : " no-inspector"}${unasked ? " unasked" : ""}${
+            showOutline ? " phone-outline" : ""
+          }`}
+        >
+          {/* One column at a time on a phone, so each has the way back to the one before it */}
+          {!showOutline && (
+            <nav className="phone-back">
+              {layout === "items" && !unasked && selectedManager ? (
+                <button
+                  className="link-button"
+                  onClick={() =>
+                    selection?.kind === "manager" && selection.item
+                      ? select({ kind: "manager", id: selectedManager.id })
+                      : setSettingsAsked(false)
+                  }
+                >
+                  ‹ {managerTitle(spec, registry, selectedManager).title}
+                </button>
+              ) : (
+                <button className="link-button" onClick={() => setShowOutline(true)}>
+                  ‹ {spec.name}
+                </button>
+              )}
+            </nav>
+          )}
           <Outline
             spec={spec}
             registry={registry}
@@ -539,6 +444,72 @@ export function Builder({ experiment, onDirtyChange, toolbar }: BuilderProps) {
               select({ kind: "manager", id });
             }}
           />
+          {itemLayout && jointPage && selection?.kind === "manager" && (
+            <main className="item-host">
+              <JointTable
+                title={managerTitle(spec, registry, selectedManager).title}
+                manager={selectedManager}
+                params={registry?.managers[selectedManager.class]?.params ?? {}}
+                joints={preview ? jointsOf(selectedManager, spec, registry, movableJoints(preview)) : null}
+                empty={
+                  selectedInfo?.type === "action"
+                    ? "It picks none of its actuator manager's joints."
+                    : "Its joint names match none of the robot's joints."
+                }
+                derived={actionColumns(selectedManager, spec, registry, preview)}
+                switcher={switcher}
+                selected={selection.item ?? null}
+                onSelect={(item) => (item ? select({ kind: "manager", id: selectedManager.id, item }) : showSettings())}
+              />
+            </main>
+          )}
+          {itemLayout && commandRange && selection?.kind === "manager" && (
+            <main className="item-host">
+              <CommandView
+                title={managerTitle(spec, registry, selectedManager).title}
+                manager={selectedManager}
+                schema={commandRange}
+                onShowSettings={showSettings}
+                switcher={switcher}
+                onChange={(range) =>
+                  edit((d) => {
+                    d.managers[selectedIndex].args.range = range;
+                  })
+                }
+              />
+            </main>
+          )}
+          {itemLayout && !jointPage && items && selection?.kind === "manager" && (
+            <main className="item-host">
+              <ItemTable
+                title={managerTitle(spec, registry, selectedManager).title}
+                managerId={selectedManager.id}
+                managerClass={selectedManager.class}
+                item={items.item}
+                value={selectedManager.args[items.param]}
+                path={`${managerPath(selectedIndex, selectedManager.id)}.${items.param}`}
+                switcher={switcher}
+                {...(selectedInfo?.type === "observation" && {
+                  sizes: observationSizes(selectedManager, items.param, built),
+                  history: typeof selectedManager.args.history_len === "number" ? selectedManager.args.history_len : 1,
+                  onCheck: runCheck,
+                  checking: check === "running",
+                })}
+                episodeSec={
+                  spec.env && "max_episode_length_sec" in spec.env
+                    ? (spec.env.max_episode_length_sec as number | null)
+                    : DEFAULT_EPISODE_SEC
+                }
+                selected={selection.item ?? null}
+                onSelect={(item) => (item ? select({ kind: "manager", id: selectedManager.id, item }) : showSettings())}
+                onChange={(next) =>
+                  edit((d) => {
+                    d.managers[selectedIndex].args[items.param] = next;
+                  })
+                }
+              />
+            </main>
+          )}
           <div className="viewer-host">
             <RobotView
               viewRef={view}
@@ -579,6 +550,7 @@ export function Builder({ experiment, onDirtyChange, toolbar }: BuilderProps) {
           </div>
           {/* Outside the view, which clips, so they can sit above the small one */}
           <div className="viewer-actions">
+            {contactPage && sceneLayout && preview && <ContactLinks manager={selectedManager} links={preview.links.map((l) => l.name)} />}
             {poseTarget && (
               <button
                 className="button secondary"
@@ -596,8 +568,8 @@ export function Builder({ experiment, onDirtyChange, toolbar }: BuilderProps) {
             )}
           </div>
           {inspectorOpen && (
-            <aside className={`inspector${sceneLayout ? "" : " wide"}`}>
-              {sceneLayout && (
+            <aside className={`inspector${layout === "editor" ? " wide" : ""}`}>
+              {layout !== "editor" && (
                 <button
                   className="icon-button inspector-close"
                   aria-label="Close the inspector"
@@ -618,18 +590,22 @@ export function Builder({ experiment, onDirtyChange, toolbar }: BuilderProps) {
                 onSelect={select}
                 edit={edit}
                 onAddSensor={addSensor}
+                drawn={itemLayout && commandRange ? "range" : undefined}
               />
             </aside>
           )}
         </div>
       </div>
+      {showJson && (
+        <JsonView spec={spec} file={experiment.id.replace(/^spec:/, "")} selection={selection} dirty={dirty} onClose={() => setShowJson(false)} />
+      )}
       {coding && (
         <Suspense fallback={null}>
           <CodeEditor
             experimentId={experiment.id}
             request={coding}
             spec={spec}
-            joints={joints}
+            joints={posing.joints}
             onSaved={codeSaved}
             onClose={() => setCoding(null)}
           />
@@ -637,90 +613,6 @@ export function Builder({ experiment, onDirtyChange, toolbar }: BuilderProps) {
       )}
     </FormContext.Provider>
   );
-}
-
-/**
- * Genesis's pose of the robot with these joint positions, placed where the spec says.
- *
- * One request is in flight at a time, and the next sends whatever is newest by then, so
- * dragging a slider never queues up stale poses.
- */
-function usePose(
-  experimentId: string,
-  robot: SpecData["scene"]["robot"] | undefined,
-  joints: Record<string, number> | null,
-  ready: boolean,
-) {
-  const [pose, setPose] = useState<RobotPose | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const busy = useRef(false);
-  const waiting = useRef<{ robot: unknown; joints: Record<string, number> } | null>(null);
-
-  // By its contents: every edit to the spec copies it, robot section and all
-  const robotJson = JSON.stringify(robot ?? null);
-  const body = useMemo(
-    () => (ready && robot && joints ? { robot: JSON.parse(robotJson), joints } : null),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [ready, robotJson, joints],
-  );
-
-  useEffect(() => {
-    if (!body) return;
-    const send = async (next: { robot: unknown; joints: Record<string, number> }) => {
-      busy.current = true;
-      try {
-        setPose(await api.pose(experimentId, next.robot, next.joints));
-        setError(null);
-      } catch (e) {
-        setError(String((e as Error).message ?? e));
-      } finally {
-        busy.current = false;
-        const after = waiting.current;
-        waiting.current = null;
-        if (after) send(after);
-      }
-    };
-    if (busy.current) waiting.current = body;
-    else send(body);
-  }, [body, experimentId]);
-
-  return { pose, error };
-}
-
-/** What to show for a problem, from where the server says it is. */
-function selectionFor(where: string, spec: SpecData): Selection {
-  const manager = /^managers\[(\d+)\]/.exec(where);
-  if (manager) {
-    const m = spec.managers[Number(manager[1])];
-    return m ? { kind: "manager", id: m.id } : null;
-  }
-  const sensor = /^scene\.sensors\.([^.]+)/.exec(where);
-  if (sensor) return { kind: "sensor", name: sensor[1] };
-  if (where.startsWith("scene.terrain")) return { kind: "scene", part: "terrain" };
-  if (where.startsWith("scene.camera")) return { kind: "scene", part: "camera" };
-  if (where.startsWith("scene.robot")) return { kind: "scene", part: "robot" };
-  if (where.startsWith("training")) return { kind: "scene", part: "training" };
-  if (where === "imports") return { kind: "scene", part: "imports" };
-  return { kind: "scene", part: "simulation" };
-}
-
-/** Whether what's selected is on the robot or around it, and so wants the 3D view large. */
-const onTheRobot = (selection: Selection) =>
-  !selection ||
-  selection.kind === "link" ||
-  selection.kind === "sensor" ||
-  (selection.kind === "scene" && ["robot", "terrain", "camera"].includes(selection.part));
-
-/** The selection a URL's "item" names, like "manager:rewards" or "link:base". */
-function selectionFromHash(): Selection | undefined {
-  const item = hashParams().get("item");
-  const cut = item?.indexOf(":") ?? -1;
-  if (!item || cut < 0) return undefined;
-  const [kind, name] = [item.slice(0, cut), item.slice(cut + 1)];
-  if (kind === "manager") return { kind, id: name };
-  if (kind === "link" || kind === "sensor") return { kind, name };
-  if (kind === "scene") return { kind, part: name as ScenePart };
-  return undefined;
 }
 
 /**
@@ -736,7 +628,6 @@ function highlightedLinks(
   pointed: NameTarget | null,
 ): string[] {
   if (!preview) return [];
-  const typeOf = (m: ManagerData) => registry?.managers[m.class]?.type;
   const patternsIn = (value: unknown) =>
     typeof value === "string" ? [value] : Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
   const matching = (names: string[], patterns: string[]) =>
@@ -749,11 +640,30 @@ function highlightedLinks(
   if (pointed) return pointed.kind === "joint" ? jointLinks(pointed.patterns) : matching(links, pointed.patterns);
 
   const selected = selection?.kind === "manager" ? spec.managers.find((m) => m.id === selection.id) : undefined;
-  if (selected && typeOf(selected) === "actuator") return jointLinks(patternsIn(selected.args.joint_names));
-  if (selected && typeOf(selected) === "contact") return matching(links, patternsIn(selected.args.link_names));
+  if (selected && managerType(registry, selected) === "actuator") {
+    // The selected joint, or else all it drives
+    const joint = selection?.kind === "manager" ? selection.item : undefined;
+    return jointLinks(joint ? [exactPattern(joint)] : patternsIn(selected.args.joint_names));
+  }
+  if (selected && managerType(registry, selected) === "contact") return matching(links, patternsIn(selected.args.link_names));
   return matching(
     links,
-    spec.managers.filter((m) => typeOf(m) === "contact").flatMap((m) => patternsIn(m.args.link_names)),
+    spec.managers.filter((m) => managerType(registry, m) === "contact").flatMap((m) => patternsIn(m.args.link_names)),
+  );
+}
+
+/** Each observation's size from the last build, where its function is as it was built. */
+function observationSizes(manager: ManagerData, param: string, built: LastBuild | null) {
+  const now = isPlainObject(manager.args[param]) ? manager.args[param] : {};
+  const then = built?.spec.managers.find((m) => m.id === manager.id)?.args[param];
+  const sizes = built?.result.observation_items?.[manager.id] ?? {};
+  // Only the function decides the size; a scale, noise or clip leaves it as it was
+  const source = (item: unknown) => (isPlainObject(item) ? JSON.stringify([item.fn, item.params]) : null);
+  return Object.fromEntries(
+    Object.keys(now).map((key) => {
+      const same = isPlainObject(then) && source(then[key]) === source(now[key]);
+      return [key, same && key in sizes ? sizes[key] : null];
+    }),
   );
 }
 
@@ -787,721 +697,5 @@ function CheckBanner({ result, onClose }: { result: CheckResult; onClose: () => 
         Dismiss
       </button>
     </div>
-  );
-}
-
-function Outline({
-  spec,
-  registry,
-  problems,
-  selection,
-  onSelect,
-  onAddManager,
-}: {
-  spec: SpecData;
-  registry: Registry | null;
-  problems: SpecProblem[];
-  selection: Selection;
-  onSelect: (s: Selection) => void;
-  onAddManager: (cls: string) => void;
-}) {
-  const isSelected = (s: Selection) => JSON.stringify(s) === JSON.stringify(selection);
-  const item = (s: Selection, label: string, detail?: string, bad = false) => (
-    <button
-      key={JSON.stringify(s)}
-      className={`outline-item${isSelected(s) ? " selected" : ""}`}
-      onClick={() => onSelect(s)}
-    >
-      <span className="outline-label">{label}</span>
-      {detail && <span className="outline-detail">{detail}</span>}
-      {bad && <span className="dot status-failed" title="Has problems" />}
-    </button>
-  );
-  const scenePart = (part: ScenePart, label: string, detail?: string) =>
-    item({ kind: "scene", part }, label, detail, problems.some((p) => selectionFor(p.where, spec)?.kind === "scene" && JSON.stringify(selectionFor(p.where, spec)) === JSON.stringify({ kind: "scene", part })));
-
-  const managerType = (m: ManagerData) => registry?.managers[m.class]?.type ?? "unknown";
-  /** Named for what it does when it's the only one of its type, and by its id otherwise. */
-  const managerItem = (m: ManagerData) => {
-    const type = managerType(m);
-    const plain = PURPOSES[purposeOf(type)]?.types[type];
-    const alone = spec.managers.filter((other) => managerType(other) === type).length === 1;
-    const path = managerPath(spec.managers.indexOf(m), m.id);
-    return item(
-      { kind: "manager", id: m.id },
-      plain && alone ? plain : m.id,
-      undefined,
-      problems.some((p) => p.where.startsWith(path)),
-    );
-  };
-  const byPurpose = groupBy(spec.managers, (m) => String(purposeOf(managerType(m))));
-  const managersFor = (i: number) => (byPurpose.find(([k]) => k === String(i))?.[1] ?? []).map(managerItem);
-  const addable = groupBy(Object.entries(registry?.managers ?? {}), ([, info]) => String(purposeOf(info.type))).sort(
-    ([a], [b]) => Number(a) - Number(b),
-  );
-
-  return (
-    <nav className="outline" aria-label="Spec">
-      <div className="outline-group">
-        <div className="outline-heading">{PURPOSES[0].title}</div>
-        {scenePart("robot", "Robot", spec.scene.robot.file.split("/").pop())}
-        {Object.entries(spec.scene.sensors ?? {}).map(([name, sensor]) =>
-          item(
-            { kind: "sensor", name },
-            name,
-            `${sensor.type} on ${sensor.link ?? "the base"}`,
-            problems.some((p) => p.where.startsWith(`scene.sensors.${name}`)),
-          ),
-        )}
-        {scenePart("terrain", "Terrain", spec.scene.terrain.type === "plane" ? "flat" : "grid")}
-        {managersFor(0)}
-        {scenePart("camera", "Camera", spec.scene.camera === null ? "off" : undefined)}
-        {scenePart("simulation", "Simulation")}
-      </div>
-      {PURPOSES.map(
-        ({ title }, i) =>
-          i > 0 &&
-          managersFor(i).length > 0 && (
-            <div key={title} className="outline-group">
-              <div className="outline-heading">{title}</div>
-              {managersFor(i)}
-            </div>
-          ),
-      )}
-      {managersFor(PURPOSES.length).length > 0 && (
-        <div className="outline-group">
-          <div className="outline-heading">Other</div>
-          {managersFor(PURPOSES.length)}
-        </div>
-      )}
-      <div className="outline-group">
-        <select
-          className="input add-manager"
-          value=""
-          onChange={(e) => e.target.value && onAddManager(e.target.value)}
-          disabled={!registry}
-          aria-label="Add a manager"
-        >
-          <option value="">+ Add a manager…</option>
-          {addable.map(([purpose, classes]) => (
-            <optgroup key={purpose} label={PURPOSES[Number(purpose)]?.title ?? "Other"}>
-              {classes.map(([name]) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
-            </optgroup>
-          ))}
-        </select>
-      </div>
-      <div className="outline-group">
-        <div className="outline-heading">Training</div>
-        {scenePart("training", "Training")}
-        {scenePart("imports", "Your code", spec.imports?.length ? `${spec.imports.length} module${spec.imports.length > 1 ? "s" : ""}` : undefined)}
-      </div>
-    </nav>
-  );
-}
-
-interface InspectorProps {
-  /** The 3D view's camera, for looking through the spec's and taking its place from the view */
-  view: React.MutableRefObject<ViewHandle | null>;
-  experimentId: string;
-  spec: SpecData;
-  registry: Registry | null;
-  preview: RobotPreview | null;
-  posing: Posing;
-  selection: Selection;
-  onSelect: (s: Selection) => void;
-  edit: (change: (draft: SpecData) => void) => void;
-  onAddSensor: (link: string, type: string) => void;
-}
-
-function Inspector(props: InspectorProps) {
-  const { selection } = props;
-  if (!selection) return <p className="muted inspector-empty">Pick something on the left, or a link of the robot.</p>;
-  switch (selection.kind) {
-    case "manager":
-      return <ManagerInspector {...props} id={selection.id} />;
-    case "sensor":
-      return <SensorInspector {...props} name={selection.name} />;
-    case "link":
-      return <LinkInspector {...props} name={selection.name} />;
-    case "scene":
-      return <SceneInspector {...props} part={selection.part} />;
-  }
-}
-
-function ManagerInspector({ spec, registry, edit, onSelect, id }: InspectorProps & { id: string }) {
-  const index = spec.managers.findIndex((m) => m.id === id);
-  const manager = spec.managers[index];
-  if (!manager) return <p className="muted inspector-empty">There's no manager '{id}' any more.</p>;
-  const info = registry?.managers[manager.class];
-  const path = managerPath(index, manager.id);
-  const references = spec.managers.reduce((n, m) => n + (m.id === id ? 0 : countRefs(m.args, id)), 0);
-
-  const rename = (to: string) => {
-    if (!to || to === id || spec.managers.some((m) => m.id === to)) return;
-    edit((d) => {
-      d.managers = renameRefs(d.managers, id, to);
-      d.managers[index].id = to;
-    });
-    onSelect({ kind: "manager", id: to });
-  };
-  const remove = () => {
-    if (references && !confirm(`${references} argument${references > 1 ? "s" : ""} of other managers point to '${id}', and will be left pointing at nothing. Remove it anyway?`)) return;
-    edit((d) => {
-      d.managers.splice(index, 1);
-    });
-    onSelect(null);
-  };
-
-  return (
-    <div className="inspector-body">
-      <header className="inspector-head">
-        <span className="kind">{manager.class}</span>
-        <h2>{manager.id}</h2>
-        {info?.doc && <p className="doc">{info.doc}</p>}
-      </header>
-      <Row label="id" hint="What other managers' $refs call it">
-        <RenameInput value={manager.id} onRename={rename} />
-        {references > 0 && <span className="muted small">{references} reference{references > 1 ? "s" : ""}</span>}
-      </Row>
-      <Problems path={path} />
-      {info ? (
-        <ParamsForm
-          params={info.params}
-          args={manager.args}
-          path={path}
-          // An observation manager is a group of observations, and some settings are the group's
-          restTitle={manager.class === "ObservationManager" ? "Group settings" : undefined}
-          onChange={(args) =>
-            edit((d) => {
-              d.managers[index].args = args;
-            })
-          }
-        />
-      ) : registry ? (
-        <p className="bad">'{manager.class}' isn't a manager the catalog knows. Add its module to Imports.</p>
-      ) : (
-        <p className="muted">Reading the catalog…</p>
-      )}
-      <div className="inspector-foot">
-        <button className="button danger" onClick={remove}>
-          Remove {manager.id}
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function SensorInspector({ spec, preview, edit, onSelect, name }: InspectorProps & { name: string }) {
-  const sensor = spec.scene.sensors?.[name];
-  if (!sensor) return <p className="muted inspector-empty">There's no sensor '{name}' any more.</p>;
-  const path = `scene.sensors.${name}`;
-  const set = (change: (s: SensorData) => void) =>
-    edit((d) => {
-      change(d.scene.sensors![name]);
-    });
-  const options = sensor.options ?? {};
-  const pattern = isPlainObject(options.pattern) ? options.pattern : null;
-  const { pattern: _, ...otherOptions } = options;
-  const refs = spec.managers.reduce((n, m) => n + countRefs(m.args, `sensors.${name}`), 0);
-
-  const rename = (to: string) => {
-    if (!to || to === name || to in (spec.scene.sensors ?? {})) return;
-    edit((d) => {
-      d.scene.sensors = Object.fromEntries(Object.entries(d.scene.sensors ?? {}).map(([k, v]) => [k === name ? to : k, v]));
-      d.managers = renameRefs(d.managers, `sensors.${name}`, `sensors.${to}`);
-    });
-    onSelect({ kind: "sensor", name: to });
-  };
-
-  return (
-    <div className="inspector-body">
-      <header className="inspector-head">
-        <span className="kind">sensor</span>
-        <h2>{name}</h2>
-        <p className="doc">
-          A <span className="mono">gs.sensors.{sensor.type}</span>. Drag it in the 3D view, or set its offset from the link here. Angles are in degrees.
-        </p>
-      </header>
-      <Problems path={path} />
-      <Row label="name" hint={`Managers refer to it as sensors.${name}`}>
-        <RenameInput value={name} onRename={rename} />
-      </Row>
-      <Row label="type">
-        <select className="input" value={sensor.type} onChange={(e) => set((s) => void (s.type = e.target.value))}>
-          {[...new Set([...SENSOR_TYPES, sensor.type])].map((t) => (
-            <option key={t}>{t}</option>
-          ))}
-        </select>
-      </Row>
-      <Row label="link">
-        <select className="input" value={sensor.link ?? ""} onChange={(e) => set((s) => void (s.link = e.target.value || null))}>
-          <option value="">the first link</option>
-          {(preview?.links ?? []).map((l) => (
-            <option key={l.name}>{l.name}</option>
-          ))}
-          {sensor.link && !preview?.links.some((l) => l.name === sensor.link) && <option>{sensor.link}</option>}
-        </select>
-        <Problems path={`${path}.link`} />
-      </Row>
-      <Row label="pos_offset" hint="Metres, in the link's frame">
-        <ValueField schema={vector(3)} value={sensor.pos_offset ?? [0, 0, 0]} onChange={(v) => set((s) => void (s.pos_offset = v as number[]))} path={`${path}.pos_offset`} />
-      </Row>
-      <Row label="euler_offset" hint="Degrees: roll, pitch, yaw">
-        <ValueField schema={vector(3)} value={sensor.euler_offset ?? [0, 0, 0]} onChange={(v) => set((s) => void (s.euler_offset = v as number[]))} path={`${path}.euler_offset`} />
-      </Row>
-      {RAY_SENSORS.includes(sensor.type) && (
-        <>
-          <h4>Pattern</h4>
-          <Row label="type">
-            <select
-              className="input"
-              value={String(pattern?.type ?? "")}
-              onChange={(e) => set((s) => void (s.options = { ...(s.options ?? {}), pattern: { type: e.target.value } }))}
-            >
-              {!pattern && <option value="">Pick one…</option>}
-              {PATTERN_TYPES.map((t) => (
-                <option key={t}>{t}</option>
-              ))}
-            </select>
-          </Row>
-          {pattern && (
-            <ValueField
-              schema={{ type: "object" }}
-              value={Object.fromEntries(Object.entries(pattern).filter(([k]) => k !== "type"))}
-              onChange={(v) => set((s) => void (s.options = { ...(s.options ?? {}), pattern: { type: pattern.type, ...(v as object) } }))}
-              path={`${path}.options.pattern`}
-            />
-          )}
-        </>
-      )}
-      <h4>Options</h4>
-      <p className="doc">
-        Other <span className="mono">gs.sensors.{sensor.type}</span> options, like <span className="mono">max_range</span> or{" "}
-        <span className="mono">noise</span>.
-      </p>
-      <ValueField
-        schema={{ type: "object" }}
-        value={otherOptions}
-        onChange={(v) => set((s) => void (s.options = pattern ? { ...(v as object), pattern } : (v as Record<string, unknown>)))}
-        path={`${path}.options`}
-      />
-      <div className="inspector-foot">
-        <button
-          className="button danger"
-          onClick={() => {
-            if (refs && !confirm(`${refs} argument${refs > 1 ? "s" : ""} point to this sensor. Remove it anyway?`)) return;
-            edit((d) => {
-              delete d.scene.sensors![name];
-            });
-            onSelect(null);
-          }}
-        >
-          Remove {name}
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function LinkInspector({ spec, preview, posing, onSelect, onAddSensor, name }: InspectorProps & { name: string }) {
-  const link = preview?.links.find((l) => l.name === name);
-  if (!link || !preview) return <p className="muted inspector-empty">Loading the robot…</p>;
-  const parent = preview.links.find((l) => l.index === link.parent);
-  const joints = preview.joints.filter((j) => j.link === name);
-  const movable = movableJoints(preview).filter((j) => j.link === name);
-  const children = preview.links.filter((l) => l.parent === link.index);
-  const sensors = Object.entries(spec.scene.sensors ?? {}).filter(([, s]) => s.link === name);
-  const fmt = (v: number | null) => (v === null ? "∞" : v.toFixed(3));
-
-  return (
-    <div className="inspector-body">
-      <header className="inspector-head">
-        <span className="kind">link</span>
-        <h2>{name}</h2>
-      </header>
-      <Row label="parent">
-        {parent ? (
-          <button className="linkish" onClick={() => onSelect({ kind: "link", name: parent.name })}>
-            {parent.name}
-          </button>
-        ) : (
-          <span className="muted">the root</span>
-        )}
-      </Row>
-      {children.length > 0 && (
-        <Row label="children">
-          {children.map((c) => (
-            <button key={c.name} className="linkish" onClick={() => onSelect({ kind: "link", name: c.name })}>
-              {c.name}
-            </button>
-          ))}
-        </Row>
-      )}
-      <Row label="position">
-        <span className="mono">{link.pos.map((v) => v.toFixed(3)).join(", ")}</span>
-      </Row>
-      {joints.map((j) => (
-        <Row key={j.name} label="joint">
-          <span className="mono">{j.name}</span>{" "}
-          <span className="muted">
-            {j.type}, dof {j.dofs.join(", ")}
-            {j.limits.length === 1 && ` · ${fmt(j.limits[0][0])} to ${fmt(j.limits[0][1])}`}
-          </span>
-        </Row>
-      ))}
-      {movable.length > 0 && (
-        <>
-          <h4>Pose</h4>
-          <div className="joint-sliders">
-            {movable.map((j) => (
-              <JointSlider key={j.name} joint={j} posing={posing} />
-            ))}
-          </div>
-          <p className="muted small">Save the whole pose from Pose, over the 3D view.</p>
-        </>
-      )}
-      <h4>Sensors</h4>
-      {sensors.map(([sensorName, s]) => (
-        <button key={sensorName} className="linkish block" onClick={() => onSelect({ kind: "sensor", name: sensorName })}>
-          {sensorName} <span className="muted">{s.type}</span>
-        </button>
-      ))}
-      <div className="sensor-adds">
-        {SENSOR_TYPES.slice(0, 3).map((type) => (
-          <button key={type} className="button secondary" onClick={() => onAddSensor(name, type)}>
-            + {type}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function SceneInspector({ experimentId, spec, registry, edit, part, view }: InspectorProps & { part: ScenePart }) {
-  switch (part) {
-    case "robot": {
-      // The picker sets these, so the form leaves them out rather than listing them as extra
-      const { file, morph, ...placement } = spec.scene.robot;
-      return (
-        <InspectorSection title="Robot" doc="One of Genesis's own robots, or your own URDF or MJCF file.">
-          <RobotPicker
-            experimentId={experimentId}
-            robot={spec.scene.robot}
-            onPick={(robot) =>
-              edit((d) => {
-                d.scene.robot = robot;
-              })
-            }
-          />
-          <ParamsForm
-            params={ROBOT_PARAMS}
-            args={placement}
-            path="scene.robot"
-            onChange={(args) =>
-              edit((d) => {
-                d.scene.robot = { file, morph, ...args };
-              })
-            }
-          />
-          <p className="doc">Pose its joints, and stand it on the ground, from Pose at the bottom left of the 3D view.</p>
-        </InspectorSection>
-      );
-    }
-    case "terrain":
-      return <TerrainInspector spec={spec} registry={registry} edit={edit} />;
-    case "camera":
-      return (
-        <InspectorSection title="Camera" doc="Records the training videos. With it off, no videos are recorded.">
-          <label className="toggle">
-            <input
-              type="checkbox"
-              checked={spec.scene.camera !== null}
-              onChange={(e) =>
-                edit((d) => {
-                  d.scene.camera = e.target.checked ? {} : null;
-                })
-              }
-            />
-            Record videos
-          </label>
-          {spec.scene.camera !== null && (
-            <div className="row-actions">
-              <button
-                className="button secondary"
-                title="Move the 3D view to where this camera is, framing what it records"
-                onClick={() => {
-                  const defaults = Object.fromEntries(Object.entries(CAMERA_PARAMS).map(([k, p]) => [k, p.default]));
-                  const camera = { ...defaults, ...spec.scene.camera } as unknown as CameraPlacement;
-                  view.current?.lookThrough(camera);
-                }}
-              >
-                Look through it
-              </button>
-              <button
-                className="button secondary"
-                title="Put the camera where the 3D view is, looking at what it looks at"
-                onClick={() => {
-                  const current = view.current?.current();
-                  if (!current) return;
-                  const round = (v: number[]) => v.map((x) => Number(x.toFixed(3)));
-                  edit((d) => {
-                    d.scene.camera = { ...d.scene.camera, pos: round(current.pos), lookat: round(current.lookat) };
-                  });
-                }}
-              >
-                Use current view
-              </button>
-            </div>
-          )}
-          {spec.scene.camera !== null && (
-            <ParamsForm
-              params={CAMERA_PARAMS}
-              args={spec.scene.camera ?? {}}
-              path="scene.camera"
-              onChange={(camera) =>
-                edit((d) => {
-                  d.scene.camera = camera;
-                })
-              }
-            />
-          )}
-        </InspectorSection>
-      );
-    case "simulation":
-      return (
-        <InspectorSection title="Simulation" doc="The environment's timing, and Genesis's own simulator and rigid solver options.">
-          <h4>Environment</h4>
-          <ParamsForm
-            params={ENV_PARAMS}
-            args={spec.env ?? {}}
-            path="env"
-            onChange={(env) =>
-              edit((d) => {
-                d.env = env;
-              })
-            }
-          />
-          {(
-            [
-              ["sim", "Simulator", "How Genesis steps the world: substeps, gravity and the floor."],
-              ["rigid", "Rigid solver", "How Genesis solves collisions, contacts and joint limits."],
-            ] as const
-          ).map(([key, title, doc]) => {
-            const options = registry?.options?.[key];
-            const set = (value: Record<string, unknown>) => edit((d) => void (d.scene[key] = value));
-            return (
-              <Fragment key={key}>
-                <h4 title={`gs.options.${key === "sim" ? "SimOptions" : "RigidOptions"}`}>{title}</h4>
-                <p className="doc">{doc}</p>
-                {options ? (
-                  <ParamsForm params={options.params} args={spec.scene[key] ?? {}} path={`scene.${key}`} onChange={set} />
-                ) : (
-                  // An older genesis-forge doesn't describe them, so they're keys and values
-                  <ValueField
-                    schema={{ type: "object" }}
-                    value={spec.scene[key] ?? {}}
-                    onChange={(v) => set(v as Record<string, unknown>)}
-                    path={`scene.${key}`}
-                  />
-                )}
-              </Fragment>
-            );
-          })}
-        </InspectorSection>
-      );
-    case "training":
-      return <TrainingInspector spec={spec} edit={edit} />;
-    case "imports":
-      return (
-        <InspectorSection title="Imports" doc="Your own modules of MDP functions and managers. They're imported before the spec is read, so what's in them can be picked here by its full dotted path.">
-          <ValueField
-            schema={{ type: "array", items: { type: "string" } }}
-            value={spec.imports ?? []}
-            onChange={(imports) => edit((d) => void (d.imports = imports as string[]))}
-            path="imports"
-          />
-          <Problems path="imports" />
-        </InspectorSection>
-      );
-  }
-}
-
-function InspectorSection({ title, doc, children }: { title: string; doc?: string; children: React.ReactNode }) {
-  return (
-    <div className="inspector-body">
-      <header className="inspector-head">
-        <span className="kind">scene</span>
-        <h2>{title}</h2>
-        {doc && <p className="doc">{doc}</p>}
-      </header>
-      {children}
-    </div>
-  );
-}
-
-function TerrainInspector({ spec, registry, edit }: { spec: SpecData; registry: Registry | null; edit: InspectorProps["edit"] }) {
-  const terrain = spec.scene.terrain;
-  const grid = terrain.grid ?? [];
-  const [cell, setCell] = useState<[number, number]>([0, 0]);
-  const selected = grid[cell[0]]?.[cell[1]];
-  const subterrains = Object.keys(registry?.subterrains ?? {});
-  const setGrid = (change: (g: Record<string, unknown>[][]) => void) =>
-    edit((d) => {
-      change(d.scene.terrain.grid!);
-    });
-
-  return (
-    <InspectorSection title="Terrain" doc="A flat plane, or a grid of subterrains laid out by TerrainLayout.">
-      <Row label="type">
-        <select
-          className="input"
-          value={terrain.type}
-          onChange={(e) =>
-            edit((d) => {
-              d.scene.terrain = e.target.value === "layout" ? { type: "layout", grid: [[{ type: "Flat" }]] } : { type: "plane" };
-            })
-          }
-        >
-          <option value="plane">plane</option>
-          <option value="layout">layout</option>
-        </select>
-      </Row>
-      {terrain.type === "layout" && (
-        <>
-          <h4>Grid</h4>
-          <div className="terrain-grid" style={{ gridTemplateColumns: `repeat(${Math.max(...grid.map((r) => r.length), 1)}, 1fr) auto` }}>
-            {grid.map((row, x) => (
-              <div key={x} className="terrain-row" style={{ display: "contents" }}>
-                {row.map((c, y) => (
-                  <button
-                    key={y}
-                    className={`terrain-cell${cell[0] === x && cell[1] === y ? " selected" : ""}`}
-                    onClick={() => setCell([x, y])}
-                    title={`grid[${x}][${y}]`}
-                  >
-                    {String(c.type)}
-                  </button>
-                ))}
-                <button className="icon-button" title="Add a cell to this row" onClick={() => setGrid((g) => void g[x].push({ type: "Flat" }))}>
-                  +
-                </button>
-              </div>
-            ))}
-          </div>
-          <div className="row-actions">
-            <button className="add-button" onClick={() => setGrid((g) => void g.push([{ type: "Flat" }]))}>
-              + Add a row
-            </button>
-            {selected && grid.flat().length > 1 && (
-              <button
-                className="add-button"
-                onClick={() => {
-                  setGrid((g) => {
-                    g[cell[0]].splice(cell[1], 1);
-                    if (!g[cell[0]].length) g.splice(cell[0], 1);
-                  });
-                  setCell([0, 0]);
-                }}
-              >
-                Remove grid[{cell[0]}][{cell[1]}]
-              </button>
-            )}
-          </div>
-          {selected && (
-            <>
-              <h4>
-                grid[{cell[0]}][{cell[1]}]
-              </h4>
-              <Row label="type">
-                <select className="input" value={String(selected.type)} onChange={(e) => setGrid((g) => void (g[cell[0]][cell[1]] = { type: e.target.value }))}>
-                  {subterrains.map((s) => (
-                    <option key={s}>{s}</option>
-                  ))}
-                </select>
-              </Row>
-              {registry?.subterrains[String(selected.type)] && (
-                <ParamsForm
-                  params={registry.subterrains[String(selected.type)].params}
-                  args={Object.fromEntries(Object.entries(selected).filter(([k]) => k !== "type"))}
-                  path={`scene.terrain.grid[${cell[0]}][${cell[1]}]`}
-                  onChange={(args) => setGrid((g) => void (g[cell[0]][cell[1]] = { type: selected.type, ...args }))}
-                />
-              )}
-            </>
-          )}
-          <h4>TerrainLayout options</h4>
-          <ValueField
-            schema={{ type: "object" }}
-            value={terrain.options ?? {}}
-            onChange={(options) => edit((d) => void (d.scene.terrain.options = options as Record<string, unknown>))}
-            path="scene.terrain.options"
-          />
-        </>
-      )}
-    </InspectorSection>
-  );
-}
-
-function TrainingInspector({ spec, edit }: { spec: SpecData; edit: InspectorProps["edit"] }) {
-  const training = spec.training ?? {};
-  const { cfg, ...rest } = training;
-  const shown = JSON.stringify(cfg ?? {}, null, 2);
-  const [draft, setDraft] = useState(shown);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => setDraft(shown), [shown]);
-
-  return (
-    <InspectorSection title="Training" doc="How the studio trains it, with rsl_rl's OnPolicyRunner. The launch form can change the number of environments and iterations for one run.">
-      <ParamsForm
-        params={TRAINING_PARAMS}
-        args={rest}
-        path="training"
-        onChange={(next) =>
-          edit((d) => {
-            d.training = cfg === undefined ? next : { ...next, cfg };
-          })
-        }
-      />
-      <h4>Runner config</h4>
-      <textarea
-        className="input mono cfg"
-        spellCheck={false}
-        value={draft}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={() => {
-          try {
-            const parsed = JSON.parse(draft);
-            setError(null);
-            edit((d) => void (d.training = { ...(d.training ?? {}), cfg: parsed }));
-          } catch (e) {
-            setError(String((e as Error).message));
-          }
-        }}
-      />
-      {error && <p className="bad small">Not saved, it isn't JSON: {error}</p>}
-    </InspectorSection>
-  );
-}
-
-/** A name that changes when the field is left, so references are renamed once. */
-function RenameInput({ value, onRename }: { value: string; onRename: (to: string) => void }) {
-  const [draft, setDraft] = useState(value);
-  useEffect(() => setDraft(value), [value]);
-  return (
-    <input
-      className="input mono"
-      value={draft}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={() => {
-        const to = draft.trim();
-        if (to && to !== value) onRename(to);
-        else setDraft(value);
-      }}
-      onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
-    />
   );
 }

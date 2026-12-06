@@ -16,12 +16,6 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 EXAMPLES = REPO / "examples"
 
-# The shortest run each train.py allows. Most take a number of training iterations.
-DEFAULT_ARGS = ["--max_iterations", "1"]
-EXAMPLE_ARGS = {
-    "multi_agent_rl": ["--timesteps", "32"],
-}
-
 parser = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])
 parser.add_argument("examples", nargs="*", help="Example names. Defaults to all.")
 parser.add_argument("--keep-logs", action="store_true")
@@ -59,20 +53,14 @@ for name in names:
 
     print(f"{name} ... ", end="", flush=True)
     start = time.monotonic()
-    try:
-        result = subprocess.run(
-            cmd,
-            env=env,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-        )
-        ok, output = result.returncode == 0, result.stdout
-    except:
-        ok = False
-        output = e.stdout or ""
-        if isinstance(output, bytes):
-            output = output.decode(errors="replace")
+    result = subprocess.run(
+        cmd,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+    ok, output = result.returncode == 0, result.stdout
     elapsed = time.monotonic() - start
 
     print(f"{'ok' if ok else 'FAILED'} ({elapsed:.0f}s)")

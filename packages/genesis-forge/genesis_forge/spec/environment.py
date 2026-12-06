@@ -1,8 +1,7 @@
 from __future__ import annotations
 
-import enum
 from pathlib import Path
-from typing import Any, get_args
+from typing import Any
 
 import genesis as gs
 
@@ -10,7 +9,7 @@ from genesis_forge.managed_env import ManagedEnvironment
 from genesis_forge.terrain import TerrainLayout
 
 from .refs import Resolver, manager_order, validate
-from .registry import Registry
+from .registry import Registry, option_enum
 from .schema import Spec, SpecError
 
 
@@ -62,7 +61,9 @@ class SpecEnvironment(ManagedEnvironment):
         scene = self.spec.scene
         self.scene = gs.Scene(
             show_viewer=not headless,
-            sim_options=self._options(gs.options.SimOptions, {**scene.sim, "dt": self.dt}),
+            sim_options=self._options(
+                gs.options.SimOptions, {**scene.sim, "dt": self.dt}
+            ),
             rigid_options=self._options(gs.options.RigidOptions, scene.rigid),
             vis_options=gs.options.VisOptions(rendered_envs_idx=[0]),
         )
@@ -142,13 +143,10 @@ class SpecEnvironment(ManagedEnvironment):
         """
         resolved = {}
         for name, value in values.items():
-            field = cls.model_fields.get(name)
-            kinds = (field.annotation, *get_args(field.annotation)) if field else ()
-            enum_cls = next(
-                (k for k in kinds if isinstance(k, type) and issubclass(k, enum.Enum)),
-                None,
+            enum_cls = option_enum(cls, name)
+            resolved[name] = (
+                enum_cls[value] if enum_cls and isinstance(value, str) else value
             )
-            resolved[name] = enum_cls[value] if enum_cls and isinstance(value, str) else value
         return cls(**resolved)
 
     def _sensor_options(self, name: str, sensor) -> Any:

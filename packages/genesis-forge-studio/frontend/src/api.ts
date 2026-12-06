@@ -2,6 +2,17 @@
 
 export type ExperimentKind = "code" | "spec";
 
+/** What a run trained with, read from its log directory */
+export interface TrainedWith {
+  log_dir: string;
+  /** The spec a spec run copied there when it started */
+  spec: SpecData | null;
+  seed: number | null;
+  /** Each repository rsl_rl recorded: its commit, and the files changed or added since */
+  git: { name: string; commit: string | null; branch: string | null; changed: string[] }[];
+  checkpoints: { iteration: number; file: string }[];
+}
+
 export interface Experiment {
   id: string;
   kind: ExperimentKind;
@@ -30,6 +41,8 @@ export interface Run {
   iteration: number;
   total_iterations: number | null;
   eta: string | null;
+  /** What was run to train it */
+  command: string[];
 }
 
 export interface Video {
@@ -95,6 +108,8 @@ export interface ManagerInfo extends ClassInfo {
 
 export interface FunctionInfo extends ClassInfo {
   category: string;
+  /** What it's about, like "posture" or "contact", from the last line of its docstring */
+  tags?: string[];
 }
 
 export interface Registry {
@@ -104,12 +119,30 @@ export interface Registry {
   subterrains: Record<string, ClassInfo>;
   /** Genesis's own option classes, by the scene key that holds them: "sim" and "rigid" */
   options?: Record<string, ClassInfo>;
+  /** Genesis's sensors that attach to a link, by type; their link and offset are left out */
+  sensors?: Record<string, SensorInfo>;
+  /** The patterns a ray-casting sensor casts its rays in, like GridPattern */
+  patterns?: Record<string, ClassInfo>;
+}
+
+export interface SensorInfo extends ClassInfo {
+  /** The patterns it can cast its rays in, for a sensor that casts them */
+  patterns?: string[];
 }
 
 /** A problem with a spec, at a path like "managers[2] (actions).actuator_manager" */
 export interface SpecProblem {
   message: string;
   where: string;
+}
+
+/** A spec written out as a project of plain Python */
+export interface ExportResult {
+  /** Relative to the workspace, if it's in it */
+  folder: string;
+  files: string[];
+  /** The code experiment it is, if it's somewhere the studio looks */
+  experiment_id: string | null;
 }
 
 export interface CheckResult {
@@ -119,6 +152,8 @@ export interface CheckResult {
   output?: string;
   actions?: number;
   observations?: Record<string, number>;
+  /** Each observation item's size, by manager id and then item */
+  observation_items?: Record<string, Record<string, number>>;
 }
 
 export interface RobotLink {
@@ -197,6 +232,8 @@ export interface TryResult {
   dtype?: string;
   /** The value for the one env */
   value?: unknown;
+  /** The value has NaN or infinity in it, which come as the strings "NaN", "Infinity" and "-Infinity" */
+  non_finite?: boolean;
   /** Where the robot ended up, for a reset or an event, which act rather than return */
   robot?: { pos: number[]; quat: number[] };
 }
@@ -219,8 +256,15 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (!response.ok) {
     let message = `${response.status} ${response.statusText}`;
     try {
-      const body = await response.json();
-      if (body?.detail) message = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail);
+      const { detail } = await response.json();
+      if (typeof detail === "string") {
+        message = detail;
+      } else if (typeof detail?.message === "string") {
+        // A spec that can't be read says where, like {"message": …, "where": "managers[0]"}
+        message = detail.where ? `${detail.where}: ${detail.message}` : detail.message;
+      } else if (detail) {
+        message = JSON.stringify(detail);
+      }
     } catch {
       // Not JSON; the status line will do
     }
@@ -228,6 +272,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
   return response.json() as Promise<T>;
 }
+
+/** What to show for a caught error, which may not be an Error */
+export const errorMessage = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 const runPath = (runId: string) => `/api/runs/${encodeURIComponent(runId)}`;
 
@@ -243,6 +290,8 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     }),
+
+  trainedWith: (runId: string) => request<TrainedWith>(`${runPath(runId)}/trained-with`),
 
   stopRun: (runId: string) => request<Run>(`${runPath(runId)}/stop`, { method: "POST" }),
 
@@ -275,6 +324,12 @@ export const api = {
 
   checkSpec: (experimentId: string) =>
     request<CheckResult>(`/api/spec/check${specQuery(experimentId)}`, { method: "POST" }),
+
+  exportFolder: (experimentId: string) =>
+    request<{ folder: string; exists: boolean }>(`/api/spec/export${specQuery(experimentId)}`),
+
+  exportSpec: (experimentId: string, folder: string, overwrite: boolean) =>
+    request<ExportResult>(`/api/spec/export${specQuery(experimentId)}`, json("POST", { folder, overwrite })),
 
   newSpec: (name: string, copyFrom?: string) =>
     request<Experiment>("/api/specs", json("POST", { name, copy_from: copyFrom ?? null })),

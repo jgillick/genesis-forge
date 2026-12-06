@@ -9,7 +9,7 @@ import { oneDark } from "@codemirror/theme-one-dark";
 import { EditorView, keymap } from "@codemirror/view";
 import { basicSetup } from "codemirror";
 import { useEffect, useRef, useState } from "react";
-import { api, CodeProblem, SpecData, TryResult } from "./api";
+import { api, CodeProblem, errorMessage, SpecData, TryResult } from "./api";
 import { classNames, CodeRequest, FUNCTION_KINDS, HINTS, withNewFunction } from "./templates";
 
 interface CodeEditorProps {
@@ -77,7 +77,7 @@ export default function CodeEditor({ experimentId, request, spec, joints, onSave
       onSaved(module);
       return reply.error === null;
     } catch (e) {
-      showProblem({ message: String((e as Error).message ?? e), line: null });
+      showProblem({ message: errorMessage(e), line: null });
       return false;
     } finally {
       setBusy(null);
@@ -105,7 +105,7 @@ export default function CodeEditor({ experimentId, request, spec, joints, onSave
       setResult(reply);
       if (!reply.ok && reply.stage === "function") showProblem(reply.error ?? null);
     } catch (e) {
-      setResult({ ok: false, error: { message: String((e as Error).message ?? e), line: null } });
+      setResult({ ok: false, error: { message: errorMessage(e), line: null } });
     } finally {
       setBusy(null);
     }
@@ -179,7 +179,7 @@ export default function CodeEditor({ experimentId, request, spec, joints, onSave
         setSource(doc);
         setOpened(doc);
       },
-      (e) => setProblem({ message: String(e.message ?? e), line: null }),
+      (e) => setProblem({ message: errorMessage(e), line: null }),
     );
     return () => {
       cancelled = true;
@@ -327,6 +327,7 @@ function TryOutcome({ result, kind }: { result: TryResult; kind: string }) {
   return (
     <div className="try-outcome ok">
       <p className="try-value mono">{formatValue(result.value)}</p>
+      {result.non_finite && <p className="warn small">It gave NaN or infinity, which would break training.</p>}
       {kind === "termination" && typeof result.value === "boolean" && (
         <p className="small">{result.value ? "The episode would end here." : "The episode would keep going."}</p>
       )}

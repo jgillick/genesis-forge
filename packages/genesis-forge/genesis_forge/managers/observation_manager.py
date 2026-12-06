@@ -228,6 +228,14 @@ class ObservationManager(BaseManager):
         """The observation space."""
         return self._observation_space
 
+    @property
+    def item_sizes(self) -> dict[str, int]:
+        """
+        How many values each observation item adds to one step's observations, by name,
+        in the order they're laid out. Empty until the manager is built.
+        """
+        return dict(self._entry_sizes)
+
     """
     Public methods
     """

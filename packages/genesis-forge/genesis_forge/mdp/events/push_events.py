@@ -156,6 +156,8 @@ class push_velocity(PushEvent):
         linear: The (min, max) change in linear velocity along each axis, in m/s.
         angular: The (min, max) change in angular velocity around each axis, in rad/s.
         debug_style: How the push is drawn by the :class:`EventManager` debug visualizer.
+
+    Tags: randomization
     """
 
     linear: PushAxisRanges | None = None
@@ -224,6 +226,8 @@ class push_force(PushEvent, DurationEventMdpFn):
         torque: The (min, max) size of an additional torque around a random axis, in newton-meters.
         link_name: The name, or regex pattern, of the link to push. Defaults to the base link.
         debug_style: How the push is drawn by the :class:`EventManager` debug visualizer.
+
+    Tags: randomization
     """
 
     force: tuple[float, float]

@@ -1,6 +1,6 @@
 // Picking the robot: one of Genesis's own, one in the workspace, or any file on this computer
 import { useEffect, useState } from "react";
-import { api, Folder, RobotChoice, SpecData } from "./api";
+import { api, errorMessage, Folder, RobotChoice, SpecData } from "./api";
 
 type Robot = SpecData["scene"]["robot"];
 
@@ -106,7 +106,7 @@ function FileBrowser({
         setTyped(f.path);
         setError(null);
       },
-      (e) => setError(String(e.message ?? e)),
+      (e) => setError(errorMessage(e)),
     );
 
   useEffect(() => {

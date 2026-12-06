@@ -1,0 +1,73 @@
+"""The spec's robot: picking its file, and previewing it in 3D, posed, with its sensors' rays."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter, HTTPException
+from fastapi.responses import FileResponse
+from pydantic import BaseModel
+
+from ..robots import RobotFiles, built_in_robots
+from ..studio import StudioDep
+
+router = APIRouter(prefix="/api")
+
+
+class RobotPreviewRequest(BaseModel):
+    experiment_id: str
+    #: The spec's ``scene.robot``, as edited, which may not be saved yet
+    robot: dict[str, Any]
+
+
+class PoseRequest(RobotPreviewRequest):
+    #: Positions by joint name, in radians or metres
+    joints: dict[str, float]
+
+
+class RaysRequest(BaseModel):
+    pattern: dict[str, Any]
+
+
+@router.post("/preview/robot")
+async def preview_robot(studio: StudioDep, body: RobotPreviewRequest):
+    folder = studio.spec_folder(body.experiment_id)
+    key, meta = await studio.previewer.robot(body.robot, folder)
+    return {"key": key, **meta}
+
+
+@router.get("/preview/robot/{key}.glb")
+def preview_robot_glb(studio: StudioDep, key: str):
+    path = studio.previewer.robot_glb(key)
+    if path is None:
+        raise HTTPException(404, f"no robot preview '{key}'")
+    return FileResponse(path, media_type="model/gltf-binary")
+
+
+@router.post("/preview/pose")
+async def preview_pose(studio: StudioDep, body: PoseRequest):
+    folder = studio.spec_folder(body.experiment_id)
+    return await studio.previewer.pose(body.robot, folder, body.joints)
+
+
+@router.post("/preview/rays")
+async def preview_rays(studio: StudioDep, body: RaysRequest):
+    return await studio.previewer.rays(body.pattern)
+
+
+@router.get("/robots")
+def robots(studio: StudioDep, experiment: str):
+    """Robots to pick for a spec: Genesis's own, and the ones in the workspace."""
+    files = RobotFiles(studio.workspace, studio.spec_folder(experiment))
+    return {"built_in": built_in_robots(), "workspace": files.in_workspace()}
+
+
+@router.get("/files")
+def browse(studio: StudioDep, experiment: str, path: str | None = None):
+    """A folder on this computer, to pick a robot file from. The spec's own by default."""
+    files = RobotFiles(studio.workspace, studio.spec_folder(experiment))
+    try:
+        return files.folder(Path(path) if path else None)
+    except OSError as e:
+        raise HTTPException(400, str(e)) from None

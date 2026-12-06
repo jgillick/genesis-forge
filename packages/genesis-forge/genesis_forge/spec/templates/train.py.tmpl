@@ -1,0 +1,66 @@
+"""
+Train $env_class, written from the $title spec by Genesis Forge.
+
+    python train.py -n 4096
+"""
+
+import argparse
+import copy
+import os
+import pickle
+import shutil
+
+import genesis as gs
+import torch
+from environment import $env_class
+from rsl_rl.runners import OnPolicyRunner
+
+from genesis_forge.wrappers import $wrappers
+
+EXPERIMENT_NAME = $name
+
+# The rsl_rl OnPolicyRunner config
+TRAINING_CFG = $cfg
+
+parser = argparse.ArgumentParser(add_help=True)
+parser.add_argument("-n", "--num_envs", type=int, default=$num_envs)
+parser.add_argument("-i", "--max_iterations", type=int, default=$max_iterations)
+parser.add_argument("-d", "--device", type=str, default="gpu")
+parser.add_argument("-e", "--exp_name", type=str, default=EXPERIMENT_NAME)
+args = parser.parse_args()
+
+
+def main():
+    backend = gs.gpu
+    if args.device == "cpu":
+        backend = gs.cpu
+        torch.set_default_device("cpu")
+    gs.init(logging_level="warning", backend=backend)
+
+    log_path = os.path.join("./logs", args.exp_name)
+    if os.path.exists(log_path):
+        shutil.rmtree(log_path)
+    os.makedirs(log_path, exist_ok=True)
+    print(f"Logging to: {log_path}")
+
+    # eval.py reads the config back from here
+    with open(os.path.join(log_path, "cfgs.pkl"), "wb") as f:
+        pickle.dump([TRAINING_CFG], f)
+
+    env = $env_class(num_envs=args.num_envs, headless=True)
+$video
+    env = RslRlWrapper(env)
+    env.build()
+    env.reset()
+
+    runner = OnPolicyRunner(
+        env, copy.deepcopy(TRAINING_CFG), log_path, device=gs.device
+    )
+    runner.learn(
+        num_learning_iterations=args.max_iterations, init_at_random_ep_len=False
+    )
+    env.close()
+
+
+if __name__ == "__main__":
+    main()

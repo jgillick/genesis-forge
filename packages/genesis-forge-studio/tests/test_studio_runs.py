@@ -2,10 +2,15 @@
 
 import asyncio
 import json
+import os
 import sys
 import time
 
-from genesis_forge_studio.runs import RunManager, parse_progress
+import pytest
+from fastapi.testclient import TestClient
+
+from genesis_forge_studio.runs import Run, RunManager, parse_progress
+from genesis_forge_studio.server import create_app
 from genesis_forge_studio.workspace import Workspace
 
 # What rsl_rl prints, colors and all
@@ -41,18 +46,26 @@ def test_a_run_reports_progress_and_output(workspace: Workspace):
         manager = RunManager(workspace)
         manager.start()
         run = manager.create(workspace.experiment("code:walker"), 16, 3, "cpu")
+        command = run.command
         # The worker hasn't picked it up yet, so its command can still be swapped for a fake
         run.command = [sys.executable, "-c", FAKE_TRAINING]
         await wait_until_done(manager, run.id)
         await manager.shutdown()
-        return manager, run
+        return manager, run, command
 
-    manager, run = asyncio.run(scenario())
+    manager, run, command = asyncio.run(scenario())
     assert run.status == "completed"
     assert run.exit_code == 0
     assert (run.iteration, run.total_iterations, run.eta) == (3, 3, "0:00:01")
     assert run.log_dir.endswith(f"walker/logs/studio-{run.id}")
-    assert "--exp_name" in " ".join(manager.get(run.id).command) or run.command
+    assert command == [
+        "uv", "run", "--directory", str(workspace.root / "walker"),
+        "python", "train.py",
+        "--num_envs", "16",
+        "--max_iterations", "3",
+        "--device", "cpu",
+        "--exp_name", f"studio-{run.id}",
+    ]  # fmt: skip
 
     lines, count = manager.log(run.id).since(0)
     # Colors are stripped, and the studio notes the command and how it ended
@@ -62,6 +75,27 @@ def test_a_run_reports_progress_and_output(workspace: Workspace):
     assert count == len(lines)
     new, _ = manager.log(run.id).since(count - 1)
     assert new == [lines[-1]]
+
+
+def test_a_locked_project_runs_with_its_locked_versions(workspace: Workspace):
+    (workspace.root / "walker" / "uv.lock").write_text("")
+
+    async def scenario():
+        return RunManager(workspace).create(
+            workspace.experiment("code:walker"), 16, 3, "cpu"
+        )
+
+    assert asyncio.run(scenario()).command[:3] == ["uv", "run", "--frozen"]
+
+
+def test_an_unsupported_experiment_cant_be_run(workspace: Workspace):
+    (workspace.root / "walker" / "train.py").write_text("print('no arguments')")
+
+    async def scenario():
+        RunManager(workspace).create(workspace.experiment("code:walker"), 16, 3, "cpu")
+
+    with pytest.raises(ValueError, match="can't be run"):
+        asyncio.run(scenario())
 
 
 def test_a_failed_run(workspace: Workspace):
@@ -76,6 +110,59 @@ def test_a_failed_run(workspace: Workspace):
 
     run = asyncio.run(scenario())
     assert (run.status, run.exit_code) == ("failed", 3)
+
+
+def test_output_that_cant_be_read_stops_the_training(workspace: Workspace):
+    pid_file = workspace.root / "pid"
+
+    async def scenario():
+        manager = RunManager(workspace)
+        manager.start()
+        run = manager.create(workspace.experiment("code:walker"), 16, 3, "cpu")
+        # A line longer than the reader takes, then training that would go on for a minute
+        run.command = [
+            sys.executable, "-c",
+            f"import os, time; open({str(pid_file)!r}, 'w').write(str(os.getpid())); "
+            "print('x' * 2**21, flush=True); time.sleep(60)",
+        ]  # fmt: skip
+        await wait_until_done(manager, run.id, timeout=20)
+        await manager.shutdown()
+        return run
+
+    run = asyncio.run(scenario())
+    assert run.status == "failed"
+    with pytest.raises(ProcessLookupError):
+        os.kill(int(pid_file.read_text()), 0)
+
+
+def test_a_run_stopped_while_it_starts_stays_stopped(
+    workspace: Workspace, monkeypatch: pytest.MonkeyPatch
+):
+    spawned = []
+    spawn = asyncio.create_subprocess_exec
+
+    async def scenario():
+        manager = RunManager(workspace)
+
+        async def spawn_while_stopping(*args, **kwargs):
+            await manager.stop(run.id)
+            spawned.append(await spawn(*args, **kwargs))
+            return spawned[-1]
+
+        monkeypatch.setattr(asyncio, "create_subprocess_exec", spawn_while_stopping)
+        manager.start()
+        run = manager.create(workspace.experiment("code:walker"), 16, 3, "cpu")
+        run.command = [sys.executable, "-c", "import time; time.sleep(60)"]
+        while not spawned:
+            await asyncio.sleep(0.05)
+        # It's killed rather than left to train
+        await asyncio.wait_for(spawned[0].wait(), 10)
+        await asyncio.sleep(0.1)
+        await manager.shutdown()
+        return run
+
+    run = asyncio.run(scenario())
+    assert run.status == "stopped"
 
 
 def test_stopping_a_run_and_cancelling_a_queued_one(workspace: Workspace):
@@ -128,6 +215,28 @@ def test_the_index_survives_a_restart(workspace: Workspace):
     assert "hi" in lines
 
 
+def test_a_broken_index_is_set_aside(workspace: Workspace):
+    workspace.state_dir.mkdir(parents=True, exist_ok=True)
+    (workspace.state_dir / "runs.json").write_text("[{not json")
+
+    async def reload():
+        return RunManager(workspace)
+
+    manager = asyncio.run(reload())
+    assert manager.list_runs() == []
+    assert (workspace.state_dir / "runs.json.bad").read_text() == "[{not json"
+    assert not (workspace.state_dir / "runs.json").exists()
+
+
+def test_running_an_unknown_experiment_is_not_found(workspace: Workspace):
+    with TestClient(create_app(workspace), base_url="http://localhost") as client:
+        response = client.post(
+            "/api/runs",
+            json={"experiment_id": "code:nowhere", "num_envs": 1, "max_iterations": 1},
+        )
+    assert response.status_code == 404
+
+
 def test_spec_runs_log_into_the_workspace(workspace: Workspace):
     async def scenario():
         manager = RunManager(workspace)
@@ -136,3 +245,40 @@ def test_spec_runs_log_into_the_workspace(workspace: Workspace):
     run = asyncio.run(scenario())
     assert run.log_dir == str(workspace.state_dir / "runs" / "go2" / run.id)
     assert run.command[1:3] == ["-m", "genesis_forge_studio.train_spec"]
+
+
+def test_what_a_run_trained_with(tmp_path):
+    (tmp_path / "spec.json").write_text(json.dumps({"training": {"cfg": {"seed": 7}}}))
+    (tmp_path / "git").mkdir()
+    # What rsl_rl's store_code_state writes
+    (tmp_path / "git" / "repo.diff").write_text(
+        "--- git commit ---\nabc123\n\n\n--- git status ---\nOn branch main\n"
+        "Changes not staged for commit:\n\tmodified:   train.py\n\n"
+        "Untracked files:\n\tnotes.md\n\n\n--- git diff ---\n+changed\n"
+    )
+    for name in ("model_0.pt", "model_100.pt", "model_50.pt"):
+        (tmp_path / name).write_bytes(b"")
+    run = Run(
+        id="r",
+        experiment_id="e",
+        experiment_kind="spec",
+        name="n",
+        log_dir=str(tmp_path),
+        num_envs=1,
+        max_iterations=1,
+        device="cpu",
+    )
+
+    trained = run.trained_with()
+
+    assert trained["seed"] == 7
+    assert trained["spec"] == {"training": {"cfg": {"seed": 7}}}
+    assert trained["git"] == [
+        {
+            "name": "repo",
+            "commit": "abc123",
+            "branch": "main",
+            "changed": ["train.py", "notes.md"],
+        }
+    ]
+    assert [c["iteration"] for c in trained["checkpoints"]] == [0, 50, 100]

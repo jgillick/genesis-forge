@@ -26,7 +26,7 @@ def reward_module(name: str, scale: float) -> str:
 
 @pytest.fixture
 def client(workspace: Workspace):
-    with TestClient(create_app(workspace)) as client:
+    with TestClient(create_app(workspace), base_url="http://localhost") as client:
         yield client
     # Modules the tests wrote are imported by name; a later test's workspace has its own
     for name in [n for n in sys.modules if n.startswith("studio_code_test")]:
@@ -93,6 +93,15 @@ def test_a_module_cant_hide_another(client: TestClient):
     reply = save(client, "json", "x = 1\n")
     assert reply.status_code == 400
     assert "already a module named 'json'" in reply.json()["detail"]
+
+
+def test_a_module_cant_be_named_like_a_built_in_one(
+    client: TestClient, workspace: Workspace
+):
+    reply = save(client, "rewards", "x = 1\n")
+    assert reply.status_code == 400
+    assert "built-in MDP module" in reply.json()["detail"]
+    assert not (workspace.root / "specs" / "rewards.py").exists()
 
 
 def test_a_module_name_has_to_be_one(client: TestClient):

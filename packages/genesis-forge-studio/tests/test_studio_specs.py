@@ -15,7 +15,7 @@ SPEC_ID = "spec:specs/go2.json"
 
 @pytest.fixture
 def client(workspace: Workspace):
-    with TestClient(create_app(workspace)) as client:
+    with TestClient(create_app(workspace), base_url="http://localhost") as client:
         yield client
 
 
@@ -114,6 +114,46 @@ def test_new_specs_are_listed(client: TestClient):
     ids = {e["id"] for e in client.get("/api/experiments").json()["experiments"]}
     assert "spec:specs/fresh.json" in ids
     assert client.post("/api/specs", json={"name": "fresh"}).status_code == 409
+
+
+def test_a_spec_exports_to_a_code_experiment(client: TestClient, workspace: Workspace):
+    default = client.get("/api/spec/export", params={"experiment": SPEC_ID}).json()
+    # Beside the specs folder, named after the spec
+    assert default == {"folder": "go2", "exists": False}
+
+    def export(**body):
+        return client.post(
+            "/api/spec/export",
+            params={"experiment": SPEC_ID},
+            json={"folder": "go2", **body},
+        )
+
+    exported = export().json()
+    assert exported["files"] == [
+        "environment.py",
+        "eval.py",
+        "pyproject.toml",
+        "train.py",
+    ]
+    # The studio runs it the way it runs an example
+    assert exported["experiment_id"] == "code:go2"
+    experiments = client.get("/api/experiments").json()["experiments"]
+    assert any(e["id"] == "code:go2" and not e["unsupported"] for e in experiments)
+    source = (workspace.root / "go2" / "environment.py").read_text()
+    assert "class Go2Env(ManagedEnvironment)" in source
+
+    assert export().status_code == 409
+    assert export(overwrite=True).status_code == 200
+
+
+def test_a_spec_with_problems_doesnt_export(client: TestClient, spec: dict):
+    spec["managers"] = [{"id": "nope", "class": "NoSuchManager"}]
+    client.put("/api/spec", params={"experiment": SPEC_ID}, json=spec)
+    response = client.post(
+        "/api/spec/export", params={"experiment": SPEC_ID}, json={"folder": "go2"}
+    )
+    assert response.status_code == 400
+    assert "NoSuchManager" in response.json()["detail"]
 
 
 """

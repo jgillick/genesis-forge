@@ -1,0 +1,9 @@
+
+    # Record a video every $every iterations
+    env = VideoWrapper(
+        env,
+        video_length_sec=$length,
+        out_dir=os.path.join(log_path, "videos"),
+        iteration_trigger=lambda i: i % $every == 0,
+        steps_per_iteration=$steps,
+    )

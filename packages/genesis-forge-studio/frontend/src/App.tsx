@@ -1,5 +1,5 @@
 import { FormEvent, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, Experiment, isActive, Run } from "./api";
+import { api, errorMessage, Experiment, isActive, Run } from "./api";
 import { arrived, hashParams, navigate, setHash, stay } from "./nav";
 import { RunView } from "./RunView";
 
@@ -63,7 +63,7 @@ export function App() {
             current && data.experiments.some((e) => e.id === current) ? current : first?.id,
           );
         })
-        .catch((e) => setError(String(e.message ?? e))),
+        .catch((e) => setError(errorMessage(e))),
     [],
   );
   useEffect(() => {
@@ -107,7 +107,7 @@ export function App() {
       // Another experiment may have been picked while these were loading
       setRuns(loaded.filter((r) => r.experiment_id === selectedId));
     } catch (e) {
-      setError(String((e as Error).message ?? e));
+      setError(errorMessage(e));
     }
   }, [selectedId]);
 
@@ -203,6 +203,10 @@ export function App() {
                     experiment={experiment}
                     onDirtyChange={onDirtyChange}
                     toolbar={shownView === "build" ? toolbar : null}
+                    onOpen={async (id) => {
+                      await loadExperiments();
+                      select(id);
+                    }}
                   />
                 </Suspense>
               </div>
@@ -387,7 +391,7 @@ function LaunchForm({
       );
       setOpen(false);
     } catch (err) {
-      onError(String((err as Error).message ?? err));
+      onError(errorMessage(err));
     } finally {
       setStarting(false);
     }
@@ -460,7 +464,7 @@ function NewSpecForm({
     try {
       onCreated(await api.newSpec(name.trim(), copyFrom || undefined));
     } catch (err) {
-      setError(String((err as Error).message ?? err));
+      setError(errorMessage(err));
     }
   };
 

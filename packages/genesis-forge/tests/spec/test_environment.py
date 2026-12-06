@@ -1,0 +1,207 @@
+"""
+SpecEnvironment, and the code a spec is exported as, which must build the same environment.
+
+No simulator: Genesis's scene, and the morphs and sensors put in it, are recorded rather than
+made, and so are the managers. That covers what each one is given, but not what Genesis or
+the managers then do with it.
+"""
+
+import importlib.util
+import types
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from types import SimpleNamespace
+from typing import Any
+
+import genesis as gs
+import pytest
+import torch
+
+from genesis_forge import managers
+from genesis_forge.managers import BaseManager
+from genesis_forge.spec import Registry, Spec, SpecEnvironment, SpecError
+from genesis_forge.spec import environment as environment_module
+from genesis_forge.spec.codegen import class_name, project_files
+
+
+@dataclass
+class Made:
+    """Something Genesis would have made, by the class it was made with and what it was given."""
+
+    name: str
+    kwargs: dict[str, Any]
+
+
+class Maker:
+    """Stands in for a namespace of Genesis classes, like ``gs.morphs``."""
+
+    def __getattr__(self, name: str):
+        return lambda **kwargs: Made(name, kwargs)
+
+
+class FakeEntity:
+    def __init__(self, idx: int):
+        self.idx = idx
+
+    def get_link(self, name: str):
+        if name != "base":
+            raise KeyError(name)
+        return SimpleNamespace(idx_local=0)
+
+
+@dataclass
+class FakeScene:
+    """Records what goes into the scene, in order."""
+
+    kwargs: dict[str, Any]
+    added: list = field(default_factory=list)
+    viewer = None
+
+    def add_entity(self, morph):
+        entity = FakeEntity(len(self.added))
+        self.added.append(("entity", morph))
+        return entity
+
+    def add_sensor(self, options):
+        self.added.append(("sensor", options))
+        return Made("sensor", {"index": len(self.added)})
+
+    def add_camera(self, **kwargs):
+        self.added.append(("camera", kwargs))
+        scene = self
+        return SimpleNamespace(
+            follow_entity=lambda entity: scene.added.append(("follow", entity.idx))
+        )
+
+
+class FakeGenesis:
+    """``genesis``, as an environment module sees it: what goes into a scene is recorded."""
+
+    def __init__(self):
+        self.morphs = Maker()
+        self.sensors = Maker()
+        self.scenes: list[FakeScene] = []
+
+    def Scene(self, **kwargs):
+        self.scenes.append(FakeScene(kwargs))
+        return self.scenes[-1]
+
+    def __getattr__(self, name: str):
+        # Options and enums are Genesis's own
+        return getattr(gs, name)
+
+
+class FakeTerrainLayout:
+    def __init__(self, scene, grid, **options):
+        self.entity = scene.add_entity(Made("TerrainLayout", {"options": options}))
+        self.grid = [[(type(c).__name__, vars(c)) for c in row] for row in grid]
+
+
+@pytest.fixture
+def built(monkeypatch):
+    """
+    Builds an environment with a fake Genesis and fake managers, returning what it made.
+
+    The managers' signatures are what shapes their arguments, so anything that reads them,
+    like the catalog or the code, has to be made before the first build.
+    """
+    made_managers = []
+
+    def record(self, env, **kwargs):
+        made_managers.append((self, kwargs))
+
+    def build(make_env, module: types.ModuleType, sensor_names: list[str]):
+        for name in managers.__all__:
+            cls = getattr(managers, name)
+            if isinstance(cls, type) and issubclass(cls, BaseManager):
+                monkeypatch.setattr(cls, "__init__", record)
+        genesis = FakeGenesis()
+        monkeypatch.setattr(module, "gs", genesis)
+        monkeypatch.setattr(module, "TerrainLayout", FakeTerrainLayout, raising=False)
+        made_managers.clear()
+        env = make_env(num_envs=2)
+        env.config()
+
+        # What the managers were given, with what they refer to named the same in both
+        labels = {id(env.robot): "robot", id(env.terrain): "terrain"}
+        sensors = env.sensors if isinstance(env, SpecEnvironment) else vars(env)
+        for name in sensor_names:
+            labels[id(sensors[name])] = f"sensors.{name}"
+        for i, (manager, _) in enumerate(made_managers):
+            labels[id(manager)] = f"manager {i}"
+        made = [
+            (type(manager).__name__, plain(kwargs, labels))
+            for manager, kwargs in made_managers
+        ]
+        [scene] = genesis.scenes
+        terrain = getattr(env, "terrain_layout", None)
+        return scene, terrain.grid if terrain else None, made
+
+    return build
+
+
+def plain(value: Any, labels: dict[int, str]) -> Any:
+    """A value, with tensors and objects as plain data, so two builds can be compared."""
+    if id(value) in labels:
+        return labels[id(value)]
+    if isinstance(value, torch.Tensor):
+        return ("tensor", value.dtype, value.tolist())
+    if isinstance(value, dict):
+        return {k: plain(v, labels) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(plain(v, labels) for v in value)
+    if hasattr(value, "__dict__") and not isinstance(value, (type, types.FunctionType)):
+        return (type(value).__name__, plain(vars(value), labels))
+    return value
+
+
+def spec_environment(spec: dict, monkeypatch) -> Callable[..., SpecEnvironment]:
+    """Makes a SpecEnvironment, with its catalog read now, while the managers are real."""
+    registry = Registry(spec.get("imports", []))
+    monkeypatch.setattr(environment_module, "Registry", lambda imports: registry)
+    return lambda num_envs: SpecEnvironment(spec, num_envs=num_envs)
+
+
+def exported(spec: dict, tmp_path) -> tuple[type, types.ModuleType]:
+    path = tmp_path / "environment.py"
+    path.write_text(project_files(Spec.from_dict(spec))["environment.py"])
+    module_spec = importlib.util.spec_from_file_location("exported_env", path)
+    module = importlib.util.module_from_spec(module_spec)
+    module_spec.loader.exec_module(module)
+    return getattr(module, class_name(spec["name"])), module
+
+
+def test_the_exported_code_builds_what_the_spec_does(
+    everything, built, monkeypatch, tmp_path
+):
+    sensors = list(everything["scene"]["sensors"])
+    code_env, code_module = exported(everything, tmp_path)
+    spec_env = spec_environment(everything, monkeypatch)
+
+    spec_scene, spec_grid, spec_managers = built(spec_env, environment_module, sensors)
+    code_scene, code_grid, code_managers = built(code_env, code_module, sensors)
+
+    assert code_scene.kwargs == spec_scene.kwargs
+    assert code_scene.added == spec_scene.added
+    assert code_grid == spec_grid
+    assert code_managers == spec_managers
+    # The comparison covers each kind of thing, with arguments shaped by their params
+    assert [kind for kind, _ in spec_scene.added] == [
+        "entity", "entity", "sensor", "sensor", "camera", "follow",
+    ]  # fmt: skip
+    assert len(spec_managers) == len(everything["managers"])
+    events = spec_managers[-1][1]["cfg"]
+    assert events["shove"]["interval_range_s"] == (4.0, 8.0)
+
+
+def test_genesis_enums_are_named_by_member(basic, built, monkeypatch):
+    scene, _, _ = built(spec_environment(basic, monkeypatch), environment_module, [])
+    rigid = scene.kwargs["rigid_options"]
+    assert rigid.constraint_solver == gs.constraint_solver.Newton
+
+
+def test_a_sensor_on_a_link_the_robot_doesnt_have(everything, built, monkeypatch):
+    everything["scene"]["sensors"]["imu"]["link"] = "tail"
+    with pytest.raises(SpecError, match="no link 'tail'") as raised:
+        built(spec_environment(everything, monkeypatch), environment_module, [])
+    assert raised.value.where == "scene.sensors.imu"

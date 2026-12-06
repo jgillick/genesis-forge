@@ -149,14 +149,14 @@ class Previewer:
         """
         Build the spec's environment with one env on the CPU, in its own process.
 
-        Returns ``{"ok": True, "observations": …, "actions": …}``, or ``{"ok": False, "error": …}``
-        with the error and the end of the output.
+        Returns ``{"ok": True, "observations": …, "observation_items": …, "actions": …}``,
+        or ``{"ok": False, "error": …}`` with the error and the end of the output.
         """
         process = await asyncio.create_subprocess_exec(
             sys.executable, "-m", "genesis_forge_studio.preview",
             "--check", str(spec_path),
             cwd=spec_path.parent,
-            env=_worker_env(),
+            env=self._worker_env(),
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT,
         )  # fmt: skip
@@ -214,7 +214,7 @@ class Previewer:
         if self._process is None or self._process.returncode is not None:
             self._process = await asyncio.create_subprocess_exec(
                 sys.executable, "-m", "genesis_forge_studio.preview", "--serve",
-                env=_worker_env(),
+                env=self._worker_env(),
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 # Genesis's own output goes to the studio's terminal, where its errors help
@@ -223,9 +223,9 @@ class Previewer:
             )  # fmt: skip
         return self._process
 
-
-def _worker_env() -> dict[str, str]:
-    return {**os.environ, "PYTHONUNBUFFERED": "1"}
+    @staticmethod
+    def _worker_env() -> dict[str, str]:
+        return {**os.environ, "PYTHONUNBUFFERED": "1"}
 
 
 """
@@ -396,7 +396,7 @@ def try_function(spec: dict, cwd: str, fn: dict, joints: dict[str, float]) -> di
     run ``fn`` on it with its module imported afresh.
 
     Returns ``{"ok": True, "shape", "dtype", "value", "printed"}`` with the value for the one
-    env, or ``{"ok": False, "stage": "build" | "function", "error": {"message", "line"}}``.
+    env, and ``"non_finite": True`` if it has NaN or infinity in it, named as strings; or ``{"ok": False, "stage": "build" | "function", "error": {"message", "line"}}``.
     """
     import contextlib
     import io
@@ -498,6 +498,13 @@ def try_function(spec: dict, cwd: str, fn: dict, joints: dict[str, float]) -> di
         # The one env's value, which is what the shape's first dimension counts
         first = value[0] if value.dim() else value
         result["value"] = first.detach().cpu().tolist()
+        if value.is_floating_point() and not torch.isfinite(first).all():
+            # JSON has no NaN or infinity, so the studio couldn't send them on: they're
+            # written out as NaN and Infinity, then read back as those names
+            result["value"] = json.loads(
+                json.dumps(result["value"]), parse_constant=str
+            )
+            result["non_finite"] = True
     else:
         result["value"] = repr(value)[:200]
         result["dtype"] = type(value).__name__
@@ -535,10 +542,18 @@ def check(spec_path: Path) -> dict:
             manager.name: int(manager.observation_space.shape[-1])
             for manager in env.managers["observation"]
         }
+        # Each item's size, by manager id, for the builder's observation tables. Only a build
+        # knows them, since a function's output size can depend on the robot.
+        observation_items = {
+            manager_id: manager.item_sizes
+            for manager_id, manager in env.managers_by_id.items()
+            if manager in env.managers["observation"]
+        }
         return {
             "ok": True,
             "actions": int(env.action_space.shape[-1]),
             "observations": observations,
+            "observation_items": observation_items,
             "managers": list(env.managers_by_id),
         }
     except Exception as e:

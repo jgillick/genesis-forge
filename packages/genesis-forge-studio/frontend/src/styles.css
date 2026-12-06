@@ -144,10 +144,11 @@ h4 {
 }
 
 .brand-mark {
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
+  width: 24px;
+  height: 24px;
+  /* The Genesis Forge gear, filled with the studio's accent through a mask */
   background: linear-gradient(135deg, var(--accent), #f4b03c);
+  mask: url("./assets/logo-mask.png") center / contain no-repeat;
   flex: none;
 }
 
@@ -338,6 +339,10 @@ h4 {
   align-items: center;
   gap: 6px;
   white-space: nowrap;
+}
+.button.small {
+  padding: 4px 10px;
+  font-size: 12px;
 }
 .button:disabled {
   opacity: 0.6;
@@ -605,6 +610,70 @@ h4 {
 /* Video and output */
 
 /* rsl_rl right-aligns its output to a wide column, so the log gets the full width */
+/* What a run trained with, folded into one line until it's opened */
+.trained-with {
+  margin: 4px 0 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  font-size: 13px;
+}
+.trained-with > summary {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  padding: 9px 14px;
+  cursor: pointer;
+  list-style: none;
+}
+.trained-with > summary::before {
+  content: "▸";
+  color: var(--text-muted);
+  transition: transform 0.12s;
+}
+.trained-with[open] > summary::before {
+  transform: rotate(90deg);
+}
+.trained-with-title {
+  font-weight: 600;
+}
+.trained-with-list {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 8px 20px;
+  margin: 0;
+  padding: 4px 14px 14px 32px;
+}
+.trained-with-list dt {
+  color: var(--text-muted);
+}
+.trained-with-list dd {
+  margin: 0;
+  min-width: 0;
+}
+.trained-with-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.trained-with-row .path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+}
+.spec-changes {
+  margin: 6px 0 0;
+  padding-left: 16px;
+  font-size: 12px;
+  line-height: 1.7;
+}
+.trained-with .warn {
+  color: var(--warn);
+}
 .run-bottom {
   display: flex;
   flex-direction: column;
@@ -969,9 +1038,6 @@ select.input {
 }
 /* Too narrow for three columns: the inspector opens over the 3D view */
 @media (max-width: 1100px) {
-  .builder-body {
-    --outline-w: 170px;
-  }
   .builder-body.scene {
     grid-template-columns: var(--outline-w) minmax(0, 1fr);
   }
@@ -1088,6 +1154,9 @@ select.input {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+  /* Shrinking happens at once: animated, the large view covers the form being opened, and
+     the canvas re-rendering at every size made it lag for up to a second */
+  transition: none;
 }
 /* The preview shows the robot and nothing to work with */
 .builder-body.editor .viewer-toolbar,
@@ -1469,6 +1538,13 @@ select.input {
 
 /* Schema forms */
 
+.doc code {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--surface-2);
+}
 .params {
   display: flex;
   flex-direction: column;
@@ -1594,6 +1670,33 @@ select.input {
 .input.number {
   font-variant-numeric: tabular-nums;
 }
+/* A vector's box, with which axis it is inside it on the left */
+/* A reference, and going to what it points to */
+.ref-field {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.ref-field select {
+  flex: 1;
+  min-width: 0;
+}
+.tuple-cell {
+  position: relative;
+  min-width: 0;
+}
+.tuple-cell .axis {
+  position: absolute;
+  left: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 11px;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+.tuple-cell .input {
+  padding-left: 22px;
+}
 .list,
 .map {
   display: flex;
@@ -1647,6 +1750,22 @@ select.input {
   font-size: 11px;
   padding: 2px 6px;
   color: var(--text-muted);
+}
+/* The value first, its kind after it on the same line */
+.any-of.inline {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+}
+.any-of.inline > .any-of-value {
+  flex: 1;
+  min-width: 0;
+}
+.any-of.inline > .variant {
+  order: 1;
+  align-self: center;
+  flex: none;
+  max-width: 40%;
 }
 .fn-field {
   display: flex;
@@ -1808,11 +1927,85 @@ select.input {
   gap: 6px;
 }
 
-.fn-pick select {
+.fn-pick .fn-picker {
   flex: 1;
   min-width: 0;
 }
 
+/* The spec as JSON */
+.modal.json-view {
+  width: min(900px, calc(100vw - 32px));
+  max-height: none;
+  height: min(860px, calc(100vh - 48px));
+}
+.json-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.json-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.json-line {
+  display: flex;
+  white-space: pre;
+  border-left: 2px solid transparent;
+}
+.json-line.marked {
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+  border-left-color: var(--accent);
+}
+.json-no {
+  flex: none;
+  width: 44px;
+  padding-right: 12px;
+  text-align: right;
+  color: var(--text-muted);
+  opacity: 0.6;
+  user-select: none;
+}
+.json-text {
+  padding-right: 16px;
+}
+.j-key {
+  color: var(--text);
+}
+.j-tag {
+  color: var(--accent);
+  font-weight: 600;
+}
+.j-str {
+  color: #3f7a32;
+}
+.j-num {
+  color: #9a5b00;
+}
+.j-lit {
+  color: #7a3fb0;
+}
+@media (prefers-color-scheme: dark) {
+  .j-str {
+    color: #8fbf7f;
+  }
+  .j-num {
+    color: #d7a95f;
+  }
+  .j-lit {
+    color: #c792ea;
+  }
+}
+.json-foot {
+  margin: 0;
+}
 .modal.code-editor {
   width: min(1240px, calc(100vw - 32px));
   max-height: none;
@@ -2137,11 +2330,6 @@ select.input {
   gap: 12px;
 }
 /* Each section a card of its own, so where one ends and the next begins is plain */
-.params-heading {
-  margin: 14px 0 2px;
-  padding-top: 14px;
-  border-top: 1px solid var(--border);
-}
 .term-groups.sectioned {
   margin: 4px 0 10px;
 }
@@ -2177,7 +2365,8 @@ select.input {
 .term-groups.sectioned .term:last-child {
   border-bottom: 0;
 }
-.map-add-fn {
+.map-add-fn .fn-picker-button {
+  width: auto;
   margin: 4px 0;
   padding: 4px 2px;
   border: 0;
@@ -2189,7 +2378,7 @@ select.input {
   cursor: pointer;
   appearance: none;
 }
-.map-add-fn:hover {
+.map-add-fn .fn-picker-button:hover {
   text-decoration: underline;
 }
 
@@ -2402,4 +2591,919 @@ select.input {
 .inspector-body > button,
 .inspector-body > .params > button {
   justify-self: start;
+}
+
+/*
+ * A manager with items, like rewards: the items as a table in the middle, the selected one or
+ * the manager's own settings in the inspector, and the robot in the table's corner.
+ */
+.builder-body.items {
+  grid-template-columns: var(--outline-w) minmax(0, 1fr) var(--inspector-w);
+}
+.builder-body.items.no-inspector {
+  grid-template-columns: var(--outline-w) minmax(0, 1fr);
+}
+.builder-body.items .inspector {
+  grid-column: 3;
+}
+.item-host {
+  grid-column: 2;
+  overflow: auto;
+  /* Clear of the robot in the corner */
+  padding: 22px 28px 230px;
+}
+.builder-body.items .viewer-host {
+  top: calc(100% - 156px);
+  left: calc(100% - var(--inspector-w) - 260px);
+  right: calc(var(--inspector-w) + 20px);
+  bottom: 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+  transition: none;
+}
+.builder-body.items.no-inspector .viewer-host {
+  left: calc(100% - 260px);
+  right: 20px;
+}
+.builder-body.items .viewer-toolbar,
+.builder-body.items .link-panel,
+.builder-body.items .pose-float,
+.builder-body.items .viewer-overlay span {
+  display: none;
+}
+.builder-body.items .viewer-actions {
+  top: auto;
+  left: auto;
+  right: calc(var(--inspector-w) + 20px);
+  bottom: 184px;
+}
+/* Too narrow for three columns: the inspector slides over the table's right */
+@media (max-width: 1100px) {
+  .builder-body.items {
+    grid-template-columns: var(--outline-w) minmax(0, 1fr);
+  }
+  .builder-body.items .inspector {
+    /* Placed against the whole body, not a third column that's gone */
+    grid-column: auto;
+    position: absolute;
+    z-index: 5;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: min(400px, 70%);
+    background: var(--surface);
+    box-shadow: -8px 0 24px rgb(0 0 0 / 0.25);
+  }
+  .builder-body.items .viewer-host,
+  .builder-body.items .viewer-actions {
+    display: none;
+  }
+}
+
+.item-page {
+  max-width: 980px;
+}
+.item-page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  margin-bottom: 14px;
+}
+/* The page's title is also how to get back to the manager's own settings */
+.item-page-title {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  padding: 2px 6px 2px 0;
+  cursor: pointer;
+  text-align: left;
+}
+.item-page-name {
+  font-size: 20px;
+  font-weight: 600;
+}
+.item-page-title:hover .item-page-name {
+  color: var(--accent);
+}
+.item-page-title .muted {
+  font-size: 12px;
+}
+.item-adds {
+  display: flex;
+  gap: 8px;
+}
+.add-item .fn-picker-button {
+  width: auto;
+  font-size: 12.5px;
+  color: var(--accent);
+  border-style: dashed;
+  background: none;
+}
+.item-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.item-table:focus {
+  outline: none;
+}
+.item-table:focus-visible {
+  outline: 2px solid var(--accent-soft);
+  outline-offset: 4px;
+}
+.item-table th {
+  text-align: left;
+  font-weight: 500;
+  font-size: 11px;
+  color: var(--text-muted);
+  padding: 0 10px 6px;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+.item-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+.item-table tbody tr:not(.item-group) {
+  cursor: pointer;
+}
+.item-table tbody tr:not(.item-group):hover td {
+  background: var(--surface-2);
+}
+.item-table tr.selected td {
+  background: var(--surface-2);
+}
+.item-table tr.selected td:first-child {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.item-group td {
+  padding: 16px 10px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.item-name {
+  width: 30%;
+}
+.item-key {
+  display: block;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.item-fn,
+.item-args {
+  display: block;
+  font: 11px var(--font-mono);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+.item-about {
+  color: var(--text-muted);
+}
+.item-about .item-args {
+  margin-top: 2px;
+}
+.item-setting {
+  font: 12px var(--font-mono);
+  white-space: nowrap;
+}
+.item-weight {
+  text-align: right !important;
+  font-family: var(--font-mono);
+  white-space: nowrap;
+}
+.item-weight.reward {
+  color: var(--ok);
+}
+.item-weight.penalty {
+  color: var(--bad);
+}
+.item-remove {
+  width: 28px;
+  padding: 4px 2px !important;
+  vertical-align: middle !important;
+}
+.item-remove .icon-button {
+  visibility: hidden;
+}
+.item-table tr:hover .item-remove .icon-button,
+.item-table tr.selected .item-remove .icon-button {
+  visibility: visible;
+}
+.badge.yours {
+  display: inline-block;
+  margin-top: 3px;
+  font: 600 10px var(--font-mono);
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.item-empty {
+  padding: 20px 0;
+}
+/* An actuator manager's joints */
+.joint-table .num {
+  text-align: right;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.joint-table th.num {
+  font-family: var(--font-sans);
+  font-size: 11px;
+}
+.pattern-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.pattern-mark {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  margin-right: 6px;
+  vertical-align: 1px;
+}
+.pattern-mark.p0 { background: #b48cf0; }
+.pattern-mark.p1 { background: #3fa9c4; }
+.pattern-mark.p2 { background: #d9b24a; }
+.pattern-mark.p3 { background: #5cc37d; }
+.pattern-mark.p4 { background: #e7799b; }
+.pattern-mark.p5 { background: #8c9bb3; }
+.pattern-mark.p6 { background: #e0873a; }
+.pattern-mark.p7 { background: #c9c3b4; }
+.joint-param .param-value {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.joint-source .mono {
+  font-size: 11px;
+}
+.inspector-head .crumb {
+  align-self: flex-start;
+  font-size: 12px;
+}
+
+/*
+ * Narrower than a laptop at full screen, the outline is a rail of its groups' icons, so the
+ * middle keeps its room. Pointing at it opens it in full, over the page.
+ */
+.outline-icon {
+  display: none;
+}
+@media (max-width: 1280px) and (min-width: 721px) {
+  .builder-body {
+    --outline-w: 52px;
+  }
+  .outline {
+    position: relative;
+    z-index: 7;
+    width: var(--outline-w);
+    overflow-x: hidden;
+    background: var(--surface);
+  }
+  /* Open while pointed at, reached by the keyboard, or picking a manager to add */
+  .outline:is(:hover, :has(:focus-visible), :has(select:focus)) {
+    width: 236px;
+    box-shadow: 8px 0 24px rgb(0 0 0 / 0.25);
+  }
+  .outline:not(:hover, :has(:focus-visible), :has(select:focus)) :is(.outline-item, .outline-heading-text, .outline-empty, .outline-adds) {
+    display: none;
+  }
+  .outline:not(:hover, :has(:focus-visible), :has(select:focus)) .outline-group {
+    padding-top: 8px;
+  }
+  .outline:not(:hover, :has(:focus-visible), :has(select:focus)) .outline-heading {
+    display: flex;
+    justify-content: center;
+    padding: 0;
+  }
+  .outline:not(:hover, :has(:focus-visible), :has(select:focus)) .outline-icon {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 8px;
+    font-size: 15px;
+    color: var(--text-muted);
+  }
+  /* The group of what's open */
+  .outline:not(:hover, :has(:focus-visible), :has(select:focus)) .outline-group:has(.outline-item.selected) .outline-icon {
+    background: var(--surface-2);
+    color: var(--text);
+    box-shadow: inset 2px 0 0 var(--accent);
+  }
+  /* A group with problems in it */
+  .outline:not(:hover, :has(:focus-visible), :has(select:focus)) .outline-group:has(.status-failed) .outline-icon::after {
+    content: "";
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--bad);
+  }
+}
+
+/* A contact manager's links, said over the robot they're lit up on */
+.contact-links {
+  padding: 6px 10px;
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  max-width: 560px;
+}
+.contact-links .mono {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+/* A command manager's ranges */
+.command-about {
+  max-width: 620px;
+  margin: -4px 0 18px;
+  font-size: 12.5px;
+}
+.plane-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 18px 28px;
+  margin-bottom: 22px;
+}
+.plane-box svg {
+  max-width: 100%;
+  height: auto;
+  touch-action: none;
+  user-select: none;
+}
+.plane-bg {
+  fill: var(--bg);
+  stroke: var(--border);
+}
+.plane-grid {
+  stroke: var(--grid);
+}
+.plane-axis {
+  stroke: var(--text-muted);
+  stroke-opacity: 0.5;
+}
+.plane-tick {
+  font: 10px var(--font-mono);
+  fill: var(--text-muted);
+}
+.plane-label {
+  font: 11px var(--font-sans);
+  fill: var(--text-muted);
+}
+.plane-range {
+  fill: var(--accent-soft);
+  stroke: var(--accent);
+  stroke-width: 1.5;
+}
+.plane-edge {
+  fill: transparent;
+}
+.plane-edge.horizontal {
+  cursor: ns-resize;
+}
+.plane-edge.vertical {
+  cursor: ew-resize;
+}
+.plane-edge:hover {
+  fill: var(--accent);
+  fill-opacity: 0.25;
+}
+.plane-values,
+.command-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.command-bars {
+  max-width: 620px;
+}
+.range-inputs {
+  display: grid;
+  grid-template-columns: 150px 84px auto 84px;
+  justify-content: start;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.range-label .muted {
+  font-size: 11px;
+}
+.range-track {
+  position: relative;
+  height: 24px;
+  margin: 8px 7px 12px;
+  touch-action: none;
+  user-select: none;
+}
+.range-track::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 10px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--surface-2);
+}
+.range-zero {
+  position: absolute;
+  top: 4px;
+  width: 1px;
+  height: 16px;
+  background: var(--text-muted);
+  opacity: 0.5;
+}
+.range-fill {
+  position: absolute;
+  top: 10px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.range-end {
+  position: absolute;
+  top: 5px;
+  width: 14px;
+  height: 14px;
+  margin-left: -7px;
+  border-radius: 50%;
+  background: var(--surface);
+  border: 2px solid var(--accent);
+  cursor: ew-resize;
+}
+.range-scale {
+  position: absolute;
+  top: 22px;
+  font: 10px var(--font-mono);
+  color: var(--text-muted);
+}
+.command-unset {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 16px;
+  font-size: 13px;
+}
+.plane-caption {
+  margin: 0;
+  max-width: 360px;
+}
+
+/* Observations: where each item sits in what the policy is given */
+.item-table .item-size {
+  text-align: right;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  width: 48px;
+}
+.item-when {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.size-bar-wrap {
+  margin: -4px 0 14px;
+}
+.size-bar {
+  display: flex;
+  gap: 2px;
+  height: 22px;
+}
+.size-seg {
+  flex-basis: 0;
+  min-width: 6px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 3px;
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-size: 10.5px;
+  overflow: hidden;
+  cursor: pointer;
+}
+.size-seg span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.size-seg:hover {
+  background: color-mix(in srgb, var(--accent) 25%, var(--surface-2));
+}
+.size-seg.selected {
+  background: var(--accent);
+  color: var(--accent-contrast, #fff);
+}
+.size-seg.unknown {
+  background: transparent;
+  outline: 1px dashed var(--border);
+  outline-offset: -1px;
+}
+.size-note {
+  margin: 6px 0 0;
+}
+.size-note:empty {
+  display: none;
+}
+
+/* Events: one example episode */
+.timeline {
+  margin-top: 22px;
+  max-width: 760px;
+}
+.timeline-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12.5px;
+  margin-bottom: 8px;
+}
+.timeline-lane {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr) 36px;
+  align-items: center;
+  gap: 10px;
+  height: 24px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.timeline-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.timeline-lane.selected .timeline-name {
+  color: var(--accent);
+  font-weight: 600;
+}
+.timeline-track {
+  position: relative;
+  height: 14px;
+  border-radius: 3px;
+  background: var(--surface-2);
+}
+.timeline-mark {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--text-muted);
+}
+.timeline-mark.lasting {
+  margin-left: 0;
+  border-radius: 2px;
+}
+.timeline-lane.selected .timeline-mark,
+.timeline-lane:hover .timeline-mark {
+  background: var(--accent);
+}
+.timeline-count {
+  text-align: right;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+.timeline-axis {
+  display: flex;
+  justify-content: space-between;
+  margin-left: 130px;
+  margin-right: 46px;
+  font: 10px var(--font-mono);
+  color: var(--text-muted);
+}
+
+/* What an action manager works out for each joint, set apart from what's written */
+.joint-table th.derived,
+.joint-table td.derived {
+  border-left: 1px solid var(--border);
+  color: var(--text);
+}
+
+/* Narrow pages: what an item does folds under its name, and the settings have a button */
+.item-about-folded,
+.settings-button {
+  display: none;
+}
+@media (max-width: 1100px) {
+  .item-table .item-about {
+    display: none;
+  }
+  .item-about-folded {
+    display: block;
+    margin-top: 2px;
+    font-size: 11.5px;
+    color: var(--text-muted);
+    white-space: normal;
+  }
+  .settings-button {
+    display: inline-flex;
+  }
+  .item-table .item-name {
+    width: auto;
+  }
+  .builder-body.items.unasked .inspector {
+    display: none;
+  }
+}
+
+/* A page's title, with its settings button and, on the rail, the switcher in its place */
+.item-page-lead {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.page-switcher {
+  display: none;
+}
+@media (max-width: 1280px) {
+  .page-switcher {
+    display: block;
+    /* As wide as the manager it names, as a title would be */
+    field-sizing: content;
+    max-width: 260px;
+    padding: 2px 22px 2px 6px;
+    margin-left: -6px;
+    border: 1px solid transparent;
+    border-radius: var(--radius);
+    background: transparent
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%23888'/%3E%3C/svg%3E")
+      no-repeat right 6px center;
+    appearance: none;
+    color: var(--text);
+    font: inherit;
+    font-size: 18px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .page-switcher:hover,
+  .page-switcher:focus-visible {
+    border-color: var(--border);
+  }
+  .page-switcher option,
+  .page-switcher optgroup {
+    font-size: 13px;
+    font-weight: 400;
+  }
+  .item-page-lead .item-page-name {
+    display: none;
+  }
+}
+
+/* A phone: one column at a time, the outline, then the page, then what's picked on it, each with
+   the way back to the one before */
+.phone-back {
+  display: none;
+}
+@media (max-width: 720px) {
+  .builder-body {
+    display: block;
+    overflow-y: auto;
+  }
+  .phone-back {
+    display: block;
+    position: sticky;
+    z-index: 8;
+    top: 0;
+    padding: 8px 14px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+    font-size: 13px;
+  }
+  .builder-body:not(.phone-outline) .outline {
+    display: none;
+  }
+  .builder-body.phone-outline > :not(.outline) {
+    display: none !important;
+  }
+  .builder-body.phone-outline .outline {
+    width: auto;
+    border-right: 0;
+  }
+  .builder-body .inspector,
+  .builder-body.items .inspector,
+  .builder-body.scene .inspector {
+    position: static;
+    width: auto;
+    box-shadow: none;
+    border-left: 0;
+  }
+  .inspector-close {
+    display: none;
+  }
+  /* A page's table, or what's picked on it, never both */
+  .builder-body.items .viewer-host,
+  .builder-body.items:not(.unasked) .item-host {
+    display: none;
+  }
+  .item-host {
+    padding-bottom: 40px;
+  }
+  /* Elsewhere the robot sits above the settings */
+  .builder-body:is(.scene, .editor) .viewer-host {
+    position: relative;
+    inset: auto;
+    height: 45vh;
+    border: 0;
+    border-bottom: 1px solid var(--border);
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .builder-body.editor .viewer-toolbar,
+  .builder-body.editor .viewer-overlay span {
+    display: revert;
+  }
+  .mini-expand {
+    display: none;
+  }
+  /* The bar above says the way back, so the inspector's own crumb would say it twice */
+  .inspector-head .crumb {
+    display: none;
+  }
+  /* The tools wrap onto lines of their own rather than run off the left of the screen */
+  .builder-tools {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+}
+
+/* Picking a function by typing, with what each does under its name */
+.fn-picker {
+  position: relative;
+  min-width: 0;
+}
+.fn-picker-button {
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fn-pick .fn-picker-button {
+  padding-right: 22px;
+  background: var(--surface) no-repeat right 8px center / 8px
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 5'%3E%3Cpath d='M0 0l4 5 4-5z' fill='%23888'/%3E%3C/svg%3E");
+}
+.fn-picker-pop {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 4px);
+  left: 0;
+  width: min(420px, 90vw);
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.14);
+}
+.fn-picker-list {
+  max-height: min(360px, 60vh);
+  overflow-y: auto;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+}
+.fn-picker-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 8px 8px 6px;
+  border-bottom: 1px solid var(--border);
+}
+.fn-picker-tags button {
+  font: inherit;
+  font-size: 11.5px;
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.fn-picker-tags button:hover {
+  color: var(--text);
+}
+.fn-picker-tags button.on {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+/* Opened from the right of a page's header, it opens leftward to stay on screen */
+.item-adds .fn-picker-pop {
+  left: auto;
+  right: 0;
+}
+.fn-picker-module {
+  padding: 8px 8px 3px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.fn-option {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 5px 8px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.fn-option.active {
+  background: var(--surface-2);
+}
+.fn-option.current .fn-option-name {
+  color: var(--accent);
+}
+.fn-option-name {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+.fn-option-tags {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.fn-option.write .fn-option-name {
+  font-family: inherit;
+  font-size: 13px;
+  color: var(--accent);
+}
+.fn-option-about {
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--text-muted);
+}
+.fn-picker-none {
+  padding: 8px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+/* In the inspector it keeps to the field's width, so the inspector never scrolls sideways */
+.fn-pick .fn-picker-pop {
+  width: auto;
+  right: 0;
+}
+.item-adds .fn-picker-search {
+  width: 280px;
+}
+
+/* Export to code, from the builder's toolbar */
+.export-code {
+  width: min(420px, calc(100vw - 32px));
+  font-size: 13px;
+}
+.export-code h3 {
+  margin: 0 0 6px;
+  font-size: 14px;
+}
+.export-code p {
+  margin: 0 0 10px;
+}
+.export-code-folder {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.export-code-folder .input {
+  flex: 1;
+}
+.export-code-replace {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.export-code-actions {
+  display: flex;
+  gap: 6px;
 }

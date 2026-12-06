@@ -36,7 +36,13 @@ export const FUNCTION_KINDS: Record<string, FunctionKind> = {
     base: "MdpFn",
     name: "new_reward",
     returns: "One number per environment, shape (num_envs,). Higher is better; the manager multiplies it by the weight.",
-    body: `    """Reward for keeping the robot's base near a height. This line is the help in the studio."""
+    body: `    """
+    Reward for keeping the robot's base near a height. This line is the help in the studio.
+
+    The last line tags it, to find it by in the studio.
+
+    Tags: posture
+    """
 
     # Each field is a setting you can change in the studio
     target_height: float = 0.3
@@ -53,7 +59,13 @@ export const FUNCTION_KINDS: Record<string, FunctionKind> = {
     base: "MdpFn",
     name: "new_observation",
     returns: "One row of numbers per environment, shape (num_envs, N). This is what the policy sees.",
-    body: `    """The height of the robot's base. This line is the help in the studio."""
+    body: `    """
+    The height of the robot's base. This line is the help in the studio.
+
+    The last line tags it, to find it by in the studio.
+
+    Tags: posture
+    """
 
     scale: float = 1.0
 
@@ -68,7 +80,13 @@ export const FUNCTION_KINDS: Record<string, FunctionKind> = {
     base: "MdpFn",
     name: "new_termination",
     returns: "True or False per environment, shape (num_envs,). True ends that environment's episode.",
-    body: `    """Ends the episode when the robot's base drops too low. This line is the help in the studio."""
+    body: `    """
+    Ends the episode when the robot's base drops too low. This line is the help in the studio.
+
+    The last line tags it, to find it by in the studio.
+
+    Tags: survival, posture
+    """
 
     min_height: float = 0.15
 
@@ -82,7 +100,13 @@ export const FUNCTION_KINDS: Record<string, FunctionKind> = {
     base: "ResetMdpFn",
     name: "new_reset",
     returns: "Nothing: it changes the robot (the entity) in the environments that are resetting, envs_idx.",
-    body: `    """Puts the robot's base at a height when its environment resets. This line is the help in the studio."""
+    body: `    """
+    Puts the robot's base at a height when its environment resets. This line is the help in the studio.
+
+    The last line tags it, to find it by in the studio.
+
+    Tags: posture
+    """
 
     height: float = 0.4
 
@@ -98,7 +122,13 @@ export const FUNCTION_KINDS: Record<string, FunctionKind> = {
     base: "EventMdpFn",
     name: "new_event",
     returns: "Nothing: it changes the environments in envs_idx, partway through their episodes.",
-    body: `    """Stops the robot's joints moving, all at once. This line is the help in the studio."""
+    body: `    """
+    Stops the robot's joints moving, all at once. This line is the help in the studio.
+
+    The last line tags it, to find it by in the studio.
+
+    Tags: joints
+    """
 
     def __call__(self, env: GenesisEnv, envs_idx: torch.Tensor):
         env.robot.zero_all_dofs_velocity(envs_idx)

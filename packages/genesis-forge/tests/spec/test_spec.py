@@ -3,7 +3,6 @@
 import copy
 import json
 from dataclasses import dataclass
-from pathlib import Path
 
 import pytest
 import torch
@@ -20,17 +19,10 @@ from genesis_forge.spec import (
     validate,
 )
 
-BASIC_SPEC = Path(__file__).parents[4] / "examples" / "basic" / "spec.json"
-
 
 @pytest.fixture(scope="module")
 def registry() -> Registry:
     return Registry()
-
-
-@pytest.fixture
-def basic() -> dict:
-    return json.loads(BASIC_SPEC.read_text())
 
 
 def errors_for(data: dict, registry: Registry) -> list[str]:
@@ -105,6 +97,22 @@ def test_malformed_specs_are_refused(basic, change, message):
         Spec.from_dict(basic)
 
 
+@pytest.mark.parametrize(
+    "change, where",
+    [
+        (lambda d: d["env"].update(dt="0.02"), "env.dt"),
+        (lambda d: d["training"].update(num_envs=None), "training.num_envs"),
+        (lambda d: d["training"].update(video={"fps": 30}), "training.video"),
+        (lambda d: d["scene"]["robot"].update(pos=[0, "up", 0]), "scene.robot.pos"),
+    ],
+)
+def test_values_of_the_wrong_type_are_refused_where_they_are(basic, change, where):
+    change(basic)
+    with pytest.raises(SpecError) as raised:
+        Spec.from_dict(basic)
+    assert raised.value.where == where
+
+
 def test_a_flat_terrain_grid_is_one_row():
     spec = Spec.from_dict(
         {
@@ -168,8 +176,40 @@ def test_registry_reads_genesis_options(registry):
     assert "dt" not in rigid and "dt" not in options["sim"]["params"]
 
 
+def test_registry_reads_function_tags(registry):
+    functions = registry.to_dict()["functions"]
+    assert functions["rewards.dof_similar_to_default"]["tags"] == ["posture", "joints"]
+    # Every built-in function has some, to be found by in the studio
+    assert all(f.get("tags") for f in functions.values())
+    # Last in the docstring, they stay out of the summary
+    assert "Tags" not in functions["rewards.is_alive"]["doc"]
+
+
+def test_registry_reads_genesis_sensors(registry):
+    catalog = json.loads(json.dumps(registry.to_dict(), allow_nan=False))
+    sensors, patterns = catalog["sensors"], catalog["patterns"]
+    # The concrete sensors that attach to a link, not the generic mixins they're built from
+    assert {"IMU", "Raycaster", "Contact"} <= set(sensors)
+    assert not any("Mixin" in name for name in sensors)
+    # A ray-casting sensor takes the patterns its options' type allows
+    assert "GridPattern" in sensors["Raycaster"]["patterns"]
+    assert sensors["DepthCamera"]["patterns"] == ["DepthCameraPattern"]
+    assert "patterns" not in sensors["IMU"]
+    # Its link, offset and pattern are the spec's own fields, not options
+    assert not {"link_idx_local", "pos_offset", "euler_offset", "pattern"} & set(
+        sensors["Raycaster"]["params"]
+    )
+    # Options documented on the base classes they come from are described too
+    assert sensors["Raycaster"]["params"]["noise"]["doc"]
+    # Patterns take their arguments in an __init__ of their own
+    grid = patterns["GridPattern"]["params"]
+    assert grid["resolution"]["default"] == 0.1
+    assert grid["resolution"]["doc"] == "Grid spacing in meters."
+
+
 def test_registry_is_json(registry):
-    catalog = json.loads(json.dumps(registry.to_dict()))
+    # Strictly: a browser can't read the infinity Python writes by default
+    catalog = json.loads(json.dumps(registry.to_dict(), allow_nan=False))
     cfg = catalog["managers"]["RewardManager"]["params"]["cfg"]["schema"]
     item = cfg["additionalProperties"]
     assert item["properties"]["fn"] == {"x-fn": "reward"}
@@ -188,6 +228,13 @@ def test_imports_add_your_own_functions():
 def test_unknown_import_is_an_error():
     with pytest.raises(SpecError, match="couldn't import"):
         Registry(["not_a_real_module_anywhere"])
+
+
+@pytest.mark.parametrize("module", ["rewards", "events.mine"])
+def test_an_import_cant_be_named_like_a_built_in_module(module):
+    with pytest.raises(SpecError, match="built-in MDP module") as raised:
+        Registry([module])
+    assert raised.value.where == "imports"
 
 
 """

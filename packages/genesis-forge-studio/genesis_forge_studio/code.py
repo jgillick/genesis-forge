@@ -14,6 +14,8 @@ import sys
 import traceback
 from pathlib import Path
 
+from genesis_forge.spec.registry import BUILTIN_FUNCTION_MODULES
+
 MODULE_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
@@ -101,10 +103,15 @@ class CodeFiles:
     def write(self, module: str, source: str) -> None:
         """
         Raises:
-            CodeError: If ``module`` is new here but is the name of a module that exists
-                elsewhere, which one of the two would hide.
+            CodeError: If ``module`` is named like a built-in MDP module, or is new here but
+                is the name of a module that exists elsewhere, which one of the two would hide.
         """
         path = self.path(module)
+        # A spec names the built-in functions by these, so a module of yours can't have them
+        if module in BUILTIN_FUNCTION_MODULES:
+            raise CodeError(
+                f"'{module}' is the name of a built-in MDP module; pick another name"
+            )
         if not path.exists():
             try:
                 existing = importlib.util.find_spec(module)

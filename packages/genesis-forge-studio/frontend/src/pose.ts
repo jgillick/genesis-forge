@@ -1,7 +1,7 @@
 // The robot's starting pose: the joint positions an ActuatorManager's default_pos holds, and the
 // height the robot is placed at
 import type { RobotJoint, RobotPreview, SpecData } from "./api";
-import { isPlainObject, tagOf } from "./spec";
+import { exactPattern, isPlainObject, nameMatches, tagOf } from "./spec";
 
 // Saved values are rounded to this many places: a tenth of a milliradian, or of a millimetre
 const PLACES = 4;
@@ -16,19 +16,6 @@ export function jointRange(joint: RobotJoint): [number, number] {
   const [low, high] = joint.limits[0] ?? [null, null];
   return [low ?? -fallback, high ?? fallback];
 }
-
-/** Like genesis_forge.utils.name_matches: the exact name, or a regex matching all of it. */
-function nameMatches(name: string, pattern: string): boolean {
-  if (name === pattern) return true;
-  try {
-    return new RegExp(`^(?:${pattern})$`).test(name);
-  } catch {
-    return false;
-  }
-}
-
-/** A key for one joint that can't match any other, in case its name has regex characters in it. */
-const exactKey = (name: string) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const round = (value: number) => Number(value.toFixed(PLACES));
 
@@ -67,7 +54,7 @@ export function actuatorManagers(spec: SpecData, joints: RobotJoint[]): Actuator
     if (manager.class !== "ActuatorManager") return;
     const raw = manager.args.joint_names ?? ".*";
     const patterns = (Array.isArray(raw) ? raw : [raw]).filter((p): p is string => typeof p === "string");
-    const managed = joints.map((j) => j.name).filter((name) => patterns.some((p) => nameMatches(name, p)));
+    const managed = joints.map((j) => j.name).filter((name) => patterns.some((p) => nameMatches(p, name)));
     const value = manager.args.default_pos;
     const single = !isPlainObject(value) || tagOf(value) !== null;
     const entries: [string, unknown][] =
@@ -89,7 +76,7 @@ export function actuatorManagers(spec: SpecData, joints: RobotJoint[]): Actuator
 function claims(actuators: Actuators): Map<string, number> {
   const claimed = new Map<string, number>();
   for (const name of actuators.joints) {
-    const i = actuators.entries.findIndex(([pattern]) => nameMatches(name, pattern));
+    const i = actuators.entries.findIndex(([pattern]) => nameMatches(pattern, name));
     if (i >= 0) claimed.set(name, i);
   }
   return claimed;
@@ -124,11 +111,11 @@ export function saveDefaultPose(draft: SpecData, actuators: Actuators, pose: Rec
     } else if (values.every((v) => v === values[0])) {
       entries.push([pattern, withNumber(value, values[0])]);
     } else {
-      names.forEach((name, j) => entries.push([exactKey(name), withNumber(value, values[j])]));
+      names.forEach((name, j) => entries.push([exactPattern(name), withNumber(value, values[j])]));
     }
   });
   for (const name of actuators.joints) {
-    if (!claimed.has(name) && round(pose[name] ?? 0) !== 0) entries.push([exactKey(name), round(pose[name])]);
+    if (!claimed.has(name) && round(pose[name] ?? 0) !== 0) entries.push([exactPattern(name), round(pose[name])]);
   }
   const args = draft.managers[actuators.index].args;
   args.default_pos = actuators.single && entries.length === 1 && entries[0][0] === ".*" ? entries[0][1] : Object.fromEntries(entries);

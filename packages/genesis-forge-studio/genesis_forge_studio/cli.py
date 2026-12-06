@@ -19,7 +19,11 @@ def main() -> None:
         "-w", "--workspace", type=Path, default=Path.cwd(),
         help="The folder to find experiments in and keep studio state in. Defaults to this one.",
     )  # fmt: skip
-    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument(
+        "--host", default="127.0.0.1",
+        help="The address to serve on. The studio has no login and runs code, so anything "
+        "other than this computer's own (127.0.0.1) lets anyone who can reach it do that.",
+    )  # fmt: skip
     parser.add_argument("-p", "--port", type=int, default=8765)
     parser.add_argument(
         "--no-browser", action="store_true", help="Don't open the browser."
@@ -29,7 +33,7 @@ def main() -> None:
     # Imported here, so --help doesn't wait for the server's imports
     import uvicorn
 
-    from .server import create_app
+    from .server import LOOPBACK_HOSTS, create_app
 
     root = args.workspace.resolve()
     extra = []
@@ -38,12 +42,25 @@ def main() -> None:
         extra.append(repo / "examples")
     workspace = Workspace(root, extra)
 
+    allowed_hosts = LOOPBACK_HOSTS
+    if args.host not in LOOPBACK_HOSTS:
+        # Served on every address, it's reached by whatever name the machine has
+        everywhere = args.host in ("0.0.0.0", "::")
+        allowed_hosts = (*LOOPBACK_HOSTS, "*" if everywhere else args.host)
+        print(
+            f"Warning: the studio is served on {args.host}, with no login. Anyone who "
+            "can reach it can run code on this computer."
+        )
+
     url = f"http://{args.host}:{args.port}"
     print(f"Genesis Forge Studio: {url}  (workspace {workspace.root})")
     if not args.no_browser:
         threading.Timer(1.0, webbrowser.open, args=[url]).start()
     uvicorn.run(
-        create_app(workspace), host=args.host, port=args.port, log_level="warning"
+        create_app(workspace, allowed_hosts),
+        host=args.host,
+        port=args.port,
+        log_level="warning",
     )
 
 

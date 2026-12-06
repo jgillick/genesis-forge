@@ -32,6 +32,8 @@ if TYPE_CHECKING:
 class timeout(MdpFn):
     """
     Terminate the environment if the episode length exceeds the maximum episode length.
+
+    Tags: survival
     """
 
     def __call__(self, env: GenesisEnv) -> torch.Tensor:
@@ -57,6 +59,8 @@ class bad_orientation(MdpFn):
                         This isn't necessary if `entity_manager` is provided.
         grace_steps: Number of steps at episode start to ignore tilt detection (default: 0)
                      This gives the robot a chance to stabilize before tilt detection is active.
+
+    Tags: survival, posture
     """
 
     limit_angle: float = 40.0
@@ -98,6 +102,8 @@ class is_upsidedown(MdpFn):
         entity_manager: The entity manager for the robot
         entity: The entity to check. Defaults to `env.robot`. Not necessary if entity_manager is provided
         grace_steps: Steps at episode start to ignore this check
+
+    Tags: survival, posture
     """
 
     threshold: float = 0.5
@@ -127,6 +133,8 @@ class base_height_below_minimum(MdpFn):
         entity_manager: The entity manager for the entity.
         entity: The entity to check. Defaults to `env.robot`.
                         This isn't necessary if `entity_manager` is provided.
+
+    Tags: survival, posture
     """
 
     minimum_height: float = 0.05
@@ -161,6 +169,8 @@ class out_of_bounds(MdpFn):
         border_margin: The margin (in meters) to add to the terrain bounds
                        This terminates the episode before the robot falls off the terrain.
         entity: The entity to check. Defaults to `env.robot`.
+
+    Tags: navigation, terrain
     """
 
     terrain_manager: TerrainManager
@@ -213,6 +223,8 @@ class has_contact(MdpFn):
         contact_manager: The contact manager to check for contact
         threshold: The force threshold, per contact, for contact detection (default: 1.0)
         min_contacts: The minimum number of contacts required to terminate (default: 1)
+
+    Tags: contact
     """
 
     contact_manager: ContactManager
@@ -234,6 +246,8 @@ class contact_force(MdpFn):
     Args:
         contact_manager: The contact manager to check for contact
         threshold: The force threshold for contact detection (default: 1.0 N)
+
+    Tags: contact, limits
     """
 
     contact_manager: ContactManager
@@ -257,6 +271,8 @@ class contact_force_with_grace_period(MdpFn):
         contact_manager: The contact manager to check for contact
         threshold: The force threshold for contact detection (default: 100.0 N)
         grace_steps: Number of steps at episode start to ignore contacts (default: 10)
+
+    Tags: contact, limits
     """
 
     contact_manager: ContactManager
@@ -288,6 +304,8 @@ class dof_control_force_limit(MdpFn):
         actuator_manager: Actuator manager for the controlled joints
         threshold: Force/torque limit (in simulator units).
                    If None, uses `max_force` value from actuator_manager.
+
+    Tags: limits, joints, energy
     """
 
     actuator_manager: ActuatorManager
@@ -312,6 +330,8 @@ class dof_velocity_limit(MdpFn):
         unit: The speed units
               - `"rad"` for radians per second (default)
               - `"rpm"` for revolutions per minute
+
+    Tags: limits, joints
     """
 
     actuator_manager: ActuatorManager
@@ -343,6 +363,8 @@ class bus_current_limit(MdpFn):
     Args:
         power_monitor: A power monitor with `supply_voltage` set.
         max_current: The current limit, in amps.
+
+    Tags: limits, energy
     """
 
     power_monitor: PowerMonitor

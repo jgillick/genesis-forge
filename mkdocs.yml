@@ -93,6 +93,9 @@ plugins:
         python:
           options:
             docstring_style: google
+            # MDP functions' "Tags:" lines are for the studio, not the reference
+            extensions:
+              - scripts/griffe_tags.py:DropTags
             inherited_members: true
             show_bases: true
             show_if_no_docstring: true

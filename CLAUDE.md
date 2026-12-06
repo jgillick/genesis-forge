@@ -166,6 +166,25 @@ decorator, but that backstop is invisible to griffe (which builds the
 published API reference from source): an undecorated class still works
 correctly, but its rendered constructor signature comes out empty.
 
+End each MDP function's docstring with a `Tags:` line, after a blank line, so the
+studio can group and find functions by it:
+
+```python
+    """
+    Penalize joint poses far away from the default pose.
+
+    Args:
+        actuator_manager: ...
+
+    Tags: posture, joints
+    """
+```
+
+Use the tags already in use where one fits: survival, posture, motion, smoothness,
+joints, energy, limits, commands, navigation, contact, gait, sensors, terrain,
+randomization. The line must come last: `genesis_forge.spec.registry` reads it only
+there, and `scripts/griffe_tags.py` drops it from the API reference.
+
 Return shape conventions:
 - Rewards and terminations: `(num_envs,)` — one scalar per parallel env
 - Observations: `(num_envs, N)` — one vector per parallel env
@@ -285,7 +304,7 @@ Paths in this section and the next are relative to
 | Wrappers | `wrappers/` |
 | Deployment export | `deployment/` — reads the contract off managers, gates it on parity |
 | Robot-side runtime | `packages/genesis-forge-runtime/genesis_forge_runtime/` (from the repo root) |
-| JSON environment specs | `spec/` — the format, a registry read off the managers and MDP functions, `SpecEnvironment` |
+| JSON environment specs | `spec/` — the format, a registry read off the managers and MDP functions, `SpecEnvironment`, and `codegen.py`, which writes a spec out as a plain-Python project |
 | The studio web app | `packages/genesis-forge-studio/genesis_forge_studio/` (from the repo root) |
 | Examples | `examples/<name>/environment.py` (from the repo root) |
 

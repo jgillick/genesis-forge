@@ -1,17 +1,21 @@
 // Posing the robot's joints, saving the pose as its starting one, and standing it on the ground
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { api, errorMessage } from "./api";
 import type { RobotJoint, RobotPose, RobotPreview, SpecData } from "./api";
 import {
   actuatorManagers,
   countResetPositions,
+  defaultPose,
   groundHeight,
   jointRange,
   movableJoints,
   saveDefaultPose,
   setHeight,
 } from "./pose";
-import { useContext } from "react";
-import { FormContext, NumberInput, pointing } from "./SchemaForm";
+import { FormContext, pointing } from "./formContext";
+import { NumberInput } from "./inputs";
 import { exactPattern } from "./spec";
+import type { SpecEdit } from "./useSpecHistory";
 
 /** The joint positions shown, and Genesis's pose of the robot with them. */
 export interface Posing {
@@ -52,7 +56,7 @@ interface PosePanelProps {
   spec: SpecData;
   preview: RobotPreview | null;
   posing: Posing;
-  edit: (change: (draft: SpecData) => void) => void;
+  edit: SpecEdit;
 }
 
 export function PosePanel({ spec, preview, posing, edit }: PosePanelProps) {
@@ -140,4 +144,93 @@ export function PosePanel({ spec, preview, posing, edit }: PosePanelProps) {
       )}
     </>
   );
+}
+
+/**
+ * Posing the robot: the joint positions it's shown in, and the preview with its links where
+ * Genesis posed them, for the 3D view and the inspector.
+ */
+export function usePosing(experimentId: string, spec: SpecData | null, preview: RobotPreview | null, ready: boolean) {
+  const [joints, setJoints] = useState<Record<string, number> | null>(null);
+
+  // The robot stands in the spec's default_pos, and moves to it again whenever that changes.
+  // Other edits leave alone the joints someone is posing.
+  const stance = useMemo(
+    () => (spec && preview ? JSON.stringify(defaultPose(spec, movableJoints(preview))) : null),
+    [spec, preview],
+  );
+  useEffect(() => {
+    if (stance) setJoints(JSON.parse(stance));
+  }, [stance]);
+
+  const { pose, error } = usePose(experimentId, spec?.scene.robot, joints, ready);
+
+  const posed = useMemo((): RobotPreview | null => {
+    if (!preview || !pose) return preview;
+    const byName = new Map(pose.links.map((l) => [l.name, l]));
+    return {
+      ...preview,
+      links: preview.links.map((l) => {
+        const p = byName.get(l.name);
+        return p ? { ...l, pos: p.pos, quat: p.quat } : l;
+      }),
+    };
+  }, [preview, pose]);
+
+  const posing: Posing = {
+    joints,
+    setJoint: (name, value) => setJoints((current) => ({ ...(current ?? {}), [name]: value })),
+    loadDefaults: () => spec && preview && setJoints(defaultPose(spec, movableJoints(preview))),
+    pose,
+    error,
+  };
+  return { posing, posed };
+}
+
+/**
+ * Genesis's pose of the robot with these joint positions, placed where the spec says.
+ *
+ * One request is in flight at a time, and the next sends whatever is newest by then, so
+ * dragging a slider never queues up stale poses.
+ */
+function usePose(
+  experimentId: string,
+  robot: SpecData["scene"]["robot"] | undefined,
+  joints: Record<string, number> | null,
+  ready: boolean,
+) {
+  const [pose, setPose] = useState<RobotPose | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const busy = useRef(false);
+  const waiting = useRef<{ robot: unknown; joints: Record<string, number> } | null>(null);
+
+  // By its contents: every edit to the spec copies it, robot section and all
+  const robotJson = JSON.stringify(robot ?? null);
+  const body = useMemo(
+    () => (ready && robot && joints ? { robot: JSON.parse(robotJson), joints } : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [ready, robotJson, joints],
+  );
+
+  useEffect(() => {
+    if (!body) return;
+    const send = async (next: { robot: unknown; joints: Record<string, number> }) => {
+      busy.current = true;
+      try {
+        setPose(await api.pose(experimentId, next.robot, next.joints));
+        setError(null);
+      } catch (e) {
+        setError(errorMessage(e));
+      } finally {
+        busy.current = false;
+        const after = waiting.current;
+        waiting.current = null;
+        if (after) send(after);
+      }
+    };
+    if (busy.current) waiting.current = body;
+    else send(body);
+  }, [body, experimentId]);
+
+  return { pose, error };
 }

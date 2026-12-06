@@ -1,0 +1,57 @@
+// What the builder has selected: found from where a problem is, and kept in the URL
+import type { SpecData } from "./api";
+import { hashParams } from "./nav";
+import type { ScenePart, Selection } from "./RobotView";
+import { isPlainObject } from "./spec";
+
+/** What to show for a problem, from where the server says it is. */
+export function selectionFor(where: string, spec: SpecData): Selection {
+  const manager = /^managers\[(\d+)\][^.]*(?:\.([^.]+)\.([^.]+))?/.exec(where);
+  if (manager) {
+    const m = spec.managers[Number(manager[1])];
+    if (!m) return null;
+    // Within one of its items, like "managers[4] (rewards).cfg.height.fn", it's the item
+    const [, , param, key] = manager;
+    const items = param ? m.args[param] : undefined;
+    const isItem = isPlainObject(items) && isPlainObject(items[key]) && "fn" in items[key];
+    return isItem ? { kind: "manager", id: m.id, item: key } : { kind: "manager", id: m.id };
+  }
+  const sensor = /^scene\.sensors\.([^.]+)/.exec(where);
+  if (sensor) return { kind: "sensor", name: sensor[1] };
+  if (where.startsWith("scene.terrain")) return { kind: "scene", part: "terrain" };
+  if (where.startsWith("scene.camera")) return { kind: "scene", part: "camera" };
+  if (where.startsWith("scene.robot")) return { kind: "scene", part: "robot" };
+  if (where.startsWith("training")) return { kind: "scene", part: "training" };
+  if (where === "imports") return { kind: "scene", part: "imports" };
+  return { kind: "scene", part: "simulation" };
+}
+
+/** Whether what's selected is on the robot or around it, and so wants the 3D view large. */
+export const onTheRobot = (selection: Selection) =>
+  !selection ||
+  selection.kind === "link" ||
+  selection.kind === "sensor" ||
+  (selection.kind === "scene" && ["robot", "terrain", "camera"].includes(selection.part));
+
+/** The selection a URL's "item" names, like "manager:rewards" or "link:base". */
+export function selectionFromHash(): Selection | undefined {
+  const item = hashParams().get("item");
+  const cut = item?.indexOf(":") ?? -1;
+  if (!item || cut < 0) return undefined;
+  const [kind, name] = [item.slice(0, cut), item.slice(cut + 1)];
+  if (kind === "manager") {
+    const cut = name.indexOf("/");
+    return cut < 0 ? { kind, id: name } : { kind, id: name.slice(0, cut), item: name.slice(cut + 1) };
+  }
+  if (kind === "link" || kind === "sensor") return { kind, name };
+  if (kind === "scene") return { kind, part: name as ScenePart };
+  return undefined;
+}
+
+/** What a URL's "item" names the selection as, so a reload opens it again: the reverse of selectionFromHash. */
+export function selectionHashItem(selection: Selection): string | null {
+  if (!selection) return null;
+  if (selection.kind === "manager") return `manager:${selection.id}${selection.item ? `/${selection.item}` : ""}`;
+  if (selection.kind === "scene") return `scene:${selection.part}`;
+  return `${selection.kind}:${selection.name}`;
+}

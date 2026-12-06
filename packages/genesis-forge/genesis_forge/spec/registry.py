@@ -1,6 +1,7 @@
 """
-The catalog of everything a spec can name: managers, MDP functions, value classes and
-subterrains, each with its parameters described as JSON Schema.
+The catalog of everything a spec can name: managers, MDP functions, value classes,
+subterrains, and Genesis's sensors and ray patterns, each with its parameters described as
+JSON Schema.
 
 It is read straight off the code. Manager parameters come from ``__init__`` signatures, MDP
 function parameters from their dataclass fields, and both are typed, so adding a class to the
@@ -87,6 +88,27 @@ GENESIS_OPTIONS: dict[str, tuple[str, frozenset[str]]] = {
     "rigid": ("RigidOptions", frozenset({"dt"})),
 }
 
+
+def option_enum(cls: type, name: str) -> type[enum.Enum] | None:
+    """
+    The enum one of Genesis's option classes takes for ``name``, like
+    ``gs.constraint_solver`` for ``RigidOptions.constraint_solver``, or None if it isn't one.
+    JSON names its members by name, like ``"Newton"``.
+    """
+    field = cls.model_fields.get(name)
+    kinds = (field.annotation, *get_args(field.annotation)) if field else ()
+    return next(
+        (k for k in kinds if isinstance(k, type) and issubclass(k, enum.Enum)),
+        None,
+    )
+
+
+# A sensor's options that the spec sets in fields of its own: its link and its offset from it.
+# Its pattern is picked from the patterns.
+SENSOR_LEFT_OUT = frozenset(
+    {"entity_idx", "link_idx_local", "pos_offset", "euler_offset", "pattern"}
+)
+
 # Types that are written as plain JSON, so they say nothing about what a $ref may point to
 _PLAIN_TYPES = (int, float, bool, str, bytes, type(None), dict, list, tuple, set)
 
@@ -130,7 +152,13 @@ class ParamInfo:
     def to_dict(self) -> dict[str, Any]:
         data: dict[str, Any] = {"required": self.required, "schema": self.schema}
         if self.has_default:
-            data["default"] = self.default
+            try:
+                json.dumps(self.default, allow_nan=False)
+                data["default"] = self.default
+            except ValueError:
+                # JSON has no infinity, so an unlimited default, like a contact sensor's
+                # max_force, goes unsaid; the option is still optional
+                pass
         if self.doc:
             data["doc"] = self.doc
         return data
@@ -156,19 +184,36 @@ class ManagerInfo:
 
 
 @dataclass
+class SensorInfo(ManagerInfo):
+    #: The ray patterns it casts, by name, for a sensor whose options take one
+    patterns: list[str] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        data = super().to_dict()
+        if self.patterns:
+            data["patterns"] = self.patterns
+        return data
+
+
+@dataclass
 class FunctionInfo:
     name: str
     cls: type[MdpFn]
     category: FunctionCategory
     doc: str
     params: dict[str, ParamInfo]
+    #: What it's about, like "posture" or "contact", from the last line of its docstring
+    tags: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        data = {
             "category": self.category,
             "doc": self.doc,
             "params": {name: p.to_dict() for name, p in self.params.items()},
         }
+        if self.tags:
+            data["tags"] = self.tags
+        return data
 
 
 class Registry:
@@ -182,17 +227,21 @@ class Registry:
 
     def __init__(self, imports: Sequence[str] = ()):
         self.imports = tuple(imports)
-        self._namespace = _type_namespace()
+        self._namespace = self._type_namespace()
         self.managers: dict[str, ManagerInfo] = {}
         self.functions: dict[str, FunctionInfo] = {}
         self.values: dict[str, ManagerInfo] = {}
         self.subterrains: dict[str, ManagerInfo] = {}
         #: Genesis's option classes, by the scene key that holds them, like "rigid"
         self.options: dict[str, ManagerInfo] = {}
+        #: Genesis's sensors that attach to a link, by the name a spec's sensor type gives
+        self.sensors: dict[str, SensorInfo] = {}
+        #: The patterns a ray-casting sensor casts its rays in, like GridPattern
+        self.patterns: dict[str, ManagerInfo] = {}
 
         for name in manager_module.__all__:
             cls = getattr(manager_module, name)
-            if _is_manager(cls) and not name.startswith("Base"):
+            if self._is_manager(cls) and not name.startswith("Base"):
                 self.managers[name] = self._manager_info(name, cls)
         for module_name, category in BUILTIN_FUNCTION_MODULES.items():
             self._add_functions(
@@ -208,10 +257,21 @@ class Registry:
                 and cls is not Subterrain
             ):
                 self.subterrains[name] = self._class_info(name, cls, type="subterrain")
+        import genesis as gs
+
         for key, (class_name, left_out) in GENESIS_OPTIONS.items():
-            self.options[key] = self._options_info(class_name, left_out)
+            self.options[key] = self._options_info(
+                getattr(gs.options, class_name), left_out, type="options"
+            )
+        self._add_sensors()
 
         for module_path in self.imports:
+            # Its functions would be named like the built-in ones, and taken for them
+            if module_path.partition(".")[0] in BUILTIN_FUNCTION_MODULES:
+                raise SpecError(
+                    f"'{module_path}' has the name of a built-in MDP module; rename it",
+                    "imports",
+                )
             try:
                 module = importlib.import_module(module_path)
             except ImportError as e:
@@ -220,7 +280,7 @@ class Registry:
                 ) from e
             self._add_functions(module, module_path, None, builtin=False)
             for name, cls in vars(module).items():
-                if _is_manager(cls) and cls.__module__ == module.__name__:
+                if self._is_manager(cls) and cls.__module__ == module.__name__:
                     full_name = f"{module_path}.{name}"
                     self.managers[full_name] = self._manager_info(full_name, cls)
 
@@ -269,6 +329,8 @@ class Registry:
                 name: info.to_dict() for name, info in self.subterrains.items()
             },
             "options": {key: info.to_dict() for key, info in self.options.items()},
+            "sensors": {name: info.to_dict() for name, info in self.sensors.items()},
+            "patterns": {name: info.to_dict() for name, info in self.patterns.items()},
         }
 
     """
@@ -299,8 +361,9 @@ class Registry:
                 name=full_name,
                 cls=cls,
                 category=_function_category(cls, category),
-                doc=_first_paragraph(cls.__doc__),
+                doc=self._first_paragraph(cls.__doc__),
                 params=self._dataclass_params(cls),
+                tags=self._tags(cls.__doc__),
             )
 
     def _manager_info(self, name: str, cls: type) -> ManagerInfo:
@@ -318,12 +381,14 @@ class Registry:
         return info
 
     def _class_info(self, name: str, cls: type, type: str) -> ManagerInfo:
-        if dataclasses.is_dataclass(cls):
+        # A dataclass with no fields of its own, like Genesis's ray patterns, takes its
+        # arguments in an __init__ written by hand
+        if dataclasses.is_dataclass(cls) and dataclasses.fields(cls):
             return ManagerInfo(
                 name=name,
                 cls=cls,
                 type=type,
-                doc=_first_paragraph(cls.__doc__),
+                doc=self._first_paragraph(cls.__doc__),
                 params=self._dataclass_params(cls),
             )
         signature = inspect.signature(cls.__init__)
@@ -342,21 +407,65 @@ class Registry:
             name=name,
             cls=cls,
             type=type,
-            doc=_first_paragraph(cls.__doc__),
+            doc=self._first_paragraph(cls.__doc__),
             params=params,
             accepts_extra=accepts_extra,
         )
 
-    def _options_info(self, class_name: str, left_out: frozenset[str]) -> ManagerInfo:
+    def _add_sensors(self) -> None:
+        """
+        Read Genesis's sensors and ray patterns off ``gs.sensors``, so whichever version is
+        installed offers its own. A sensor is a concrete options class with a link to attach to;
+        the generic mixins its classes are built from have a link too, but are left unbound.
+        """
+        import genesis as gs
+
+        base_pattern = gs.sensors.RaycastPattern
+        classes = {
+            name: cls
+            for name, cls in vars(gs.sensors).items()
+            if isinstance(cls, type) and not name.startswith("_") and "[" not in name
+        }
+        for name, cls in classes.items():
+            if issubclass(cls, base_pattern) and cls is not base_pattern:
+                info = self._class_info(name, cls, type="pattern")
+                docs = self._parameter_docs_by_class(cls)
+                for param_name, param in info.params.items():
+                    param.doc = docs.get(param_name, "")
+                self.patterns[name] = info
+        for name, cls in classes.items():
+            fields = getattr(cls, "model_fields", {})
+            unbound = getattr(cls, "__pydantic_generic_metadata__", {}).get(
+                "parameters"
+            )
+            if "link_idx_local" not in fields or unbound:
+                continue
+            info = self._options_info(cls, SENSOR_LEFT_OUT, type="sensor", name=name)
+            pattern = fields.get("pattern")
+            accepts = pattern.annotation if pattern else None
+            self.sensors[name] = SensorInfo(
+                **{f.name: getattr(info, f.name) for f in dataclasses.fields(info)},
+                patterns=[
+                    p
+                    for p, pattern_info in self.patterns.items()
+                    if isinstance(accepts, type)
+                    and issubclass(pattern_info.cls, accepts)
+                ],
+            )
+
+    def _options_info(
+        self,
+        cls: type,
+        left_out: frozenset[str],
+        type: str,
+        name: str | None = None,
+    ) -> ManagerInfo:
         """
         One of Genesis's option classes, which are pydantic models. Their enums, like the
         constraint solver, are written by member name, and each option's description is read
         from the docstring's numpydoc "Parameters" section.
         """
-        import genesis as gs
-
-        cls = getattr(gs.options, class_name)
-        docs = _parameter_docs(cls.__doc__)
+        docs = self._parameter_docs_by_class(cls)
         params: dict[str, ParamInfo] = {}
         for name, f in cls.model_fields.items():
             if name in left_out:
@@ -366,10 +475,10 @@ class Registry:
             param.doc = docs.get(name, "")
             params[name] = param
         return ManagerInfo(
-            name=class_name,
+            name=name or cls.__name__,
             cls=cls,
-            type="options",
-            doc=_first_paragraph(cls.__doc__),
+            type=type,
+            doc=self._first_paragraph(cls.__doc__),
             params=params,
         )
 
@@ -397,7 +506,7 @@ class Registry:
             name=name,
             annotation=annotation,
             required=not has_default,
-            default=_json_default(default) if has_default else None,
+            default=self._json_default(default) if has_default else None,
             has_default=has_default,
             ref_kinds=ref_kinds(annotation),
             schema=type_schema(annotation, self._namespace),
@@ -430,43 +539,81 @@ class Registry:
                     hints[name] = raw
         return hints
 
+    @staticmethod
+    def _type_namespace() -> dict[str, Any]:
+        """
+        The names that library hints use without importing at runtime.
+
+        Genesis types are imported when Genesis is installed. Otherwise a stand-in class of the
+        same name keeps $ref kind checks working, since those compare class names.
+        """
+        namespace: dict[str, Any] = {
+            "Any": Any,
+            "Callable": Callable,
+            "Mapping": Mapping,
+            "Sequence": Sequence,
+        }
+        from genesis_forge.genesis_env import GenesisEnv
+        from genesis_forge.managed_env import ManagedEnvironment
+
+        namespace["GenesisEnv"] = GenesisEnv
+        namespace["ManagedEnvironment"] = ManagedEnvironment
+        for name, path in [
+            ("RigidEntity", "genesis.engine.entities"),
+            ("IMUSensor", "genesis.engine.sensors.imu"),
+        ]:
+            try:
+                namespace[name] = getattr(importlib.import_module(path), name)
+            except (ImportError, AttributeError):
+                namespace[name] = type(name, (), {})
+        return namespace
+
+    @staticmethod
+    def _is_manager(cls: Any) -> bool:
+        return isinstance(cls, type) and issubclass(cls, BaseManager)
+
+    @staticmethod
+    def _first_paragraph(doc: str | None) -> str:
+        if not doc:
+            return ""
+        return inspect.cleandoc(doc).split("\n\n")[0].strip()
+
+    @staticmethod
+    def _tags(doc: str | None) -> list[str]:
+        """
+        The tags a docstring ends with, on a line of its own like ``Tags: posture, joints``. Last,
+        so it's never part of the summary, and scripts/griffe_tags.py keeps it out of the API docs.
+        """
+        found = re.search(r"\n\s*\n\s*Tags:([^\n]*)\s*$", inspect.cleandoc(doc or ""))
+        return (
+            [t.strip() for t in found.group(1).split(",") if t.strip()] if found else []
+        )
+
+    @staticmethod
+    def _parameter_docs_by_class(cls: type) -> dict[str, str]:
+        """
+        Each parameter's description, from the class that declares it: Genesis documents the
+        options its sensors share, like ``noise``, on the base classes they come from.
+        """
+        docs: dict[str, str] = {}
+        for klass in reversed(cls.__mro__):
+            docs.update(_parameter_docs(klass.__doc__))
+        return docs
+
+    @classmethod
+    def _json_default(cls, value: Any) -> Any:
+        if isinstance(value, tuple):
+            value = [cls._json_default(v) for v in value]
+        try:
+            json.dumps(value)
+        except TypeError:
+            return None
+        return value
+
 
 """
 Types to JSON Schema
 """
-
-
-def _type_namespace() -> dict[str, Any]:
-    """
-    The names that library hints use without importing at runtime.
-
-    Genesis types are imported when Genesis is installed. Otherwise a stand-in class of the
-    same name keeps $ref kind checks working, since those compare class names.
-    """
-    namespace: dict[str, Any] = {
-        "Any": Any,
-        "Callable": Callable,
-        "Mapping": Mapping,
-        "Sequence": Sequence,
-    }
-    from genesis_forge.genesis_env import GenesisEnv
-    from genesis_forge.managed_env import ManagedEnvironment
-
-    namespace["GenesisEnv"] = GenesisEnv
-    namespace["ManagedEnvironment"] = ManagedEnvironment
-    for name, path in [
-        ("RigidEntity", "genesis.engine.entities"),
-        ("IMUSensor", "genesis.engine.sensors.imu"),
-    ]:
-        try:
-            namespace[name] = getattr(importlib.import_module(path), name)
-        except (ImportError, AttributeError):
-            namespace[name] = type(name, (), {})
-    return namespace
-
-
-def _is_manager(cls: Any) -> bool:
-    return isinstance(cls, type) and issubclass(cls, BaseManager)
 
 
 def _function_category(cls: type, default: FunctionCategory | None) -> FunctionCategory:
@@ -477,12 +624,6 @@ def _function_category(cls: type, default: FunctionCategory | None) -> FunctionC
     if issubclass(cls, ResetMdpFn):
         return "reset"
     return default or "any"
-
-
-def _first_paragraph(doc: str | None) -> str:
-    if not doc:
-        return ""
-    return inspect.cleandoc(doc).split("\n\n")[0].strip()
 
 
 def _parameter_docs(doc: str | None) -> dict[str, str]:
@@ -514,24 +655,14 @@ def _parameter_docs(doc: str | None) -> dict[str, str]:
     }
 
 
-def _json_default(value: Any) -> Any:
-    if isinstance(value, tuple):
-        value = [_json_default(v) for v in value]
-    try:
-        json.dumps(value)
-    except TypeError:
-        return None
-    return value
-
-
-def _union_args(tp: Any) -> tuple[Any, ...] | None:
+def union_args(tp: Any) -> tuple[Any, ...] | None:
     origin = get_origin(tp)
     if origin is Union or origin is types.UnionType:
         return get_args(tp)
     return None
 
 
-def _is_typeddict(tp: Any) -> bool:
+def is_typeddict(tp: Any) -> bool:
     return (
         isinstance(tp, type)
         and issubclass(tp, dict)
@@ -555,7 +686,7 @@ def ref_kinds(tp: Any) -> frozenset[str]:
             return
         if t is None or t is Any or isinstance(t, (str, typing.TypeVar)):
             return
-        args = _union_args(t)
+        args = union_args(t)
         if args is not None:
             for arg in args:
                 walk(arg)
@@ -569,7 +700,7 @@ def ref_kinds(tp: Any) -> frozenset[str]:
         if (
             isinstance(t, type)
             and not issubclass(t, _PLAIN_TYPES)
-            and not _is_typeddict(t)
+            and not is_typeddict(t)
         ):
             kinds.add(t.__name__)
 
@@ -602,7 +733,7 @@ def type_schema(
     if tp is str:
         return {"type": "string"}
 
-    args = _union_args(tp)
+    args = union_args(tp)
     if args is not None:
         options = [type_schema(arg, namespace, _seen) for arg in args]
         if any(not option for option in options):
@@ -665,7 +796,7 @@ def type_schema(
         return {"enum": [member.name for member in tp]}
     if tp.__name__ == "Tensor":
         return {"x-tensor": True}
-    if _is_typeddict(tp):
+    if is_typeddict(tp):
         if tp in _seen:
             return {"type": "object"}
         try:

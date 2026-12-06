@@ -71,6 +71,8 @@ class is_alive(MdpFn):
     """
     Reward for being alive and not terminating this step.
     This assumes that `env.extras["terminations"]` is a boolean tensor with the termination signals for the environments.
+
+    Tags: survival
     """
 
     def __call__(self, env: GenesisEnv) -> torch.Tensor:
@@ -83,6 +85,8 @@ class terminated(MdpFn):
     """
     Penalize terminated episodes that terminated.
     This assumes that `env.extras["terminations"]` is a boolean tensor with the termination signals for the environments.
+
+    Tags: survival
     """
 
     def __call__(self, env: GenesisEnv) -> torch.Tensor:
@@ -106,6 +110,8 @@ class base_height(MdpFn):
         terrain_manager: The terrain manager will adjust the height based on the terrain height.
         entity: The entity to compute the reward for. Defaults to `env.robot`. Not necessary if `entity_manager` is provided.
         entity_manager: The entity manager for the entity.
+
+    Tags: posture
     """
 
     target_height: float | torch.Tensor | None = None
@@ -160,6 +166,8 @@ class base_height_exp(base_height):
                      (0.1m with the default). Beyond about twice that, the reward is
                      near 0 and gives little signal, so keep it wide enough to cover
                      the errors the robot starts with.
+
+    Tags: posture
     """
 
     sensitivity: float = 0.01
@@ -177,6 +185,8 @@ class dof_similar_to_default(MdpFn):
     Args:
         actuator_manager: The actuator manager to read joint positions and the
                           default pose from.
+
+    Tags: posture, joints
     """
 
     actuator_manager: ActuatorManager
@@ -199,6 +209,8 @@ class lin_vel_z_l2(MdpFn):
         frame: The frame the velocity is measured in. `"base"` tilts with the robot. Use
                `"heading"` when the robot pitches or rolls on purpose, so the tilt
                doesn't leak motion from one axis into another.
+
+    Tags: motion
     """
 
     entity: RigidEntity | None = None
@@ -225,6 +237,8 @@ class lin_vel_xy_l2(MdpFn):
         frame: The frame the velocity is measured in. `"base"` tilts with the robot. Use
                `"heading"` when the robot pitches or rolls on purpose, so the tilt
                doesn't leak motion from one axis into another.
+
+    Tags: motion
     """
 
     entity: RigidEntity | None = None
@@ -252,6 +266,8 @@ class ang_vel_xy_l2(MdpFn):
         frame: The frame the velocity is measured in. `"base"` tilts with the robot. Use
                `"heading"` when the robot pitches or rolls on purpose, so the tilt
                doesn't leak motion from one axis into another.
+
+    Tags: motion
     """
 
     entity: RigidEntity | None = None
@@ -284,6 +300,8 @@ class flat_orientation_l2(MdpFn):
         entity_manager: The entity manager for the robot/entity the reward is being computed for.
                         This is slightly more performant than using the `entity` parameter.
         entity: The entity to compute the reward for. Defaults to `env.robot`. This isn't necessary if `entity_manager` is provided.
+
+    Tags: posture
     """
 
     attitude_command: AttitudeCommandManager | None = None
@@ -343,6 +361,8 @@ class body_acceleration_exp(MdpFn):
         entity: The entity to compute the reward for. Defaults to `env.robot`. This isn't necessary if `entity_manager` is provided.
         sensitivity: Higher values penalize small accelerations more but level off sooner.
                      Lower it if large accelerations need to be discouraged.
+
+    Tags: motion, smoothness
     """
 
     entity: RigidEntity | None = None
@@ -410,6 +430,8 @@ class action_rate_l2(MdpFn):
                         *meant* to keep moving -- a sensor being swept around to look for
                         obstacles, say -- where penalizing its changes works against the
                         behavior you are trying to get. Defaults to None: every action counts.
+
+    Tags: smoothness
     """
 
     action_manager: BaseActionManager | None = None
@@ -477,6 +499,8 @@ class action_acceleration_l2(MdpFn):
     Args:
         action_manager: Optional action manager to source actions from.
                         If not provided, actions are read from ``env.actions``.
+
+    Tags: smoothness
     """
 
     action_manager: PositionActionManager | None = None
@@ -546,6 +570,8 @@ class dof_torque_l2(MdpFn):
                         alternative to `actuator_manager`.
         threshold: The joint torque (N·m), in either direction, that is allowed
                    before the penalty starts (default: 0.0)
+
+    Tags: energy, joints
     """
 
     actuator_manager: ActuatorManager | None = None
@@ -578,6 +604,8 @@ class dof_velocity_l2(MdpFn):
                         alternative to `actuator_manager`.
         threshold: The joint speed (rad/s), in either direction, that is allowed
                    before the penalty starts (default: 0.0)
+
+    Tags: smoothness, joints
     """
 
     actuator_manager: ActuatorManager | None = None
@@ -616,6 +644,8 @@ class dof_acc_l2(MdpFn):
                           the DOFs handled by this manager contribute to the penalty.
         action_manager: The action manager to read joint velocities from, as an
                         alternative to `actuator_manager`.
+
+    Tags: smoothness, joints
     """
 
     actuator_manager: ActuatorManager | None = None
@@ -666,6 +696,8 @@ class electrical_power(MdpFn):
     Args:
         power_monitor: The power monitor estimating the motor power.
         dof_group: Only count the motors in this DOF group of the power monitor.
+
+    Tags: energy
     """
 
     power_monitor: PowerMonitor
@@ -699,6 +731,8 @@ class torque_saturation(MdpFn):
 
     Args:
         actuator_monitor: The actuator monitor for the joints.
+
+    Tags: energy, limits, joints
     """
 
     actuator_monitor: ActuatorMonitor
@@ -743,6 +777,8 @@ class command_tracking_lin_vel(MdpFn):
         frame: The frame the velocity is measured in. `"base"` tilts with the robot. Use
                `"heading"` when the robot pitches or rolls on purpose, so the tilt
                doesn't leak motion from one axis into another.
+
+    Tags: commands, motion
     """
 
     command: torch.Tensor | None = None
@@ -810,6 +846,8 @@ class command_tracking_ang_vel(MdpFn):
         frame: The frame the velocity is measured in. `"base"` tilts with the robot. Use
                `"heading"` when the robot pitches or rolls on purpose, so the tilt
                doesn't leak motion from one axis into another.
+
+    Tags: commands, motion
     """
 
     commanded_ang_vel: torch.Tensor | None = None
@@ -880,6 +918,8 @@ class command_tracking_attitude(flat_orientation_l2):
         entity_manager: The entity manager for the robot/entity the reward is being computed for.
                         This is slightly more performant than using the `entity` parameter.
         entity: The entity to compute the reward for. Defaults to `env.robot`. This isn't necessary if `entity_manager` is provided.
+
+    Tags: commands, posture
     """
 
     sensitivity: float | None = None
@@ -920,6 +960,8 @@ class stopped_joint_deviation_l1(MdpFn):
         vel_cmd_manager: The velocity command manager
         actuator_manager: The actuator manager to get the joint positions and recent actions from.
         action_manager: The action manager to get the joint positions and recent actions from.
+
+    Tags: commands, posture, joints
     """
 
     vel_cmd_manager: VelocityCommandManager
@@ -948,7 +990,11 @@ class stopped_joint_deviation_l1(MdpFn):
 )
 @dataclass(kw_only=True, eq=False)
 class stand_still_joint_deviation_l1(stopped_joint_deviation_l1):
-    """Deprecated alias of :class:`stopped_joint_deviation_l1`."""
+    """
+    Deprecated alias of :class:`stopped_joint_deviation_l1`.
+
+    Tags: commands, posture, joints
+    """
 
 
 @deprecated(
@@ -969,6 +1015,8 @@ class stopped_dof_velocity_l2(MdpFn):
         actuator_manager: The actuator manager to get the DOF velocities from.
         command_threshold: The command is considered stopped when the norm of all its
                            components (linear xy and angular z) is below this value.
+
+    Tags: commands, joints
     """
 
     vel_cmd_manager: VelocityCommandManager
@@ -1000,6 +1048,8 @@ class position_progress(MdpFn):
 
     Args:
         pose_cmd_manager: The pose command manager holding the goal position.
+
+    Tags: commands, navigation
     """
 
     pose_cmd_manager: Pose2dCommand
@@ -1058,6 +1108,8 @@ class heading_progress(MdpFn):
                          changeover is gradual, so the reward doesn't jump as the entity
                          closes in. Defaults to None: the goal heading is asked for at
                          every distance.
+
+    Tags: commands, navigation
     """
 
     pose_cmd_manager: Pose2dCommand
@@ -1122,6 +1174,8 @@ class reached_goal(MdpFn):
                    goal heading. Defaults to None: the bonus is paid whenever the command
                    manager itself counts the goal as reached, which is also when it hands
                    out a new one.
+
+    Tags: commands, navigation
     """
 
     pose_cmd_manager: Pose2dCommand
@@ -1162,6 +1216,8 @@ class keep_clear(MdpFn):
         entity_manager: The entity manager for the above, which is slightly faster than
                         passing `entity` since it reads a position cached once per step
                         instead of querying the simulator.
+
+    Tags: navigation
     """
 
     entities: list[RigidEntity]
@@ -1214,6 +1270,8 @@ class has_contact(MdpFn):
         contact_manager: The contact manager to check for contact
         threshold: The force threshold for contact detection (default: 1.0)
         min_contacts: The minimum number of contacts required. (default: 1)
+
+    Tags: contact
     """
 
     contact_manager: ContactManager
@@ -1239,6 +1297,8 @@ class contact_fraction(MdpFn):
     Args:
         contact_manager: The contact manager to check for contact
         threshold: The force threshold for contact detection (default: 1.0 N)
+
+    Tags: contact
     """
 
     contact_manager: ContactManager
@@ -1259,6 +1319,8 @@ class contact_force(MdpFn):
     Args:
         contact_manager: The contact manager to check for contact
         threshold: The force threshold for contact detection (default: 1.0 N)
+
+    Tags: contact
     """
 
     contact_manager: ContactManager
@@ -1289,6 +1351,8 @@ class feet_air_time(MdpFn):
                             The reward will be capped at this value.
         vel_cmd_manager: Deprecated -- use ``"when": self.velocity_command.when_moving()``.
                          Zeroes the reward when the linear xy command is 0.1 or less.
+
+    Tags: gait, contact
     """
 
     contact_manager: ContactManager
@@ -1343,6 +1407,8 @@ class feet_ground_time(MdpFn):
         time_threshold: Contacts shorter than this (in seconds) are penalized.
                         Set independently from the feet_air_time threshold based
                         on the expected stance duration of your target gait.
+
+    Tags: gait, contact
     """
 
     contact_manager: ContactManager
@@ -1375,6 +1441,8 @@ class feet_slide(MdpFn):
     Args:
         contact_manager: The contact manager for the feet
         entity: The robot entity that the feet are attached to. Defaults to `env.robot`.
+
+    Tags: gait, contact
     """
 
     contact_manager: ContactManager

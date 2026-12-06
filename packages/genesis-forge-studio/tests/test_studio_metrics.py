@@ -79,7 +79,7 @@ def test_logdir_spec():
 
 
 def test_api(workspace: Workspace):
-    with TestClient(create_app(workspace)) as client:
+    with TestClient(create_app(workspace), base_url="http://localhost") as client:
         experiments = client.get("/api/experiments").json()["experiments"]
         assert {e["id"] for e in experiments} == {"code:walker", "spec:specs/go2.json"}
 
@@ -98,7 +98,7 @@ def test_api(workspace: Workspace):
 
 def test_api_unsupported_experiment(workspace: Workspace):
     (workspace.root / "walker" / "train.py").write_text("")
-    with TestClient(create_app(workspace)) as client:
+    with TestClient(create_app(workspace), base_url="http://localhost") as client:
         response = client.post(
             "/api/runs",
             json={"experiment_id": "code:walker", "num_envs": 1, "max_iterations": 1},
@@ -108,7 +108,7 @@ def test_api_unsupported_experiment(workspace: Workspace):
 
 
 def test_api_serves_only_a_runs_own_videos(workspace: Workspace):
-    with TestClient(create_app(workspace)) as client:
+    with TestClient(create_app(workspace), base_url="http://localhost") as client:
         run = client.post(
             "/api/runs",
             json={

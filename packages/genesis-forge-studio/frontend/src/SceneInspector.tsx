@@ -1,0 +1,384 @@
+// The scene's own settings: the robot, terrain, camera, simulation, training and imports
+import { Fragment, MutableRefObject, useEffect, useState } from "react";
+import { errorMessage, ParamInfo, Registry, Schema, SpecData } from "./api";
+import { RobotPicker } from "./RobotPicker";
+import { CameraPlacement, ScenePart, ViewHandle } from "./RobotView";
+import { Row } from "./inputs";
+import { ParamsForm, Problems, ValueField } from "./SchemaForm";
+import { vector } from "./spec";
+import type { SpecEdit } from "./useSpecHistory";
+
+// Settings taken as they come, which the server checks
+const any: Schema = { type: "object" };
+
+/**
+ * The parts of a scene the builder lays out itself, as params so ParamsForm can show them.
+ * The robot's file and morph are picked with RobotPicker instead.
+ */
+const ROBOT_PARAMS: Record<string, ParamInfo> = {
+  pos: { required: false, schema: vector(3), default: [0, 0, 0] },
+  quat: { required: false, schema: vector(4), default: [1, 0, 0, 0] },
+  options: { required: false, schema: any, default: {} },
+};
+const CAMERA_PARAMS: Record<string, ParamInfo> = {
+  pos: { required: false, schema: vector(3), default: [-2, -1.5, 1.75] },
+  lookat: { required: false, schema: vector(3), default: [0, 0, 0] },
+  res: { required: false, schema: { type: "array", prefixItems: [{ type: "integer" }, { type: "integer" }] }, default: [1280, 720] },
+  fov: { required: false, schema: { type: "number" }, default: 40 },
+  follow_robot: { required: false, schema: { type: "boolean" }, default: true },
+};
+/** How long an episode lasts when the spec doesn't say. */
+export const DEFAULT_EPISODE_SEC = 20;
+
+export const ENV_PARAMS: Record<string, ParamInfo> = {
+  dt: { required: false, schema: { type: "number" }, default: 0.02 },
+  max_episode_length_sec: {
+    required: false,
+    schema: { anyOf: [{ type: "number" }, { type: "null" }], "x-none-label": "No limit" },
+    default: DEFAULT_EPISODE_SEC,
+    doc: "Leave it empty for episodes that only end on a termination.",
+  },
+  max_episode_random_scaling: { required: false, schema: { type: "number" }, default: 0 },
+};
+const TRAINING_PARAMS: Record<string, ParamInfo> = {
+  // The only one there is so far, so it's shown rather than left an unknown key
+  runner: { required: false, schema: { enum: ["rsl_rl"] }, default: "rsl_rl", doc: "The RL library that trains it. Only rsl_rl, for now." },
+  num_envs: { required: false, schema: { type: "integer" }, default: 4096 },
+  max_iterations: { required: false, schema: { type: "integer" }, default: 500 },
+  video: {
+    required: false,
+    schema: {
+      anyOf: [
+        {
+          type: "object",
+          title: "recorded",
+          properties: { every_n_iterations: { type: "integer" }, length_sec: { type: "number" } },
+          required: ["every_n_iterations", "length_sec"],
+        },
+        { type: "null" },
+      ],
+    },
+    default: { every_n_iterations: 25, length_sec: 10 },
+  },
+};
+
+interface SceneInspectorProps {
+  part: ScenePart;
+  experimentId: string;
+  spec: SpecData;
+  registry: Registry | null;
+  edit: SpecEdit;
+  /** The 3D view's camera, for looking through the spec's and taking its place from the view */
+  view: MutableRefObject<ViewHandle | null>;
+}
+
+export function SceneInspector({ experimentId, spec, registry, edit, part, view }: SceneInspectorProps) {
+  switch (part) {
+    case "robot": {
+      // The picker sets these, so the form leaves them out rather than listing them as extra
+      const { file, morph, ...placement } = spec.scene.robot;
+      return (
+        <InspectorSection title="Robot" doc="One of Genesis's own robots, or your own URDF or MJCF file.">
+          <RobotPicker
+            experimentId={experimentId}
+            robot={spec.scene.robot}
+            onPick={(robot) =>
+              edit((d) => {
+                d.scene.robot = robot;
+              })
+            }
+          />
+          <ParamsForm
+            params={ROBOT_PARAMS}
+            args={placement}
+            path="scene.robot"
+            onChange={(args) =>
+              edit((d) => {
+                d.scene.robot = { file, morph, ...args };
+              })
+            }
+          />
+          <p className="doc">Pose its joints, and stand it on the ground, from Pose at the bottom left of the 3D view.</p>
+        </InspectorSection>
+      );
+    }
+    case "terrain":
+      return <TerrainInspector spec={spec} registry={registry} edit={edit} />;
+    case "camera":
+      return (
+        <InspectorSection title="Camera" doc="Records the training videos. With it off, no videos are recorded.">
+          <label className="toggle">
+            <input
+              type="checkbox"
+              checked={spec.scene.camera !== null}
+              onChange={(e) =>
+                edit((d) => {
+                  d.scene.camera = e.target.checked ? {} : null;
+                })
+              }
+            />
+            Record videos
+          </label>
+          {spec.scene.camera !== null && (
+            <div className="row-actions">
+              <button
+                className="button secondary"
+                title="Move the 3D view to where this camera is, framing what it records"
+                onClick={() => {
+                  const defaults = Object.fromEntries(Object.entries(CAMERA_PARAMS).map(([k, p]) => [k, p.default]));
+                  const camera = { ...defaults, ...spec.scene.camera } as unknown as CameraPlacement;
+                  view.current?.lookThrough(camera);
+                }}
+              >
+                Look through it
+              </button>
+              <button
+                className="button secondary"
+                title="Put the camera where the 3D view is, looking at what it looks at"
+                onClick={() => {
+                  const current = view.current?.current();
+                  if (!current) return;
+                  const round = (v: number[]) => v.map((x) => Number(x.toFixed(3)));
+                  edit((d) => {
+                    d.scene.camera = { ...d.scene.camera, pos: round(current.pos), lookat: round(current.lookat) };
+                  });
+                }}
+              >
+                Use current view
+              </button>
+            </div>
+          )}
+          {spec.scene.camera !== null && (
+            <ParamsForm
+              params={CAMERA_PARAMS}
+              args={spec.scene.camera ?? {}}
+              path="scene.camera"
+              onChange={(camera) =>
+                edit((d) => {
+                  d.scene.camera = camera;
+                })
+              }
+            />
+          )}
+        </InspectorSection>
+      );
+    case "simulation":
+      return (
+        <InspectorSection title="Simulation" doc="The environment's timing, and Genesis's own simulator and rigid solver options.">
+          <h4>Environment</h4>
+          <ParamsForm
+            params={ENV_PARAMS}
+            args={spec.env ?? {}}
+            path="env"
+            onChange={(env) =>
+              edit((d) => {
+                d.env = env;
+              })
+            }
+          />
+          {(
+            [
+              ["sim", "Simulator", "How Genesis steps the world: substeps, gravity and the floor."],
+              ["rigid", "Rigid solver", "How Genesis solves collisions, contacts and joint limits."],
+            ] as const
+          ).map(([key, title, doc]) => {
+            const options = registry?.options?.[key];
+            const set = (value: Record<string, unknown>) => edit((d) => void (d.scene[key] = value));
+            return (
+              <Fragment key={key}>
+                <h4 title={`gs.options.${key === "sim" ? "SimOptions" : "RigidOptions"}`}>{title}</h4>
+                <p className="doc">{doc}</p>
+                {options ? (
+                  <ParamsForm params={options.params} args={spec.scene[key] ?? {}} path={`scene.${key}`} onChange={set} />
+                ) : (
+                  // An older genesis-forge doesn't describe them, so they're keys and values
+                  <ValueField
+                    schema={{ type: "object" }}
+                    value={spec.scene[key] ?? {}}
+                    onChange={(v) => set(v as Record<string, unknown>)}
+                    path={`scene.${key}`}
+                  />
+                )}
+              </Fragment>
+            );
+          })}
+        </InspectorSection>
+      );
+    case "training":
+      return <TrainingInspector spec={spec} edit={edit} />;
+    case "imports":
+      return (
+        <InspectorSection title="Your code" doc="Optional. Python modules of your own rewards, observations and other functions, or managers. Once a module is listed here, what's in it can be picked like the built-in ones.">
+          <ValueField
+            schema={{ type: "array", items: { type: "string" } }}
+            value={spec.imports ?? []}
+            onChange={(imports) => edit((d) => void (d.imports = imports as string[]))}
+            path="imports"
+          />
+          <Problems path="imports" />
+        </InspectorSection>
+      );
+  }
+}
+
+function InspectorSection({ title, doc, children }: { title: string; doc?: string; children: React.ReactNode }) {
+  return (
+    <div className="inspector-body">
+      <header className="inspector-head">
+        <span className="kind">scene</span>
+        <h2>{title}</h2>
+        {doc && <p className="doc">{doc}</p>}
+      </header>
+      {children}
+    </div>
+  );
+}
+
+function TerrainInspector({ spec, registry, edit }: { spec: SpecData; registry: Registry | null; edit: SpecEdit }) {
+  const terrain = spec.scene.terrain;
+  const grid = terrain.grid ?? [];
+  const [cell, setCell] = useState<[number, number]>([0, 0]);
+  const selected = grid[cell[0]]?.[cell[1]];
+  const subterrains = Object.keys(registry?.subterrains ?? {});
+  const setGrid = (change: (g: Record<string, unknown>[][]) => void) =>
+    edit((d) => {
+      change(d.scene.terrain.grid!);
+    });
+
+  return (
+    <InspectorSection title="Terrain" doc="A flat plane, or a grid of subterrains laid out by TerrainLayout.">
+      <Row label="type">
+        <select
+          className="input"
+          value={terrain.type}
+          onChange={(e) =>
+            edit((d) => {
+              d.scene.terrain = e.target.value === "layout" ? { type: "layout", grid: [[{ type: "Flat" }]] } : { type: "plane" };
+            })
+          }
+        >
+          <option value="plane">plane</option>
+          <option value="layout">layout</option>
+        </select>
+      </Row>
+      {terrain.type === "layout" && (
+        <>
+          <h4>Grid</h4>
+          <div className="terrain-grid" style={{ gridTemplateColumns: `repeat(${Math.max(...grid.map((r) => r.length), 1)}, 1fr) auto` }}>
+            {grid.map((row, x) => (
+              <div key={x} className="terrain-row" style={{ display: "contents" }}>
+                {row.map((c, y) => (
+                  <button
+                    key={y}
+                    className={`terrain-cell${cell[0] === x && cell[1] === y ? " selected" : ""}`}
+                    onClick={() => setCell([x, y])}
+                    title={`grid[${x}][${y}]`}
+                  >
+                    {String(c.type)}
+                  </button>
+                ))}
+                <button className="icon-button" title="Add a cell to this row" onClick={() => setGrid((g) => void g[x].push({ type: "Flat" }))}>
+                  +
+                </button>
+              </div>
+            ))}
+          </div>
+          <div className="row-actions">
+            <button className="add-button" onClick={() => setGrid((g) => void g.push([{ type: "Flat" }]))}>
+              + Add a row
+            </button>
+            {selected && grid.flat().length > 1 && (
+              <button
+                className="add-button"
+                onClick={() => {
+                  setGrid((g) => {
+                    g[cell[0]].splice(cell[1], 1);
+                    if (!g[cell[0]].length) g.splice(cell[0], 1);
+                  });
+                  setCell([0, 0]);
+                }}
+              >
+                Remove grid[{cell[0]}][{cell[1]}]
+              </button>
+            )}
+          </div>
+          {selected && (
+            <>
+              <h4>
+                grid[{cell[0]}][{cell[1]}]
+              </h4>
+              <Row label="type">
+                <select className="input" value={String(selected.type)} onChange={(e) => setGrid((g) => void (g[cell[0]][cell[1]] = { type: e.target.value }))}>
+                  {subterrains.map((s) => (
+                    <option key={s}>{s}</option>
+                  ))}
+                </select>
+              </Row>
+              {registry?.subterrains[String(selected.type)] && (
+                <ParamsForm
+                  params={registry.subterrains[String(selected.type)].params}
+                  args={Object.fromEntries(Object.entries(selected).filter(([k]) => k !== "type"))}
+                  path={`scene.terrain.grid[${cell[0]}][${cell[1]}]`}
+                  onChange={(args) => setGrid((g) => void (g[cell[0]][cell[1]] = { type: selected.type, ...args }))}
+                />
+              )}
+            </>
+          )}
+          <h4>TerrainLayout options</h4>
+          <ValueField
+            schema={{ type: "object" }}
+            value={terrain.options ?? {}}
+            onChange={(options) => edit((d) => void (d.scene.terrain.options = options as Record<string, unknown>))}
+            path="scene.terrain.options"
+          />
+        </>
+      )}
+    </InspectorSection>
+  );
+}
+
+function TrainingInspector({ spec, edit }: { spec: SpecData; edit: SpecEdit }) {
+  const training = spec.training ?? {};
+  const { cfg, ...rest } = training;
+  const shown = JSON.stringify(cfg ?? {}, null, 2);
+  const [draft, setDraft] = useState(shown);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => setDraft(shown), [shown]);
+
+  return (
+    <InspectorSection title="Training" doc="How the studio trains it, with rsl_rl's OnPolicyRunner. The launch form can change the number of environments and iterations for one run.">
+      <ParamsForm
+        params={TRAINING_PARAMS}
+        args={rest}
+        path="training"
+        onChange={(next) =>
+          edit((d) => {
+            d.training = cfg === undefined ? next : { ...next, cfg };
+          })
+        }
+      />
+      <h4>Runner config</h4>
+      <textarea
+        className="input mono cfg"
+        spellCheck={false}
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => {
+          // Left as it was, so there's nothing to save or undo
+          if (draft === shown) {
+            setError(null);
+            return;
+          }
+          try {
+            const parsed = JSON.parse(draft);
+            setError(null);
+            edit((d) => void (d.training = { ...(d.training ?? {}), cfg: parsed }));
+          } catch (e) {
+            setError(errorMessage(e));
+          }
+        }}
+      />
+      {error && <p className="bad small">Not saved, it isn't JSON: {error}</p>}
+    </InspectorSection>
+  );
+}

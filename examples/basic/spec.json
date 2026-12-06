@@ -53,11 +53,6 @@
                 "zero_velocity": true
               }
             }
-          },
-          "Test": {
-            "fn": {
-              "$fn": "reset.zero_all_dofs_velocity"
-            }
           }
         }
       }

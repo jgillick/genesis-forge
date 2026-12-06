@@ -8,8 +8,12 @@ can name, with each parameter described as JSON Schema::
     from genesis_forge.spec import SpecEnvironment
 
     env = SpecEnvironment.from_file("spec.json", num_envs=4096)
+
+:func:`export` writes a spec out as a project of plain Python, for when it needs what only
+code can do.
 """
 
+from .codegen import export, project_files
 from .environment import SpecEnvironment
 from .refs import Resolver, manager_order, validate
 from .registry import Registry
@@ -25,6 +29,8 @@ __all__ = [
     "Spec",
     "SpecEnvironment",
     "SpecError",
+    "export",
     "manager_order",
+    "project_files",
     "validate",
 ]

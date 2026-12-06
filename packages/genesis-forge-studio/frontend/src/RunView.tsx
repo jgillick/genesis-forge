@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, isActive, Run, Scalars, TagGroup, Video } from "./api";
 import { Chart } from "./Chart";
+import { TrainedWith } from "./TrainedWith";
 
 // How many lines of output the log panel keeps
 const LOG_LINES = 1000;
@@ -34,6 +35,8 @@ export function RunView({ initial, onChange }: RunViewProps) {
     setVideo(null);
     setScalars({});
     setGroups([]);
+    // A reconnecting stream starts the log again, so lines already shown are skipped by number
+    let seen = 0;
     const events = new EventSource(api.eventsUrl(initial.id));
     events.addEventListener("run", (e) => {
       const next = JSON.parse((e as MessageEvent).data) as Run;
@@ -41,7 +44,10 @@ export function RunView({ initial, onChange }: RunViewProps) {
       onChange(next);
     });
     events.addEventListener("log", (e) => {
-      const { lines: added } = JSON.parse((e as MessageEvent).data) as { lines: string[] };
+      const { lines: sent, count } = JSON.parse((e as MessageEvent).data) as { lines: string[]; count: number };
+      // The lines sent are the last ones up to line number `count`
+      const added = sent.slice(Math.max(0, seen - (count - sent.length)));
+      seen = Math.max(seen, count);
       setLines((current) => [...current, ...added].slice(-LOG_LINES));
     });
     events.addEventListener("video", (e) => setVideo(JSON.parse((e as MessageEvent).data) as Video));
@@ -114,6 +120,7 @@ export function RunView({ initial, onChange }: RunViewProps) {
         </span>
         <span className="muted">{progressNote(run)}</span>
       </div>
+      <TrainedWith run={run} />
 
       <div className="section-bar">
         <h3>{showAll ? "All metrics" : "Training"}</h3>

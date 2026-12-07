@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal, cast
+from typing import TYPE_CHECKING, ClassVar, Literal, cast
 
 import torch
 import torch.nn.functional as F
@@ -594,3 +594,49 @@ class has_contact(MdpFn):
         assert contacts is not None, "contact_manager has not been built"
         in_contact = contacts.norm(dim=-1) > self.threshold
         return in_contact.float()
+
+
+"""
+Padding
+"""
+
+
+@dataclass(kw_only=True, eq=False)
+class padding(MdpFn):
+    """
+    A slot of zeros, ``size`` values wide.
+
+    Holds the place of an input this task doesn't use, so policies trained on
+    different tasks share one observation layout. The deployment runtime fills it with
+    zeros for you, so your robot doesn't need to send anything for it.
+
+    Args:
+        size: How many zeros to return for each environment.
+
+    Example::
+
+        cfg={
+            "velocity_cmd": {"fn": self.velocity_command.observation},
+            "head_cmd": {"fn": observations.padding(size=4)},  # unused by this task
+            "dof_pos": {"fn": observations.entity_dofs_position(...)},
+        }
+    """
+
+    size: int
+
+    # Marks the entry as padding in the deployment bundle
+    is_padding: ClassVar[bool] = True
+
+    def build(self):
+        if (
+            isinstance(self.size, bool)
+            or not isinstance(self.size, int)
+            or self.size < 1
+        ):
+            raise ValueError(
+                f"padding size must be a positive whole number, got {self.size!r}"
+            )
+        self._zeros = torch.zeros((self.env.num_envs, self.size), device=gs.device)
+
+    def __call__(self, env: GenesisEnv) -> torch.Tensor:
+        return self._zeros

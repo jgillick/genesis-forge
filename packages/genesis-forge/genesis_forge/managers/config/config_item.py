@@ -6,6 +6,7 @@ from typing import Any
 import torch
 
 from genesis_forge.genesis_env import GenesisEnv
+from genesis_forge.managers.delay_buffer import DelayBuffer
 
 from .config_item_dict import ConfigItemDict
 from .mdp_fn import MdpFn
@@ -258,6 +259,7 @@ class ObservationConfigItem(ConfigItem):
 
     def __init__(self, cfg: dict, env: GenesisEnv):
         super().__init__(cfg, env)
+        self.delay = DelayBuffer(cfg.get("delay", 0))
         self.scale = cfg.get("scale", 1.0)
         self.noise = cfg.get("noise", None)
         self.clip = self._validated_clip(cfg.get("clip", None))
@@ -266,6 +268,16 @@ class ObservationConfigItem(ConfigItem):
         # the robot-side listing says what each value means and where it comes from.
         self.description = cfg.get("description", None)
         self.units = cfg.get("units", None)
+
+    @property
+    def is_padding(self) -> bool:
+        """Whether this entry is padding, which is always zeros."""
+        return getattr(self.fn, "is_padding", False)
+
+    def reset(self, envs_idx: torch.Tensor):
+        """Reset the function, and clear the delayed values queued for these environments."""
+        super().reset(envs_idx)
+        self.delay.reset(envs_idx)
 
     @staticmethod
     def _validated_clip(clip) -> tuple[float, float] | None:

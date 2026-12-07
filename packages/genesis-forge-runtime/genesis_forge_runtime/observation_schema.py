@@ -3,8 +3,9 @@
 The half of the manifest that :mod:`genesis_forge_runtime.observations` consumes:
 what each slot holds, how wide it is, what it is clipped to, and what it is scaled by.
 
-Every slot is an input you supply each tick. Most come from sensors; some echo the
-policy's own previous output, which you read off the processor. The bundle does not
+Every slot except padding is an input you supply each tick. Most come from sensors;
+some echo the policy's own previous output, which you read off the processor. The
+assembler fills padding with zeros itself. The bundle does not
 distinguish them -- from the assembler's side they are passed in the same way, and
 the deployment guide covers which of your entries is which.
 """
@@ -28,6 +29,9 @@ class ObservationEntry:
     clip: tuple[float, float] | None = None
     description: str | None = None
     units: str | None = None
+    #: A slot the task doesn't use. The assembler fills it with zeros, so you don't
+    #: need to supply it.
+    padding: bool = False
 
     def describe(self) -> str:
         """One-line summary of what to supply for this entry."""
@@ -52,6 +56,7 @@ class ObservationEntry:
             clip=None if clip is None else (float(clip[0]), float(clip[1])),
             description=data.get("description"),
             units=data.get("units"),
+            padding=bool(data.get("padding", False)),
         )
         return entry
 
@@ -67,6 +72,8 @@ class ObservationEntry:
             data["description"] = self.description
         if self.units is not None:
             data["units"] = self.units
+        if self.padding:
+            data["padding"] = True
         return data
 
 

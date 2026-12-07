@@ -20,6 +20,7 @@ Available managers:
 - :class:`ContactManager` — per-link contact force tracking
 - :class:`TerrainManager` — terrain height queries and bounds
 - :class:`Monitor` / :class:`DofMonitor` / :class:`PowerMonitor` / :class:`ActuatorMonitor` — values calculated and logged each step
+- :class:`DelayBuffer` — per-env latency for actions and observations
 - :class:`CommandManager` / :class:`VelocityCommandManager` / :class:`Pose2dCommand` / :class:`AttitudeCommandManager` — sampled command signals
 """
 
@@ -44,6 +45,7 @@ from .config import (
     ResetMdpFn,
 )
 from .contact import ContactManager
+from .delay_buffer import DelayBuffer
 from .entity_manager import EntityManager
 from .event import EventManager
 from .monitor import (
@@ -70,6 +72,7 @@ __all__ = [
     "AttitudeCommandManager",
     "CommandManager",
     "ContactManager",
+    "DelayBuffer",
     "DurationEventMdpFn",
     "EntityManager",
     "EventManager",

@@ -54,10 +54,14 @@ class preserved_observation_history:
 def sample_observation_values(
     manifest: Manifest, rng: np.random.Generator
 ) -> dict[str, np.ndarray]:
-    """Random values at realistic magnitudes, one per entry the caller supplies."""
+    """Random values at realistic magnitudes, one per entry the caller supplies.
+
+    Padding is left out, like the robot leaves it out, so the assembler fills it.
+    """
     return {
         entry.name: rng.uniform(-2.0, 2.0, size=entry.size).astype(np.float32)
         for entry in manifest.observations.entries
+        if not entry.padding
     }
 
 

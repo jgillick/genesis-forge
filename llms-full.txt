@@ -118,6 +118,10 @@ def __init__(
         (self.num_envs,), device=gs.device, dtype=torch.int32
     )
     self.max_episode_length: torch.Tensor = None
+    self.reset_envs_mask = torch.zeros(
+        (self.num_envs,), device=gs.device, dtype=torch.bool
+    )
+    """Which environments were reset since the last step. Cleared at the start of each step."""
 
     self._max_episode_length_sec = 0.0
     self._base_max_episode_length = None
@@ -180,6 +184,10 @@ The number of actions for each environment.
 The number of observations for each environment.
 
 ## `observation_space = None`
+
+## `reset_envs_mask = torch.zeros((self.num_envs,), device=gs.device, dtype=torch.bool)`
+
+Which environments were reset since the last step. Cleared at the start of each step.
 
 ## `robot = None`
 
@@ -334,6 +342,7 @@ def reset(
 
         # Episode length
         self.episode_length[env_ids] = 0
+        self.reset_envs_mask[env_ids] = True
 
     # Randomize max episode length for env_ids
     if (
@@ -424,6 +433,7 @@ def step(
     self._extras[self.extras_logging_key] = {}
     self.step_count += 1
     self.episode_length += 1
+    self.reset_envs_mask[:] = False
 
     if self._actions is None:
         self._actions = torch.zeros_like(actions, device=gs.device)
@@ -658,6 +668,10 @@ The number of observations for each environment.
 Observation space after :meth:`build`.
 
 If a manager is named `"policy"`, that manager's space is used. Otherwise all observation managers are concatenated in registration order (same as :meth:`get_observations`).
+
+## `reset_envs_mask = torch.zeros((self.num_envs,), device=gs.device, dtype=torch.bool)`
+
+Which environments were reset since the last step. Cleared at the start of each step.
 
 ## `robot = None`
 
@@ -1094,10 +1108,6 @@ def step(
         event_manager.step()
     self.scene.step()
 
-    # Save the DOF forces of the step, which Genesis >= 1.5 stops reporting after a reset
-    for actuator_manager in self.managers["actuator"]:
-        actuator_manager.step()
-
     # Update entity managers
     for entity_manager in self.managers["entity"]:
         entity_manager.step()
@@ -1312,19 +1322,6 @@ def build(self):
                 break
     self._dofs_idx_tensor = torch.tensor(
         self.dofs_idx, dtype=gs.tc_int, device=gs.device
-    )
-
-    # The DOF forces of the last step (see `step`), one column per DOF of this manager
-    self._last_dofs_force = torch.zeros(
-        (self.env.num_envs, self.num_dofs), device=gs.device
-    )
-    self._last_dofs_control_force = torch.zeros_like(self._last_dofs_force)
-    # The column of each robot DOF index in the last forces, -1 for a DOF not in this manager
-    self._last_force_col = torch.full(
-        (max(self.dofs_idx, default=-1) + 1,), -1, dtype=gs.tc_int, device=gs.device
-    )
-    self._last_force_col[self._dofs_idx_tensor] = torch.arange(
-        self.num_dofs, dtype=gs.tc_int, device=gs.device
     )
 
     # Default DOF positions
@@ -1604,10 +1601,7 @@ def get_dofs_control_force(
         The force experienced by the enabled DOFs.
     """
     dofs_idx = dofs_idx if dofs_idx is not None else self._dofs_idx_tensor
-    force = self._robot.get_dofs_control_force(dofs_idx)
-    if force is None:
-        # Genesis >= 1.5 reports no force after a reset, until the next step
-        force = self._last_dofs_control_force[:, self._last_force_col[dofs_idx]]
+    force = get_force(self.env, self._robot.get_dofs_control_force, dofs_idx)
     if noise > 0.0:
         force = self._add_random_noise(force, noise)
     if clip_to_max_force:
@@ -1658,10 +1652,7 @@ def get_dofs_force(
         The force experienced by the enabled DOFs.
     """
     dofs_idx = dofs_idx if dofs_idx is not None else self._dofs_idx_tensor
-    force = self._robot.get_dofs_force(dofs_idx)
-    if force is None:
-        # Genesis >= 1.5 reports no force after a reset, until the next step
-        force = self._last_dofs_force[:, self._last_force_col[dofs_idx]]
+    force = get_force(self.env, self._robot.get_dofs_force, dofs_idx)
     if noise > 0.0:
         force = self._add_random_noise(force, noise)
     if clip_to_max_force:
@@ -1947,11 +1938,6 @@ def reset(
         return
     dofs_idx = self.dofs_idx
 
-    # No step has applied a force to the reset environments yet
-    reset_envs = envs_idx if envs_idx is not None else slice(None)
-    self._last_dofs_force[reset_envs] = 0.0
-    self._last_dofs_control_force[reset_envs] = 0.0
-
     # Set actuator controller values, on the DOFs each one defines
     for name, (setter, _) in self._sim_accessors.items():
         if name == "armature" and not self._batch_dofs_enabled:
@@ -2097,28 +2083,13 @@ def set_dofs_position(
 
 ## `step()`
 
-Save the DOF forces of the step that just ran.
+Called when the environment is stepped
 
-Genesis >= 1.5 reports no DOF force after a reset changes the state, until the next step. The force getters return these saved forces instead.
-
-Source code in `packages/genesis-forge/genesis_forge/managers/actuator/actuator_manager.py`
+Source code in `packages/genesis-forge/genesis_forge/managers/base.py`
 
 ```
 def step(self):
-    """
-    Save the DOF forces of the step that just ran.
-
-    Genesis >= 1.5 reports no DOF force after a reset changes the state, until the next
-    step. The force getters return these saved forces instead.
-    """
-    if not self.enabled:
-        return
-    force = self._robot.get_dofs_force(self._dofs_idx_tensor)
-    if force is not None:
-        self._last_dofs_force[:] = force
-    control_force = self._robot.get_dofs_control_force(self._dofs_idx_tensor)
-    if control_force is not None:
-        self._last_dofs_control_force[:] = control_force
+    """Called when the environment is stepped"""
 ```
 
 # Contact
@@ -2289,13 +2260,19 @@ def __init__(
         raise ValueError("with_entity cannot be an empty list")
     self._has_with_filter = with_entity is not None or with_links_names is not None
 
-    self.debug_visualizer = debug_visualizer
+    # Remove along with the deprecated envs_idx setting
     self.debug_envs_idx = None
     self.visualizer_cfg: dict[str, Any] = {
         **DEFAULT_VISUALIZER_CONFIG,
         **debug_visualizer_cfg,
     }
-    self._debug_nodes = []
+    self._debug = DebugVisualizer(
+        env,
+        enabled=debug_visualizer,
+        envs_idx=self.visualizer_cfg.get("envs_idx"),
+        fps=self.visualizer_cfg.get("fps"),
+    )
+    self._debug_markers: list[SphereMarker] = []
     self._contact_position_counts = None
 
     self.contacts: torch.Tensor | None = None
@@ -2335,7 +2312,9 @@ Time spent (in s) in contact since the last contact.
 
 ## `debug_envs_idx = None`
 
-## `debug_visualizer = debug_visualizer`
+## `debug_visualizer`
+
+Whether the contact points are drawn. Turning it off hides them.
 
 ## `enabled = True`
 
@@ -2376,10 +2355,6 @@ def build(self):
         self.env.scene, self.env.num_envs, self.visualizer_cfg.get("envs_idx")
     )
 
-    # Calculate the number of steps per debug render
-    fps = self.visualizer_cfg.get("fps", 30)
-    self._steps_per_debug_render = math.ceil(1.0 / fps / self.env.dt)
-
     # Get the link indices
     (self._link_ids, self._local_link_ids) = self._get_links_idx(
         self._entity, self._link_names
@@ -2415,6 +2390,13 @@ def build(self):
     self._contact_position_counts = torch.zeros(
         (self.env.num_envs, link_count), device=gs.device
     )
+
+    # A ball for each link's contact, for the debug visualizer
+    cfg = self.visualizer_cfg
+    radius = cfg.get("radius", cfg["size"])
+    self._debug_markers = [
+        self._debug.sphere(radius, cfg["color"]) for _ in range(link_count)
+    ]
     if self._track_air_time:
         self.last_air_time = torch.zeros(
             (self.env.num_envs, link_count), device=gs.device
@@ -2610,6 +2592,8 @@ Source code in `packages/genesis-forge/genesis_forge/managers/contact/contact_ma
 def step(self):
     super().step()
     if not self.enabled:
+        # Otherwise the markers stay where they were last drawn
+        self._debug.hide()
         return
     self._calculate_contact_forces()
     self._calculate_air_time()
@@ -3379,18 +3363,21 @@ Optional: draw this event, when the :class:`EventManager` debug visualizer is en
 
 Called each time the visualizer renders. Short events stay visible for a moment after they end (`min_display_s`), so don't use anything that you clear in `end()`.
 
+The easiest way to draw is with a marker from :mod:`genesis_forge.debug`, created once and updated here with `visible` set to the environments in `envs_idx`. `envs_idx` can be empty, which hides the marker.
+
 Parameters:
 
-| Name       | Type     | Description                               | Default    |
-| ---------- | -------- | ----------------------------------------- | ---------- |
-| `envs_idx` | `Tensor` | The environment ids to draw the event in. | *required* |
+| Name       | Type     | Description                                             | Default    |
+| ---------- | -------- | ------------------------------------------------------- | ---------- |
+| `envs_idx` | `Tensor` | The environment ids to draw the event in. Can be empty. | *required* |
 
 Returns:
 
-| Type        | Description                                                                        |
-| ----------- | ---------------------------------------------------------------------------------- |
-| `list[Any]` | The debug objects that were drawn (scene.draw_debug\_\*), which will be removed by |
-| `list[Any]` | the manager before the next render.                                                |
+| Type        | Description                                                                      |
+| ----------- | -------------------------------------------------------------------------------- |
+| `list[Any]` | Any other debug objects that were drawn (scene.draw_debug\_\*), which will be    |
+| `list[Any]` | removed by the manager before the next render. Return an empty list when drawing |
+| `list[Any]` | with markers.                                                                    |
 
 Source code in `packages/genesis-forge/genesis_forge/managers/config/mdp_fn.py`
 
@@ -3402,12 +3389,17 @@ def debug_draw(self, envs_idx: torch.Tensor) -> list[Any]:
     Called each time the visualizer renders. Short events stay visible for a moment after they
     end (``min_display_s``), so don't use anything that you clear in ``end()``.
 
+    The easiest way to draw is with a marker from :mod:`genesis_forge.debug`, created once
+    and updated here with ``visible`` set to the environments in ``envs_idx``. ``envs_idx``
+    can be empty, which hides the marker.
+
     Args:
-        envs_idx: The environment ids to draw the event in.
+        envs_idx: The environment ids to draw the event in. Can be empty.
 
     Returns:
-        The debug objects that were drawn (``scene.draw_debug_*``), which will be removed by
-        the manager before the next render.
+        Any other debug objects that were drawn (``scene.draw_debug_*``), which will be
+        removed by the manager before the next render. Return an empty list when drawing
+        with markers.
     """
     return []
 ```
@@ -3584,18 +3576,21 @@ Optional: draw this event, when the :class:`EventManager` debug visualizer is en
 
 Called each time the visualizer renders. Short events stay visible for a moment after they end (`min_display_s`), so don't use anything that you clear in `end()`.
 
+The easiest way to draw is with a marker from :mod:`genesis_forge.debug`, created once and updated here with `visible` set to the environments in `envs_idx`. `envs_idx` can be empty, which hides the marker.
+
 Parameters:
 
-| Name       | Type     | Description                               | Default    |
-| ---------- | -------- | ----------------------------------------- | ---------- |
-| `envs_idx` | `Tensor` | The environment ids to draw the event in. | *required* |
+| Name       | Type     | Description                                             | Default    |
+| ---------- | -------- | ------------------------------------------------------- | ---------- |
+| `envs_idx` | `Tensor` | The environment ids to draw the event in. Can be empty. | *required* |
 
 Returns:
 
-| Type        | Description                                                                        |
-| ----------- | ---------------------------------------------------------------------------------- |
-| `list[Any]` | The debug objects that were drawn (scene.draw_debug\_\*), which will be removed by |
-| `list[Any]` | the manager before the next render.                                                |
+| Type        | Description                                                                      |
+| ----------- | -------------------------------------------------------------------------------- |
+| `list[Any]` | Any other debug objects that were drawn (scene.draw_debug\_\*), which will be    |
+| `list[Any]` | removed by the manager before the next render. Return an empty list when drawing |
+| `list[Any]` | with markers.                                                                    |
 
 Source code in `packages/genesis-forge/genesis_forge/managers/config/mdp_fn.py`
 
@@ -3607,12 +3602,17 @@ def debug_draw(self, envs_idx: torch.Tensor) -> list[Any]:
     Called each time the visualizer renders. Short events stay visible for a moment after they
     end (``min_display_s``), so don't use anything that you clear in ``end()``.
 
+    The easiest way to draw is with a marker from :mod:`genesis_forge.debug`, created once
+    and updated here with ``visible`` set to the environments in ``envs_idx``. ``envs_idx``
+    can be empty, which hides the marker.
+
     Args:
-        envs_idx: The environment ids to draw the event in.
+        envs_idx: The environment ids to draw the event in. Can be empty.
 
     Returns:
-        The debug objects that were drawn (``scene.draw_debug_*``), which will be removed by
-        the manager before the next render.
+        Any other debug objects that were drawn (``scene.draw_debug_*``), which will be
+        removed by the manager before the next render. Return an empty list when drawing
+        with markers.
     """
     return []
 ```
@@ -3782,11 +3782,11 @@ Defines the configuration for the event debug visualizer.
 
 ## `envs_idx`
 
-The indices of the environments to visualize. Defaults to the environments the scene renders (`rendered_envs_idx` in the scene's `VisOptions`), or all of them if it isn't set.
+Deprecated: events are drawn in every rendered environment
 
 ## `fps`
 
-The FPS of the debug visualization. Lower FPS means fewer frames are rendered, saving GPU memory.
+Deprecated: events are drawn on every step
 
 ## `min_display_s`
 
@@ -5119,6 +5119,11 @@ def __init__(
     self._history_len = history_len if history_len is not None else 1
     self._history = []
 
+    # Only used for the NaN/inf check: a copy of each delayed entry's new value,
+    # checked before it goes into the delay, so a bad value is caught on the step
+    # it happens, not steps later when it comes out.
+    self._finite_check_before_delay: dict[str, torch.Tensor] = {}
+
     # Wrap config items
     self.cfg: dict[str, ObservationConfigItem] = {}
     for cfg_name, item in cfg.items():
@@ -5243,6 +5248,8 @@ def get_deployment_layout(self) -> dict[str, Any]:
             entry["description"] = cfg.description
         if cfg.units:
             entry["units"] = cfg.units
+        if cfg.is_padding:
+            entry["padding"] = True
         entries.append(entry)
 
     return {
@@ -5254,6 +5261,8 @@ def get_deployment_layout(self) -> dict[str, Any]:
 ## `get_observations(values=None)`
 
 Generate current observations for all environments.
+
+Each call is one step: it moves the observation history and delays forward.
 
 Optionally, you can provide the observation values directly as a dictionary of values, and this method will return the formatted/scaled (without noise) tensor for the policy. This is useful for manual deployments or troubleshooting.
 
@@ -5284,6 +5293,8 @@ def get_observations(
     """
     Generate current observations for all environments.
 
+    Each call is one step: it moves the observation history and delays forward.
+
     Optionally, you can provide the observation values directly as a dictionary of values, and
     this method will return the formatted/scaled (without noise) tensor for the policy.
     This is useful for manual deployments or troubleshooting.
@@ -5307,12 +5318,16 @@ def get_observations(
             (self.env.num_envs, self._observation_size), device=gs.device
         )
 
-    buffer = self._history.pop()
+    self._history.insert(0, self._history.pop())
+    buffer = self._history[0]
     self._perform_observation(buffer, values)
-    self._history.insert(0, buffer)
 
-    # Throw if any observation contains non-finite values.
-    if not torch.isfinite(buffer).all():
+    # Throw if any observation, or a value going into a delay, is non-finite. One
+    # check, so the GPU syncs once.
+    finite = torch.isfinite(buffer).all()
+    for value in self._finite_check_before_delay.values():
+        finite &= torch.isfinite(value).all()
+    if not finite:
         raise self._non_finite_error(buffer)
 
     # Concatenate the history buffers into the pre-allocated output buffer
@@ -6589,143 +6604,6 @@ def validate_selection(
 
 These managers take in actions and convert them to DOF actuator values.
 
-# ActionDelayBuffer
-
-Delays actions by a whole number of steps, to emulate the latency between the policy emitting an action and the actuator acting on it.
-
-Each step, :meth:`push` records the incoming actions and returns the ones each environment should act on now: the actions it received `delay` steps ago, or zeros while its first real actions are still queued. The delay can be one fixed value for every environment, or a `(min, max)` range that each environment draws from on build and again whenever it resets, so a policy trains against a band of latencies rather than one exact timing.
-
-The buffer is simulation-only. It never enters the deployment bundle, since the real robot supplies its own latency.
-
-Parameters:
-
-| Name         | Type  | Description       | Default                                                                                                                                                     |
-| ------------ | ----- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `delay_step` | \`int | tuple[int, int]\` | Steps to delay actions by. An int delays every environment by the same amount; a (min, max) tuple draws each environment's delay from that inclusive range. |
-
-Example::
-
-```
-delay = ActionDelayBuffer((0, 2))
-delay.build(num_envs=1024, num_actions=12)
-
-# Each step
-actions = delay.push(actions)
-
-# On reset
-delay.reset(envs_idx)
-```
-
-Source code in `packages/genesis-forge/genesis_forge/managers/action/action_delay_buffer.py`
-
-```
-def __init__(self, delay_step: int | tuple[int, int] = 0):
-    self._range = self._normalize_range(delay_step)
-    self._delay_steps: torch.Tensor | None = None
-    self._history: torch.Tensor | None = None
-    # Slot in `_history` holding the most recent step's actions
-    self._current_slot = 0
-    self._env_idx: torch.Tensor | None = None
-```
-
-## `delay_steps`
-
-How many steps each environment's actions are currently delayed by, shape `(num_envs,)`. Redrawn from `range` whenever an environment resets. Useful as a privileged observation for an asymmetric critic.
-
-## `enabled`
-
-Whether any delay is applied at all. False when the maximum delay is zero, in which case :meth:`push` returns its input untouched.
-
-## `range`
-
-The inclusive `(min, max)` range of steps an environment's actions can be delayed by. Both ends are equal when `delay_step` was given as a single int.
-
-## `build(num_envs, num_actions)`
-
-Allocate the action history and draw every environment's delay.
-
-The history holds the current step's actions plus the `max` before it, all zero to begin with, so an environment's first `delay` steps send no-op actions while its real ones are still queued.
-
-Source code in `packages/genesis-forge/genesis_forge/managers/action/action_delay_buffer.py`
-
-```
-def build(self, num_envs: int, num_actions: int):
-    """
-    Allocate the action history and draw every environment's delay.
-
-    The history holds the current step's actions plus the ``max`` before it, all
-    zero to begin with, so an environment's first ``delay`` steps send no-op
-    actions while its real ones are still queued.
-    """
-    self._delay_steps = torch.zeros(num_envs, dtype=torch.long, device=gs.device)
-    self._env_idx = torch.arange(num_envs, dtype=torch.long, device=gs.device)
-    self._current_slot = 0
-    if not self.enabled:
-        self._history = None
-        return
-    self._history = torch.zeros(
-        (self._range[1] + 1, num_envs, num_actions), device=gs.device
-    )
-    self._sample(self._env_idx)
-```
-
-## `push(actions)`
-
-Record this step's actions and return the ones to act on now.
-
-Parameters:
-
-| Name      | Type     | Description                                         | Default    |
-| --------- | -------- | --------------------------------------------------- | ---------- |
-| `actions` | `Tensor` | This step's actions, shape (num_envs, num_actions). | *required* |
-
-Returns:
-
-| Type     | Description                                                             |
-| -------- | ----------------------------------------------------------------------- |
-| `Tensor` | For each environment, the actions received delay_steps steps ago, shape |
-| `Tensor` | (num_envs, num_actions). With no delay, actions itself.                 |
-
-Source code in `packages/genesis-forge/genesis_forge/managers/action/action_delay_buffer.py`
-
-```
-def push(self, actions: torch.Tensor) -> torch.Tensor:
-    """
-    Record this step's actions and return the ones to act on now.
-
-    Args:
-        actions: This step's actions, shape ``(num_envs, num_actions)``.
-
-    Returns:
-        For each environment, the actions received `delay_steps` steps ago, shape
-        ``(num_envs, num_actions)``. With no delay, `actions` itself.
-    """
-    if self._history is None:
-        return actions
-    self._current_slot = (self._current_slot + 1) % self._history.shape[0]
-    self._history[self._current_slot] = actions
-    delayed_slot = (self._current_slot - self._delay_steps) % self._history.shape[0]
-    return self._history[delayed_slot, self._env_idx]
-```
-
-## `reset(envs_idx)`
-
-Clear the queued actions of the reset environments, so the previous episode's actions are not delivered, and draw them a new delay from `range`.
-
-Source code in `packages/genesis-forge/genesis_forge/managers/action/action_delay_buffer.py`
-
-```
-def reset(self, envs_idx: torch.Tensor):
-    """
-    Clear the queued actions of the reset environments, so the previous episode's
-    actions are not delivered, and draw them a new delay from `range`.
-    """
-    if self._history is None:
-        return
-    self._history[:, envs_idx] = 0.0
-    self._sample(envs_idx)
-```
-
 # PositionActionManager
 
 Bases: `AffineDofActionManager`
@@ -6740,17 +6618,17 @@ If `use_default_offset` is `True`, the `offset` will be set to the `default_pos`
 
 Parameters:
 
-| Name                      | Type                  | Description                                                                                                                                                    | Default                                                                                                                                                               |
-| ------------------------- | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `env`                     | `GenesisEnv`          | The environment to manage the DOF actuators for.                                                                                                               | *required*                                                                                                                                                            |
-| `actuator_manager`        | \`ActuatorManager     | None\`                                                                                                                                                         | The actuator manager which is used to setup and control the DOF joints.                                                                                               |
-| `actuator_joints`         | \`list[str]           | str\`                                                                                                                                                          | Which joints of the actuator manager that this action manager will control. These can be full names or regular expressions.                                           |
-| `scale`                   | \`float               | dict[str, float]\`                                                                                                                                             | How much to scale the action.                                                                                                                                         |
-| `offset`                  | \`float               | dict[str, float]\`                                                                                                                                             | Offset factor for the action.                                                                                                                                         |
-| `use_default_offset`      | `bool`                | Whether to use default joint positions configured in the articulation asset as offset. Defaults to True.                                                       | `True`                                                                                                                                                                |
-| `clip`                    | \`tuple[float, float] | dict\[str, tuple[float, float]\]                                                                                                                               | None\`                                                                                                                                                                |
-| `soft_limit_scale_factor` | `float`               | Scales the clip range of all limits by this factor around the midpoint of each joint's limits to establish a safety region within the limits. Defaults to 1.0. | `1.0`                                                                                                                                                                 |
-| `delay_step`              | \`int                 | tuple[int, int]\`                                                                                                                                              | Steps to delay actions by, to emulate actuator/bus latency. This is either a fixed step value or a min/max range to create random delays from. See ActionDelayBuffer. |
+| Name                      | Type                  | Description                                                                                                                                                    | Default                                                                                                                                                         |
+| ------------------------- | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `env`                     | `GenesisEnv`          | The environment to manage the DOF actuators for.                                                                                                               | *required*                                                                                                                                                      |
+| `actuator_manager`        | \`ActuatorManager     | None\`                                                                                                                                                         | The actuator manager which is used to setup and control the DOF joints.                                                                                         |
+| `actuator_joints`         | \`list[str]           | str\`                                                                                                                                                          | Which joints of the actuator manager that this action manager will control. These can be full names or regular expressions.                                     |
+| `scale`                   | \`float               | dict[str, float]\`                                                                                                                                             | How much to scale the action.                                                                                                                                   |
+| `offset`                  | \`float               | dict[str, float]\`                                                                                                                                             | Offset factor for the action.                                                                                                                                   |
+| `use_default_offset`      | `bool`                | Whether to use default joint positions configured in the articulation asset as offset. Defaults to True.                                                       | `True`                                                                                                                                                          |
+| `clip`                    | \`tuple[float, float] | dict\[str, tuple[float, float]\]                                                                                                                               | None\`                                                                                                                                                          |
+| `soft_limit_scale_factor` | `float`               | Scales the clip range of all limits by this factor around the midpoint of each joint's limits to establish a safety region within the limits. Defaults to 1.0. | `1.0`                                                                                                                                                           |
+| `delay_step`              | \`int                 | tuple[int, int]\`                                                                                                                                              | Steps to delay actions by, to emulate actuator/bus latency. This is either a fixed step value or a min/max range to create random delays from. See DelayBuffer. |
 
 Example::
 
@@ -7444,14 +7322,14 @@ This is similar to `PositionActionManager` but converts actions from the range -
 
 Parameters:
 
-| Name                      | Type                  | Description                                                                                                    | Default                                                                                                                                                      |
-| ------------------------- | --------------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `env`                     | `GenesisEnv`          | The environment to manage the DOF actuators for.                                                               | *required*                                                                                                                                                   |
-| `actuator_manager`        | \`ActuatorManager     | None\`                                                                                                         | The actuator manager which is used to setup and control the DOF joints.                                                                                      |
-| `actuator_joints`         | \`list[str]           | str\`                                                                                                          | Which joints of the actuator manager that this action manager will control. These can be full names or regular expressions.                                  |
-| `limit`                   | \`tuple[float, float] | dict\[str, tuple[float, float]\]                                                                               | None\`                                                                                                                                                       |
-| `soft_limit_scale_factor` | `float`               | Scales the range of all limits by this factor to establish a safety region within the limits. Defaults to 1.0. | `1.0`                                                                                                                                                        |
-| `delay_step`              | \`int                 | tuple[int, int]\`                                                                                              | Steps to delay actions by, to emulate bus latency. This is either a fixed step value or a min/max range to create random delays from. See ActionDelayBuffer. |
+| Name                      | Type                  | Description                                                                                                    | Default                                                                                                                                                |
+| ------------------------- | --------------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `env`                     | `GenesisEnv`          | The environment to manage the DOF actuators for.                                                               | *required*                                                                                                                                             |
+| `actuator_manager`        | \`ActuatorManager     | None\`                                                                                                         | The actuator manager which is used to setup and control the DOF joints.                                                                                |
+| `actuator_joints`         | \`list[str]           | str\`                                                                                                          | Which joints of the actuator manager that this action manager will control. These can be full names or regular expressions.                            |
+| `limit`                   | \`tuple[float, float] | dict\[str, tuple[float, float]\]                                                                               | None\`                                                                                                                                                 |
+| `soft_limit_scale_factor` | `float`               | Scales the range of all limits by this factor to establish a safety region within the limits. Defaults to 1.0. | `1.0`                                                                                                                                                  |
+| `delay_step`              | \`int                 | tuple[int, int]\`                                                                                              | Steps to delay actions by, to emulate bus latency. This is either a fixed step value or a min/max range to create random delays from. See DelayBuffer. |
 
 Simple example using the limits defined in the model::
 
@@ -8046,16 +7924,16 @@ The torques are applied directly to the joints, bypassing the PD controller, so 
 
 Parameters:
 
-| Name               | Type                  | Description                                      | Default                                                                                                                                                               |
-| ------------------ | --------------------- | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `env`              | `GenesisEnv`          | The environment to manage the DOF actuators for. | *required*                                                                                                                                                            |
-| `clip`             | \`tuple[float, float] | dict\[str, tuple[float, float]\]                 | None\`                                                                                                                                                                |
-| `actuator_manager` | \`ActuatorManager     | None\`                                           | The actuator manager which is used to setup and control the DOF joints.                                                                                               |
-| `actuator_joints`  | \`list[str]           | str\`                                            | Which joints of the actuator manager that this action manager will control. These can be full names or regular expressions.                                           |
-| `action_groups`    | \`list\[list[str]     | str\]                                            | None\`                                                                                                                                                                |
-| `scale`            | \`float               | dict[str, float]\`                               | How much to scale the action.                                                                                                                                         |
-| `offset`           | \`float               | dict[str, float]\`                               | Offset factor for the action.                                                                                                                                         |
-| `delay_step`       | \`int                 | tuple[int, int]\`                                | Steps to delay actions by, to emulate actuator/bus latency. This is either a fixed step value or a min/max range to create random delays from. See ActionDelayBuffer. |
+| Name               | Type                  | Description                                      | Default                                                                                                                                                         |
+| ------------------ | --------------------- | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `env`              | `GenesisEnv`          | The environment to manage the DOF actuators for. | *required*                                                                                                                                                      |
+| `clip`             | \`tuple[float, float] | dict\[str, tuple[float, float]\]                 | None\`                                                                                                                                                          |
+| `actuator_manager` | \`ActuatorManager     | None\`                                           | The actuator manager which is used to setup and control the DOF joints.                                                                                         |
+| `actuator_joints`  | \`list[str]           | str\`                                            | Which joints of the actuator manager that this action manager will control. These can be full names or regular expressions.                                     |
+| `action_groups`    | \`list\[list[str]     | str\]                                            | None\`                                                                                                                                                          |
+| `scale`            | \`float               | dict[str, float]\`                               | How much to scale the action.                                                                                                                                   |
+| `offset`           | \`float               | dict[str, float]\`                               | Offset factor for the action.                                                                                                                                   |
+| `delay_step`       | \`int                 | tuple[int, int]\`                                | Steps to delay actions by, to emulate actuator/bus latency. This is either a fixed step value or a min/max range to create random delays from. See DelayBuffer. |
 
 Example::
 
@@ -8678,16 +8556,16 @@ velocity = offset + scaling * action
 
 Parameters:
 
-| Name               | Type                  | Description                                      | Default                                                                                                                                                               |
-| ------------------ | --------------------- | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `env`              | `GenesisEnv`          | The environment to manage the DOF actuators for. | *required*                                                                                                                                                            |
-| `clip`             | \`tuple[float, float] | dict\[str, tuple[float, float]\]                 | None\`                                                                                                                                                                |
-| `actuator_manager` | \`ActuatorManager     | None\`                                           | The actuator manager which is used to setup and control the DOF joints.                                                                                               |
-| `actuator_joints`  | \`list[str]           | str\`                                            | Which joints of the actuator manager that this action manager will control. These can be full names or regular expressions.                                           |
-| `action_groups`    | \`list\[list[str]     | str\]                                            | None\`                                                                                                                                                                |
-| `scale`            | \`float               | dict[str, float]\`                               | How much to scale the action.                                                                                                                                         |
-| `offset`           | \`float               | dict[str, float]\`                               | Offset factor for the action.                                                                                                                                         |
-| `delay_step`       | \`int                 | tuple[int, int]\`                                | Steps to delay actions by, to emulate actuator/bus latency. This is either a fixed step value or a min/max range to create random delays from. See ActionDelayBuffer. |
+| Name               | Type                  | Description                                      | Default                                                                                                                                                         |
+| ------------------ | --------------------- | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `env`              | `GenesisEnv`          | The environment to manage the DOF actuators for. | *required*                                                                                                                                                      |
+| `clip`             | \`tuple[float, float] | dict\[str, tuple[float, float]\]                 | None\`                                                                                                                                                          |
+| `actuator_manager` | \`ActuatorManager     | None\`                                           | The actuator manager which is used to setup and control the DOF joints.                                                                                         |
+| `actuator_joints`  | \`list[str]           | str\`                                            | Which joints of the actuator manager that this action manager will control. These can be full names or regular expressions.                                     |
+| `action_groups`    | \`list\[list[str]     | str\]                                            | None\`                                                                                                                                                          |
+| `scale`            | \`float               | dict[str, float]\`                               | How much to scale the action.                                                                                                                                   |
+| `offset`           | \`float               | dict[str, float]\`                               | Offset factor for the action.                                                                                                                                   |
+| `delay_step`       | \`int                 | tuple[int, int]\`                                | Steps to delay actions by, to emulate actuator/bus latency. This is either a fixed step value or a min/max range to create random delays from. See DelayBuffer. |
 
 Example::
 
@@ -9323,14 +9201,25 @@ The angles are in radians, and follow the right-hand rule about the base's y and
 
 Use it with the `rewards.command_tracking_attitude` reward. While the robot leans, the velocity rewards should measure in the heading frame (`frame="heading"`), so the lean isn't counted as motion along the wrong axis.
 
+Debug Visualization
+
+If you set `debug_visualizer` to True, two arrows point up from your robot's base:
+
+- GREEN ARROW: The way the base's top should face, at the commanded pitch and roll
+- BLUE ARROW: The way the base's top actually faces
+
+When the robot tracks the command, the arrows line up. If you're recording with a camera, these only render if the camera was created with `scene.add_camera(..., debug=True)`.
+
 Parameters:
 
-| Name                | Type                   | Description                                                                                 | Default                                                                            |
-| ------------------- | ---------------------- | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `env`               | `GenesisEnv`           | The environment to control                                                                  | *required*                                                                         |
-| `range`             | `AttitudeCommandRange` | The ranges of pitch and roll, in radians                                                    | *required*                                                                         |
-| `resample_time_sec` | \`float                | None\`                                                                                      | The time interval between changing the command, or None to only change it on reset |
-| `level_probability` | `float`                | The probability of an environment being commanded to stay level (0.0 = never, 1.0 = always) | `0.0`                                                                              |
+| Name                   | Type                            | Description                                                                                                                 | Default                                                                            |
+| ---------------------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `env`                  | `GenesisEnv`                    | The environment to control                                                                                                  | *required*                                                                         |
+| `range`                | `AttitudeCommandRange`          | The ranges of pitch and roll, in radians                                                                                    | *required*                                                                         |
+| `resample_time_sec`    | \`float                         | None\`                                                                                                                      | The time interval between changing the command, or None to only change it on reset |
+| `level_probability`    | `float`                         | The probability of an environment being commanded to stay level (0.0 = never, 1.0 = always)                                 | `0.0`                                                                              |
+| `debug_visualizer`     | `bool`                          | Enable the debug visualization. To see it in camera renders or recorded videos, the camera must be created with debug=True. | `False`                                                                            |
+| `debug_visualizer_cfg` | \`AttitudeDebugVisualizerConfig | None\`                                                                                                                      | The configuration for the debug visualizer                                         |
 
 Example::
 
@@ -9378,6 +9267,8 @@ def __init__(
     range: AttitudeCommandRange,
     resample_time_sec: float | None = 5.0,
     level_probability: float = 0.0,
+    debug_visualizer: bool = False,
+    debug_visualizer_cfg: AttitudeDebugVisualizerConfig | None = None,
 ):
     # Ensure the dict is ordered correctly with the expected keys
     # The resulting tensor is created in this order
@@ -9385,11 +9276,25 @@ def __init__(
 
     super().__init__(env, range=ordered, resample_time_sec=resample_time_sec)
     self.level_probability = level_probability
+    self.visualizer_cfg: AttitudeDebugVisualizerConfig = {
+        **DEFAULT_VISUALIZER_CONFIG,
+        **(debug_visualizer_cfg or {}),
+    }
+    self._debug = DebugVisualizer(
+        env,
+        enabled=debug_visualizer,
+        envs_idx=self.visualizer_cfg.get("envs_idx"),
+        fps=self.visualizer_cfg.get("fps"),
+    )
 ```
 
 ## `command`
 
 The desired command value. Shape is (num_envs, num_ranges).
+
+## `debug_visualizer`
+
+Whether the debug visualization is drawn. Turning it off hides it.
 
 ## `enabled = True`
 
@@ -9415,15 +9320,23 @@ The commanded roll, in radians. Shape is (num_envs,).
 
 ## `type = type`
 
+## `visualizer_cfg = {**DEFAULT_VISUALIZER_CONFIG, **debug_visualizer_cfg or {}}`
+
 ## `build()`
 
-Called when the scene is built
+Build the debug visualizer markers
 
-Source code in `packages/genesis-forge/genesis_forge/managers/base.py`
+Source code in `packages/genesis-forge/genesis_forge/managers/command/attitude_command.py`
 
 ```
 def build(self):
-    """Called when the scene is built"""
+    """Build the debug visualizer markers"""
+    super().build()
+    cfg = self.visualizer_cfg
+    self._commanded_arrow = self._debug.arrow(
+        cfg["arrow_radius"], cfg["commanded_color"]
+    )
+    self._actual_arrow = self._debug.arrow(cfg["arrow_radius"], cfg["actual_color"])
 ```
 
 ## `get_command(range_key)`
@@ -9665,18 +9578,21 @@ def resample_command(self, env_ids: torch.Tensor):
 
 ## `reset(env_ids=None)`
 
-One or more environments have been reset
+Resample the commands of the reset environments, and redraw the debug visualization to match.
 
-Source code in `packages/genesis-forge/genesis_forge/managers/command/command_manager.py`
+Source code in `packages/genesis-forge/genesis_forge/managers/command/attitude_command.py`
 
 ```
 def reset(self, env_ids: torch.Tensor | None = None):
-    """One or more environments have been reset"""
-    if not self.enabled:
+    """
+    Resample the commands of the reset environments, and redraw the debug visualization
+    to match.
+    """
+    super().reset(env_ids)
+    if not self.enabled or not self.debug_visualizer:
         return
-    if env_ids is None:
-        env_ids = self.env.all_envs_idx
-    self.resample_command(env_ids)
+    if env_ids is None or self._debug.envs_mask[env_ids].any():
+        self._render_debug(force=True)
 ```
 
 ## `set_command(range_key, value, envs_idx=None)`
@@ -9705,26 +9621,19 @@ def set_command(
 
 ## `step()`
 
-Resample the command if necessary
+Resample the command if necessary, and draw the debug visualization
 
-Source code in `packages/genesis-forge/genesis_forge/managers/command/command_manager.py`
+Source code in `packages/genesis-forge/genesis_forge/managers/command/attitude_command.py`
 
 ```
 def step(self):
-    """Resample the command if necessary"""
-    if not self.enabled or self._external_controller is not None:
+    """Resample the command if necessary, and draw the debug visualization"""
+    if not self.enabled:
+        # Otherwise the markers stay where they were last drawn
+        self._debug.hide()
         return
-
-    # No timer: the command only changes on reset
-    if self._resample_steps <= 0:
-        return
-
-    resample_command_envs = (
-        (self.env.episode_length % self._resample_steps == 0)
-        .nonzero(as_tuple=False)
-        .reshape((-1,))
-    )
-    self.resample_command(resample_command_envs)
+    super().step()
+    self._render_debug()
 ```
 
 ## `use_external_controller(controller)`
@@ -10665,12 +10574,17 @@ def __init__(
     self._entity_manager = entity_manager
     self.terrain_manager = terrain_manager
 
-    self.debug_visualizer = debug_visualizer
+    # Remove along with the deprecated envs_idx setting
     self.debug_envs_idx: list | None = None
     self.visualizer_cfg = (
         debug_visualizer_cfg if debug_visualizer_cfg is not None else {}
     )
-    self._debug_nodes: list = []
+    self._debug = DebugVisualizer(
+        env,
+        enabled=debug_visualizer,
+        envs_idx=self.visualizer_cfg.get("envs_idx"),
+        fps=self.visualizer_cfg.get("fps"),
+    )
 
     # Which environments had their goal replaced since rewards were last computed
     self._resampled_last_step = torch.zeros(
@@ -10699,7 +10613,9 @@ The desired command value. Shape is (num_envs, num_ranges).
 
 ## `debug_envs_idx = None`
 
-## `debug_visualizer = debug_visualizer`
+## `debug_visualizer`
+
+Whether the debug visualization is drawn. Turning it off hides it.
 
 ## `distance_to_goal`
 
@@ -10775,32 +10691,26 @@ def build(self):
 
 ## `build_debug()`
 
-Build the debug visualizer buffers and render throttle
+Build the debug visualizer markers
 
 Source code in `packages/genesis-forge/genesis_forge/managers/command/pose_2d_command.py`
 
 ```
 def build_debug(self):
-    """Build the debug visualizer buffers and render throttle"""
-    if not self.debug_visualizer:
-        return
+    """Build the debug visualizer markers"""
+    if self.debug_visualizer:
+        self.debug_envs_idx = debug_envs_idx(
+            self.env.scene, self.env.num_envs, self.visualizer_cfg.get("envs_idx")
+        )
 
-    self._scene_env_offset = torch.from_numpy(self.env.scene.envs_offset).to(
-        gs.device
-    )
-
-    self.debug_envs_idx = debug_envs_idx(
-        self.env.scene, self.env.num_envs, self.visualizer_cfg.get("envs_idx")
-    )
-
-    self._debug_envs_tensor = torch.tensor(
-        self.debug_envs_idx or [], dtype=torch.long, device=gs.device
-    )
-
-    # Calculate the number of steps per debug render
-    self._steps_per_debug_render = math.ceil(
-        1.0 / self._vis_cfg("fps") / self.env.dt
-    )
+    arrow_radius = self._vis_cfg("arrow_radius")
+    ball_radius = self._vis_cfg("ball_radius")
+    goal_color = self._vis_cfg("goal_color")
+    reached_color = self._vis_cfg("reached_color")
+    self._goal_arrow = self._debug.arrow(arrow_radius, goal_color)
+    self._reached_arrow = self._debug.arrow(arrow_radius, reached_color)
+    self._goal_ball = self._debug.sphere(ball_radius, goal_color)
+    self._reached_ball = self._debug.sphere(ball_radius, reached_color)
 ```
 
 ## `get_command(range_key)`
@@ -11062,9 +10972,9 @@ def reset(self, env_ids: torch.Tensor | None = None):
     Resample the goals of the reset environments and redraw the debug visualization.
     """
     super().reset(env_ids)
-    if not self.enabled or not self.debug_visualizer or not self.debug_envs_idx:
+    if not self.enabled or not self.debug_visualizer:
         return
-    if env_ids is None or set(self.debug_envs_idx).intersection(env_ids.tolist()):
+    if env_ids is None or self._debug.envs_mask[env_ids].any():
         self._render_debug(force=True)
 ```
 
@@ -11102,6 +11012,8 @@ Source code in `packages/genesis-forge/genesis_forge/managers/command/pose_2d_co
 def step(self):
     """Resample the goals of environments that reached theirs, or ran out of time."""
     if not self.enabled:
+        # Otherwise the markers stay where they were last drawn
+        self._debug.hide()
         return
 
     # This value is used for rewards, and rewards for this step have already been computed,
@@ -11470,12 +11382,17 @@ def __init__(
     super().__init__(env, range=ordered, resample_time_sec=resample_time_sec)
 
     self.stopped_probability = stopped_probability or standing_probability
-    self.debug_visualizer = debug_visualizer
+    # Remove along with the deprecated envs_idx setting
     self.debug_envs_idx: list | None = None
     self.visualizer_cfg = self._convert_deprecated_visualizer_keys(
         debug_visualizer_cfg if debug_visualizer_cfg is not None else {}
     )
-    self._debug_nodes: list = []
+    self._debug = DebugVisualizer(
+        env,
+        enabled=debug_visualizer,
+        envs_idx=self.visualizer_cfg.get("envs_idx"),
+        fps=self.visualizer_cfg.get("fps"),
+    )
 ```
 
 ## `command`
@@ -11484,7 +11401,9 @@ The desired command value. Shape is (num_envs, num_ranges).
 
 ## `debug_envs_idx = None`
 
-## `debug_visualizer = debug_visualizer`
+## `debug_visualizer`
+
+Whether the debug visualization is drawn. Turning it off hides it.
 
 ## `enabled = True`
 
@@ -11523,32 +11442,31 @@ def build(self):
 
 ## `build_debug()`
 
-Build the debug visualizer: buffers, render throttle, and the visual scale factors
+Build the debug visualizer: buffers, markers, and the visual scale factors
 
 Source code in `packages/genesis-forge/genesis_forge/managers/command/velocity_command.py`
 
 ```
 def build_debug(self):
-    """Build the debug visualizer: buffers, render throttle, and the visual scale factors"""
-    if not self.debug_visualizer:
-        return
-
+    """Build the debug visualizer: buffers, markers, and the visual scale factors"""
     # Pre-allocate buffers
     self._origin_buffer = torch.zeros(self.env.num_envs, 3, device=gs.device)
     self._arc_origin_buffer = torch.zeros(self.env.num_envs, 3, device=gs.device)
     self._commanded_vec_buffer = torch.zeros(self.env.num_envs, 3, device=gs.device)
     self._actual_vec_buffer = torch.zeros(self.env.num_envs, 3, device=gs.device)
-    self._scene_env_offset = torch.from_numpy(self.env.scene.envs_offset).to(
-        gs.device
-    )
 
-    self.debug_envs_idx = debug_envs_idx(
-        self.env.scene, self.env.num_envs, self.visualizer_cfg.get("envs_idx")
-    )
+    if self.debug_visualizer:
+        self.debug_envs_idx = debug_envs_idx(
+            self.env.scene, self.env.num_envs, self.visualizer_cfg.get("envs_idx")
+        )
 
-    # Calculate the number of steps per debug render
-    self._steps_per_debug_render = math.ceil(
-        1.0 / self._debug_cfg("fps") / self.env.dt
+    commanded_color = self._debug_cfg("commanded_color")
+    actual_color = self._debug_cfg("actual_color")
+    arrow_radius = self._debug_cfg("arrow_radius")
+    self._commanded_arrow = self._debug.arrow(arrow_radius, commanded_color)
+    self._actual_arrow = self._debug.arrow(arrow_radius, actual_color)
+    self._stopped_ball = self._debug.sphere(
+        self._debug_cfg("stopped_ball_radius"), self._debug_cfg("stopped_color")
     )
 
     # Linear velocity arrows: a full-length arrow is the fastest linear velocity in the range
@@ -11580,6 +11498,9 @@ def build_debug(self):
         self._ang_arc_offset = self.visualizer_cfg.get(
             "ang_arc_offset", self._debug_cfg("arrow_offset")
         )
+
+        self._commanded_arc = self._arc_marker(commanded_color, commanded=True)
+        self._actual_arc = self._arc_marker(actual_color, commanded=False)
 ```
 
 ## `get_command(range_key)`
@@ -11807,9 +11728,9 @@ def reset(self, env_ids: torch.Tensor | None = None):
     match the reset state, rather than waiting for the next throttled render.
     """
     super().reset(env_ids)
-    if not self.enabled or not self.debug_visualizer or not self.debug_envs_idx:
+    if not self.enabled or not self.debug_visualizer:
         return
-    if env_ids is None or set(self.debug_envs_idx).intersection(env_ids.tolist()):
+    if env_ids is None or self._debug.envs_mask[env_ids].any():
         self._render_debug(force=True)
 ```
 
@@ -11847,6 +11768,8 @@ Source code in `packages/genesis-forge/genesis_forge/managers/command/velocity_c
 def step(self):
     """Render the debug visualization"""
     if not self.enabled:
+        # Otherwise the markers stay where they were last drawn
+        self._debug.hide()
         return
     super().step()
     self._render_debug()
@@ -12284,7 +12207,7 @@ Bases: `MdpFn`
 
 The DOF's force being experienced.
 
-Genesis >= 1.5 reports no force after a reset, in any environment, until the next step. The `actuator_manager` saves the force of each step, so pass it on Genesis >= 1.5.
+The environments reset since the last step have zero force (see `utils.get_force`).
 
 Parameters:
 
@@ -12453,6 +12376,30 @@ ObservationManager(
         },
     }
 )
+```
+
+## `padding(*, size)`
+
+Bases: `MdpFn`
+
+A slot of zeros, `size` values wide.
+
+Holds the place of an input this task doesn't use, so policies trained on different tasks share one observation layout. The deployment runtime fills it with zeros for you, so your robot doesn't need to send anything for it.
+
+Parameters:
+
+| Name   | Type  | Description                                    | Default    |
+| ------ | ----- | ---------------------------------------------- | ---------- |
+| `size` | `int` | How many zeros to return for each environment. | *required* |
+
+Example::
+
+```
+cfg={
+    "velocity_cmd": {"fn": self.velocity_command.observation},
+    "head_cmd": {"fn": observations.padding(size=4)},  # unused by this task
+    "dof_pos": {"fn": observations.entity_dofs_position(...)},
+}
 ```
 
 ## `raycaster_distance(*, sensor, reduce='flatten', normalize=False, max_range=None)`
@@ -12887,6 +12834,26 @@ Parameters:
 | `actuator_manager` | \`ActuatorManager       | None\`                                                                                                | The actuator manager to read joint torques from.                                      |
 | `action_manager`   | \`PositionActionManager | None\`                                                                                                | The action manager to read joint torques from, as an alternative to actuator_manager. |
 | `threshold`        | `float`                 | The joint torque (N·m), in either direction, that is allowed before the penalty starts (default: 0.0) | `0.0`                                                                                 |
+
+## `dof_torque_rate(*, actuator_manager)`
+
+Bases: `MdpFn`
+
+Penalizes the change in joint torque between policy steps, using the L2 squared kernel.
+
+The action rate penalties only see the position target. With a PD controller, a target far ahead of the joint is effectively a torque command, so the torque can slam from zero to the force limit in a single step (e.g. at touchdown) while the target moves smoothly. This penalizes that torque slew directly, in (N·m per step)^2, summed over the joints. Being squared, it is dominated by the large jumps rather than ordinary gait motion.
+
+The torque is the controller output, clipped to the actuator force limit, since that is what the motor can actually deliver. The first step after a reset has no previous torque to compare against, so it produces zero penalty.
+
+Should be registered with a negative weight.
+
+Parameters:
+
+| Name               | Type              | Description                                      | Default    |
+| ------------------ | ----------------- | ------------------------------------------------ | ---------- |
+| `actuator_manager` | `ActuatorManager` | The actuator manager to read joint torques from. | *required* |
+
+Example:: self.reward_manager = RewardManager( self, cfg={ "torque_rate": { "weight": -1e-3, "fn": DofTorqueRateMdp(actuator_manager=self.actuator_manager), }, }, )
 
 ## `dof_velocity_l2(*, actuator_manager=None, action_manager=None, threshold=0.0)`
 
@@ -14524,6 +14491,11 @@ def check_parity(
     """
     manifest: Manifest = capture.manifest
     assembler = ObservationAssembler(manifest.observations)
+    padding_zeros = {
+        entry.name: np.zeros(entry.size, dtype=np.float32)
+        for entry in manifest.observations.entries
+        if entry.padding
+    }
     processor = ActionProcessor(manifest.actions)
 
     rng = np.random.default_rng(seed)
@@ -14545,7 +14517,10 @@ def check_parity(
             observation_values = sample_observation_values(manifest, rng)
 
             numpy_obs = assembler.assemble(observation_values)
-            torch_obs = torch_observations(capture, observation_values)
+            # Training overrides every entry, so it's given the padding's zeros
+            torch_obs = torch_observations(
+                capture, {**padding_zeros, **observation_values}
+            )
 
             error = max_abs_error(numpy_obs, torch_obs)
             report.max_observation_error = max(report.max_observation_error, error)
@@ -15389,6 +15364,8 @@ One named slot in the policy's observation vector.
 
 ## `name`
 
+## `padding = False`
+
 ## `scale = 1.0`
 
 ## `size`
@@ -15431,6 +15408,7 @@ def from_dict(cls, data: dict[str, Any], *, where: str) -> ObservationEntry:
         clip=None if clip is None else (float(clip[0]), float(clip[1])),
         description=data.get("description"),
         units=data.get("units"),
+        padding=bool(data.get("padding", False)),
     )
     return entry
 ```
@@ -15452,6 +15430,8 @@ def to_dict(self) -> dict[str, Any]:
         data["description"] = self.description
     if self.units is not None:
         data["units"] = self.units
+    if self.padding:
+        data["padding"] = True
     return data
 ```
 
@@ -15716,6 +15696,8 @@ def __init__(
 
 Everything you pass to :meth:`assemble` each tick, in vector order.
 
+Padding entries aren't listed, since the assembler fills them with zeros.
+
 ## `output_size`
 
 Length of the vector :meth:`assemble` returns.
@@ -15956,6 +15938,1420 @@ def reset(self) -> None:
     self._clip_high = self._clip_vector(high, unbounded=np.inf)
 ```
 # Other
+
+# Debug Visualizer
+
+Draws markers in each environment the scene renders. See the [Debug Visualizer guide](https://docs.genesisforge.io/en/latest/guide/debug_visualizer.html) for how to use it.
+
+Draws arrows, spheres and other markers on your robots, to show what your environment is doing.
+
+The markers are drawn in every environment the scene renders (`rendered_envs_idx` in the scene's `VisOptions`).
+
+Parameters:
+
+| Name       | Type            | Description                 | Default                                                                                                                                       |
+| ---------- | --------------- | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `env`      | `GenesisEnv`    | The environment             | *required*                                                                                                                                    |
+| `enabled`  | `bool`          | Whether to draw the markers | `True`                                                                                                                                        |
+| `envs_idx` | \`Sequence[int] | None\`                      | Deprecated, and will be removed in a future version. The environments to draw in, which must be rendered.                                     |
+| `fps`      | \`float         | None\`                      | Deprecated, and will be removed in a future version. How many times per second of simulation the markers are drawn, instead of on every step. |
+
+Example::
+
+```
+class MyEnv(ManagedEnvironment):
+    def config(self):
+        ...
+        # A goal 2 meters ahead of where each robot starts
+        self.goal_pos = torch.zeros((self.num_envs, 3), device=gs.device)
+        self.goal_pos[:, 0] = 2.0
+
+        self.debug = DebugVisualizer(self)
+        self.goal_marker = self.debug.sphere(radius=0.05, color=(1.0, 0.0, 0.0, 1.0))
+
+    def step(self, actions):
+        result = super().step(actions)
+        self.goal_marker.update(self.goal_pos)  # <~ shape (num_envs, 3)
+        return result
+```
+
+Source code in `packages/genesis-forge/genesis_forge/debug/debug_visualizer.py`
+
+```
+def __init__(
+    self,
+    env: GenesisEnv,
+    enabled: bool = True,
+    envs_idx: Sequence[int] | None = None,
+    fps: float | None = None,
+):
+    # Deprecation warning for envs_idx and fps
+    for name, value in (("envs_idx", envs_idx), ("fps", fps)):
+        if value is not None:
+            warnings.warn(
+                f"The debug visualizer's '{name}' setting is deprecated, and will be "
+                "removed in a future version.",
+                DeprecationWarning,
+                stacklevel=3,
+            )
+    self.env = env
+    self.envs_idx = envs_idx
+    self.fps = fps
+    # The deprecated fps, as a number of steps between draws
+    self._steps_per_draw = (
+        max(1, math.ceil(1.0 / fps / env.dt)) if fps is not None else 1
+    )
+    self._enabled = enabled
+    self._markers: list[Marker] = []
+    self._envs_mask: torch.Tensor | None = None
+    self._rendered_envs_idx: torch.Tensor | None = None
+```
+
+## `enabled`
+
+Whether to draw the markers. Turning it off hides every marker.
+
+## `env = env`
+
+## `envs_idx = envs_idx`
+
+## `envs_mask`
+
+Which environments the markers are drawn in, shape (num_envs,)
+
+## `fps = fps`
+
+## `rendered_envs_idx`
+
+The environments the scene renders, shape (num rendered envs,)
+
+## `arc(radius, max_sweep, width=0.03, thickness=0.0025, color=(1.0, 0.0, 0.0, 1.0), steps=8, min_sweep=0.05)`
+
+Create a flat arc marker, with an arrowhead at its end. See :class:`ArcMarker`.
+
+Parameters:
+
+| Name        | Type    | Description                                               | Default                |
+| ----------- | ------- | --------------------------------------------------------- | ---------------------- |
+| `radius`    | `float` | The radius of the arc, measured to the center of the band | *required*             |
+| `max_sweep` | `float` | The longest sweep, in radians                             | *required*             |
+| `width`     | `float` | The radial width of the band                              | `0.03`                 |
+| `thickness` | `float` | The vertical thickness of the band                        | `0.0025`               |
+| `color`     | `Color` | The RGBA color                                            | `(1.0, 0.0, 0.0, 1.0)` |
+| `steps`     | `int`   | The number of arc lengths in each direction               | `8`                    |
+| `min_sweep` | `float` | Sweeps shorter than this, in radians, are hidden          | `0.05`                 |
+
+Source code in `packages/genesis-forge/genesis_forge/debug/debug_visualizer.py`
+
+```
+def arc(
+    self,
+    radius: float,
+    max_sweep: float,
+    width: float = 0.03,
+    thickness: float = 0.0025,
+    color: Color = (1.0, 0.0, 0.0, 1.0),
+    steps: int = 8,
+    min_sweep: float = 0.05,
+) -> ArcMarker:
+    """
+    Create a flat arc marker, with an arrowhead at its end. See :class:`ArcMarker`.
+
+    Args:
+        radius: The radius of the arc, measured to the center of the band
+        max_sweep: The longest sweep, in radians
+        width: The radial width of the band
+        thickness: The vertical thickness of the band
+        color: The RGBA color
+        steps: The number of arc lengths in each direction
+        min_sweep: Sweeps shorter than this, in radians, are hidden
+    """
+    return self._add(
+        ArcMarker(
+            self.env,
+            radius=radius,
+            max_sweep=max_sweep,
+            width=width,
+            thickness=thickness,
+            color=color,
+            steps=steps,
+            min_sweep=min_sweep,
+            debug=self,
+        )
+    )
+```
+
+## `arrow(radius=0.01, color=(1.0, 0.0, 0.0, 1.0))`
+
+Create an arrow marker. See :class:`ArrowMarker`.
+
+Parameters:
+
+| Name     | Type    | Description             | Default                |
+| -------- | ------- | ----------------------- | ---------------------- |
+| `radius` | `float` | The radius of the shaft | `0.01`                 |
+| `color`  | `Color` | The RGBA color          | `(1.0, 0.0, 0.0, 1.0)` |
+
+Source code in `packages/genesis-forge/genesis_forge/debug/debug_visualizer.py`
+
+```
+def arrow(
+    self, radius: float = 0.01, color: Color = (1.0, 0.0, 0.0, 1.0)
+) -> ArrowMarker:
+    """
+    Create an arrow marker. See :class:`ArrowMarker`.
+
+    Args:
+        radius: The radius of the shaft
+        color: The RGBA color
+    """
+    return self._add(ArrowMarker(self.env, radius=radius, color=color, debug=self))
+```
+
+## `envs_to_draw(visible=None, force=False)`
+
+The rendered environments, and which of them show a marker, or None when nothing is drawn on this step.
+
+Parameters:
+
+| Name      | Type     | Description                                                  | Default                                                                |
+| --------- | -------- | ------------------------------------------------------------ | ---------------------------------------------------------------------- |
+| `visible` | \`Tensor | None\`                                                       | Which environments show the marker, shape (num_envs,), or None for all |
+| `force`   | `bool`   | Draw now, even if this step doesn't match the deprecated fps | `False`                                                                |
+
+Returns:
+
+| Type                    | Description |
+| ----------------------- | ----------- |
+| \`tuple[Tensor, Tensor] | None\`      |
+| \`tuple[Tensor, Tensor] | None\`      |
+
+Source code in `packages/genesis-forge/genesis_forge/debug/debug_visualizer.py`
+
+```
+def envs_to_draw(
+    self, visible: torch.Tensor | None = None, force: bool = False
+) -> tuple[torch.Tensor, torch.Tensor] | None:
+    """
+    The rendered environments, and which of them show a marker, or None when nothing
+    is drawn on this step.
+
+    Args:
+        visible: Which environments show the marker, shape (num_envs,), or None for all
+        force: Draw now, even if this step doesn't match the deprecated `fps`
+
+    Returns:
+        The rendered environments' indices, shape (num rendered envs,), and whether
+        each of them shows the marker, shape (num rendered envs,)
+    """
+    if not self.should_draw(force):
+        return None
+    if not self.env.scene.is_built:
+        return None
+
+    show = self.envs_mask.clone()
+    if visible is not None:
+        show &= visible.to(gs.device, torch.bool)
+    return self.rendered_envs_idx, show[self.rendered_envs_idx]
+```
+
+## `frame(axis_length=0.2, axis_radius=0.01, origin_size=0.015, axis_colors=AXIS_COLORS, origin_color=(1.0, 1.0, 1.0, 1.0))`
+
+Create a coordinate frame marker. See :class:`FrameMarker`.
+
+Parameters:
+
+| Name           | Type                         | Description                              | Default                |
+| -------------- | ---------------------------- | ---------------------------------------- | ---------------------- |
+| `axis_length`  | `float`                      | The length of each axis                  | `0.2`                  |
+| `axis_radius`  | `float`                      | The radius of each axis                  | `0.01`                 |
+| `origin_size`  | `float`                      | The radius of the ball at the origin     | `0.015`                |
+| `axis_colors`  | `tuple[Color, Color, Color]` | The RGBA colors of the x, y and z axes   | `AXIS_COLORS`          |
+| `origin_color` | `Color`                      | The RGBA color of the ball at the origin | `(1.0, 1.0, 1.0, 1.0)` |
+
+Source code in `packages/genesis-forge/genesis_forge/debug/debug_visualizer.py`
+
+```
+def frame(
+    self,
+    axis_length: float = 0.2,
+    axis_radius: float = 0.01,
+    origin_size: float = 0.015,
+    axis_colors: tuple[Color, Color, Color] = AXIS_COLORS,
+    origin_color: Color = (1.0, 1.0, 1.0, 1.0),
+) -> FrameMarker:
+    """
+    Create a coordinate frame marker. See :class:`FrameMarker`.
+
+    Args:
+        axis_length: The length of each axis
+        axis_radius: The radius of each axis
+        origin_size: The radius of the ball at the origin
+        axis_colors: The RGBA colors of the x, y and z axes
+        origin_color: The RGBA color of the ball at the origin
+    """
+    return self._add(
+        FrameMarker(
+            self.env,
+            axis_length=axis_length,
+            axis_radius=axis_radius,
+            origin_size=origin_size,
+            axis_colors=axis_colors,
+            origin_color=origin_color,
+            debug=self,
+        )
+    )
+```
+
+## `hide()`
+
+Hide every marker.
+
+Source code in `packages/genesis-forge/genesis_forge/debug/debug_visualizer.py`
+
+```
+def hide(self):
+    """Hide every marker."""
+    for marker in self._markers:
+        marker.hide()
+```
+
+## `mesh(mesh)`
+
+Create a marker from your own mesh. See :class:`MeshMarker`.
+
+Parameters:
+
+| Name   | Type      | Description                           | Default    |
+| ------ | --------- | ------------------------------------- | ---------- |
+| `mesh` | `Trimesh` | The mesh, built around its own origin | *required* |
+
+Source code in `packages/genesis-forge/genesis_forge/debug/debug_visualizer.py`
+
+```
+def mesh(self, mesh: trimesh.Trimesh) -> MeshMarker:
+    """
+    Create a marker from your own mesh. See :class:`MeshMarker`.
+
+    Args:
+        mesh: The mesh, built around its own origin
+    """
+    return self._add(MeshMarker(self.env, mesh, debug=self))
+```
+
+## `should_draw(force=False)`
+
+Whether the markers draw on this step, which is whenever the visualizer is on.
+
+Parameters:
+
+| Name    | Type   | Description                                                                               | Default |
+| ------- | ------ | ----------------------------------------------------------------------------------------- | ------- |
+| `force` | `bool` | Draw now, even if this step doesn't match the deprecated fps, such as right after a reset | `False` |
+
+Source code in `packages/genesis-forge/genesis_forge/debug/debug_visualizer.py`
+
+```
+def should_draw(self, force: bool = False) -> bool:
+    """
+    Whether the markers draw on this step, which is whenever the visualizer is on.
+
+    Args:
+        force: Draw now, even if this step doesn't match the deprecated `fps`, such as
+               right after a reset
+    """
+    if not self._enabled:
+        return False
+    if force:
+        return True
+    return self.env.step_count % self._steps_per_draw == 0
+```
+
+## `sphere(radius=0.05, color=(1.0, 0.0, 0.0, 1.0))`
+
+Create a sphere marker. See :class:`SphereMarker`.
+
+Parameters:
+
+| Name     | Type    | Description              | Default                |
+| -------- | ------- | ------------------------ | ---------------------- |
+| `radius` | `float` | The radius of the sphere | `0.05`                 |
+| `color`  | `Color` | The RGBA color           | `(1.0, 0.0, 0.0, 1.0)` |
+
+Source code in `packages/genesis-forge/genesis_forge/debug/debug_visualizer.py`
+
+```
+def sphere(
+    self, radius: float = 0.05, color: Color = (1.0, 0.0, 0.0, 1.0)
+) -> SphereMarker:
+    """
+    Create a sphere marker. See :class:`SphereMarker`.
+
+    Args:
+        radius: The radius of the sphere
+        color: The RGBA color
+    """
+    return self._add(SphereMarker(self.env, radius=radius, color=color, debug=self))
+```
+
+## Markers
+
+Bases: `Marker`
+
+An arrow in each environment, from a position along a vector. The arrowhead is sized from the shaft's radius, so it keeps its shape whatever the arrow's length.
+
+Parameters:
+
+| Name     | Type              | Description             | Default                                                     |
+| -------- | ----------------- | ----------------------- | ----------------------------------------------------------- |
+| `env`    | `GenesisEnv`      | The environment         | *required*                                                  |
+| `radius` | `float`           | The radius of the shaft | `0.01`                                                      |
+| `color`  | `Color`           | The RGBA color          | `(1.0, 0.0, 0.0, 1.0)`                                      |
+| `debug`  | \`DebugVisualizer | None\`                  | Decides when the marker is drawn, and in which environments |
+
+Example::
+
+```
+arrow = ArrowMarker(env, radius=0.01, color=(0.0, 1.0, 0.0, 1.0))
+arrow.update(robot.get_pos(), robot.get_vel())
+```
+
+Source code in `packages/genesis-forge/genesis_forge/debug/markers.py`
+
+```
+def __init__(
+    self,
+    env: GenesisEnv,
+    radius: float = 0.01,
+    color: Color = (1.0, 0.0, 0.0, 1.0),
+    debug: DebugVisualizer | None = None,
+):
+    super().__init__(env, debug)
+    self.radius = radius
+    self.color = color
+    self._shaft: MeshBatch | LegacyMeshBatch | None = None
+    self._head: MeshBatch | LegacyMeshBatch | None = None
+```
+
+## `HEAD_LENGTH_RATIO = 4.0`
+
+The length of the arrowhead, relative to the shaft's radius
+
+## `HEAD_RADIUS_RATIO = 1.5`
+
+The radius of the arrowhead's base, relative to the shaft's radius
+
+## `MAX_HEAD_FRACTION = 0.5`
+
+The arrowhead is never longer than this fraction of the arrow
+
+## `color = color`
+
+## `debug = debug`
+
+## `env = env`
+
+## `radius = radius`
+
+## `color_mesh(mesh, color)`
+
+Color every vertex of `mesh` with one RGBA color, and return it
+
+Source code in `packages/genesis-forge/genesis_forge/debug/markers.py`
+
+```
+@staticmethod
+def color_mesh(mesh: trimesh.Trimesh, color: Color) -> trimesh.Trimesh:
+    """Color every vertex of `mesh` with one RGBA color, and return it"""
+    mesh.visual = trimesh.visual.ColorVisuals(mesh, vertex_colors=color)
+    return mesh
+```
+
+## `hide()`
+
+Hide the marker in every environment.
+
+Source code in `packages/genesis-forge/genesis_forge/debug/markers.py`
+
+```
+def hide(self):
+    """Hide the marker in every environment."""
+    for batch in self._batches:
+        batch.hide()
+```
+
+## `update(pos, vec, visible=None, force=False)`
+
+Move the arrows. An arrow with a zero vector is hidden.
+
+Parameters:
+
+| Name      | Type     | Description                                                 | Default                                                               |
+| --------- | -------- | ----------------------------------------------------------- | --------------------------------------------------------------------- |
+| `pos`     | `Tensor` | The start of the arrow, shape (num_envs, 3)                 | *required*                                                            |
+| `vec`     | `Tensor` | The arrow's direction and length, shape (num_envs, 3)       | *required*                                                            |
+| `visible` | \`Tensor | None\`                                                      | Which environments show the arrow, shape (num_envs,), or None for all |
+| `force`   | `bool`   | Draw now, even when the deprecated fps would skip this step | `False`                                                               |
+
+Source code in `packages/genesis-forge/genesis_forge/debug/markers.py`
+
+```
+def update(
+    self,
+    pos: torch.Tensor,
+    vec: torch.Tensor,
+    visible: torch.Tensor | None = None,
+    force: bool = False,
+):
+    """
+    Move the arrows. An arrow with a zero vector is hidden.
+
+    Args:
+        pos: The start of the arrow, shape (num_envs, 3)
+        vec: The arrow's direction and length, shape (num_envs, 3)
+        visible: Which environments show the arrow, shape (num_envs,), or None for all
+        force: Draw now, even when the deprecated `fps` would skip this step
+    """
+    drawn = self.debug.envs_to_draw(visible, force)
+    if drawn is None:
+        return
+    rendered_envs_idx, show = drawn
+    # Build the shaft and head meshes the first time the arrow is drawn
+    if self._shaft is None or self._head is None:
+        self._shaft, self._head = (
+            self._add_mesh_batch(self._shaft_mesh()),
+            self._add_mesh_batch(self._head_mesh()),
+        )
+
+    pos = pos.to(gs.device, gs.tc_float)[rendered_envs_idx]
+    vec = vec.to(gs.device, gs.tc_float)[rendered_envs_idx]
+    length = torch.linalg.norm(vec, dim=-1, keepdim=True)
+    show &= length[:, 0] > MIN_ARROW_LENGTH
+    # A hidden arrow still needs a direction, or its axes would be NaN
+    z_up = torch.tensor((0.0, 0.0, 1.0), dtype=gs.tc_float, device=gs.device)
+    direction = torch.where(
+        show[:, None], vec / length.clamp(min=MIN_ARROW_LENGTH), z_up
+    )
+    x_axis, y_axis = self._perpendicular_axes(direction)
+
+    # The shaft is a cylinder of length 1 stretched along the arrow, and the head sits at
+    # the end of the shaft. Only a short arrow shortens its head.
+    full_head_length = self.radius * self.HEAD_LENGTH_RATIO
+    head_length = torch.clamp(length * self.MAX_HEAD_FRACTION, max=full_head_length)
+    shaft_length = length - head_length
+
+    shaft = torch.eye(4, dtype=gs.tc_float, device=gs.device).repeat(
+        len(rendered_envs_idx), 1, 1
+    )
+    shaft[:, :3, 0], shaft[:, :3, 1] = x_axis, y_axis
+    shaft[:, :3, 2] = direction * shaft_length
+    shaft[:, :3, 3] = pos
+    head = shaft.clone()
+    head[:, :3, 2] = direction * head_length / full_head_length
+    head[:, :3, 3] = pos + direction * shaft_length
+
+    self._shaft.set(shaft, show & (shaft_length[:, 0] > 0.0))
+    self._head.set(head, show)
+```
+
+Bases: `Marker`
+
+A flat arc around the vertical axis in each environment, with an arrowhead at its end. It's good for showing a turn, like a yaw rate.
+
+Each arc is rounded to one of `steps` lengths in each direction. Each length is a mesh built the first time it's needed, and only the lengths in use are moved on an update.
+
+Parameters:
+
+| Name        | Type              | Description                                                               | Default                                                     |
+| ----------- | ----------------- | ------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| `env`       | `GenesisEnv`      | The environment                                                           | *required*                                                  |
+| `radius`    | `float`           | The radius of the arc, measured to the center of the band                 | *required*                                                  |
+| `max_sweep` | `float`           | The longest sweep, in radians. Longer sweeps are drawn at this length.    | *required*                                                  |
+| `width`     | `float`           | The radial width of the band                                              | `0.03`                                                      |
+| `thickness` | `float`           | The vertical thickness of the band                                        | `0.0025`                                                    |
+| `color`     | `Color`           | The RGBA color                                                            | `(1.0, 0.0, 0.0, 1.0)`                                      |
+| `steps`     | `int`             | The number of arc lengths in each direction                               | `8`                                                         |
+| `min_sweep` | `float`           | Sweeps shorter than this, in radians, are too small to see, so are hidden | `0.05`                                                      |
+| `debug`     | \`DebugVisualizer | None\`                                                                    | Decides when the marker is drawn, and in which environments |
+
+Example::
+
+```
+arc = ArcMarker(env, radius=0.3, max_sweep=math.radians(45))
+arc.update(robot.get_pos(), sweep=robot.get_ang()[:, 2] * 0.5)
+```
+
+Source code in `packages/genesis-forge/genesis_forge/debug/markers.py`
+
+```
+def __init__(
+    self,
+    env: GenesisEnv,
+    radius: float,
+    max_sweep: float,
+    width: float = 0.03,
+    thickness: float = 0.0025,
+    color: Color = (1.0, 0.0, 0.0, 1.0),
+    steps: int = 8,
+    min_sweep: float = 0.05,
+    debug: DebugVisualizer | None = None,
+):
+    super().__init__(env, debug)
+    self.radius = radius
+    self.max_sweep = max_sweep
+    self.width = width
+    self.thickness = thickness
+    self.color = color
+    self.steps = steps
+    self.min_sweep = min_sweep
+    self._arcs: dict[int, MeshBatch | LegacyMeshBatch] = {}
+    self._active: set[int] = set()
+```
+
+## `color = color`
+
+## `debug = debug`
+
+## `env = env`
+
+## `max_sweep = max_sweep`
+
+## `min_sweep = min_sweep`
+
+## `radius = radius`
+
+## `steps = steps`
+
+## `thickness = thickness`
+
+## `width = width`
+
+## `color_mesh(mesh, color)`
+
+Color every vertex of `mesh` with one RGBA color, and return it
+
+Source code in `packages/genesis-forge/genesis_forge/debug/markers.py`
+
+```
+@staticmethod
+def color_mesh(mesh: trimesh.Trimesh, color: Color) -> trimesh.Trimesh:
+    """Color every vertex of `mesh` with one RGBA color, and return it"""
+    mesh.visual = trimesh.visual.ColorVisuals(mesh, vertex_colors=color)
+    return mesh
+```
+
+## `hide()`
+
+Source code in `packages/genesis-forge/genesis_forge/debug/markers.py`
+
+```
+def hide(self):
+    super().hide()
+    self._active = set()
+```
+
+## `update(pos, sweep, start_angle=None, visible=None, force=False)`
+
+Move the arcs.
+
+Parameters:
+
+| Name          | Type     | Description                                                                                                                                  | Default                                                                                       |
+| ------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `pos`         | `Tensor` | The center of the arc, shape (num_envs, 3)                                                                                                   | *required*                                                                                    |
+| `sweep`       | `Tensor` | The angle the arc sweeps through, in radians, shape (num_envs,). Positive sweeps counter-clockwise, seen from above, and negative clockwise. | *required*                                                                                    |
+| `start_angle` | \`Tensor | None\`                                                                                                                                       | The angle the arc starts from, in radians from the +X axis, shape (num_envs,). Defaults to 0. |
+| `visible`     | \`Tensor | None\`                                                                                                                                       | Which environments show the arc, shape (num_envs,), or None for all                           |
+| `force`       | `bool`   | Draw now, even when the deprecated fps would skip this step                                                                                  | `False`                                                                                       |
+
+Source code in `packages/genesis-forge/genesis_forge/debug/markers.py`
+
+```
+def update(
+    self,
+    pos: torch.Tensor,
+    sweep: torch.Tensor,
+    start_angle: torch.Tensor | None = None,
+    visible: torch.Tensor | None = None,
+    force: bool = False,
+):
+    """
+    Move the arcs.
+
+    Args:
+        pos: The center of the arc, shape (num_envs, 3)
+        sweep: The angle the arc sweeps through, in radians, shape (num_envs,). Positive
+               sweeps counter-clockwise, seen from above, and negative clockwise.
+        start_angle: The angle the arc starts from, in radians from the +X axis, shape
+                     (num_envs,). Defaults to 0.
+        visible: Which environments show the arc, shape (num_envs,), or None for all
+        force: Draw now, even when the deprecated `fps` would skip this step
+    """
+    drawn = self.debug.envs_to_draw(visible, force)
+    if drawn is None:
+        return
+    rendered_envs_idx, show = drawn
+
+    # The signed number of the arc length closest to each sweep, or 0 for no arc
+    sweep = sweep.to(gs.device, gs.tc_float)[rendered_envs_idx]
+    sweep = sweep.clamp(-self.max_sweep, self.max_sweep)
+    steps = torch.round(sweep.abs() / self.max_sweep * self.steps).clamp(min=1)
+    steps = steps * torch.sign(sweep)
+    steps[(sweep.abs() < self.min_sweep) | ~show] = 0
+
+    poses = torch.eye(4, dtype=gs.tc_float, device=gs.device).repeat(
+        len(rendered_envs_idx), 1, 1
+    )
+    if start_angle is not None:
+        angle = start_angle.to(gs.device, gs.tc_float)[rendered_envs_idx]
+        cos, sin = torch.cos(angle), torch.sin(angle)
+        poses[:, 0, 0], poses[:, 0, 1] = cos, -sin
+        poses[:, 1, 0], poses[:, 1, 1] = sin, cos
+    poses[:, :3, 3] = pos.to(gs.device, gs.tc_float)[rendered_envs_idx]
+
+    # Only move the arcs shown now, and those shown before, which are hidden
+    active = {int(step) for step in steps.unique().tolist()} - {0}
+    for step in active | self._active:
+        self._arc(step).set(poses, steps == step)
+    self._active = active
+```
+
+Bases: `PoseMarker`
+
+A sphere in each environment.
+
+Parameters:
+
+| Name     | Type              | Description              | Default                                                     |
+| -------- | ----------------- | ------------------------ | ----------------------------------------------------------- |
+| `env`    | `GenesisEnv`      | The environment          | *required*                                                  |
+| `radius` | `float`           | The radius of the sphere | `0.05`                                                      |
+| `color`  | `Color`           | The RGBA color           | `(1.0, 0.0, 0.0, 1.0)`                                      |
+| `debug`  | \`DebugVisualizer | None\`                   | Decides when the marker is drawn, and in which environments |
+
+Example::
+
+```
+goal = SphereMarker(env, radius=0.05, color=(1.0, 0.0, 0.0, 1.0))
+goal.update(goal_pos)
+```
+
+Source code in `packages/genesis-forge/genesis_forge/debug/markers.py`
+
+```
+def __init__(
+    self,
+    env: GenesisEnv,
+    radius: float = 0.05,
+    color: Color = (1.0, 0.0, 0.0, 1.0),
+    debug: DebugVisualizer | None = None,
+):
+    super().__init__(env, debug)
+    self.radius = radius
+    self.color = color
+```
+
+## `color = color`
+
+## `debug = debug`
+
+## `env = env`
+
+## `radius = radius`
+
+## `color_mesh(mesh, color)`
+
+Color every vertex of `mesh` with one RGBA color, and return it
+
+Source code in `packages/genesis-forge/genesis_forge/debug/markers.py`
+
+```
+@staticmethod
+def color_mesh(mesh: trimesh.Trimesh, color: Color) -> trimesh.Trimesh:
+    """Color every vertex of `mesh` with one RGBA color, and return it"""
+    mesh.visual = trimesh.visual.ColorVisuals(mesh, vertex_colors=color)
+    return mesh
+```
+
+## `hide()`
+
+Hide the marker in every environment.
+
+Source code in `packages/genesis-forge/genesis_forge/debug/markers.py`
+
+```
+def hide(self):
+    """Hide the marker in every environment."""
+    for batch in self._batches:
+        batch.hide()
+```
+
+## `update(pos, quat=None, visible=None, force=False)`
+
+Move the marker.
+
+Parameters:
+
+| Name      | Type     | Description                                                 | Default                                                                     |
+| --------- | -------- | ----------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `pos`     | `Tensor` | The marker's position, shape (num_envs, 3)                  | *required*                                                                  |
+| `quat`    | \`Tensor | None\`                                                      | The marker's orientation, shape (num_envs, 4), or None to keep it unrotated |
+| `visible` | \`Tensor | None\`                                                      | Which environments show the marker, shape (num_envs,), or None for all      |
+| `force`   | `bool`   | Draw now, even when the deprecated fps would skip this step | `False`                                                                     |
+
+Source code in `packages/genesis-forge/genesis_forge/debug/markers.py`
+
+```
+def update(
+    self,
+    pos: torch.Tensor,
+    quat: torch.Tensor | None = None,
+    visible: torch.Tensor | None = None,
+    force: bool = False,
+):
+    """
+    Move the marker.
+
+    Args:
+        pos: The marker's position, shape (num_envs, 3)
+        quat: The marker's orientation, shape (num_envs, 4), or None to keep it unrotated
+        visible: Which environments show the marker, shape (num_envs,), or None for all
+        force: Draw now, even when the deprecated `fps` would skip this step
+    """
+    drawn = self.debug.envs_to_draw(visible, force)
+    if drawn is None:
+        return
+    rendered_envs_idx, show = drawn
+    if self._mesh_batch is None:
+        self._mesh_batch = self._add_mesh_batch(self._mesh())
+
+    poses = torch.eye(4, dtype=gs.tc_float, device=gs.device).repeat(
+        len(rendered_envs_idx), 1, 1
+    )
+    if quat is not None:
+        poses[:, :3, :3] = quat_to_R(
+            quat.to(gs.device, gs.tc_float)[rendered_envs_idx]
+        )
+    poses[:, :3, 3] = pos.to(gs.device, gs.tc_float)[rendered_envs_idx]
+    self._mesh_batch.set(poses, show)
+```
+
+Bases: `PoseMarker`
+
+A coordinate frame in each environment: red, green and blue axes for x, y and z.
+
+Parameters:
+
+| Name           | Type                         | Description                              | Default                                                     |
+| -------------- | ---------------------------- | ---------------------------------------- | ----------------------------------------------------------- |
+| `env`          | `GenesisEnv`                 | The environment                          | *required*                                                  |
+| `axis_length`  | `float`                      | The length of each axis                  | `0.2`                                                       |
+| `axis_radius`  | `float`                      | The radius of each axis                  | `0.01`                                                      |
+| `origin_size`  | `float`                      | The radius of the ball at the origin     | `0.015`                                                     |
+| `axis_colors`  | `tuple[Color, Color, Color]` | The RGBA colors of the x, y and z axes   | `AXIS_COLORS`                                               |
+| `origin_color` | `Color`                      | The RGBA color of the ball at the origin | `(1.0, 1.0, 1.0, 1.0)`                                      |
+| `debug`        | \`DebugVisualizer            | None\`                                   | Decides when the marker is drawn, and in which environments |
+
+Example::
+
+```
+frame = FrameMarker(env, axis_length=0.2)
+frame.update(robot.get_pos(), robot.get_quat())
+```
+
+Source code in `packages/genesis-forge/genesis_forge/debug/markers.py`
+
+```
+def __init__(
+    self,
+    env: GenesisEnv,
+    axis_length: float = 0.2,
+    axis_radius: float = 0.01,
+    origin_size: float = 0.015,
+    axis_colors: tuple[Color, Color, Color] = AXIS_COLORS,
+    origin_color: Color = (1.0, 1.0, 1.0, 1.0),
+    debug: DebugVisualizer | None = None,
+):
+    super().__init__(env, debug)
+    self.axis_length = axis_length
+    self.axis_radius = axis_radius
+    self.origin_size = origin_size
+    self.axis_colors = axis_colors
+    self.origin_color = origin_color
+```
+
+## `axis_colors = axis_colors`
+
+## `axis_length = axis_length`
+
+## `axis_radius = axis_radius`
+
+## `debug = debug`
+
+## `env = env`
+
+## `origin_color = origin_color`
+
+## `origin_size = origin_size`
+
+## `color_mesh(mesh, color)`
+
+Color every vertex of `mesh` with one RGBA color, and return it
+
+Source code in `packages/genesis-forge/genesis_forge/debug/markers.py`
+
+```
+@staticmethod
+def color_mesh(mesh: trimesh.Trimesh, color: Color) -> trimesh.Trimesh:
+    """Color every vertex of `mesh` with one RGBA color, and return it"""
+    mesh.visual = trimesh.visual.ColorVisuals(mesh, vertex_colors=color)
+    return mesh
+```
+
+## `hide()`
+
+Hide the marker in every environment.
+
+Source code in `packages/genesis-forge/genesis_forge/debug/markers.py`
+
+```
+def hide(self):
+    """Hide the marker in every environment."""
+    for batch in self._batches:
+        batch.hide()
+```
+
+## `update(pos, quat=None, visible=None, force=False)`
+
+Move the marker.
+
+Parameters:
+
+| Name      | Type     | Description                                                 | Default                                                                     |
+| --------- | -------- | ----------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `pos`     | `Tensor` | The marker's position, shape (num_envs, 3)                  | *required*                                                                  |
+| `quat`    | \`Tensor | None\`                                                      | The marker's orientation, shape (num_envs, 4), or None to keep it unrotated |
+| `visible` | \`Tensor | None\`                                                      | Which environments show the marker, shape (num_envs,), or None for all      |
+| `force`   | `bool`   | Draw now, even when the deprecated fps would skip this step | `False`                                                                     |
+
+Source code in `packages/genesis-forge/genesis_forge/debug/markers.py`
+
+```
+def update(
+    self,
+    pos: torch.Tensor,
+    quat: torch.Tensor | None = None,
+    visible: torch.Tensor | None = None,
+    force: bool = False,
+):
+    """
+    Move the marker.
+
+    Args:
+        pos: The marker's position, shape (num_envs, 3)
+        quat: The marker's orientation, shape (num_envs, 4), or None to keep it unrotated
+        visible: Which environments show the marker, shape (num_envs,), or None for all
+        force: Draw now, even when the deprecated `fps` would skip this step
+    """
+    drawn = self.debug.envs_to_draw(visible, force)
+    if drawn is None:
+        return
+    rendered_envs_idx, show = drawn
+    if self._mesh_batch is None:
+        self._mesh_batch = self._add_mesh_batch(self._mesh())
+
+    poses = torch.eye(4, dtype=gs.tc_float, device=gs.device).repeat(
+        len(rendered_envs_idx), 1, 1
+    )
+    if quat is not None:
+        poses[:, :3, :3] = quat_to_R(
+            quat.to(gs.device, gs.tc_float)[rendered_envs_idx]
+        )
+    poses[:, :3, 3] = pos.to(gs.device, gs.tc_float)[rendered_envs_idx]
+    self._mesh_batch.set(poses, show)
+```
+
+Bases: `PoseMarker`
+
+A copy of a mesh in each environment, for any shape you can build with trimesh.
+
+Parameters:
+
+| Name    | Type              | Description                                                             | Default                                                     |
+| ------- | ----------------- | ----------------------------------------------------------------------- | ----------------------------------------------------------- |
+| `env`   | `GenesisEnv`      | The environment                                                         | *required*                                                  |
+| `mesh`  | `Trimesh`         | The mesh, built around its own origin. Color it with its vertex colors. | *required*                                                  |
+| `debug` | \`DebugVisualizer | None\`                                                                  | Decides when the marker is drawn, and in which environments |
+
+Example::
+
+```
+mesh = trimesh.creation.box(extents=(0.1, 0.1, 0.1))
+box = MeshMarker(env, mesh)
+box.update(pos, quat)
+```
+
+Source code in `packages/genesis-forge/genesis_forge/debug/markers.py`
+
+```
+def __init__(
+    self,
+    env: GenesisEnv,
+    mesh: trimesh.Trimesh,
+    debug: DebugVisualizer | None = None,
+):
+    super().__init__(env, debug)
+    self.mesh = mesh
+```
+
+## `debug = debug`
+
+## `env = env`
+
+## `mesh = mesh`
+
+## `color_mesh(mesh, color)`
+
+Color every vertex of `mesh` with one RGBA color, and return it
+
+Source code in `packages/genesis-forge/genesis_forge/debug/markers.py`
+
+```
+@staticmethod
+def color_mesh(mesh: trimesh.Trimesh, color: Color) -> trimesh.Trimesh:
+    """Color every vertex of `mesh` with one RGBA color, and return it"""
+    mesh.visual = trimesh.visual.ColorVisuals(mesh, vertex_colors=color)
+    return mesh
+```
+
+## `hide()`
+
+Hide the marker in every environment.
+
+Source code in `packages/genesis-forge/genesis_forge/debug/markers.py`
+
+```
+def hide(self):
+    """Hide the marker in every environment."""
+    for batch in self._batches:
+        batch.hide()
+```
+
+## `update(pos, quat=None, visible=None, force=False)`
+
+Move the marker.
+
+Parameters:
+
+| Name      | Type     | Description                                                 | Default                                                                     |
+| --------- | -------- | ----------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `pos`     | `Tensor` | The marker's position, shape (num_envs, 3)                  | *required*                                                                  |
+| `quat`    | \`Tensor | None\`                                                      | The marker's orientation, shape (num_envs, 4), or None to keep it unrotated |
+| `visible` | \`Tensor | None\`                                                      | Which environments show the marker, shape (num_envs,), or None for all      |
+| `force`   | `bool`   | Draw now, even when the deprecated fps would skip this step | `False`                                                                     |
+
+Source code in `packages/genesis-forge/genesis_forge/debug/markers.py`
+
+```
+def update(
+    self,
+    pos: torch.Tensor,
+    quat: torch.Tensor | None = None,
+    visible: torch.Tensor | None = None,
+    force: bool = False,
+):
+    """
+    Move the marker.
+
+    Args:
+        pos: The marker's position, shape (num_envs, 3)
+        quat: The marker's orientation, shape (num_envs, 4), or None to keep it unrotated
+        visible: Which environments show the marker, shape (num_envs,), or None for all
+        force: Draw now, even when the deprecated `fps` would skip this step
+    """
+    drawn = self.debug.envs_to_draw(visible, force)
+    if drawn is None:
+        return
+    rendered_envs_idx, show = drawn
+    if self._mesh_batch is None:
+        self._mesh_batch = self._add_mesh_batch(self._mesh())
+
+    poses = torch.eye(4, dtype=gs.tc_float, device=gs.device).repeat(
+        len(rendered_envs_idx), 1, 1
+    )
+    if quat is not None:
+        poses[:, :3, :3] = quat_to_R(
+            quat.to(gs.device, gs.tc_float)[rendered_envs_idx]
+        )
+    poses[:, :3, 3] = pos.to(gs.device, gs.tc_float)[rendered_envs_idx]
+    self._mesh_batch.set(poses, show)
+```
+
+Base class for a debug marker: a shape in each environment the scene renders.
+
+Parameters:
+
+| Name    | Type              | Description     | Default                                                                                                                                       |
+| ------- | ----------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `env`   | `GenesisEnv`      | The environment | *required*                                                                                                                                    |
+| `debug` | \`DebugVisualizer | None\`          | Decides when the marker is drawn, and in which environments. Without one, the marker is drawn on every update, in every rendered environment. |
+
+Source code in `packages/genesis-forge/genesis_forge/debug/markers.py`
+
+```
+def __init__(self, env: GenesisEnv, debug: DebugVisualizer | None = None):
+    if debug is None:
+        # Imported here, since debug_visualizer imports this module
+        from .debug_visualizer import DebugVisualizer
+
+        debug = DebugVisualizer(env)
+    self.env = env
+    self.debug = debug
+    self._batches: list[MeshBatch | LegacyMeshBatch] = []
+```
+
+## `debug = debug`
+
+## `env = env`
+
+## `color_mesh(mesh, color)`
+
+Color every vertex of `mesh` with one RGBA color, and return it
+
+Source code in `packages/genesis-forge/genesis_forge/debug/markers.py`
+
+```
+@staticmethod
+def color_mesh(mesh: trimesh.Trimesh, color: Color) -> trimesh.Trimesh:
+    """Color every vertex of `mesh` with one RGBA color, and return it"""
+    mesh.visual = trimesh.visual.ColorVisuals(mesh, vertex_colors=color)
+    return mesh
+```
+
+## `hide()`
+
+Hide the marker in every environment.
+
+Source code in `packages/genesis-forge/genesis_forge/debug/markers.py`
+
+```
+def hide(self):
+    """Hide the marker in every environment."""
+    for batch in self._batches:
+        batch.hide()
+```
+
+Bases: `Marker`
+
+Base class for a marker that's one mesh, placed by a position and orientation in each environment. A subclass builds the mesh in `_mesh`.
+
+Example::
+
+```
+class BoxMarker(PoseMarker):
+    def _mesh(self) -> trimesh.Trimesh:
+        box = trimesh.creation.box(extents=(0.1, 0.1, 0.1))
+        return self.color_mesh(box, (1.0, 1.0, 0.0, 1.0))
+```
+
+Source code in `packages/genesis-forge/genesis_forge/debug/markers.py`
+
+```
+def __init__(self, env: GenesisEnv, debug: DebugVisualizer | None = None):
+    super().__init__(env, debug)
+    self._mesh_batch: MeshBatch | LegacyMeshBatch | None = None
+```
+
+## `debug = debug`
+
+## `env = env`
+
+## `color_mesh(mesh, color)`
+
+Color every vertex of `mesh` with one RGBA color, and return it
+
+Source code in `packages/genesis-forge/genesis_forge/debug/markers.py`
+
+```
+@staticmethod
+def color_mesh(mesh: trimesh.Trimesh, color: Color) -> trimesh.Trimesh:
+    """Color every vertex of `mesh` with one RGBA color, and return it"""
+    mesh.visual = trimesh.visual.ColorVisuals(mesh, vertex_colors=color)
+    return mesh
+```
+
+## `hide()`
+
+Hide the marker in every environment.
+
+Source code in `packages/genesis-forge/genesis_forge/debug/markers.py`
+
+```
+def hide(self):
+    """Hide the marker in every environment."""
+    for batch in self._batches:
+        batch.hide()
+```
+
+## `update(pos, quat=None, visible=None, force=False)`
+
+Move the marker.
+
+Parameters:
+
+| Name      | Type     | Description                                                 | Default                                                                     |
+| --------- | -------- | ----------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `pos`     | `Tensor` | The marker's position, shape (num_envs, 3)                  | *required*                                                                  |
+| `quat`    | \`Tensor | None\`                                                      | The marker's orientation, shape (num_envs, 4), or None to keep it unrotated |
+| `visible` | \`Tensor | None\`                                                      | Which environments show the marker, shape (num_envs,), or None for all      |
+| `force`   | `bool`   | Draw now, even when the deprecated fps would skip this step | `False`                                                                     |
+
+Source code in `packages/genesis-forge/genesis_forge/debug/markers.py`
+
+```
+def update(
+    self,
+    pos: torch.Tensor,
+    quat: torch.Tensor | None = None,
+    visible: torch.Tensor | None = None,
+    force: bool = False,
+):
+    """
+    Move the marker.
+
+    Args:
+        pos: The marker's position, shape (num_envs, 3)
+        quat: The marker's orientation, shape (num_envs, 4), or None to keep it unrotated
+        visible: Which environments show the marker, shape (num_envs,), or None for all
+        force: Draw now, even when the deprecated `fps` would skip this step
+    """
+    drawn = self.debug.envs_to_draw(visible, force)
+    if drawn is None:
+        return
+    rendered_envs_idx, show = drawn
+    if self._mesh_batch is None:
+        self._mesh_batch = self._add_mesh_batch(self._mesh())
+
+    poses = torch.eye(4, dtype=gs.tc_float, device=gs.device).repeat(
+        len(rendered_envs_idx), 1, 1
+    )
+    if quat is not None:
+        poses[:, :3, :3] = quat_to_R(
+            quat.to(gs.device, gs.tc_float)[rendered_envs_idx]
+        )
+    poses[:, :3, 3] = pos.to(gs.device, gs.tc_float)[rendered_envs_idx]
+    self._mesh_batch.set(poses, show)
+```
+
+# DelayBuffer
+
+Delays a per-environment value by a whole number of steps, to emulate latency: an action reaching the actuator late, or a sensor reading reaching the policy late.
+
+Each step, :meth:`push` records the new values and returns the ones from `delay` steps ago. The delay is either one int for every environment, or a `(min, max)` range each environment draws from on build and on every reset.
+
+Until an environment has `delay` steps of history, after build or a reset, it repeats the first values pushed. Zeros wouldn't work here, since zero might not be a real sensor reading, and a zero action could send a joint far from where it is.
+
+This only runs in simulation, and isn't added to the deployment bundle, since it's just simulating the latency your real robot already has.
+
+Used by the action managers' `delay_step` and an observation entry's `delay`.
+
+Parameters:
+
+| Name         | Type  | Description       | Default                                                                                          |
+| ------------ | ----- | ----------------- | ------------------------------------------------------------------------------------------------ |
+| `delay_step` | \`int | tuple[int, int]\` | Steps to delay by: an int, or a (min, max) range that each environment draws its own delay from. |
+
+Example::
+
+```
+delay = DelayBuffer((0, 2))
+delay.build(num_envs=1024, size=12)
+
+# Each step
+actions = delay.push(actions)
+
+# On reset
+delay.reset(envs_idx)
+```
+
+Source code in `packages/genesis-forge/genesis_forge/managers/delay_buffer.py`
+
+```
+def __init__(self, delay_step: int | tuple[int, int] = 0):
+    self._range = self._normalize_range(delay_step)
+
+    # The values from the last `max + 1` steps, one slot per step. None before
+    # build, or when there's no delay, so push() and reset() check it first.
+    self._history: torch.Tensor | None = None
+
+    # Slot in `_history` holding the most recent step's values
+    self._current_slot = 0
+
+    # Each env's delay, created by build()
+    self._delay_steps: torch.Tensor | None = None
+
+    # Envs built or reset since the last push, whose whole history the next push
+    # fills
+    self._fill_idx: torch.Tensor | None = None
+
+    # The rest are created by build(). They're only declared here, not set to
+    # None, so they're typed as tensors.
+    self._output: torch.Tensor
+
+    # A 2D view of the history, used as a quick lookup of every env's delayed
+    # values, each from its own history slot.
+    # shape: (num_slots * num_envs, size)
+    self._flat_history: torch.Tensor
+
+    # Used to look up every env's delayed values in _flat_history, for the newest
+    # slot.
+    # shape: (num_slots, num_envs)
+    self._read_index: torch.Tensor
+```
+
+## `delay_steps`
+
+Each environment's current delay in steps, shape `(num_envs,)`, from build on. Redrawn on reset. Useful as a privileged observation for an asymmetric critic.
+
+Raises:
+
+| Type           | Description                       |
+| -------------- | --------------------------------- |
+| `RuntimeError` | The buffer hasn't been built yet. |
+
+## `enabled`
+
+Whether there's any delay. If not, :meth:`push` returns its input untouched.
+
+## `range`
+
+The inclusive `(min, max)` delay, in steps. Both ends match for an int.
+
+## `build(num_envs, size)`
+
+Allocate the history and draw every environment's delay.
+
+Parameters:
+
+| Name       | Type  | Description                            | Default    |
+| ---------- | ----- | -------------------------------------- | ---------- |
+| `num_envs` | `int` | The number of environments.            | *required* |
+| `size`     | `int` | The width of each environment's value. | *required* |
+
+Source code in `packages/genesis-forge/genesis_forge/managers/delay_buffer.py`
+
+```
+def build(self, num_envs: int, size: int):
+    """
+    Allocate the history and draw every environment's delay.
+
+    Args:
+        num_envs: The number of environments.
+        size: The width of each environment's value.
+    """
+    self._delay_steps = torch.zeros(num_envs, dtype=torch.long, device=gs.device)
+    self._current_slot = 0
+    self._fill_idx = None
+    if not self.enabled:
+        self._history = None
+        return
+    num_slots = self._range[1] + 1
+    self._history = torch.zeros((num_slots, num_envs, size), device=gs.device)
+    self._flat_history = self._history.view(num_slots * num_envs, size)
+    self._output = torch.zeros((num_envs, size), device=gs.device)
+    self._read_index = torch.zeros(
+        (num_slots, num_envs), dtype=torch.long, device=gs.device
+    )
+    all_envs = torch.arange(num_envs, dtype=torch.long, device=gs.device)
+    self._sample(all_envs)
+    self._fill_idx = all_envs
+```
+
+## `push(values)`
+
+Record this step's values and return the delayed ones.
+
+The returned tensor is reused by the next call, so copy it if you need to keep it.
+
+Parameters:
+
+| Name     | Type     | Description                                 | Default    |
+| -------- | -------- | ------------------------------------------- | ---------- |
+| `values` | `Tensor` | This step's values, shape (num_envs, size). | *required* |
+
+Returns:
+
+| Type     | Description                                                         |
+| -------- | ------------------------------------------------------------------- |
+| `Tensor` | The values from delay_steps steps ago, shape (num_envs, size). With |
+| `Tensor` | no delay, values itself.                                            |
+
+Source code in `packages/genesis-forge/genesis_forge/managers/delay_buffer.py`
+
+```
+def push(self, values: torch.Tensor) -> torch.Tensor:
+    """
+    Record this step's values and return the delayed ones.
+
+    The returned tensor is reused by the next call, so copy it if you need to
+    keep it.
+
+    Args:
+        values: This step's values, shape ``(num_envs, size)``.
+
+    Returns:
+        The values from `delay_steps` steps ago, shape ``(num_envs, size)``. With
+        no delay, `values` itself.
+    """
+    if self._history is None:
+        return values
+    self._current_slot = (self._current_slot + 1) % self._history.shape[0]
+    self._history[self._current_slot] = values
+    if self._fill_idx is not None:
+        self._history[:, self._fill_idx] = values[self._fill_idx]
+        self._fill_idx = None
+    torch.index_select(
+        self._flat_history,
+        0,
+        self._read_index[self._current_slot],
+        out=self._output,
+    )
+    return self._output
+```
+
+## `reset(envs_idx)`
+
+Drop the reset environments' queued values, so the next push fills their history, and draw them a new delay.
+
+Parameters:
+
+| Name       | Type     | Description                                           | Default    |
+| ---------- | -------- | ----------------------------------------------------- | ---------- |
+| `envs_idx` | `Tensor` | The environments to reset, as indices or a bool mask. | *required* |
+
+Source code in `packages/genesis-forge/genesis_forge/managers/delay_buffer.py`
+
+```
+def reset(self, envs_idx: torch.Tensor):
+    """
+    Drop the reset environments' queued values, so the next push fills their
+    history, and draw them a new delay.
+
+    Args:
+        envs_idx: The environments to reset, as indices or a bool mask.
+    """
+    if self._history is None:
+        return
+    envs_idx = torch.as_tensor(envs_idx, device=gs.device)
+    if envs_idx.dtype == torch.bool:
+        envs_idx = envs_idx.nonzero().squeeze(-1)
+    envs_idx = envs_idx.long()
+    self._sample(envs_idx)
+    if self._fill_idx is None:
+        self._fill_idx = envs_idx
+    else:
+        self._fill_idx = torch.cat((self._fill_idx, envs_idx))
+```
 
 # Gamepad
 
@@ -16277,22 +17673,27 @@ def controller_key_from_event(
 
 # Meshes
 
-Trimesh builders for drawing custom debug visuals with `scene.draw_debug_mesh`.
+Trimesh builders for drawing custom debug visuals with the [debug visualizer](https://docs.genesisforge.io/en/latest/guide/debug_visualizer.html). If you just need an arrow or an arc, use an `ArrowMarker` or `ArcMarker`, which build these meshes for you. Use the builders below when you want to make a shape of your own.
 
-Each builder returns a `trimesh.Trimesh` already placed in the scene, so it can be drawn directly. `arrow_mesh` builds a round arrow, and `flat_arc_arrow_mesh` builds a thin extruded arc that reads clearly from above.
+`arrow_mesh` builds a round arrow, and `flat_arc_arrow_mesh` builds a thin extruded arc that reads clearly from above. Build them around the origin, and a `MeshMarker` draws a copy on each robot:
 
 ```
-from genesis_forge.meshes import arrow_mesh
+from genesis_forge.debug import MeshMarker
+from genesis_forge.meshes import flat_arc_arrow_mesh
 
-mesh = arrow_mesh(pos=(0.0, 0.0, 0.5), vec=(0.2, 0.0, 0.0), radius=0.01, color=(0.0, 0.5, 0.0, 1.0))
-scene.draw_debug_mesh(mesh)
+mesh = flat_arc_arrow_mesh(
+    pos=(0.0, 0.0, 0.0), radius=0.3, sweep=1.0, width=0.03, thickness=0.003,
+    color=(0.0, 0.5, 0.0, 1.0),
+)
+arc = MeshMarker(env, mesh)
+arc.update(robot.get_pos())
 ```
 
 Debug visuals always appear in the interactive viewer, but a camera only renders them if it was created with `scene.add_camera(..., debug=True)`.
 
-Trimesh builders for debug visuals, and helpers that draw them.
+Trimesh builders for debug visuals.
 
-Each builder returns `trimesh.Trimesh` meshes already placed in the scene, ready to be drawn with `draw_debug_mesh(scene, mesh)`. The interactive viewer always shows debug visuals, but a camera only renders them if it was created with `debug=True`.
+Each builder returns a `trimesh.Trimesh`, placed where its `pos` argument puts it. Build it around the origin to draw it with a `genesis_forge.debug.MeshMarker`, which places a copy in each environment. The interactive viewer always shows debug visuals, but a camera only renders them if it was created with `debug=True`.
 
 ## `Color = tuple[float, float, float, float]`
 
@@ -16466,6 +17867,7 @@ Returns:
 Source code in `packages/genesis-forge/genesis_forge/meshes.py`
 
 ```
+@deprecated(reason="Use a MeshMarker from genesis_forge.debug instead")
 def draw_debug_mesh(scene: gs.Scene, mesh: trimesh.Trimesh) -> Any:
     """
     Draw a debug mesh once, where its vertices are, and return the debug object.
@@ -16513,6 +17915,7 @@ Returns:
 Source code in `packages/genesis-forge/genesis_forge/meshes.py`
 
 ```
+@deprecated(reason="Use a SphereMarker from genesis_forge.debug instead")
 def draw_debug_sphere(
     scene: gs.Scene,
     pos: ArrayLike,

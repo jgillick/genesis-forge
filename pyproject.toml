@@ -21,6 +21,7 @@ dev = [
     "genesis-forge-runtime",
     "pytest>=9.1.1",
     "ruff>=0.16.4",
+    "rust-just>=1.59.0",
     "twine>=7.0.0",
 ]
 

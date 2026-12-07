@@ -38,7 +38,7 @@ The studio keeps its run history, logs and checkpoints in a `.studio/` folder in
 If you're working on Genesis Forge itself, build the studio's frontend once, then start it with `uv`:
 
 ```bash
-make studio
+just studio
 uv run gf-studio --workspace .
 ```
 

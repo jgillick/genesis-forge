@@ -1,5 +1,7 @@
 # Go2 - Rough Terrain
 
+<img src="../../docs/media/examples/rough_terrain.gif" alt="The Go2 walking on rough terrain" width="320" />
+
 Teaches the Go2 robot to walk on uneven ground. The terrain is a `TerrainLayout` of named subterrains, and every robot starts each episode at a random spot near the middle, where they meet.
 
 ```python

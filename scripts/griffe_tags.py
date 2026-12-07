@@ -4,7 +4,7 @@ A griffe extension that leaves the ``Tags:`` line out of the API reference.
 An MDP function's docstring ends with a line like ``Tags: posture, joints``, which the studio
 groups and finds functions by. Griffe's Google-style parser would render it as a stray last
 paragraph of the function's entry, so it's removed before the docstring is parsed. mkdocs.yml
-loads it, by path from the repo root, which is where ``make docs`` runs.
+loads it, by path from the repo root, which is where ``just docs`` runs.
 """
 
 import re

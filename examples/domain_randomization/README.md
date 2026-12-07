@@ -1,5 +1,7 @@
 # Go2 - Domain Randomization
 
+<img src="../../docs/media/examples/domain_randomization.gif" alt="The Go2 recovering from a random push" width="320" />
+
 A common way to ensure a smoother [Sim2Real](https://medium.com/@sim30217/sim2real-fa835321342a) transition is using "domain randomization" during training. Which basically means adding noise to the environment, so that the robot adapts and learns a
 more general and robust policy. Due to this noise, the robot can take longer to train and rewards might need more tuning to
 encourage the desired behavior.

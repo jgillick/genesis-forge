@@ -41,6 +41,6 @@ its file changes, and asks first when it has unsaved edits.
 ## Developing the frontend
 
 ```bash
-make studio        # build the frontend into genesis_forge_studio/static/
-make studio-dev    # Vite dev server on :5173, proxying the API to gf-studio on :8765
+just studio        # build the frontend into genesis_forge_studio/static/
+just studio-dev    # Vite dev server on :5173, proxying the API to gf-studio on :8765
 ```

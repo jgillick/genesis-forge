@@ -1,5 +1,7 @@
 # Berkeley Humanoid Robot
 
+<img src="../../docs/media/examples/berkeley_humanoid.gif" alt="The Berkeley Humanoid walking" width="320" />
+
 A simple locomotion training environment for the [Berkeley Humanoid Robot](https://berkeley-humanoid.com/) using the model from the [Mujoco Menagerie repository](https://github.com/google-deepmind/mujoco_menagerie/tree/main/berkeley_humanoid)
 
 ![Berkeley Humanoid Robot Image](./berkeley_humanoid.png)

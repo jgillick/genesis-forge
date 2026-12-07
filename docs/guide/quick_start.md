@@ -178,6 +178,10 @@ Then copy `environment.py`, `train.py` and `eval.py` from the basic example as y
 
 Train with fewer robots, or on the CPU. See [Run the example](#run-the-example) for the commands.
 
+### Training stops with a NaN error
+
+This can happen now and then on a Mac. This is a known intermittent issue with Mac's MPS GPU backend. Run the command again, and it will usually finish. See [Training and Evaluating](training.md#training-stops-with-a-nan-error) for more.
+
 ### The robot doesn't learn the task
 
 - Train for more iterations (`-i 300`)

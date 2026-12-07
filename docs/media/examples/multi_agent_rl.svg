@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 270" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif">
+  <rect width="480" height="270" fill="#1c2c3e"/>
+
+  <!-- Every agent gets the shared observations -->
+  <g fill="none" stroke="#6f8296" stroke-width="1.5">
+    <path d="M126 130 C152 130 150 48 176 48"/>
+    <path d="M126 130 C152 130 150 104 176 104"/>
+    <path d="M126 130 C152 130 150 160 176 160"/>
+    <path d="M126 130 C152 130 150 216 176 216"/>
+  </g>
+  <rect x="14" y="94" width="112" height="72" rx="8" fill="#2a3d52" stroke="#6f8296" stroke-width="1.5"/>
+  <text x="70" y="126" text-anchor="middle" font-size="13" fill="#dfe6ee">Shared</text>
+  <text x="70" y="144" text-anchor="middle" font-size="13" fill="#dfe6ee">observations</text>
+
+  <!-- One agent for each leg. The colors match the legs on the robot. -->
+  <g font-size="14" font-weight="600" text-anchor="middle">
+    <rect x="176" y="30" width="104" height="36" rx="18" fill="#5DCAA5" fill-opacity="0.16" stroke="#5DCAA5" stroke-width="1.5"/>
+    <text x="228" y="53" fill="#5DCAA5">FL agent</text>
+    <rect x="176" y="86" width="104" height="36" rx="18" fill="#F0997B" fill-opacity="0.16" stroke="#F0997B" stroke-width="1.5"/>
+    <text x="228" y="109" fill="#F0997B">FR agent</text>
+    <rect x="176" y="142" width="104" height="36" rx="18" fill="#85B7EB" fill-opacity="0.16" stroke="#85B7EB" stroke-width="1.5"/>
+    <text x="228" y="165" fill="#85B7EB">RL agent</text>
+    <rect x="176" y="198" width="104" height="36" rx="18" fill="#EFC75E" fill-opacity="0.16" stroke="#EFC75E" stroke-width="1.5"/>
+    <text x="228" y="221" fill="#EFC75E">RR agent</text>
+  </g>
+
+  <!-- Each agent's actions go to its own leg -->
+  <g fill="none" stroke-width="2">
+    <path d="M280 48 C310 48 304 130 328 130" stroke="#5DCAA5"/>
+    <path d="M280 104 C306 104 306 130 328 130" stroke="#F0997B"/>
+    <path d="M280 160 C306 160 306 130 328 130" stroke="#85B7EB"/>
+    <path d="M280 216 C310 216 304 130 328 130" stroke="#EFC75E"/>
+  </g>
+  <path d="M326 124 L338 130 L326 136 Z" fill="#dfe6ee"/>
+
+  <!-- The robot, seen from above and facing up -->
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="10">
+    <path d="M384 102 L364 86 L352 100" stroke="#5DCAA5"/>
+    <path d="M428 102 L448 86 L460 100" stroke="#F0997B"/>
+    <path d="M384 160 L364 176 L352 162" stroke="#85B7EB"/>
+    <path d="M428 160 L448 176 L460 162" stroke="#EFC75E"/>
+  </g>
+  <rect x="381" y="86" width="50" height="90" rx="12" fill="#dfe6ee"/>
+  <rect x="395" y="72" width="22" height="24" rx="7" fill="#dfe6ee"/>
+  <text x="406" y="218" text-anchor="middle" font-size="12" fill="#9fb0c2">One robot,</text>
+  <text x="406" y="234" text-anchor="middle" font-size="12" fill="#9fb0c2">one shared reward</text>
+</svg>

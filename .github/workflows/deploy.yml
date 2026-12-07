@@ -64,7 +64,7 @@ jobs:
           TWINE_NON_INTERACTIVE: "1"
         run: |
           case "$PACKAGE" in
-            both)    make deploy ;;
-            forge)   make deploy-forge ;;
-            runtime) make deploy-runtime ;;
+            both)    uv run just deploy ;;
+            forge)   uv run just deploy-forge ;;
+            runtime) uv run just deploy-runtime ;;
           esac

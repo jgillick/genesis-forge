@@ -36,12 +36,12 @@ A wrapper sits around your environment and adds something to it. The `VideoWrapp
 
 The example scripts take the same options on the command line:
 
-| Option | What it sets                                           | Example             |
-| ------ | ------------------------------------------------------ | ------------------- |
-| `-n`   | The number of robots                                   | `-n 1024`           |
-| `-i`   | The number of training iterations                      | `-i 300`            |
-| `-d`   | The device, `gpu` or `cpu`                             | `-d cpu`            |
-| `-e`   | The experiment name, which is also the log folder name | `-e go2-low`        |
+| Option | What it sets                                           | Example      |
+| ------ | ------------------------------------------------------ | ------------ |
+| `-n`   | The number of robots                                   | `-n 1024`    |
+| `-i`   | The number of training iterations                      | `-i 300`     |
+| `-d`   | The device, `gpu` or `cpu`                             | `-d cpu`     |
+| `-e`   | The experiment name, which is also the log folder name | `-e go2-low` |
 
 ```bash
 uv run ./train.py -n 1024 -i 300 -e my-experiment
@@ -51,14 +51,14 @@ uv run ./train.py -n 1024 -i 300 -e my-experiment
 
 `cfg` is a dictionary of settings for the training algorithm. Copy it from the basic example, and leave most of it alone at first. These are the ones you're most likely to touch:
 
-| Setting             | What it does                                                                                                |
-| ------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `num_steps_per_env` | How many steps are collected from each robot before the policy is updated. That's one iteration             |
-| `save_interval`     | How often the policy is saved, in iterations                                                                |
-| `hidden_dims`       | The size of the policy's neural network. Smaller runs faster on your robot                                  |
-| `obs_normalization` | Rescales your observations as it trains. Turn it on if training isn't improving                             |
+| Setting             | What it does                                                                                                                                               |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `num_steps_per_env` | How many steps are collected from each robot before the policy is updated. That's one iteration                                                            |
+| `save_interval`     | How often the policy is saved, in iterations                                                                                                               |
+| `hidden_dims`       | The size of the policy's neural network. Smaller runs faster on your robot                                                                                 |
+| `obs_normalization` | Rescales your observations as it trains. Turn it on if training isn't improving                                                                            |
 | `obs_groups`        | Which observations go to the policy and to the critic. See [asymmetrical observations](managers/observation.md#asymmetrical-observations-policy-vs-critic) |
-| `seed`              | The random seed. Train with a few different ones before you trust a result                                  |
+| `seed`              | The random seed. Train with a few different ones before you trust a result                                                                                 |
 
 The rest are settings for PPO, the training algorithm. The values in the examples work well for walking robots, so change your rewards before you change these.
 
@@ -135,6 +135,20 @@ runner.learn(num_learning_iterations=100)  # <~ 100 more iterations
 ```
 
 Write to a new log folder, so the run you're loading from isn't deleted.
+
+## Troubleshooting
+
+### Training stops with a NaN error
+
+A run that was going well can suddenly stop with `NaN actions received`, or with an error about non-finite values in an observation. `NaN` means "not a number". Once one gets into the policy, every action it produces is `NaN` too, and training can't go on.
+
+We've seen this happen now and then on Mac computers. This is a known intermittent issue with Mac's MPS GPU backend, and not a problem with your environment. We think it's in PyTorch's support for the Mac GPU, but we haven't confirmed that yet. The same environment and settings can fail once, and then train to the end on the next run.
+
+- **Start the run again.** A second run usually finishes.
+- **Continue a long run from its last saved policy**, as shown in [Continue training](#continue-training). A lower `save_interval` in your training settings means you lose less when this happens.
+- **If it stops every time**, or on another computer too, look at your environment. The error names the observation and how many environments were affected. The usual cause is a simulation that has become unstable, and a [`clip`](managers/observation.md#clipping) on that observation keeps it from reaching the policy.
+
+If you run into this often, please [open an issue](https://github.com/jgillick/genesis-forge/issues) with the full error and your computer's details. It will help us track it down.
 
 ## Other training libraries
 

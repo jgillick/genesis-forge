@@ -133,7 +133,7 @@ def create_app(
         def frontend_missing():
             return HTMLResponse(
                 "<h1>Genesis Forge Studio</h1><p>The frontend isn't built. Run "
-                "<code>make studio</code>, or <code>make studio-dev</code> to develop it.</p>",
+                "<code>just studio</code>, or <code>just studio-dev</code> to develop it.</p>",
                 status_code=503,
             )
 

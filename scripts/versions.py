@@ -1,4 +1,4 @@
-"""Release rules for genesis-forge and genesis-forge-runtime, called from the Makefile.
+"""Release rules for genesis-forge and genesis-forge-runtime, called from the justfile.
 
 The two packages always share a major.minor version, and genesis-forge pins the
 runtime to that minor (``>=X.Y.Z,<X.(Y+1)``), so either can ship a patch on its
@@ -112,7 +112,7 @@ def check() -> None:
     if (forge.major, forge.minor) != (major, minor):
         raise ReleaseError(
             f"{FORGE} is {forge} and {RUNTIME} is {runtime}, but they must share a "
-            f"major.minor version. Release a new minor of both with 'make version'."
+            f"major.minor version. Release a new minor of both with 'just version'."
         )
 
     dependencies = read_pyproject(FORGE)["dependencies"]
@@ -124,7 +124,7 @@ def check() -> None:
         raise ReleaseError(
             f"{FORGE} requires {pin}, but it should be "
             f"'{RUNTIME}>={major}.{minor}.N,<{major}.{minor + 1}' with N <= "
-            f"{runtime.micro}. Run 'make version' or 'make version-forge' to set it."
+            f"{runtime.micro}. Run 'just version' or 'just version-forge' to set it."
         )
     print(f"{FORGE} {forge}, {RUNTIME} {runtime}, pinned {pin}")
 
@@ -133,7 +133,7 @@ def pin() -> None:
     """
     Print the runtime requirement genesis-forge should declare, e.g.
     ``genesis-forge-runtime>=1.0.1,<1.1``: the current runtime version, up to
-    the next minor. The Makefile passes it to ``uv add``.
+    the next minor. The justfile passes it to ``uv add``.
     """
     runtime = current_version(RUNTIME)
     print(f"{RUNTIME}>={runtime},<{runtime.major}.{runtime.minor + 1}")
@@ -141,12 +141,12 @@ def pin() -> None:
 
 def bump(target: str, value: str) -> None:
     """
-    Check that ``value`` can be released for ``target``, before the Makefile
+    Check that ``value`` can be released for ``target``, before the justfile
     changes anything.
 
     Args:
         target: ``"all"`` to release both packages, or one package's name.
-        value: The new version, from the Makefile's ``V``.
+        value: The new version, from the justfile's ``V``.
 
     Raises:
         ReleaseError: No version was given, the working tree isn't clean, the
@@ -156,7 +156,7 @@ def bump(target: str, value: str) -> None:
         InvalidVersion: ``value`` is not a valid version.
     """
     if not value:
-        raise ReleaseError("Give the new version, e.g. 'make version V=1.2.3'.")
+        raise ReleaseError("Give the new version, e.g. 'just version 1.2.3'.")
     new = Version(value)
     if git("status", "--porcelain"):
         raise ReleaseError("Working tree is not clean; commit or stash first.")
@@ -173,7 +173,7 @@ def bump(target: str, value: str) -> None:
         if (new.major, new.minor) != (other_version.major, other_version.minor):
             raise ReleaseError(
                 f"{target} can only ship a patch on its own, and {new} is a new "
-                f"major or minor. Release both with 'make version V={new}'."
+                f"major or minor. Release both with 'just version {new}'."
             )
 
 
@@ -222,7 +222,7 @@ def find_tag(target: str) -> None:
     existing = accepted & set(git("tag", "--list").split())
     if not existing:
         raise ReleaseError(
-            f"No {' or '.join(sorted(accepted))} tag exists. Run 'make version' "
+            f"No {' or '.join(sorted(accepted))} tag exists. Run 'just version' "
             f"and push the tag first."
         )
     if target != "all" and release_tag(target, current_version(target)) in existing:
@@ -248,7 +248,7 @@ def check_tag(target: str) -> None:
     if not accepted & tags:
         raise ReleaseError(
             f"HEAD must be tagged {' or '.join(sorted(accepted))} to release "
-            f"(it has: {', '.join(sorted(tags)) or 'no tags'}). Run 'make version' first."
+            f"(it has: {', '.join(sorted(tags)) or 'no tags'}). Run 'just version' first."
         )
 
 

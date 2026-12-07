@@ -1,5 +1,7 @@
 # Go2 Basic Locomotion Example
 
+<img src="../../docs/media/examples/basic.gif" alt="The Go2 walking forward" width="320" />
+
 A simple program that teaches the Go2 robot to walk forward.
 
 This example uses the Genesis Forge managed environment class, which provides a modular setup to build and configure an RL environment.

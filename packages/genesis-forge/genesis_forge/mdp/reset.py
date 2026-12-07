@@ -69,48 +69,51 @@ class set_rotation(ResetMdpFn):
 @dataclass(kw_only=True, eq=False)
 class position(ResetMdpFn):
     """
-    Reset the entity to a fixed position and (optional) rotation
+    Reset the entity to a fixed position and rotation.
 
     Args:
-        position: The position to set the entity to.
-        quat: The quaternion to set the entity to.
+        position: The position to set the entity to. Defaults to the entity's initial
+                  position, where it was placed when it was added to the scene.
+        quat: The quaternion to set the entity to. Defaults to the entity's initial
+              rotation.
         zero_velocity: Whether to zero the velocity of all the entity's dofs.
                        Defaults to True. This is a safety measure after a sudden change in entity pose.
     """
 
-    position: tuple[float, float, float]
+    position: tuple[float, float, float] | None = None
     quat: tuple[float, float, float, float] | None = None
     zero_velocity: bool = True
 
     def build(self):
-        self.reset_pos = torch.tensor(self.position, device=gs.device)
-        self._pos_buffer = torch.zeros(
-            (self.env.num_envs, 3), device=gs.device, dtype=gs.tc_float
-        )
+        # Cache the initial position/quaternion of the entity,
+        # in case either arg is ever set to None before or during training.
+        if not hasattr(self, "_initial_pos"):
+            self._initial_pos = self.entity.get_pos().clone()
+            self._initial_quat = self.entity.get_quat().clone()
 
-        self.reset_quat = None
-        self._quat_buffer = None
+        num_envs = self.env.num_envs
+        self.reset_pos = self._initial_pos
+        if self.position is not None:
+            self.reset_pos = torch.tensor(
+                self.position, device=gs.device, dtype=gs.tc_float
+            ).repeat(num_envs, 1)
+        self.reset_quat = self._initial_quat
         if self.quat is not None:
-            self.reset_quat = torch.tensor(self.quat, device=gs.device)
-            self._quat_buffer = torch.zeros(
-                (self.env.num_envs, 4), device=gs.device, dtype=gs.tc_float
-            )
+            self.reset_quat = torch.tensor(
+                self.quat, device=gs.device, dtype=gs.tc_float
+            ).repeat(num_envs, 1)
 
     def __call__(self, env: GenesisEnv, entity: RigidEntity, envs_idx: torch.Tensor):
-        self._pos_buffer[envs_idx] = self.reset_pos
         entity.set_pos(
-            self._pos_buffer[envs_idx],
+            self.reset_pos[envs_idx],
             envs_idx=envs_idx,
             zero_velocity=self.zero_velocity,
         )
-
-        if self.reset_quat is not None and self._quat_buffer is not None:
-            self._quat_buffer[envs_idx] = self.reset_quat.reshape(1, -1)
-            entity.set_quat(
-                self._quat_buffer[envs_idx],
-                envs_idx=envs_idx,
-                zero_velocity=self.zero_velocity,
-            )
+        entity.set_quat(
+            self.reset_quat[envs_idx],
+            envs_idx=envs_idx,
+            zero_velocity=self.zero_velocity,
+        )
 
 
 @dataclass(kw_only=True, eq=False)

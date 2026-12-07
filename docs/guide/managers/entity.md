@@ -56,6 +56,13 @@ EntityManager(
 )
 ```
 
+Leave out `position` or `quat` to put the robot back where, and how, it was placed when
+it was added to the scene, so the starting pose is defined in one place:
+
+```python
+"position": {"fn": reset.position()},
+```
+
 ## Built-in reset functions
 
 Genesis Forge provides many common reset functions in [`genesis_forge.mdp.reset`](../../api/mdp/reset.md):

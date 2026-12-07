@@ -3,7 +3,7 @@
 Simulation-free runtime for deploying [Genesis Forge](https://github.com/jgillick/genesis-forge)
 policies to real robots.
 
-This package deliberately depends on **numpy only** — no torch, no Genesis simulator —
+This package only depends on **numpy**. It doesn't need torch or the Genesis simulator,
 so it installs cleanly on a Raspberry Pi or Jetson.
 
 After training, export a bundle from your built environment:
@@ -15,7 +15,7 @@ bundle = export(env, "./go2_walk", policy_path="policy.onnx")  # writes ./go2_wa
 print(bundle.describe())
 ```
 
-_(see the [wheeled_robot deploy.py](https://github.com/jgillick/genesis-forge/examples/wheeled_robot/deploy.py) for a comprehensive example)_
+_(see the [wheeled_robot deploy.py](https://github.com/jgillick/genesis-forge/blob/main/examples/wheeled_robot/deploy.py) for a comprehensive example)_
 
 Then, on the robot:
 
@@ -36,8 +36,8 @@ while True:
             "actions": action_processor.last_raw_actions,
         }
     )
-    actions = policy(observation)
-    targets = action_processor.process()  # your onnxruntime session
+    actions = policy(observation)  # your onnxruntime session
+    targets = action_processor.process(actions)
     send_to_motors(targets.by_joint)
 ```
 

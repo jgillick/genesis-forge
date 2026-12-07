@@ -18,7 +18,7 @@ EXPERIMENT_NAME = "go2-basic"
 
 parser = argparse.ArgumentParser(add_help=True)
 parser.add_argument("-n", "--num_envs", type=int, default=4096)
-parser.add_argument("-i", "--max_iterations", type=int, default=150)
+parser.add_argument("-i", "--max_iterations", type=int, default=155)
 parser.add_argument("-d", "--device", type=str, default="gpu")
 parser.add_argument("-e", "--exp_name", type=str, default=EXPERIMENT_NAME)
 args = parser.parse_args()
@@ -89,15 +89,17 @@ def main():
     with open(os.path.join(log_path, "cfgs.pkl"), "wb") as f:
         pickle.dump([cfg], f)
 
+    # The "--8<--" comments mark the part of this file shown in the Quick Start docs
+    # --8<-- [start:train]
     # Create environment
     env = Go2BasicEnv(num_envs=args.num_envs, headless=True)
 
     # Record videos in regular intervals
     env = VideoWrapper(
         env,
-        video_length_sec=12,
+        video_length_sec=10,
         out_dir=os.path.join(log_path, "videos"),
-        episode_trigger=lambda episode_id: episode_id % 2 == 0,
+        episode_trigger=lambda e: True,
     )
 
     # Build the environment
@@ -113,6 +115,7 @@ def main():
         num_learning_iterations=args.max_iterations, init_at_random_ep_len=False
     )
     env.close()
+    # --8<-- [end:train]
 
 
 if __name__ == "__main__":

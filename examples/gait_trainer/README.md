@@ -6,7 +6,7 @@ This example teaches the Go2 quadruped robot to move with different gaits using 
 
 This is an advanced example, with multiple interesting parts:
 
-- A custom command manager: [GaitCommandManager](./gate_command_manager.py)
+- A custom command manager: [GaitCommandManager](./gait_command_manager.py)
 - Curriculum learning
 - Privileged critic observations and prior observation history
 - Action manager delay, to emulate natural latency in the system
@@ -50,8 +50,8 @@ In this case, we concatenate the policy observations with the critic observation
 {
     #...
     "obs_groups": {
-        "policy": ["policy"],
-        "critic": ["critic", "policy"],
+        "actor": ["policy"],
+        "critic": ["policy", "critic"],
     },
 }
 ```

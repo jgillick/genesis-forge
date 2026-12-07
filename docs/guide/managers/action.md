@@ -1,15 +1,23 @@
 # Action Manager
 
-The Action Manager is responsible for mapping actions from your RL policy to robot actuator inputs, or other behaviors. The action manager uses the actuator
-manager to send the action positions to the actuators.
+An action manager turns the numbers your policy outputs into commands for your robot's joints. It works with the [Actuator Manager](actuator.md), which sets up the joints themselves.
 
-You can see a full example using the action manager in [examples/simple](https://github.com/jgillick/genesis-forge/tree/main/examples/simple).
+You can see a full example using the action manager in [examples/basic](https://github.com/jgillick/genesis-forge/tree/main/examples/basic).
+
+There are four action managers, and the one you need depends on how your motors are controlled:
+
+| Manager                                                                   | The policy outputs                              | Good for                                    |
+| ------------------------------------------------------------------------- | ----------------------------------------------- | ------------------------------------------- |
+| [`PositionActionManager`](#positionactionmanager)                         | A joint position, relative to an offset         | Legged robots. Start here.                  |
+| [`PositionWithinLimitsActionManager`](#positionwithinlimitsactionmanager) | A joint position, anywhere in the joint's range | Joints that need their full range of motion |
+| [`VelocityActionManager`](#velocityactionmanager)                         | A joint velocity                                | Wheels                                      |
+| [`TorqueActionManager`](#torqueactionmanager)                             | A joint torque                                  | Balancing robots, and direct torque control |
 
 ## PositionActionManager
 
 The most common action manager is `PositionActionManager`. This sets an unbounded action space (`+/-inf`) and the received actions are scaled to values relative to the defined offset.
 
-```{math}
+```text
 position = offset + scaling * action
 ```
 
@@ -39,7 +47,7 @@ class MyEnv(ManagedEnvironment):
         )
 ```
 
-### Scaling and Offsets
+### Scaling and offsets
 
 Scale actions to appropriate ranges:
 
@@ -109,11 +117,11 @@ self.action_manager = PositionWithinLimitsActionManager(
 
 For continuously-rotating joints, like wheels, use `VelocityActionManager` to set a target velocity for each controlled DOF.
 
-```{math}
+```text
 velocity = offset + scaling * action
 ```
 
-Unlike `PositionActionManager`, there is no default-offset and no limits-based fallback for clipping -- continuously-rotating joints typically report unbounded position limits. You can limit the max velocity with the `clip` parameter
+Unlike `PositionActionManager`, there is no default offset, and the actions aren't clipped to the joint's limits, since a wheel that spins freely doesn't have any. You can limit the max velocity with the `clip` parameter.
 
 ```python
 from genesis_forge.managers import VelocityActionManager, ActuatorManager
@@ -151,7 +159,7 @@ self.action_manager = VelocityActionManager(
 
 To command the motors' torque directly, use `TorqueActionManager`. The torques skip the PD controller entirely, so the actuator manager's `kp` and `kv` gains are unused for these joints.
 
-```{math}
+```text
 torque = offset + scaling * action
 ```
 
@@ -175,7 +183,24 @@ class MyEnv(ManagedEnvironment):
         )
 ```
 
-## Sim2Real - Action latency
+## Action groups
+
+Sometimes several joints should always move together, like the two wheels on one side of a four-wheeled car. Use `action_groups` to drive each group from a single action, so the policy has less to learn:
+
+```python
+self.action_manager = VelocityActionManager(
+    self,
+    action_groups=[
+        ["TT_Motor-1_axel", "TT_Motor-2_axel"],  # right side
+        ["TT_Motor-3_axel", "TT_Motor-4_axel"],  # left side
+    ],
+    actuator_manager=self.actuator_manager,
+)
+```
+
+This policy outputs two actions for four motors. See the [wheeled robot example](https://github.com/jgillick/genesis-forge/tree/main/examples/wheeled_robot) for the full environment.
+
+## Action latency
 
 In most robots, there is some latency between when the action is received, and when it is acted upon by the actuator: sending the command, and waiting for the motor controller all take time. A policy trained with no latency expects an instant response, and on hardware that shows up as overshoot and oscillation. To roughly emulate this, you can set the `delay_step` parameter.
 
@@ -205,9 +230,9 @@ self.action_manager = PositionActionManager(
 )
 ```
 
-This delay never formally enters the [deployment bundle](../deployment.md), since the real robot supplies its own latency.
+This delay isn't part of the [deployment bundle](../deployment.md), since the real robot has its own latency.
 
-## Get Action Information
+## Get action information
 
 ```python
 # Get the last actions sent to the robot
@@ -222,3 +247,9 @@ num_actions = self.action_manager.num_actions
 # Get the action space
 action_space = self.action_manager.action_space
 ```
+
+## Next steps
+
+- Set up your joints with the [Actuator Manager](actuator.md)
+- Define what the policy can sense with the [Observation Manager](observation.md)
+- Get your policy ready for real hardware in [Sim to Real](../sim_to_real.md)

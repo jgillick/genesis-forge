@@ -1,0 +1,9 @@
+<svg class="gf-diagram" viewBox="0 0 680 150" role="img" xmlns="http://www.w3.org/2000/svg"><title>The policy and the environment</title><desc>The policy sends actions to the environment, and the environment sends observations and a reward back to the policy.</desc>
+<defs><marker id="gf-arrow-a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
+<g class="gf-purple"><rect x="70" y="36" width="190" height="76" rx="8"/><text class="gf-title" x="165" y="64" text-anchor="middle" dominant-baseline="central">Policy</text><text class="gf-sub" x="165" y="86" text-anchor="middle" dominant-baseline="central">Picks what to do</text></g>
+<g class="gf-teal"><rect x="420" y="36" width="190" height="76" rx="8"/><text class="gf-title" x="515" y="64" text-anchor="middle" dominant-baseline="central">Environment</text><text class="gf-sub" x="515" y="86" text-anchor="middle" dominant-baseline="central">Simulates and scores</text></g>
+<text class="gf-label" x="340" y="46" text-anchor="middle">Actions</text>
+<line class="gf-line" x1="266" y1="58" x2="412" y2="58" marker-end="url(#gf-arrow-a)"/>
+<line class="gf-line" x1="414" y1="90" x2="268" y2="90" marker-end="url(#gf-arrow-a)"/>
+<text class="gf-label" x="340" y="112" text-anchor="middle">Observations and reward</text>
+</svg>

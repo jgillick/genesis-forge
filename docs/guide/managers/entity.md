@@ -1,10 +1,10 @@
 # Entity Manager
 
-The Entity Manager handles robot spawning, resets, and state management. It provides a clean interface for resetting robot positions, velocities, and other properties when episodes end.
+The Entity Manager puts your robot back at its starting state when an episode ends. It can also randomize things on each reset, like the robot's position or mass.
 
-You can see a full example using the entity manager in [examples/simple](https://github.com/jgillick/genesis-forge/tree/main/examples/simple).
+You can see a full example using the entity manager in [examples/basic](https://github.com/jgillick/genesis-forge/tree/main/examples/basic).
 
-## Basic Usage
+## Basic usage
 
 ```python
 from genesis_forge.managers import EntityManager
@@ -34,7 +34,7 @@ class MyEnv(ManagedEnvironment):
         )
 ```
 
-## Reset Configuration
+## Reset configuration
 
 Each reset config item has the following possible values:
 
@@ -56,11 +56,11 @@ EntityManager(
 )
 ```
 
-## Built-in Reset Functions
+## Built-in reset functions
 
-Genesis Forge provides many common reset functions in [`genesis_forge.mdp.reset`](project:/api/mdp/reset.md):
+Genesis Forge provides many common reset functions in [`genesis_forge.mdp.reset`](../../api/mdp/reset.md):
 
-## Custom Reset Functions
+## Custom reset functions
 
 A custom reset function is defined as a simple dataclass with a `__call__` method that
 performs the reset. `__call__` always receives the environment, the entity, and the
@@ -102,4 +102,10 @@ class MyEnv(ManagedEnvironment):
         )
 ```
 
-You can see a more advanced version of this reset function by looking at the source to [randomize_link_mass_shift](project:/api/mdp/reset.md#genesis_forge.mdp.reset.randomize_link_mass_shift):
+You can see a more advanced version of this reset function by looking at the source to [randomize_link_mass_shift](../../api/mdp/reset.md#genesis_forge.mdp.reset.randomize_link_mass_shift):
+
+## Next steps
+
+- Set up your robot's joints with the [Actuator Manager](actuator.md)
+- Push your robot around during an episode with the [Event Manager](event.md)
+- Browse every built-in reset function in the [API reference](../../api/mdp/reset.md)

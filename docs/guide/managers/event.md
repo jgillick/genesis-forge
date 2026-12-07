@@ -4,7 +4,7 @@ The Event Manager runs functions in the middle of an episode, like randomly push
 
 You can see a full example in [examples/domain_randomization](https://github.com/jgillick/genesis-forge/tree/main/examples/domain_randomization).
 
-## Basic Usage
+## Basic usage
 
 ```python
 from genesis_forge import ManagedEnvironment
@@ -45,7 +45,7 @@ class MyEnv(ManagedEnvironment):
 
     Events happen during an episode. To set the robot's state at the start of one, use the `on_reset` config of the [Entity Manager](entity.md).
 
-## Event Configuration
+## Event configuration
 
 Each event has the following possible values:
 
@@ -63,9 +63,9 @@ Every environment picks its own random time from each range. The interval is cou
 
     Create a new function for each event. If two events share the same `push_force` instance, one can end the other's push.
 
-## Built-in Event Functions
+## Built-in event functions
 
-You can find these in [`genesis_forge.mdp.events`](project:/api/mdp/events.md):
+You can find these in [`genesis_forge.mdp.events`](../../api/mdp/events.md):
 
 | Function | What it does | Duration |
 |----------|--------------|----------|
@@ -80,7 +80,7 @@ change in velocity = force * duration / mass
 30 N * 0.2 s / 15 kg = 0.4 m/s
 ```
 
-## Changing Events During Training
+## Changing events during training
 
 It can help to start with small pushes, and make them stronger as your robot learns:
 
@@ -103,7 +103,7 @@ You can also turn all events off, for example in your evaluation script:
 env.event_manager.enabled = False
 ```
 
-## Debug Visualization
+## Debug visualization
 
 See your events as they happen:
 
@@ -158,7 +158,7 @@ events.push_force(
 
     To keep the viewer fast and uncluttered, render just a few environments with `rendered_envs_idx`.
 
-## Triggering an Event
+## Triggering an event
 
 Fire an event on the next step, without waiting for its timer:
 
@@ -177,7 +177,7 @@ Leave out `interval_range_s` for an event that only fires when you trigger it:
 
 An event that lasts still needs `duration_range_s`, so it knows when to end.
 
-## Privileged Observations
+## Privileged observations
 
 Your real robot can't sense how hard it's being pushed, but this can be a useful observation for the critic:
 
@@ -195,7 +195,7 @@ ObservationManager(
 )
 ```
 
-## Custom Event Functions
+## Custom event functions
 
 Let's create an event that suddenly stops the robot. An event that happens all at once extends `EventMdpFn`, and its `__call__` method runs when the event fires:
 
@@ -307,8 +307,8 @@ class lift(DurationEventMdpFn):
         return []
 ```
 
-## Next Steps
+## Next steps
 
 - [Entity Manager](entity.md) - Set the robot's state on reset
 - [Observation Manager](observation.md) - Add privileged observations for the critic
-- [Built-in event functions](project:/api/mdp/events.md)
+- [Built-in event functions](../../api/mdp/events.md)

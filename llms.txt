@@ -2,28 +2,68 @@
 
 > A modular robotics RL training framework built on the Genesis physics simulator.
 
-Genesis Forge is a modular robotics reinforcement learning framework built on the
-Genesis physics simulator. It provides a manager-based architecture for constructing
-Gymnasium-compatible parallel RL environments.
+Genesis Forge is an open-source reinforcement learning framework for robotics, built on
+the Genesis physics simulator. You describe your robot's task with managers (actions,
+observations, rewards, terminations and more) in one Python class, train it with a
+library like RSL-RL, and export the result to run on a real robot.
 
 Install: pip install genesis-forge
 Source: https://github.com/jgillick/genesis-forge
+Examples: https://github.com/jgillick/genesis-forge/tree/main/examples
+
+Start with the Guide. It explains how the pieces fit together, with working code. Use the
+API reference to look up the exact settings of a class or function.
 
 
-## Project
+## Get started
 
-- [Genesis Forge](https://docs.genesisforge.io/en/latest/index.md)
+- [Genesis Forge](https://docs.genesisforge.io/en/latest/index.md): What Genesis Forge is, and what it looks like
+- [👋 Quick Start](https://docs.genesisforge.io/en/latest/guide/quick_start.md): Train a robot dog to walk in a few minutes, then change it
+- [⚙️ Installation](https://docs.genesisforge.io/en/latest/guide/installation.md): Install with uv or pip, on your computer and on your robot
+- [🤖 Examples](https://docs.genesisforge.io/en/latest/guide/examples.md): Every example, in the order to work through them
 
-## Environments
+## Guide
 
+- [How It Works](https://docs.genesisforge.io/en/latest/guide/index.md): What happens in each training step, and what the terms mean
+- [Building an Environment](https://docs.genesisforge.io/en/latest/guide/environment.md): How to build an environment class, from the scene to the managers
+- [Training and Evaluating](https://docs.genesisforge.io/en/latest/guide/training.md): The training script, what gets saved, evaluating, and troubleshooting
+- [Designing Rewards](https://docs.genesisforge.io/en/latest/guide/rewards.md): How to choose rewards, read the charts, and fix common problems
+- [Curriculum](https://docs.genesisforge.io/en/latest/guide/curriculum.md): Make the task harder as the robot improves
+- [Videos and Debug Visuals](https://docs.genesisforge.io/en/latest/guide/recording.md): Record videos, and draw debug arrows and markers
+- [Debug Visualizer](https://docs.genesisforge.io/en/latest/guide/debug_visualizer.md): Draw arrows, spheres and your own shapes in each environment
+- [Gamepad](https://docs.genesisforge.io/en/latest/guide/gamepad.md): Drive your robot with a game controller
+- [Sensors](https://docs.genesisforge.io/en/latest/guide/sensors.md): Add an IMU and other sensors, and match them to the real ones
+- [Sim to Real](https://docs.genesisforge.io/en/latest/guide/sim_to_real.md): Noise, randomization and delays, so the policy works on a real robot
+- [Deploy to Robot](https://docs.genesisforge.io/en/latest/guide/deployment.md): Export a bundle and run the policy on your robot
+- [Coming from Isaac Lab](https://docs.genesisforge.io/en/latest/guide/isaac_lab.md): Where things are for someone who knows Isaac Lab
+
+## Managers
+
+- [Overview](https://docs.genesisforge.io/en/latest/guide/managers/index.md): What each manager does, and the order they run in
+- [Entity](https://docs.genesisforge.io/en/latest/guide/managers/entity.md): Reset the robot, and read its position and velocity
+- [Actuator](https://docs.genesisforge.io/en/latest/guide/managers/actuator.md): Joint gains, limits, default positions and randomization
+- [Action](https://docs.genesisforge.io/en/latest/guide/managers/action.md): Turn the policy's actions into joint targets
+- [Observation](https://docs.genesisforge.io/en/latest/guide/managers/observation.md): What the policy sees, with noise, clipping and scaling
+- [Reward](https://docs.genesisforge.io/en/latest/guide/managers/reward.md): Reward config, built-in rewards, and writing your own
+- [Termination](https://docs.genesisforge.io/en/latest/guide/managers/termination.md): When an episode ends, and timeouts
+- [Command](https://docs.genesisforge.io/en/latest/guide/managers/command.md): Velocity, pose and attitude commands for the robot to follow
+- [Contact](https://docs.genesisforge.io/en/latest/guide/managers/contact.md): Detect contacts and read contact forces
+- [Terrain](https://docs.genesisforge.io/en/latest/guide/managers/terrain.md): Build terrain, and place robots on it
+- [Event](https://docs.genesisforge.io/en/latest/guide/managers/event.md): Things that happen during an episode, like random pushes
+- [Monitor](https://docs.genesisforge.io/en/latest/guide/managers/monitor.md): Log joint, power and actuator values during training
+
+## API reference: Environments
+
+- [Overview](https://docs.genesisforge.io/en/latest/api/index.md)
 - [Overview](https://docs.genesisforge.io/en/latest/api/environments/index.md)
 - [GenesisEnv](https://docs.genesisforge.io/en/latest/api/environments/genesis.md)
 - [ManagedEnvironment](https://docs.genesisforge.io/en/latest/api/environments/managed.md)
 
-## Managers
+## API reference: Managers
 
 - [Overview](https://docs.genesisforge.io/en/latest/api/managers/index.md)
 - [ActuatorManager](https://docs.genesisforge.io/en/latest/api/managers/actuator.md)
+- [Config Items](https://docs.genesisforge.io/en/latest/api/managers/config_item.md)
 - [ContactManager](https://docs.genesisforge.io/en/latest/api/managers/contact.md)
 - [EntityManager](https://docs.genesisforge.io/en/latest/api/managers/entity.md)
 - [EventManager](https://docs.genesisforge.io/en/latest/api/managers/event.md)
@@ -34,6 +74,7 @@ Source: https://github.com/jgillick/genesis-forge
 - [TerminationManager](https://docs.genesisforge.io/en/latest/api/managers/termination.md)
 - [TerrainManager](https://docs.genesisforge.io/en/latest/api/managers/terrain.md)
 - [Action](https://docs.genesisforge.io/en/latest/api/managers/action/index.md)
+- [AffineDofActionManager](https://docs.genesisforge.io/en/latest/api/managers/action/affine.md)
 - [PositionActionManager](https://docs.genesisforge.io/en/latest/api/managers/action/position.md)
 - [PositionWithinLimitsActionManager](https://docs.genesisforge.io/en/latest/api/managers/action/position_w_limits.md)
 - [TorqueActionManager](https://docs.genesisforge.io/en/latest/api/managers/action/torque.md)
@@ -44,31 +85,49 @@ Source: https://github.com/jgillick/genesis-forge
 - [Pose2dCommand](https://docs.genesisforge.io/en/latest/api/managers/command/pose_2d.md)
 - [VelocityCommandManager](https://docs.genesisforge.io/en/latest/api/managers/command/velocity.md)
 
-## MDP Functions
+## API reference: MDP functions
 
 - [Overview](https://docs.genesisforge.io/en/latest/api/mdp/index.md)
 - [Events](https://docs.genesisforge.io/en/latest/api/mdp/events.md)
+- [MdpFn Base Classes](https://docs.genesisforge.io/en/latest/api/mdp/mdp_fn.md)
 - [Observations](https://docs.genesisforge.io/en/latest/api/mdp/observations.md)
 - [Reset](https://docs.genesisforge.io/en/latest/api/mdp/reset.md)
 - [Rewards](https://docs.genesisforge.io/en/latest/api/mdp/rewards.md)
 - [Terminations](https://docs.genesisforge.io/en/latest/api/mdp/terminations.md)
 - [Types](https://docs.genesisforge.io/en/latest/api/mdp/types.md)
 
-## Wrappers
+## API reference: Terrain
+
+- [Overview](https://docs.genesisforge.io/en/latest/api/subterrains/index.md)
+- [DiscreteObstacles](https://docs.genesisforge.io/en/latest/api/subterrains/discrete_obstacles.md)
+- [Flat](https://docs.genesisforge.io/en/latest/api/subterrains/flat.md)
+- [Fractal](https://docs.genesisforge.io/en/latest/api/subterrains/fractal.md)
+- [HeightField](https://docs.genesisforge.io/en/latest/api/subterrains/height_field.md)
+- [PyramidSloped](https://docs.genesisforge.io/en/latest/api/subterrains/pyramid_sloped.md)
+- [PyramidStairs](https://docs.genesisforge.io/en/latest/api/subterrains/pyramid_stairs.md)
+- [RandomGrid](https://docs.genesisforge.io/en/latest/api/subterrains/random_grid.md)
+- [RandomUniform](https://docs.genesisforge.io/en/latest/api/subterrains/random_uniform.md)
+- [Sloped](https://docs.genesisforge.io/en/latest/api/subterrains/sloped.md)
+- [Stairs](https://docs.genesisforge.io/en/latest/api/subterrains/stairs.md)
+- [SteppingStones](https://docs.genesisforge.io/en/latest/api/subterrains/stepping_stones.md)
+- [Subterrain](https://docs.genesisforge.io/en/latest/api/subterrains/subterrain.md)
+- [Wave](https://docs.genesisforge.io/en/latest/api/subterrains/wave.md)
+
+## API reference: Wrappers
 
 - [Overview](https://docs.genesisforge.io/en/latest/api/wrappers/index.md)
 - [RSL-RL](https://docs.genesisforge.io/en/latest/api/wrappers/rsl_rl.md)
 - [SKRL](https://docs.genesisforge.io/en/latest/api/wrappers/skrl.md)
 - [Video](https://docs.genesisforge.io/en/latest/api/wrappers/video.md)
 
-## Deployment
+## API reference: Deployment
 
 - [Overview](https://docs.genesisforge.io/en/latest/api/deployment/index.md)
 - [Contract](https://docs.genesisforge.io/en/latest/api/deployment/contract.md)
 - [export](https://docs.genesisforge.io/en/latest/api/deployment/export.md)
 - [Parity](https://docs.genesisforge.io/en/latest/api/deployment/parity.md)
 
-## Runtime
+## API reference: Runtime
 
 - [Overview](https://docs.genesisforge.io/en/latest/api/runtime/index.md)
 - [ActionProcessor](https://docs.genesisforge.io/en/latest/api/runtime/actions.md)
@@ -79,7 +138,7 @@ Source: https://github.com/jgillick/genesis-forge
 - [ObservationAssembler](https://docs.genesisforge.io/en/latest/api/runtime/observations.md)
 - [Processors](https://docs.genesisforge.io/en/latest/api/runtime/processors.md)
 
-## Other
+## API reference: Other
 
 - [Debug Visualizer](https://docs.genesisforge.io/en/latest/api/other/debug.md)
 - [DelayBuffer](https://docs.genesisforge.io/en/latest/api/other/delay_buffer.md)

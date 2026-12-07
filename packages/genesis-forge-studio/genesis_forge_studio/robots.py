@@ -1,6 +1,6 @@
 """
-Robot models to pick from: the ones that come with Genesis, the ones in the workspace, and any
-file on this computer.
+Robot models to pick from: the ones that come with Genesis and with the studio, the ones in the
+workspace, and any file on this computer.
 
 The studio runs on the computer its files are on, so a model is picked by its path rather than
 uploaded: a URDF or MJCF finds its meshes by paths relative to itself, which an upload loses.
@@ -9,6 +9,7 @@ uploaded: a URDF or MJCF finds its meshes by paths relative to itself, which an 
 from __future__ import annotations
 
 import os
+import shutil
 from pathlib import Path
 
 from .workspace import SKIP_DIRS, Workspace, walk
@@ -25,6 +26,18 @@ BUILT_IN = [
     {"label": "Humanoid", "kind": "Humanoid", "file": "xml/humanoid.xml"},
     {"label": "Walker", "kind": "Biped, in a plane", "file": "xml/walker.xml"},
 ]  # fmt: skip
+
+# Robots from the Genesis Forge examples, which Genesis doesn't have. In the repo, models/ links
+# to the examples' own folders; a built wheel holds copies of them.
+BUNDLED_DIR = Path(__file__).parent / "models"
+BUNDLED = [
+    {"id": "berkeley_humanoid", "label": "Berkeley Humanoid", "kind": "Humanoid", "file": "berkeley_humanoid.xml"},
+    {"id": "freenove_4wd", "label": "Freenove 4WD", "kind": "Four-wheeled car", "file": "Freenove4WD.xml"},
+    {"id": "puck", "label": "Puck", "kind": "Two-wheeled balancer", "file": "puck.xml"},
+]  # fmt: skip
+
+# Where a robot that comes with the studio is copied to, in the workspace
+BUNDLED_COPIES = "robots"
 
 ROBOT_SUFFIXES = (".urdf", ".xml", ".mjcf")
 
@@ -59,6 +72,19 @@ def built_in_robots() -> list[dict]:
     ]
 
 
+def bundled_robots() -> list[dict]:
+    """The robots that come with the studio. Picking one copies it into the workspace first."""
+    return [
+        {
+            "id": r["id"],
+            "label": r["label"],
+            "kind": r["kind"],
+            "morph": morph_of(r["file"]),
+        }
+        for r in BUNDLED
+    ]
+
+
 class RobotFiles:
     """
     Robot model files, and their paths as a spec in ``spec_dir`` would write them.
@@ -86,6 +112,24 @@ class RobotFiles:
             ):
                 return os.path.relpath(file, self.spec_dir)
         return str(file)
+
+    def add_bundled(self, robot_id: str) -> dict:
+        """
+        Copy a robot that comes with the studio into the workspace, unless it's there already, and
+        say how the spec refers to it. A copy, rather than the installed files, keeps the spec
+        working when the studio is upgraded or the workspace moves to another computer.
+
+        Raises:
+            KeyError: when no robot that comes with the studio has this id.
+        """
+        robot = next((r for r in BUNDLED if r["id"] == robot_id), None)
+        if robot is None:
+            raise KeyError(f"no robot '{robot_id}' comes with the studio")
+        folder = self.workspace.root / BUNDLED_COPIES / robot_id
+        if not folder.exists():
+            shutil.copytree(BUNDLED_DIR / robot_id, folder)
+        file = folder / robot["file"]
+        return {"file": self.spec_path(file), "morph": morph_of(file)}
 
     def in_workspace(self) -> list[dict]:
         """The robot files under the workspace's folders, like an example's own URDF."""

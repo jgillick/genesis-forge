@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from genesis_forge_studio.robots import RobotFiles, is_robot_file
+from genesis_forge_studio.robots import RobotFiles, bundled_robots, is_robot_file
 from genesis_forge_studio.workspace import Workspace
 
 URDF = '<robot name="r"><link name="base"/></robot>'
@@ -63,3 +63,23 @@ def test_folder_lists_subfolders_and_robots(robots: RobotFiles):
 def test_folder_that_isnt_one(robots: RobotFiles):
     with pytest.raises(NotADirectoryError):
         robots.folder(robots.workspace.root / "nope")
+
+
+def test_a_bundled_robot_is_copied_into_the_workspace(robots: RobotFiles):
+    for robot in bundled_robots():
+        added = robots.add_bundled(robot["id"])
+        path = (robots.spec_dir / added["file"]).resolve()
+        assert path.is_file()
+        assert path.is_relative_to(robots.workspace.root / "robots" / robot["id"])
+        assert added["morph"] == robot["morph"] == "MJCF"
+        # Its meshes come with it
+        assert (
+            len(list(path.parent.rglob("*.stl")) + list(path.parent.rglob("*.obj"))) > 1
+        )
+        # A second pick uses the copy already there
+        assert robots.add_bundled(robot["id"]) == added
+
+
+def test_an_unknown_bundled_robot(robots: RobotFiles):
+    with pytest.raises(KeyError):
+        robots.add_bundled("nope")

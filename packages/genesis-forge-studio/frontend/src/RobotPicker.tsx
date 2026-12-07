@@ -1,6 +1,6 @@
-// Picking the robot: one of Genesis's own, one in the workspace, or any file on this computer
+// Picking the robot: one of Genesis's own or the studio's, one in the workspace, or any file on this computer
 import { useEffect, useState } from "react";
-import { api, errorMessage, Folder, RobotChoice, SpecData } from "./api";
+import { api, errorMessage, Folder, RobotChoices, SpecData } from "./api";
 import { NO_AUTOFILL } from "./inputs";
 
 type Robot = SpecData["scene"]["robot"];
@@ -12,13 +12,20 @@ interface RobotPickerProps {
 }
 
 const BROWSE = "__browse__";
+// Option values for the studio's robots, which have no file in the workspace until they're picked
+const BUNDLED = "bundled:";
+const NO_CHOICES: RobotChoices = { built_in: [], bundled: [], workspace: [] };
 
 export function RobotPicker({ experimentId, robot, onPick }: RobotPickerProps) {
-  const [choices, setChoices] = useState<{ built_in: RobotChoice[]; workspace: RobotChoice[] } | null>(null);
+  const [choices, setChoices] = useState<RobotChoices | null>(null);
   const [browsing, setBrowsing] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
+  const load = () => api.robots(experimentId).then(setChoices, () => setChoices(NO_CHOICES));
   useEffect(() => {
-    api.robots(experimentId).then(setChoices, () => setChoices({ built_in: [], workspace: [] }));
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [experimentId]);
 
   const pick = (choice: { file: string; morph: string; fixed?: boolean }) => {
@@ -33,6 +40,20 @@ export function RobotPicker({ experimentId, robot, onPick }: RobotPickerProps) {
     });
   };
 
+  const addBundled = async (robotId: string) => {
+    setAdding(true);
+    setError(null);
+    try {
+      pick(await api.addBundledRobot(experimentId, robotId));
+      // Its copy is in the workspace now, and listed there
+      await load();
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setAdding(false);
+    }
+  };
+
   const all = [...(choices?.built_in ?? []), ...(choices?.workspace ?? [])];
   const known = all.some((c) => c.file === robot.file);
 
@@ -42,9 +63,12 @@ export function RobotPicker({ experimentId, robot, onPick }: RobotPickerProps) {
         className="input"
         aria-label="Robot model"
         value={robot.file}
+        disabled={adding}
         onChange={(e) => {
-          if (e.target.value === BROWSE) setBrowsing(true);
-          else pick(all.find((c) => c.file === e.target.value)!);
+          const value = e.target.value;
+          if (value === BROWSE) setBrowsing(true);
+          else if (value.startsWith(BUNDLED)) addBundled(value.slice(BUNDLED.length));
+          else pick(all.find((c) => c.file === value)!);
         }}
       >
         {!known && <option value={robot.file}>{robot.file}</option>}
@@ -53,6 +77,15 @@ export function RobotPicker({ experimentId, robot, onPick }: RobotPickerProps) {
           <optgroup label="Built into Genesis">
             {choices.built_in.map((c) => (
               <option key={c.file} value={c.file}>
+                {c.label} · {c.kind}
+              </option>
+            ))}
+          </optgroup>
+        )}
+        {!!choices?.bundled.length && (
+          <optgroup label="Comes with the studio">
+            {choices.bundled.map((c) => (
+              <option key={c.id} value={BUNDLED + c.id}>
                 {c.label} · {c.kind}
               </option>
             ))}
@@ -72,6 +105,8 @@ export function RobotPicker({ experimentId, robot, onPick }: RobotPickerProps) {
       <button className="button secondary" title="Choose a URDF or MJCF file on this computer" onClick={() => setBrowsing(true)}>
         Browse…
       </button>
+      {adding && <p className="muted small">Copying the robot into the workspace…</p>}
+      {error && <p className="bad small">{error}</p>}
       {browsing && (
         <FileBrowser
           experimentId={experimentId}

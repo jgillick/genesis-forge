@@ -221,6 +221,20 @@ export interface RobotPose {
 }
 
 /** A robot model to pick, with its file as the spec writes it. */
+/** A robot that comes with the studio, which is copied into the workspace when it's picked */
+export interface BundledRobot {
+  id: string;
+  label: string;
+  kind: string;
+  morph: "URDF" | "MJCF";
+}
+
+export interface RobotChoices {
+  built_in: RobotChoice[];
+  bundled: BundledRobot[];
+  workspace: RobotChoice[];
+}
+
 export interface RobotChoice {
   label: string;
   file: string;
@@ -384,7 +398,14 @@ export const api = {
   robotGlbUrl: (key: string) => `/api/preview/robot/${key}.glb`,
 
   robots: (experimentId: string) =>
-    request<{ built_in: RobotChoice[]; workspace: RobotChoice[] }>(`/api/robots${specQuery(experimentId)}`),
+    request<RobotChoices>(`/api/robots${specQuery(experimentId)}`),
+
+  /** Copies a robot that comes with the studio into the workspace, and says how the spec refers to it */
+  addBundledRobot: (experimentId: string, robotId: string) =>
+    request<{ file: string; morph: "URDF" | "MJCF" }>(
+      "/api/robots/bundled",
+      json("POST", { experiment_id: experimentId, robot_id: robotId }),
+    ),
 
   folder: (experimentId: string, path?: string) =>
     request<Folder>(`/api/files${specQuery(experimentId)}${path ? `&path=${encodeURIComponent(path)}` : ""}`),

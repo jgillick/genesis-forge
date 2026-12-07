@@ -9,7 +9,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from ..robots import RobotFiles, built_in_robots
+from ..robots import RobotFiles, built_in_robots, bundled_robots
 from ..studio import StudioDep
 
 router = APIRouter(prefix="/api")
@@ -24,6 +24,12 @@ class RobotPreviewRequest(BaseModel):
 class PoseRequest(RobotPreviewRequest):
     #: Positions by joint name, in radians or metres
     joints: dict[str, float]
+
+
+class AddRobotRequest(BaseModel):
+    experiment_id: str
+    #: The id of a robot that comes with the studio
+    robot_id: str
 
 
 class RaysRequest(BaseModel):
@@ -65,9 +71,23 @@ async def preview_rays(studio: StudioDep, body: RaysRequest):
 
 @router.get("/robots")
 def robots(studio: StudioDep, experiment: str):
-    """Robots to pick for a spec: Genesis's own, and the ones in the workspace."""
+    """Robots to pick for a spec: Genesis's own, the studio's, and the ones in the workspace."""
     files = RobotFiles(studio.workspace, studio.spec_folder(experiment))
-    return {"built_in": built_in_robots(), "workspace": files.in_workspace()}
+    return {
+        "built_in": built_in_robots(),
+        "bundled": bundled_robots(),
+        "workspace": files.in_workspace(),
+    }
+
+
+@router.post("/robots/bundled")
+def add_bundled_robot(studio: StudioDep, body: AddRobotRequest):
+    """Copy a robot that comes with the studio into the workspace, for the spec to use."""
+    files = RobotFiles(studio.workspace, studio.spec_folder(body.experiment_id))
+    try:
+        return files.add_bundled(body.robot_id)
+    except KeyError as e:
+        raise HTTPException(404, e.args[0]) from None
 
 
 @router.get("/files")

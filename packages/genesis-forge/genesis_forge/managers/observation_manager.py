@@ -360,7 +360,7 @@ class ObservationManager(BaseManager):
         whatever deployment metadata the config supplied. Training noise is deliberately
         excluded -- it exists to harden the policy, not to be replayed.
 
-        Must be called after :meth:`build`, when entry widths are known.
+        Must be called after `build`, when entry widths are known.
 
         Returns:
             Plain data matching the bundle's observation layout schema.

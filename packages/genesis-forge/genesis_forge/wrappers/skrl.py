@@ -82,5 +82,5 @@ class SkrlEnvWrapper(SkrlWrapper, GenesisWrapper):
 @deprecated(reason="Use SkrlEnvWrapper")
 class SkrlEnvWapper(SkrlEnvWrapper):
     """
-    Deprecated alias of :class:`SkrlEnvWrapper`.
+    Deprecated alias of `SkrlEnvWrapper`.
     """

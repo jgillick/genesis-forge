@@ -130,7 +130,7 @@ def entity_lin_vel(entity: RigidEntity, frame: VelocityFrame = "base") -> torch.
 
     Args:
         entity: The entity to calculate the linear velocity of
-        frame: The frame to express the velocity in. See :data:`VelocityFrame`.
+        frame: The frame to express the velocity in. See `VelocityFrame`.
 
     Returns:
         torch.Tensor: Linear velocity in the local frame
@@ -149,7 +149,7 @@ def entity_ang_vel(entity: RigidEntity, frame: VelocityFrame = "base") -> torch.
 
     Args:
         entity: The entity to calculate the angular velocity of
-        frame: The frame to express the velocity in. See :data:`VelocityFrame`.
+        frame: The frame to express the velocity in. See `VelocityFrame`.
 
     Returns:
         torch.Tensor: Angular velocity in the local frame
@@ -200,7 +200,7 @@ def heading_from_quat(quat: torch.Tensor) -> torch.Tensor:
 def to_heading_frame(vec: torch.Tensor, quat: torch.Tensor) -> torch.Tensor:
     """
     Rotate world-frame vectors into the heading frame: the frame that turns with the
-    entity's heading (see :func:`heading_from_quat`) but stays level with the ground.
+    entity's heading (see `heading_from_quat`) but stays level with the ground.
 
     Args:
         vec: World-frame vectors, shape (num_envs, 3)

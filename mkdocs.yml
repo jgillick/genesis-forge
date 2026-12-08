@@ -261,4 +261,5 @@ nav:
           - DelayBuffer: api/other/delay_buffer.md
           - Gamepad: api/other/gamepad.md
           - Meshes: api/other/meshes.md
+          - MJCF Sites: api/other/mjcf.md
           - Terrain Layout: api/other/terrain.md

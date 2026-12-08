@@ -24,7 +24,7 @@ class EventConfig(ConfigItemDict):
     """
     The time to wait before the event fires, counted from the environment's reset or the
     end of its previous event. A (min, max) tuple is sampled separately for each
-    environment, every time. Leave it out to only fire it with :meth:`EventManager.trigger`.
+    environment, every time. Leave it out to only fire it with `EventManager.trigger`.
     """
 
     duration_range_s: NotRequired[TimeRange]

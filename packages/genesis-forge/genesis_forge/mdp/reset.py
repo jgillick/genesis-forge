@@ -130,13 +130,13 @@ class randomize_terrain_position(ResetMdpFn):
             - ``"flat"``: that subterrain.
             - ``["flat", "rough"]``: a random choice per environment.
             - A long tensor in the shape ``(num_envs,)`` holding each environment's
-                subterrain index (see :meth:`TerrainManager.index`).
+                subterrain index (see `TerrainManager.index`).
             - A callable, with no arguments, that returns any of the above.
                 It is called on every reset.
 
             Names are checked when the environment is built.
             The subterrain each environment lands on is recorded in
-            :attr:`TerrainManager.env_subterrain`.
+            `TerrainManager.env_subterrain`.
         usable_ratio: How much of the subterrain area to place the entity in, centered.
                       For example, 0.5 keeps the entity out of the outer quarter on each side.
         rotation: The X/Y/Z rotation to set the entity to. Defaults to a random rotation around the z-axis.

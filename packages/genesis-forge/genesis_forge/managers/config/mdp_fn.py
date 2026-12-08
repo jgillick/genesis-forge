@@ -124,7 +124,7 @@ class MdpFn:
         Change several params at once, rebuilding only once.
 
         Assigning params one at a time rebuilds once per assignment and exposes
-        :meth:`build` to a partially updated param set. Use this when a curriculum
+        `build` to a partially updated param set. Use this when a curriculum
         changes more than one param together.
 
         Args:
@@ -158,14 +158,14 @@ class MdpFn:
 
         Called by the manager during the environment build phase.
 
-        Override to store additional values -- see :meth:`ResetMdpFn.context`, which
+        Override to store additional values -- see `ResetMdpFn.context`, which
         also stores ``entity``.
         """
         object.__setattr__(self, "_env", env)
 
     def safe_build(self) -> None:
         """
-        Run :meth:`build` with re-entrancy guarded, so a build that assigns one of its
+        Run `build` with re-entrancy guarded, so a build that assigns one of its
         own declared fields does not create an infinite build loop.
         """
         object.__setattr__(self, "_building", True)
@@ -198,7 +198,7 @@ class MdpFn:
 @dataclass(kw_only=True, eq=False)
 class ResetMdpFn(MdpFn):
     """
-    Base class for an entity reset function, used by the :class:`EntityManager`.
+    Base class for an entity reset function, used by the `EntityManager`.
     """
 
     _entity: ClassVar[RigidEntity | None] = None
@@ -245,9 +245,9 @@ class ResetMdpFn(MdpFn):
 @dataclass(kw_only=True, eq=False)
 class EventMdpFn(MdpFn):
     """
-    Base class for an event that happens all at once, used by the :class:`EventManager`.
+    Base class for an event that happens all at once, used by the `EventManager`.
 
-    For an event that lasts for a length of time, see :class:`DurationEventMdpFn`.
+    For an event that lasts for a length of time, see `DurationEventMdpFn`.
 
     Example - Suddenly stop the robot::
 
@@ -275,12 +275,12 @@ class EventMdpFn(MdpFn):
 
     def debug_draw(self, envs_idx: torch.Tensor) -> list[Any]:
         """
-        Optional: draw this event, when the :class:`EventManager` debug visualizer is enabled.
+        Optional: draw this event, when the `EventManager` debug visualizer is enabled.
 
         Called each time the visualizer renders. Short events stay visible for a moment after they
         end (``min_display_s``), so don't use anything that you clear in ``end()``.
 
-        The easiest way to draw is with a marker from :mod:`genesis_forge.debug`, created once
+        The easiest way to draw is with a marker from `genesis_forge.debug`, created once
         and updated here with ``visible`` set to the environments in ``envs_idx``. ``envs_idx``
         can be empty, which hides the marker.
 
@@ -298,9 +298,9 @@ class EventMdpFn(MdpFn):
 @dataclass(kw_only=True, eq=False)
 class DurationEventMdpFn(EventMdpFn):
     """
-    Base class for an event that lasts for a length of time, used by the :class:`EventManager`.
+    Base class for an event that lasts for a length of time, used by the `EventManager`.
 
-    Implement at least one of :meth:`start`, :meth:`step`, or :meth:`end`. The event's config
+    Implement at least one of `start`, `step`, or `end`. The event's config
     must include a ``duration_range_s``.
 
     Example - A constant upward force, while the event is active::
@@ -324,7 +324,7 @@ class DurationEventMdpFn(EventMdpFn):
     """
 
     def __call__(self, env: GenesisEnv, envs_idx: torch.Tensor) -> None:
-        """Not used by duration events. Implement :meth:`start` instead."""
+        """Not used by duration events. Implement `start` instead."""
         raise NotImplementedError(
             f"{type(self).__name__} is a duration event, which is run with "
             "start(), step(), and end() instead of __call__()"

@@ -34,7 +34,7 @@ class TerrainLayout:
 
     Compared to ``gs.morphs.Terrain``, every subterrain has its own params and its own random seed,
     and can have its own name. So two rough areas can have different heights, and the
-    :class:`~genesis_forge.managers.TerrainManager` can tell them apart.
+    `TerrainManager` can tell them apart.
 
     A subterrain is named by its ``name``, or its ``type`` if it has no name. A name used by
     several subterrains is numbered in grid order (``rough_0``, ``rough_1``, ...), and the name

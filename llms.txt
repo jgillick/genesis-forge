@@ -144,5 +144,6 @@ API reference to look up the exact settings of a class or function.
 - [DelayBuffer](https://docs.genesisforge.io/en/latest/api/other/delay_buffer.md)
 - [Gamepad](https://docs.genesisforge.io/en/latest/api/other/gamepad.md)
 - [Meshes](https://docs.genesisforge.io/en/latest/api/other/meshes.md)
+- [MJCF Sites](https://docs.genesisforge.io/en/latest/api/other/mjcf.md)
 - [Terrain Layout](https://docs.genesisforge.io/en/latest/api/other/terrain.md)
 

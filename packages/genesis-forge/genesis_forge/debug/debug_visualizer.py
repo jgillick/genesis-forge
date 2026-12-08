@@ -170,7 +170,7 @@ class DebugVisualizer:
         self, radius: float = 0.01, color: Color = (1.0, 0.0, 0.0, 1.0)
     ) -> ArrowMarker:
         """
-        Create an arrow marker. See :class:`ArrowMarker`.
+        Create an arrow marker. See `ArrowMarker`.
 
         Args:
             radius: The radius of the shaft
@@ -189,7 +189,7 @@ class DebugVisualizer:
         min_sweep: float = 0.05,
     ) -> ArcMarker:
         """
-        Create a flat arc marker, with an arrowhead at its end. See :class:`ArcMarker`.
+        Create a flat arc marker, with an arrowhead at its end. See `ArcMarker`.
 
         Args:
             radius: The radius of the arc, measured to the center of the band
@@ -218,7 +218,7 @@ class DebugVisualizer:
         self, radius: float = 0.05, color: Color = (1.0, 0.0, 0.0, 1.0)
     ) -> SphereMarker:
         """
-        Create a sphere marker. See :class:`SphereMarker`.
+        Create a sphere marker. See `SphereMarker`.
 
         Args:
             radius: The radius of the sphere
@@ -235,7 +235,7 @@ class DebugVisualizer:
         origin_color: Color = (1.0, 1.0, 1.0, 1.0),
     ) -> FrameMarker:
         """
-        Create a coordinate frame marker. See :class:`FrameMarker`.
+        Create a coordinate frame marker. See `FrameMarker`.
 
         Args:
             axis_length: The length of each axis
@@ -258,7 +258,7 @@ class DebugVisualizer:
 
     def mesh(self, mesh: trimesh.Trimesh) -> MeshMarker:
         """
-        Create a marker from your own mesh. See :class:`MeshMarker`.
+        Create a marker from your own mesh. See `MeshMarker`.
 
         Args:
             mesh: The mesh, built around its own origin

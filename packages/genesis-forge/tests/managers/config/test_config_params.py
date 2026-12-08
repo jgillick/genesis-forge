@@ -3,7 +3,7 @@
 ``increment_weight`` and ``increment_param`` let an environment adjust a reward's
 weight or parameters mid-training -- a curriculum is one reason to do this, but not
 the only one. They must behave identically whether the reward is a plain function
-with a params dict or an :class:`MdpFn` with typed fields -- and in the MdpFn case
+with a params dict or an `MdpFn` with typed fields -- and in the MdpFn case
 must inherit the single-rebuild guarantee.
 """
 

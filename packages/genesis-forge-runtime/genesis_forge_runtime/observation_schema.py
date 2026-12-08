@@ -1,6 +1,6 @@
 """How the policy's observation vector is laid out.
 
-The half of the manifest that :mod:`genesis_forge_runtime.observations` consumes:
+The half of the manifest that `genesis_forge_runtime.observations` consumes:
 what each slot holds, how wide it is, what it is clipped to, and what it is scaled by.
 
 Every slot except padding is an input you supply each tick. Most come from sensors;

@@ -25,15 +25,15 @@ Typical robot-side use::
 
 The modules behind it, roughly in dependency order:
 
-* :mod:`~genesis_forge_runtime.constants` -- the manifest's vocabulary
-* :mod:`~genesis_forge_runtime.errors` -- every exception raised here
-* :mod:`~genesis_forge_runtime.serialization` -- JSON to numpy and back
-* :mod:`~genesis_forge_runtime.observation_schema` /
-  :mod:`~genesis_forge_runtime.action_schema` -- the two halves of the contract
-* :mod:`~genesis_forge_runtime.manifest` -- the contract as a whole
-* :mod:`~genesis_forge_runtime.bundle` -- reading and writing a bundle directory
-* :mod:`~genesis_forge_runtime.observations` /
-  :mod:`~genesis_forge_runtime.processors` / :mod:`~genesis_forge_runtime.actions`
+* `constants` -- the manifest's vocabulary
+* `errors` -- every exception raised here
+* `serialization` -- JSON to numpy and back
+* `observation_schema` /
+  `action_schema` -- the two halves of the contract
+* `manifest` -- the contract as a whole
+* `bundle` -- reading and writing a bundle directory
+* `observations` /
+  `processors` / `actions`
   -- the runtime itself
 
 **Trust model:** a bundle is trusted input, equivalent to executable code --

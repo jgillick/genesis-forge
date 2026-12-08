@@ -117,7 +117,7 @@ class GenesisEnv:
     def step_dt(self) -> float:
         """
         The time step of the environment.
-        This is an alias of the :attr:`dt` property.
+        This is an alias of the `dt` property.
         """
         return self.dt
 
@@ -209,7 +209,7 @@ class GenesisEnv:
         Performs a step in all environments with the given actions.
 
         Args:
-            actions: Batch of actions for each environment with the :attr:`action_space` shape.
+            actions: Batch of actions for each environment with the `action_space` shape.
 
         Returns:
             Batch of (observations, rewards, terminations, truncations, info/extras)

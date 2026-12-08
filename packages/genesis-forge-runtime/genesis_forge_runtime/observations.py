@@ -71,7 +71,7 @@ class ObservationAssembler:
 
     @property
     def inputs(self) -> tuple[ObservationEntry, ...]:
-        """Everything you pass to :meth:`assemble` each tick, in vector order.
+        """Everything you pass to `assemble` each tick, in vector order.
 
         Padding entries aren't listed, since the assembler fills them with zeros.
         """
@@ -79,7 +79,7 @@ class ObservationAssembler:
 
     @property
     def output_size(self) -> int:
-        """Length of the vector :meth:`assemble` returns."""
+        """Length of the vector `assemble` returns."""
         return self._layout.total_size
 
     """
@@ -102,7 +102,7 @@ class ObservationAssembler:
         """Build one observation vector.
 
         Args:
-            values: One value per name in :attr:`inputs` Scalars, sequences and
+            values: One value per name in `inputs` Scalars, sequences and
                 numpy arrays are all accepted; each is flattened and must match
                 that entry's declared size.
 

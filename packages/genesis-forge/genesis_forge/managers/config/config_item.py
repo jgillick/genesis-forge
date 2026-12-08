@@ -73,7 +73,7 @@ class ConfigItem:
 
     @property
     def is_mdp_class_fn(self) -> bool:
-        """Whether ``fn`` is a constructed :class:`MdpFn` instance."""
+        """Whether ``fn`` is a constructed `MdpFn` instance."""
         return self._is_mdp_class_fn
 
     @property
@@ -81,7 +81,7 @@ class ConfigItem:
         """
         The params provided for the function.
 
-        Empty for an :class:`MdpFn`, whose params are typed fields on the instance --
+        Empty for an `MdpFn`, whose params are typed fields on the instance --
         read and write them there (``cfg.fn.target_height``) to get type checking.
         """
         return self._params
@@ -138,7 +138,7 @@ class GatedConfigItem(ConfigItem):
     """
     A config item that can be switched off per environment by a ``when`` condition.
 
-    ``when`` is a plain function of the env, or a constructed :class:`MdpFn`, returning
+    ``when`` is a plain function of the env, or a constructed `MdpFn`, returning
     a boolean tensor of shape ``(num_envs,)``. The item's function still runs every
     step; the manager zeroes its result where the condition is false.
     """

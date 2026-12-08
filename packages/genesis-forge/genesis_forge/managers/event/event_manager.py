@@ -20,7 +20,7 @@ class EventManager(BaseManager):
     Each environment has its own random timer for each event. Events run right before the
     simulation step.
 
-    To set the state of an entity at the start of an episode, use the :class:`EntityManager`
+    To set the state of an entity at the start of an episode, use the `EntityManager`
     ``on_reset`` config instead.
 
     Setting ``enabled`` to False ends the active events on the next step, pauses the timers, and
@@ -29,7 +29,7 @@ class EventManager(BaseManager):
     Args:
         env: The environment instance.
         cfg: A dictionary of events.
-        debug_visualizer: Draw the events that support it (see :meth:`EventMdpFn.debug_draw`).
+        debug_visualizer: Draw the events that support it (see `EventMdpFn.debug_draw`).
                           To see this in camera renders or recorded videos, the camera needs
                           to be created with ``debug=True``.
         debug_visualizer_cfg: The configuration for the debug visualizer.

@@ -159,7 +159,6 @@ class WheeledRobotNavigationEnv(ManagedEnvironment):
             on_reset={
                 "position": {
                     "fn": reset.position(
-                        entity=self.robot,
                         position=INITIAL_BODY_POSITION,
                         quat=INITIAL_QUAT,
                         zero_velocity=True,
@@ -169,7 +168,6 @@ class WheeledRobotNavigationEnv(ManagedEnvironment):
                 # and the policy has to actually read the goal vector to turn correctly.
                 "rotation": {
                     "fn": reset.set_rotation(
-                        entity=self.robot,
                         z=(0.0, 2 * math.pi),
                     ),
                 },
@@ -257,7 +255,6 @@ class WheeledRobotNavigationEnv(ManagedEnvironment):
             range={"x": (-2.5, 2.5), "y": (-2.5, 2.5), "heading": (-math.pi, math.pi)},
             goal_reached_threshold=0.2,
             heading_reached_threshold=math.radians(30),
-            entity=self.robot,
             debug_visualizer=True,
         )
 
@@ -265,7 +262,6 @@ class WheeledRobotNavigationEnv(ManagedEnvironment):
         # Track collisions between the robot and the obstacles
         self.collision_manager = ContactManager(
             self,
-            entity=self.robot,
             with_entity=self.obstacles,
         )
 
@@ -319,7 +315,6 @@ class WheeledRobotNavigationEnv(ManagedEnvironment):
                 "body_acceleration_exp": {
                     "weight": -0.02,
                     "fn": rewards.body_acceleration_exp(
-                        entity=self.robot,
                         sensitivity=0.02,
                     ),
                 },
@@ -331,7 +326,6 @@ class WheeledRobotNavigationEnv(ManagedEnvironment):
                     "fn": rewards.keep_clear(
                         entities=self.obstacles,
                         clearance=0.3,
-                        entity=self.robot,
                     ),
                 },
                 "collision": {
@@ -376,17 +370,21 @@ class WheeledRobotNavigationEnv(ManagedEnvironment):
                 # far to the left, and how far to turn to face the right way on arrival.
                 "goal_pose": {"fn": self.pose_command.observation},
                 "angle_velocity": {
-                    "fn": observations.entity_angular_velocity(entity=self.robot),
+                    "fn": observations.entity_angular_velocity(),
                 },
                 "linear_velocity": {
-                    "fn": observations.entity_linear_velocity(entity=self.robot),
+                    "fn": observations.entity_linear_velocity(),
                 },
                 "dof_velocity": {
-                    "fn": lambda env: self.wheel_action_manager.get_dofs_velocity(),
+                    "fn": observations.entity_dofs_velocity(
+                        action_manager=self.wheel_action_manager
+                    ),
                     "scale": 0.05,
                 },
                 "head_pan": {
-                    "fn": lambda env: self.head_action_manager.get_dofs_position(),
+                    "fn": observations.entity_dofs_position(
+                        action_manager=self.head_action_manager
+                    ),
                 },
                 "actions": {
                     "fn": observations.current_actions(),

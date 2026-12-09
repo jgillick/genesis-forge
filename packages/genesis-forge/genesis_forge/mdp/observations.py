@@ -97,6 +97,35 @@ class entity_projected_gravity(MdpFn):
         return get_entity_projected_gravity(self._entity)
 
 
+@dataclass(kw_only=True, eq=False)
+class base_height(MdpFn):
+    """
+    The height of the entity's base link above the ground. Shape ``(num_envs, 1)``.
+
+    Your robot usually can't measure this directly, so it's best used as a privileged
+    (critic-only) observation.
+
+    Args:
+        entity: The entity to compute the observation for. Defaults to `env.robot`.
+        terrain_manager: Measure the height above the terrain under the base, instead of above zero.
+    """
+
+    entity: RigidEntity | None = None
+    terrain_manager: TerrainManager | None = None
+
+    def build(self):
+        self._entity = self.resolve_entity(self.entity)
+
+    def __call__(self, env: GenesisEnv) -> torch.Tensor:
+        base_pos = cast(torch.Tensor, self._entity.get_pos())
+        height = base_pos[:, 2]
+        if self.terrain_manager is not None:
+            height = height - self.terrain_manager.get_terrain_height(
+                base_pos[:, 0], base_pos[:, 1]
+            )
+        return height.unsqueeze(-1)
+
+
 """
 Sensor observations
 """
@@ -430,17 +459,22 @@ class entity_dofs_position(MdpFn):
     The position of the entity's DOFs.
 
     Args:
+        action_manager: Read only the DOFs this action manager controls, in the same order as its actions.
+                        This bypasses the need for the other parameters.
         actuator_manager: The actuator manager for the robot/entity.
                           This bypasses the need for dofs_idx and entity parameters.
         entity: The entity to read DOFs from. Defaults to `env.robot`. This isn't necessary if `actuator_manager` is provided.
         dofs_idx: The indices of the DOFs to get the position of. This isn't necessary if `actuator_manager` is provided.
     """
 
+    action_manager: BaseActionManager | None = None
     actuator_manager: ActuatorManager | None = None
     entity: RigidEntity | None = None
     dofs_idx: list[int] | None = None
 
     def __call__(self, env: GenesisEnv) -> torch.Tensor:
+        if self.action_manager is not None:
+            return self.action_manager.get_dofs_position()
         if self.actuator_manager is not None:
             return self.actuator_manager.get_dofs_position()
         entity: RigidEntity = self.entity if self.entity is not None else env.robot
@@ -453,17 +487,22 @@ class entity_dofs_velocity(MdpFn):
     The velocity of the entity's DOFs.
 
     Args:
+        action_manager: Read only the DOFs this action manager controls, in the same order as its actions.
+                        This bypasses the need for the other parameters.
         actuator_manager: The actuator manager for the robot/entity.
                           This bypasses the need for dofs_idx and entity parameters.
         entity: The entity to read DOFs from. Defaults to `env.robot`. This isn't necessary if `actuator_manager` is provided.
         dofs_idx: The indices of the DOFs to get the velocity of. This isn't necessary if `actuator_manager` is provided.
     """
 
+    action_manager: BaseActionManager | None = None
     actuator_manager: ActuatorManager | None = None
     entity: RigidEntity | None = None
     dofs_idx: list[int] | None = None
 
     def __call__(self, env: GenesisEnv) -> torch.Tensor:
+        if self.action_manager is not None:
+            return self.action_manager.get_dofs_velocity()
         if self.actuator_manager is not None:
             return self.actuator_manager.get_dofs_velocity()
         entity: RigidEntity = self.entity if self.entity is not None else env.robot

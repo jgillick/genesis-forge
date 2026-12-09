@@ -230,12 +230,10 @@ class PuckEnv(ManagedEnvironment):
                 "position": {
                     "fn": (
                         reset.position(
-                            entity=self.robot,
                             position=(12.0, 24.0, INITIAL_BODY_POSITION[2]),
                         )
                         if self.mode == "play"
                         else reset.randomize_terrain_position(
-                            entity=self.robot,
                             terrain_manager=self.terrain_manager,
                             height_offset=INITIAL_BODY_POSITION[2],
                         )
@@ -245,7 +243,6 @@ class PuckEnv(ManagedEnvironment):
             on_interval={
                 "push": {
                     "fn": events.push_force(
-                        entity=self.robot,
                         force=(5.0, 20.0),  # newtons
                     ),
                     "interval_range_s": (3.0, 8.0),
@@ -266,7 +263,6 @@ class PuckEnv(ManagedEnvironment):
                     "weight": 1.0,
                     "fn": rewards.command_tracking_lin_vel(
                         vel_cmd_manager=self.velocity_command,
-                        entity=self.robot,
                         sensitivity=0.25,
                         frame="heading",  # adjusts for roll
                     ),
@@ -276,7 +272,6 @@ class PuckEnv(ManagedEnvironment):
                     "weight": 0.5,
                     "fn": rewards.command_tracking_ang_vel(
                         vel_cmd_manager=self.velocity_command,
-                        entity=self.robot,
                         frame="heading",  # adjusts for roll
                     ),
                 },
@@ -285,7 +280,6 @@ class PuckEnv(ManagedEnvironment):
                     "weight": 2.0,
                     "fn": rewards.base_height_exp(
                         height_command=self.height_command,
-                        entity=self.robot,
                         terrain_manager=self.terrain_manager,
                         sensitivity=0.005,
                     ),
@@ -295,7 +289,6 @@ class PuckEnv(ManagedEnvironment):
                     "weight": 1.5,
                     "fn": rewards.command_tracking_attitude(
                         attitude_command=self.attitude_command,
-                        entity=self.robot,
                     ),
                 },
                 # Don't bounce up and down. Kept light, so it doesn't slow the
@@ -303,7 +296,6 @@ class PuckEnv(ManagedEnvironment):
                 "lin_vel_z": {
                     "weight": -0.5,
                     "fn": rewards.lin_vel_z_l2(
-                        entity=self.robot,
                         frame="heading",  # adjusts for roll
                     ),
                 },
@@ -311,7 +303,7 @@ class PuckEnv(ManagedEnvironment):
                 # Encourage minimal angular velocity in the XY plane (roll and pitch)
                 "ang_vel_xy": {
                     "weight": -0.05,
-                    "fn": rewards.ang_vel_xy_l2(entity=self.robot),
+                    "fn": rewards.ang_vel_xy_l2(),
                 },
                 # Hold still, instead of creeping, when commanded to stop
                 "stopped_wheel_velocity": {
@@ -353,7 +345,6 @@ class PuckEnv(ManagedEnvironment):
         # tripod, which never has to balance.
         self.ground_contact = ContactManager(
             self,
-            entity=self.robot,
             link_names=["body", "flexor.*", "hamstring.*", "shin.*"],
             with_entity=self.terrain,
         )
@@ -377,14 +368,12 @@ class PuckEnv(ManagedEnvironment):
                 "fall_over": {
                     "fn": terminations.bad_orientation(
                         limit_angle=45.0,
-                        entity=self.robot,
                     ),
                 },
                 "collapsed": {
                     "fn": terminations.base_height_below_minimum(
                         # Well below the lowest commanded height
                         minimum_height=0.07,
-                        entity=self.robot,
                     ),
                 },
                 "out_of_bounds": {
@@ -407,20 +396,26 @@ class PuckEnv(ManagedEnvironment):
                 "height_cmd": {"fn": self.height_command.observation},
                 "attitude_cmd": {"fn": self.attitude_command.observation},
                 "angle_velocity": {
-                    "fn": observations.entity_angular_velocity(entity=self.robot),
+                    "fn": observations.entity_angular_velocity(),
                     "scale": 0.25,
                     "clip": (-100.0, 100.0),
                 },
                 "leg_dof_position": {
-                    "fn": lambda env: self.leg_actions.get_dofs_position(),
+                    "fn": observations.entity_dofs_position(
+                        action_manager=self.leg_actions
+                    ),
                 },
                 "leg_dof_velocity": {
-                    "fn": lambda env: self.leg_actions.get_dofs_velocity(),
+                    "fn": observations.entity_dofs_velocity(
+                        action_manager=self.leg_actions
+                    ),
                     "scale": 0.05,
                     "clip": (-100.0, 100.0),
                 },
                 "wheel_dof_velocity": {
-                    "fn": lambda env: self.wheel_actions.get_dofs_velocity(),
+                    "fn": observations.entity_dofs_velocity(
+                        action_manager=self.wheel_actions
+                    ),
                     "scale": 0.05,
                     "clip": (-100.0, 100.0),
                 },
@@ -444,14 +439,14 @@ class PuckEnv(ManagedEnvironment):
             name="privileged",
             cfg={
                 "linear_velocity": {
-                    "fn": observations.entity_linear_velocity(entity=self.robot),
+                    "fn": observations.entity_linear_velocity(),
                     "clip": (-100.0, 100.0),
                 },
                 "base_height": {
-                    "fn": lambda env: self.robot.get_pos()[:, 2:3],
+                    "fn": observations.base_height(),
                 },
                 "projected_gravity": {
-                    "fn": observations.entity_projected_gravity(entity=self.robot),
+                    "fn": observations.entity_projected_gravity(),
                 },
             },
         )

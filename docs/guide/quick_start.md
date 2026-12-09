@@ -94,7 +94,7 @@ Everything the robot learned came from one file, `environment.py`. It builds the
 
 | Manager                                       | What it does here                                                                                          |
 | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| [EntityManager](managers/entity.md)           | Puts the robot back at its starting position when an episode ends                                          |
+| [EventManager](managers/event.md)             | Puts the robot back at its starting position when an episode ends                                          |
 | [ActuatorManager](managers/actuator.md)       | Sets up the leg joints: their gains and default standing pose                                              |
 | [PositionActionManager](managers/action.md)   | Turns the policy's output into a target position for each joint                                            |
 | [RewardManager](managers/reward.md)           | Scores the robot on every step. This is how you tell it what you want                                      |

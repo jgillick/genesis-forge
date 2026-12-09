@@ -10,7 +10,7 @@ import genesis as gs
 import torch
 from ground_positions import RANDOM_GROUND_POSES
 
-from genesis_forge.managers import ResetMdpFn
+from genesis_forge.managers import EventMdpFn
 
 if TYPE_CHECKING:
     from genesis.engine.entities import RigidEntity
@@ -24,12 +24,15 @@ JOINT_PATTERNS = [
 
 
 @dataclass(kw_only=True, eq=False)
-class random_ground_pose(ResetMdpFn):
+class random_ground_pose(EventMdpFn):
     """
     Reset the robot to a random collapsed pose from a pre-generated pose list.
     """
 
+    entity: RigidEntity | None = None
+
     def build(self):
+        self._entity = self.resolve_entity(self.entity)
         poses = RANDOM_GROUND_POSES
         if len(poses) == 0:
             raise RuntimeError(
@@ -39,7 +42,7 @@ class random_ground_pose(ResetMdpFn):
         # Collect joints
         dof_names: list[str] = []
         dofs_idx: list[int] = []
-        for joint in self.entity.joints:
+        for joint in self._entity.joints:
             if joint.type != gs.JOINT_TYPE.REVOLUTE:
                 continue
             for pattern in JOINT_PATTERNS:
@@ -62,25 +65,24 @@ class random_ground_pose(ResetMdpFn):
     def __call__(
         self,
         env,
-        entity: RigidEntity,
         envs_idx: list[int],
     ):
         n = len(envs_idx)
         idx = torch.randint(0, self._pos.shape[0], (n,), device=gs.device)
 
-        entity.set_pos(
+        self._entity.set_pos(
             self._pos[idx],
             envs_idx=envs_idx,
             zero_velocity=True,
         )
-        entity.set_quat(
+        self._entity.set_quat(
             self._quat[idx],
             envs_idx=envs_idx,
             zero_velocity=True,
         )
-        entity.set_dofs_position(
+        self._entity.set_dofs_position(
             position=self._dof_pos[idx],
             dofs_idx_local=self._dofs_idx,
             envs_idx=envs_idx,
         )
-        entity.zero_all_dofs_velocity(envs_idx)
+        self._entity.zero_all_dofs_velocity(envs_idx)

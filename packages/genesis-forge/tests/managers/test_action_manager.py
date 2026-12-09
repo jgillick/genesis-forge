@@ -32,6 +32,7 @@ class FakeActuatorManager:
         force=None,
         control_force=None,
         force_range=None,
+        encoder_bias=None,
     ):
         self.dofs = dofs
         self._idx_to_col = {idx: col for col, idx in enumerate(dofs.values())}
@@ -43,10 +44,18 @@ class FakeActuatorManager:
         self._force = force
         self._control_force = control_force
         self._force_range = force_range
+        self.encoder_bias = encoder_bias
         self.control_calls = []
 
     def _cols(self, dofs_idx):
         return [self._idx_to_col[int(i)] for i in dofs_idx]
+
+    def get_dofs_encoder_bias(self, dofs_idx=None):
+        if self.encoder_bias is None:
+            return None
+        if dofs_idx is None:
+            return self.encoder_bias
+        return self.encoder_bias[:, self._cols(dofs_idx)]
 
     def get_dofs_nominal_force_range(self):
         if self._force_range is None:
@@ -58,8 +67,11 @@ class FakeActuatorManager:
         cols = self._cols(dofs_idx)
         return self._lower[cols], self._upper[cols]
 
-    def get_dofs_position(self, dofs_idx):
-        return self._position[:, self._cols(dofs_idx)]
+    def get_dofs_position(self, dofs_idx, biased=True):
+        pos = self._position[:, self._cols(dofs_idx)]
+        if biased and self.encoder_bias is not None:
+            pos = pos + self.encoder_bias[:, self._cols(dofs_idx)]
+        return pos
 
     def get_dofs_velocity(self, clip=None, dofs_idx=None):
         vel = self._velocity[:, self._cols(dofs_idx)]
@@ -90,6 +102,7 @@ def make_actuator_manager(
     force=None,
     control_force=None,
     force_range=None,
+    encoder_bias=None,
 ):
     dofs = {"FL_hip": 100, "FL_knee": 101, "FR_hip": 102}
     default_pos = torch.tensor([[0.1, 0.2, 0.3]] * num_envs)
@@ -105,6 +118,7 @@ def make_actuator_manager(
         force,
         control_force,
         force_range,
+        encoder_bias,
     )
 
 
@@ -256,6 +270,27 @@ def test_get_actions_dict_maps_dof_names_to_python_floats(env):
 """
 BaseActionManager -- DOF convenience wrappers use the filtered dofs_idx
 """
+
+
+def test_get_dofs_position_passes_biased_through_to_the_actuator_manager(env):
+    """A reward reading joint positions through the action manager has to be able to ask
+    for the simulator's truth, not the encoder reading."""
+    actuator = make_actuator_manager(
+        position=torch.tensor([[1.0, 2.0, 3.0]] * env.num_envs),
+        encoder_bias=torch.tensor([[0.5, -0.25, 0.1]] * env.num_envs),
+    )
+    mgr = PositionActionManager(
+        env, actuator_manager=actuator, actuator_joints=["FL_.*"]
+    )
+    mgr.build()
+
+    assert torch.equal(
+        mgr.get_dofs_position(), torch.tensor([[1.5, 1.75]] * env.num_envs)
+    )
+    assert torch.equal(
+        mgr.get_dofs_position(biased=False),
+        torch.tensor([[1.0, 2.0]] * env.num_envs),
+    )
 
 
 def test_get_dofs_wrappers_use_the_filtered_dofs_idx(env):
@@ -871,3 +906,64 @@ def test_without_action_groups_every_dof_keeps_its_own_action(env):
 
     mgr.step(torch.tensor([[1.0, 2.0, 3.0]] * env.num_envs))
     assert torch.allclose(mgr.actions, torch.tensor([[1.0, 2.0, 3.0]] * env.num_envs))
+
+
+"""
+Encoder bias on the action path -- the other half of what the observation adds
+"""
+
+
+def make_position_manager(env, encoder_bias=None):
+    actuator = make_actuator_manager(encoder_bias=encoder_bias)
+    mgr = PositionActionManager(
+        env,
+        actuator_manager=actuator,
+        actuator_joints=["FL_.*"],
+        use_default_offset=False,
+        offset=0.0,
+        scale=1.0,
+    )
+    mgr.build()
+    return mgr, actuator
+
+
+def test_the_target_sent_has_the_encoder_bias_subtracted(env):
+    """The policy's target is in the coordinates it observes, so a joint whose true
+    position differs by the bias has to be sent the target minus that bias. Otherwise
+    the robot is asked for the wrong angle and the bias is just a reward penalty."""
+    bias = torch.tensor([[0.05, -0.02, 0.10]] * env.num_envs)
+    mgr, actuator = make_position_manager(env, encoder_bias=bias)
+
+    actions = mgr.step(torch.tensor([[0.1, 0.2]] * env.num_envs))
+    mgr.send_actions_to_simulation(actions)
+
+    position, dofs_idx = actuator.control_calls[0]
+    assert dofs_idx == [100, 101]
+    # Only this manager's two DOFs, and each by its own bias
+    assert torch.allclose(position, actions - torch.tensor([[0.05, -0.02]] * 4))
+
+
+def test_the_observed_and_sent_positions_round_trip_through_the_bias(env):
+    """Hold a joint at the target the policy asked for, and what it observes next step
+    is the target it asked for, which is what makes the bias learnable rather than an
+    unmodelled error."""
+    bias = torch.tensor([[0.05, -0.02, 0.10]] * env.num_envs)
+    mgr, actuator = make_position_manager(env, encoder_bias=bias)
+
+    target = torch.tensor([[0.1, 0.2]] * env.num_envs)
+    mgr.send_actions_to_simulation(target)
+    sent, _ = actuator.control_calls[0]
+
+    # The joint reaches what was sent, and the encoders report it plus the bias
+    measured = sent + actuator.get_dofs_encoder_bias(mgr._dofs_idx_tensor)
+    assert torch.allclose(measured, target)
+
+
+def test_the_target_is_unchanged_when_no_bias_is_configured(env):
+    mgr, actuator = make_position_manager(env, encoder_bias=None)
+
+    actions = mgr.step(torch.tensor([[0.1, 0.2]] * env.num_envs))
+    mgr.send_actions_to_simulation(actions)
+
+    position, _ = actuator.control_calls[0]
+    assert torch.allclose(position, actions)

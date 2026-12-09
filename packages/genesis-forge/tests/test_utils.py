@@ -22,10 +22,12 @@ from genesis_forge.utils import (
     debug_envs_idx,
     entity_ang_vel,
     entity_lin_vel,
+    entity_projected_gravity,
     get_force,
     heading_from_quat,
     inf_to_none,
     name_matches,
+    to_base_frame,
     to_heading_frame,
 )
 
@@ -199,6 +201,81 @@ def test_entity_velocities_reject_an_unknown_frame():
         entity_lin_vel(entity, "body")  # pyright: ignore[reportArgumentType]
     with pytest.raises(ValueError, match="body"):
         entity_ang_vel(entity, "body")  # pyright: ignore[reportArgumentType]
+
+
+"""
+to_base_frame
+"""
+
+
+def random_unit_quats(count: int) -> torch.Tensor:
+    """Orientations spread over the whole sphere, not just the axis-aligned ones."""
+    torch.manual_seed(0)
+    quat = torch.randn(count, 4)
+    return quat / quat.norm(dim=-1, keepdim=True)
+
+
+def test_to_base_frame_matches_genesis_rotating_by_the_inverse_quat():
+    """
+    The cross-product form is an optimization, so Genesis's own rotation is the oracle:
+    these have to agree for every orientation, not just the axis-aligned ones where the
+    quaternion components are 0 and 1 and any sign error cancels.
+    """
+    quat = random_unit_quats(256)
+    vec = torch.randn(256, 3)
+
+    assert torch.allclose(
+        to_base_frame(vec, quat), transform_by_quat(vec, inv_quat(quat)), atol=1e-5
+    )
+
+
+def test_to_base_frame_reads_world_motion_in_the_entitys_own_axes():
+    """Yawed 90 degrees left, so driving along world +x is motion along its own -y."""
+    quat = xyz_to_quat(torch.tensor([[0.0, 0.0, 90.0]]), rpy=True, degrees=True)
+
+    result = to_base_frame(torch.tensor([[2.0, 0.0, 0.0]]), quat)
+
+    assert torch.allclose(result, torch.tensor([[0.0, -2.0, 0.0]]), atol=1e-5)
+
+
+def test_to_base_frame_leaves_an_unrotated_entity_alone():
+    vec = torch.tensor([[0.3, -1.1, 0.4]])
+    quat = torch.tensor([[1.0, 0.0, 0.0, 0.0]])
+
+    assert torch.allclose(to_base_frame(vec, quat), vec, atol=1e-6)
+
+
+"""
+entity_projected_gravity
+"""
+
+
+def test_entity_projected_gravity_matches_rotating_straight_down():
+    """
+    It is written out as the row of the rotation matrix it works out to, rather than
+    rotating a gravity vector, so Genesis's rotation is the oracle here too.
+    """
+    quat = random_unit_quats(256)
+    entity = SimpleNamespace(get_quat=lambda: quat)
+
+    result = entity_projected_gravity(entity)  # pyright: ignore[reportArgumentType]
+
+    expected = transform_by_quat(
+        torch.tensor([[0.0, 0.0, -1.0]]).expand(256, 3), inv_quat(quat)
+    )
+    assert torch.allclose(result, expected, atol=1e-5)
+
+
+def test_entity_projected_gravity_points_straight_down_when_upright():
+    entity = SimpleNamespace(
+        get_quat=lambda: xyz_to_quat(
+            torch.tensor([[0.0, 0.0, 35.0]]), rpy=True, degrees=True
+        )
+    )
+
+    result = entity_projected_gravity(entity)  # pyright: ignore[reportArgumentType]
+
+    assert torch.allclose(result, torch.tensor([[0.0, 0.0, -1.0]]), atol=1e-6)
 
 
 """

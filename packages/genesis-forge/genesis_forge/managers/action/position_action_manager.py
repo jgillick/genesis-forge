@@ -190,4 +190,8 @@ class PositionActionManager(AffineDofActionManager):
         """
         Sends the actions as position commands to the actuators in the simulation.
         """
+        # Remove the encoder bias from the targets sent to the simulator
+        bias = self.actuator_manager.get_dofs_encoder_bias(self._dofs_idx_tensor)
+        if bias is not None:
+            actions = actions - bias
         self.actuator_manager.control_dofs_position(actions, self._dofs_idx_tensor)

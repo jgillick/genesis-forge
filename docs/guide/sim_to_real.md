@@ -45,10 +45,10 @@ ObservationManager(
     name="privileged",
     cfg={
         "linear_velocity": {
-            "fn": lambda env: self.robot_manager.get_linear_velocity(),
+            "fn": observations.entity_linear_velocity(entity=self.robot),
         },
         "projected_gravity": {
-            "fn": lambda env: self.robot_manager.get_projected_gravity(),
+            "fn": observations.entity_projected_gravity(entity=self.robot),
         },
     },
 )
@@ -169,13 +169,13 @@ It also has settings for a constant offset, drift and delay. See [Sensors](senso
 **Mass.** Make the body heavier or lighter on each reset. This covers a different battery, a payload, or a CAD model that doesn't match what you built:
 
 ```python
-self.robot_manager = EntityManager(
+self.event_manager = EventManager(
     self,
-    entity=self.robot,
     on_reset={
         "mass_randomization": {
-            "fn": reset.randomize_link_mass_shift(
-                link_name="base",
+            "fn": randomize.link_mass_shift(
+                entity=self.robot,
+                link_names="base",
                 mass_range=(-0.5, 1.0),  # kg
                 min_step_count_between_reset=100,
             ),
@@ -191,7 +191,7 @@ self.robot_manager = EntityManager(
     ```python
     self.scene = gs.Scene(
         rigid_options=gs.options.RigidOptions(
-            batch_links_info=True,  # <~ for randomize_link_mass_shift
+            batch_links_info=True,  # <~ for link_mass_shift
             batch_dofs_info=True,  # <~ for armature randomization
         ),
         # ...
@@ -201,19 +201,16 @@ self.robot_manager = EntityManager(
 **Pushes.** Shove the robot every few seconds, so it learns to recover. See the [Event Manager](managers/event.md):
 
 ```python
-self.event_manager = EventManager(
-    self,
-    cfg={
-        "push": {
-            "fn": events.push_force(
-                entity_manager=self.robot_manager,
-                force=(5.0, 20.0),  # newtons
-            ),
-            "interval_range_s": (3.0, 8.0),
-            "duration_range_s": (0.1, 0.2),
-        },
+on_interval = {
+    "push": {
+        "fn": events.push_force(
+            entity=self.robot,
+            force=(5.0, 20.0),  # newtons
+        ),
+        "interval_range_s": (3.0, 8.0),
+        "duration_range_s": (0.1, 0.2),
     },
-)
+}
 ```
 
 ### How much to randomize

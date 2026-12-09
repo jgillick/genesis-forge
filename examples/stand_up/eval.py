@@ -62,7 +62,7 @@ def main():
         pass
     except gs.GenesisException as e:
         if str(e) != "Viewer closed.":
-            raise e # noqa
+            raise e  # noqa
 
 
 if __name__ == "__main__":

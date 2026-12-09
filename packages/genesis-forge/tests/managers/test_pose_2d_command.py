@@ -57,14 +57,13 @@ def fake_morph(morph_cls):
 
 class FakeEntityManager:
     """
-    Stands in for EntityManager: the entity's pose, read from the solver once a step and
-    cached, rather than fetched again by everything that wants it.
+    Stands in for the deprecated EntityManager, which is now just the entity it holds.
     """
 
-    def __init__(self, entity, pos=None, quat=None):
+    def __init__(self, entity):
         self.entity = entity
-        self.base_pos = pos if pos is not None else entity.get_pos()
-        self.base_quat = quat if quat is not None else entity.get_quat()
+        self.base_pos = entity.get_pos()
+        self.base_quat = entity.get_quat()
 
 
 class FakeScene:
@@ -160,20 +159,38 @@ def test_distance_to_goal_is_the_xy_distance(env):
     assert torch.allclose(mgr.distance_to_goal, torch.tensor([2.0, 0.0]))
 
 
-def test_an_entity_manager_supplies_the_pose(env):
+def test_a_deprecated_entity_manager_still_names_the_navigating_entity(env):
     """
-    Given an entity manager, the goal is measured against its cached pose rather than
-    against a fresh read of the entity, so one step's worth of solver reads is shared.
+    Given the deprecated entity_manager, the goal is measured against the entity that
+    manager holds, not against env.robot.
     """
     env.num_envs = 1
-    entity = FakeEntity(pos=torch.tensor([[9.0, 9.0, 0.0]]), num_envs=1)
-    # What the manager cached at the start of the step: 1m short of the (2, 0) goal
-    manager = FakeEntityManager(entity, pos=torch.tensor([[1.0, 0.0, 0.0]]))
-    mgr = make_manager(env, entity_manager=manager)
+    env.robot = FakeEntity(pos=torch.tensor([[9.0, 9.0, 0.0]]), num_envs=1)
+    # 1m short of the (2, 0) goal
+    entity = FakeEntity(pos=torch.tensor([[1.0, 0.0, 0.0]]), num_envs=1)
+    mgr = make_manager(env, entity_manager=FakeEntityManager(entity))
     mgr.reset()
 
+    assert mgr._navigating_entity is entity
     assert torch.allclose(mgr.distance_to_goal, torch.tensor([1.0]))
     assert torch.allclose(mgr.goal_vec_local, torch.tensor([[1.0, 0.0]]), atol=1e-5)
+
+
+def test_entity_wins_over_the_deprecated_entity_manager(env):
+    """One resolution policy, the same one resolve_entity applies to MDP functions."""
+    env.robot = FakeEntity(num_envs=env.num_envs)
+    env.terrain = None
+    env.scene = FakeScene()
+    direct = FakeEntity(num_envs=env.num_envs)
+
+    mgr = Pose2dCommand(
+        env,
+        range={"x": (2.0, 2.0), "y": (0.0, 0.0), "heading": (0.0, 0.0)},
+        entity=direct,
+        entity_manager=FakeEntityManager(FakeEntity(num_envs=env.num_envs)),
+    )
+
+    assert mgr._navigating_entity is direct
 
 
 def test_distance_to_goal_ignores_height(env):

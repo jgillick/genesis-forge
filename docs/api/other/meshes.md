@@ -13,7 +13,11 @@ from genesis_forge.debug import MeshMarker
 from genesis_forge.meshes import flat_arc_arrow_mesh
 
 mesh = flat_arc_arrow_mesh(
-    pos=(0.0, 0.0, 0.0), radius=0.3, sweep=1.0, width=0.03, thickness=0.003,
+    pos=(0.0, 0.0, 0.0),
+    radius=0.3,
+    sweep=1.0,
+    width=0.03,
+    thickness=0.003,
     color=(0.0, 0.5, 0.0, 1.0),
 )
 arc = MeshMarker(env, mesh)

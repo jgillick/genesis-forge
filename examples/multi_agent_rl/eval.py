@@ -18,7 +18,12 @@ from skrl.multi_agents.torch.mappo import MAPPO
 EXPERIMENT_NAME = "go2-multi-agent"
 
 parser = argparse.ArgumentParser(add_help=True)
-parser.add_argument("--checkpoint", type=str, default=None, help="Path to a MAPPO checkpoint file (*.pt)")
+parser.add_argument(
+    "--checkpoint",
+    type=str,
+    default=None,
+    help="Path to a MAPPO checkpoint file (*.pt)",
+)
 parser.add_argument("-d", "--device", type=str, default="gpu")
 parser.add_argument("-e", "--exp_name", type=str, default=EXPERIMENT_NAME)
 args = parser.parse_args()
@@ -139,4 +144,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-

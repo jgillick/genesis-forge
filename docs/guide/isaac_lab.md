@@ -11,7 +11,7 @@ This page shows where things have moved, and what to watch for when you bring an
 | **Simulator** | Isaac Sim, which needs an NVIDIA GPU | [Genesis](https://genesis-world.readthedocs.io/en/latest/), which runs on a Mac, an AMD or NVIDIA GPU, or a CPU |
 | **Environment** | A tree of `@configclass` config classes | One Python class, with the managers created in `config()` |
 | **Functions and their settings** | A function, plus a `params` dict | The function is constructed with its settings: `rewards.base_height(target_height=0.3)` |
-| **Pointing at a robot or joints** | `SceneEntityCfg("robot", joint_names=[...])` | Pass in the manager: `entity_manager=self.robot_manager` |
+| **Pointing at a robot or joints** | `SceneEntityCfg("robot", joint_names=[...])` | Pass in the entity: `entity=self.robot` |
 | **Robot model** | USD | URDF, MJCF or USD |
 | **Running a task** | Register it with `gym.register`, then run `train.py --task=...` | Your own `train.py` creates your environment class |
 | **Curriculum** | `CurriculumManager` | A few lines of your own code. See [Curriculum](curriculum.md) |
@@ -25,14 +25,15 @@ This page shows where things have moved, and what to watch for when you bring an
 | `DirectRLEnv` | [`GenesisEnv`](../api/environments/genesis.md) |
 | `InteractiveSceneCfg` | A `gs.Scene`, built in your environment's `__init__` |
 | `ArticulationCfg` actuators (`stiffness`, `damping`, `effort_limit`) | [Actuator Manager](managers/actuator.md) (`kp`, `kv`, `max_force`) |
-| `ArticulationCfg.init_state` | [Entity Manager](managers/entity.md) reset functions, and the Actuator Manager's `default_pos` |
+| `ArticulationCfg.init_state` | [Event Manager](managers/event.md) `on_reset` events, and the Actuator Manager's `default_pos` |
 | `ActionsCfg` with `JointPositionActionCfg` | [`PositionActionManager`](managers/action.md) |
 | `ObservationsCfg`, `ObsGroup` and `ObsTerm` | [Observation Manager](managers/observation.md), one for each group |
 | `RewardsCfg` and `RewTerm` | [Reward Manager](managers/reward.md) |
 | `TerminationsCfg` and `DoneTerm` | [Termination Manager](managers/termination.md) |
 | `CommandsCfg` with `UniformVelocityCommandCfg` | [`VelocityCommandManager`](managers/command.md) |
-| `EventTerm` with `mode="reset"` | [Entity Manager](managers/entity.md) `on_reset` |
-| `EventTerm` with `mode="interval"` | [Event Manager](managers/event.md) |
+| `EventTerm` with `mode="startup"` | [Event Manager](managers/event.md) `on_startup` |
+| `EventTerm` with `mode="reset"` | [Event Manager](managers/event.md) `on_reset` |
+| `EventTerm` with `mode="interval"` | [Event Manager](managers/event.md) `on_interval` |
 | `ContactSensorCfg` | [Contact Manager](managers/contact.md) |
 | `TerrainImporterCfg` and `TerrainGeneratorCfg` | [Terrain Manager](managers/terrain.md) and `TerrainLayout` |
 | `RslRlVecEnvWrapper` | [`RslRlWrapper`](training.md) |
@@ -98,10 +99,13 @@ In Genesis Forge, it's a small class, and the settings are its fields:
 @dataclass(kw_only=True, eq=False)
 class base_height_l2(MdpFn):
     target_height: float = 0.3
-    entity_manager: EntityManager = None
+    entity: RigidEntity | None = None
+
+    def build(self):
+        self._entity = self.resolve_entity(self.entity)
 
     def __call__(self, env: GenesisEnv) -> torch.Tensor:
-        pos = self.entity_manager.entity.get_pos()
+        pos = self._entity.get_pos()
         return torch.square(pos[:, 2] - self.target_height)
 ```
 
@@ -124,7 +128,6 @@ A function with no settings is still a plain function that takes `env`. See [cus
 
 A few other things work differently in Genesis Forge:
 
-- **Genesis Forge has no startup events.** Isaac Lab can randomize a value once at startup, like mass or motor gains. In Genesis Forge, randomize it when an environment resets, with a [reset function](managers/entity.md) or the Actuator Manager's [`NoisyValue`](managers/actuator.md#domain-randomization).
 - **Each observation group is its own manager.** Isaac Lab puts all of the groups in one `ObservationsCfg`. In Genesis Forge, you create one Observation Manager for the policy, and another with `name="critic"` for the critic. See [asymmetrical observations](managers/observation.md#asymmetrical-observations-policy-vs-critic).
 - **Sensors are added in code.** Isaac Lab defines sensors in the scene config. In Genesis Forge, you add them to the scene in your environment's `__init__`, and they aren't loaded from your robot's model file. See [Sensors](sensors.md).
 - **The physics are different.** Isaac Lab uses PhysX and Genesis Forge uses Genesis. They don't model contacts or motors the same way, so a policy trained in one won't behave the same in the other. Expect to retune your reward weights a little, and train again.

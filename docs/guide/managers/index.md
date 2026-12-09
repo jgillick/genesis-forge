@@ -18,7 +18,7 @@ You don't need every manager to train a robot. Start with the basics, and add th
 
 **The basics.** Nearly every environment uses these:
 
-- [Entity](entity.md) - Reset your robot at the start of each episode
+- [Event](event.md) - Reset and randomize your robot, and push it around
 - [Actuator](actuator.md) - Configure your robot's joints
 - [Action](action.md) - Turn the policy's output into joint commands
 - [Observation](observation.md) - Define what the policy can sense
@@ -33,5 +33,4 @@ You don't need every manager to train a robot. Start with the basics, and add th
 
 **Robustness and logging.** Add these to get ready for a real robot:
 
-- [Event](event.md) - Push your robot around during training
 - [Monitor](monitor.md) - Log values like motor power and torque

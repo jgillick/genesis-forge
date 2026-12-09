@@ -1,5 +1,6 @@
 """The builder's API: the catalog, reading and saving specs, and robot previews."""
 
+import asyncio
 import json
 from pathlib import Path
 
@@ -204,3 +205,44 @@ def test_robot_glbs_are_only_served_from_the_cache(tmp_path: Path):
     assert previewer.robot_glb("abc123") == tmp_path / "previews" / "abc123.glb"
     assert previewer.robot_glb("../secret") is None
     assert previewer.robot_glb("missing") is None
+
+
+def test_the_ground_height_is_measured_in_the_default_pose(tmp_path: Path):
+    joints = {
+        name: {"name": name, "type": "revolute", "dofs": [i]}
+        for i, name in enumerate(["FL_hip", "FL_knee", "FR_knee", "tail"])
+    }
+    joints["base"] = {"name": "base", "type": "free", "dofs": [0, 1, 2, 3, 4, 5]}
+
+    class FakePreviewer(Previewer):
+        async def robot(self, robot, cwd):
+            return "key", {"joints": list(joints.values())}
+
+        async def pose(self, robot, cwd, joints):
+            self.posed = joints
+            # A hair under the millimetre, as Genesis's float32 measures a placed robot
+            return {"links": [], "lowest": robot["pos"][2] - 0.3480000001}
+
+    noisy = {"$obj": "NoisyValue", "args": {"value": 0.5, "noise": 0.1}}
+    spec = {
+        "scene": {"robot": {"file": "go2.urdf", "pos": [0, 0, 0.7]}},
+        "managers": [
+            {
+                "class": "ActuatorManager",
+                "args": {
+                    "joint_names": ".*_(hip|knee)",
+                    "default_pos": {"FL_knee": -1.0, ".*_knee": noisy, ".*": 0.1},
+                },
+            },
+            {"class": "RewardManager", "args": {"default_pos": 9.0}},
+        ],
+    }
+    previewer = FakePreviewer(tmp_path / "previews")
+    assert asyncio.run(previewer.ground_height(spec, tmp_path)) == 0.348
+    # The first pattern to match wins; a joint no manager covers is at 0
+    assert previewer.posed == {
+        "FL_hip": 0.1,
+        "FL_knee": -1.0,
+        "FR_knee": 0.5,
+        "tail": 0.0,
+    }

@@ -194,10 +194,16 @@ def create_mcp_server(studio: Studio) -> MCPServer:
         robot's sites. A sensor goes on a link, with "link" and its offsets from it, or on
         a site, with {"site": "<name>"} in place of both. A site with a "problem" can't
         take one. The first call builds the robot, which takes a few seconds.
+
+        "ground_height" is the z for scene.robot.pos that stands the robot on the ground in
+        its default_pos (None if it has no collision shapes). After picking a new robot or
+        changing default_pos, set it there, so it starts on the ground rather than in it or
+        above it. A reset.position function without a position puts it back there.
         """
         spec_experiment = studio.spec_experiment(experiment)
-        robot = json.loads(spec_experiment.path.read_text())["scene"]["robot"]
-        _, preview = await studio.previewer.robot(robot, spec_experiment.path.parent)
+        spec = json.loads(spec_experiment.path.read_text())
+        cwd = spec_experiment.path.parent
+        _, preview = await studio.previewer.robot(spec["scene"]["robot"], cwd)
         return {
             "links": [
                 {"name": link["name"], "parent": link["parent"]}
@@ -208,6 +214,7 @@ def create_mcp_server(studio: Studio) -> MCPServer:
                 {k: site[k] for k in ("name", "link", "pos", "problem")}
                 for site in preview["sites"]
             ],
+            "ground_height": await studio.previewer.ground_height(spec, cwd),
         }
 
     @tool(EDITS)

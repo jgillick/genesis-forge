@@ -25,7 +25,9 @@ import argparse
 import asyncio
 import hashlib
 import json
+import math
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -115,6 +117,70 @@ class Previewer:
             joints=joints,
             **placement,
         )
+
+    async def ground_height(self, spec: dict, cwd: Path) -> float | None:
+        """
+        The height ``scene.robot.pos`` needs for the robot to stand on the ground in its
+        default_pos, worked out as the studio's Place on ground does.
+
+        Args:
+            spec: The whole spec, for its ActuatorManagers' default_pos.
+            cwd: The folder the robot's file is relative to, the spec's own.
+
+        Returns:
+            The height, rounded up to the millimetre, or None if the robot has no collision
+            shapes to stand on.
+        """
+        robot = spec["scene"]["robot"]
+        _, preview = await self.robot(robot, cwd)
+        # Every movable joint is given, since one left out stays where the last pose put it
+        joints = [
+            joint["name"]
+            for joint in preview["joints"]
+            if len(joint["dofs"]) == 1 and joint["type"] in ("revolute", "prismatic")
+        ]
+        pose = await self.pose(robot, cwd, self._default_pose(spec, joints))
+        if pose["lowest"] is None:
+            return None
+        z = robot.get("pos", (0, 0, 0))[2]
+        # Genesis measures in float32, so a robot already placed measures a hair either side
+        # of its height: the micrometre of slack keeps that from rounding up a millimetre
+        return math.ceil((z - pose["lowest"]) * 1000 - 1e-3) / 1000
+
+    @staticmethod
+    def _default_pose(spec: dict, joints: list[str]) -> dict[str, float]:
+        """
+        The joints' positions in the spec's default_pos, as the frontend's defaultPose reads
+        them: each ActuatorManager's first matching pattern wins, a NoisyValue counts as its
+        value, and a joint no manager covers is at 0.
+        """
+
+        def matches(pattern: str, name: str) -> bool:
+            return pattern == name or re.fullmatch(pattern, name) is not None
+
+        pose = dict.fromkeys(joints, 0.0)
+        for manager in spec.get("managers", []):
+            args = manager.get("args", {})
+            value = args.get("default_pos")
+            if manager.get("class") != "ActuatorManager" or value is None:
+                continue
+            patterns = args.get("joint_names", ".*")
+            if isinstance(patterns, str):
+                patterns = [patterns]
+            # A dict of patterns, unless it's a tagged value like {"$obj": "NoisyValue", ...}
+            tagged = isinstance(value, dict) and any(k.startswith("$") for k in value)
+            entries = value if isinstance(value, dict) and not tagged else {".*": value}
+            for name in joints:
+                if not any(matches(p, name) for p in patterns):
+                    continue
+                for pattern, entry in entries.items():
+                    if matches(pattern, name):
+                        if isinstance(entry, dict):
+                            entry = entry.get("args", {}).get("value")
+                        if isinstance(entry, (int, float)):
+                            pose[name] = float(entry)
+                        break
+        return pose
 
     def robot_glb(self, key: str) -> Path | None:
         path = self.cache_dir / f"{key}.glb"

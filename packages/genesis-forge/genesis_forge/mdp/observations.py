@@ -539,7 +539,7 @@ class entity_dofs_force(MdpFn):
 
 
 @dataclass(kw_only=True, eq=False)
-class dof_power(MdpFn):
+class entity_dof_power(MdpFn):
     """
     The estimated electrical power of each motor, in watts.
     Shape ``(num_envs, num_dofs)``.
@@ -555,7 +555,9 @@ class dof_power(MdpFn):
 
     def __call__(self, env: GenesisEnv) -> torch.Tensor:
         return self.power_monitor.dof_power
-
+@dataclass(kw_only=True, eq=False)
+class dof_power(entity_dof_power):
+    """Deprecated alias of `entity_dof_power`."""
 
 """
 Actions

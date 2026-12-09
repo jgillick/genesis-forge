@@ -231,7 +231,7 @@ class ActuatorManager(BaseManager):
         Each environment's constant offset between a joint's true and measured position,
         shape ``(num_envs, num_dofs)``, or None if no ``encoder_bias_noise`` was configured.
 
-        Resampled for the environments being reset. :meth:`get_dofs_position` adds it to what
+        Resampled for the environments being reset. `get_dofs_position` adds it to what
         the policy observes, and the position action manager subtracts it from the target it sends.
         """
         item = self._values.get("encoder_bias", None)
@@ -399,7 +399,7 @@ class ActuatorManager(BaseManager):
         Args:
             noise: The maximum amount of random noise to add to the position values returned.
             dofs_idx: The indices of the DOFs to get the position for. If None, all the DOFs of this actuator manager are used.
-            biased: Include the configured :attr:`encoder_bias`, so this is what the
+            biased: Include the configured `encoder_bias`, so this is what the
                     robot's encoders would report. Defaults to True, for an observation.
                     Pass False for the true position, for a reward or a termination.
 
@@ -421,7 +421,7 @@ class ActuatorManager(BaseManager):
         self, dofs_idx: list[int] | torch.Tensor | None = None
     ) -> torch.Tensor | None:
         """
-        The :attr:`encoder_bias` of the given DOFs.
+        The `encoder_bias` of the given DOFs.
 
         Args:
             dofs_idx: Robot DOF indices. If None, all the DOFs of this actuator manager

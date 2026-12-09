@@ -62,7 +62,7 @@ class PushEvent(EventMdpFn):
     """
     Base class for events that push an entity, and draws the push in the debug visualizer.
 
-    For a duration push, also extend :class:`DurationEventMdpFn`::
+    For a duration push, also extend `DurationEventMdpFn`::
 
         class my_push(PushEvent, DurationEventMdpFn):
             ...
@@ -73,7 +73,7 @@ class PushEvent(EventMdpFn):
     Args:
         entity: The entity to push. Defaults to ``env.robot``.
         entity_manager: Deprecated. Pass ``entity`` instead.
-        debug_style: How the push is drawn by the :class:`EventManager` debug visualizer.
+        debug_style: How the push is drawn by the `EventManager` debug visualizer.
     """
 
     entity: RigidEntity | None = None
@@ -170,7 +170,7 @@ class push_velocity(PushEvent):
         entity: The entity to push. Defaults to ``env.robot``.
         linear: The (min, max) change in linear velocity along each axis, in m/s.
         angular: The (min, max) change in angular velocity around each axis, in rad/s.
-        debug_style: How the push is drawn by the :class:`EventManager` debug visualizer.
+        debug_style: How the push is drawn by the `EventManager` debug visualizer.
     """
 
     linear: PushAxisRanges | None = None
@@ -237,7 +237,7 @@ class push_force(PushEvent, DurationEventMdpFn):
         force: The (min, max) size of the force, in newtons.
         torque: The (min, max) size of an additional torque around a random axis, in newton-meters.
         link_name: The name, or regex pattern, of the link to push. Defaults to the base link.
-        debug_style: How the push is drawn by the :class:`EventManager` debug visualizer.
+        debug_style: How the push is drawn by the `EventManager` debug visualizer.
     """
 
     force: tuple[float, float]

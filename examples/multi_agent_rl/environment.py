@@ -149,7 +149,7 @@ class Go2MasqLocomotionEnv(ManagedEnvironment):
 
     @property
     def action_spaces(self) -> dict[str, spaces.Box]:
-        """Per-leg posture commands (one :class:`~genesis_forge.managers.PositionActionManager` each)."""
+        """Per-leg posture commands (one `~genesis_forge.managers.PositionActionManager` each)."""
         return {
             agent: self.leg_action_managers[agent].action_space for agent in self.AGENTS
         }

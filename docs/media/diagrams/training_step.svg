@@ -1,0 +1,12 @@
+<svg class="gf-diagram" viewBox="0 0 680 236" role="img" xmlns="http://www.w3.org/2000/svg"><title>One training step</title><desc>A cycle of four stages: sense, decide, act, and score, each named with the part that handles it.</desc>
+<defs><marker id="gf-arrow-c" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
+<g class="gf-teal"><rect x="100" y="30" width="200" height="56" rx="8"/><text class="gf-title" x="200" y="48" text-anchor="middle" dominant-baseline="central">Sense</text><text class="gf-sub" x="200" y="68" text-anchor="middle" dominant-baseline="central">Observation manager</text></g>
+<g class="gf-purple"><rect x="380" y="30" width="200" height="56" rx="8"/><text class="gf-title" x="480" y="48" text-anchor="middle" dominant-baseline="central">Decide</text><text class="gf-sub" x="480" y="68" text-anchor="middle" dominant-baseline="central">The policy</text></g>
+<g class="gf-teal"><rect x="380" y="150" width="200" height="56" rx="8"/><text class="gf-title" x="480" y="168" text-anchor="middle" dominant-baseline="central">Act</text><text class="gf-sub" x="480" y="188" text-anchor="middle" dominant-baseline="central">Action manager, simulator</text></g>
+<g class="gf-teal"><rect x="100" y="150" width="200" height="56" rx="8"/><text class="gf-title" x="200" y="168" text-anchor="middle" dominant-baseline="central">Score</text><text class="gf-sub" x="200" y="188" text-anchor="middle" dominant-baseline="central">Reward, termination managers</text></g>
+<line class="gf-line" x1="306" y1="58" x2="372" y2="58" marker-end="url(#gf-arrow-c)"/>
+<line class="gf-line" x1="480" y1="92" x2="480" y2="142" marker-end="url(#gf-arrow-c)"/>
+<line class="gf-line" x1="374" y1="178" x2="308" y2="178" marker-end="url(#gf-arrow-c)"/>
+<line class="gf-line" x1="200" y1="144" x2="200" y2="94" marker-end="url(#gf-arrow-c)"/>
+<text class="gf-label" x="340" y="122" text-anchor="middle">One step</text>
+</svg>

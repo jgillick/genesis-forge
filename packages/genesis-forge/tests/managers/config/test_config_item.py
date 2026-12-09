@@ -1,7 +1,7 @@
 """ConfigItem dispatch across the two kinds of ``fn`` a manager config may carry.
 
 A config item's ``fn`` is either a plain function paired with a params dict, or a
-constructed :class:`MdpFn` instance. Each has a different lifecycle, and the managers
+constructed `MdpFn` instance. Each has a different lifecycle, and the managers
 must be able to drive both through the same interface.
 """
 

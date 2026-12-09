@@ -1,0 +1,15 @@
+[project]
+name = "genesis-forge-puck-example"
+version = "0.1.0"
+description = "A Genesis Forge example environment demonstrating a two-wheeled balancing robot."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "genesis-forge",
+    "genesis-world~=1.4.0",
+    "rsl-rl-lib~=5.0",
+    "tensorboard",
+]
+
+[tool.uv.sources]
+genesis-forge = { path = "../../packages/genesis-forge" }

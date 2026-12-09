@@ -23,7 +23,7 @@ class Provenance:
     """Where this bundle came from -- the first thing to check when debugging.
 
     The top-level fields are measured by the exporter itself. Anything the
-    developer chose to record sits under :attr:`additional`, so a reader can tell
+    developer chose to record sits under `additional`, so a reader can tell
     a fact the tooling observed from a claim a human typed.
     """
 

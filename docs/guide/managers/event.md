@@ -9,9 +9,9 @@ three modes:
 | `on_reset`    | At the start of every episode                             | Spawning positions, reset poses, per-episode randomization                   |
 | `on_interval` | On each environment's own random timer, during an episode | Pushes, disturbances, anything the policy has to recover from                |
 
-The built-in functions come from three modules: [`mdp.reset`](project:/api/mdp/reset.md)
-places and poses an entity, [`mdp.randomize`](project:/api/mdp/randomize.md) varies its
-mass, center of mass and friction, and [`mdp.events`](project:/api/mdp/events.md) pushes
+The built-in functions come from three modules: [`mdp.reset`](../../api/mdp/reset.md)
+places and poses an entity, [`mdp.randomize`](../../api/mdp/randomize.md) varies its
+mass, center of mass and friction, and [`mdp.events`](../../api/mdp/events.md) pushes
 it around mid-episode. An event that happens all at once runs in any mode. One that
 lasts, like `push_force`, only runs in `on_interval`, where a timer gives it a start and
 an end.
@@ -98,7 +98,7 @@ build on what an earlier one wrote.
 
 ## Resetting the entity/robot
 
-The functions in [`genesis_forge.mdp.reset`](project:/api/mdp/reset.md) set an entity's
+The functions in [`genesis_forge.mdp.reset`](../../api/mdp/reset.md) set an entity's
 starting state. They run in order, so a later entry sees what an earlier one did:
 
 ```python
@@ -124,7 +124,7 @@ on_reset = {
 ## Domain randomization
 
 A policy trained on one exact robot model learns that robot, down to its exact masses and
-friction. The randomizers in [`genesis_forge.mdp.randomize`](project:/api/mdp/randomize.md)
+friction. The randomizers in [`genesis_forge.mdp.randomize`](../../api/mdp/randomize.md)
 give each of your parallel environments a slightly different robot, so the policy learns
 to work across a range, which is what it meets on real hardware.
 
@@ -205,7 +205,7 @@ on one floor usually wants one coefficient. Pass `per_link=True` for one each.
 
 ## Pushing the robot
 
-The functions in [`genesis_forge.mdp.events`](project:/api/mdp/events.md) knock the robot
+The functions in [`genesis_forge.mdp.events`](../../api/mdp/events.md) knock the robot
 around mid-episode, so the policy learns to recover:
 
 | Function        | What it does                                                                       | Duration           |
@@ -478,6 +478,6 @@ class lift(DurationEventMdpFn):
 
 - [Actuator Manager](actuator.md) - Randomize joint gains, friction and encoder bias
 - [Observation Manager](observation.md) - Add privileged observations for the critic
-- [Built-in reset functions](project:/api/mdp/reset.md)
-- [Built-in randomizers](project:/api/mdp/randomize.md)
-- [Built-in push events](project:/api/mdp/events.md)
+- [Built-in reset functions](../../api/mdp/reset.md)
+- [Built-in randomizers](../../api/mdp/randomize.md)
+- [Built-in push events](../../api/mdp/events.md)

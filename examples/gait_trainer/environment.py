@@ -84,6 +84,7 @@ class Go2GaitTrainingEnv(ManagedEnvironment):
             debug=True,
             GUI=self._gamepad_control,
         )
+        self.camera.follow_entity(self.robot)
 
     def config(self):
         """
@@ -324,10 +325,6 @@ class Go2GaitTrainingEnv(ManagedEnvironment):
                 },
             },
         )
-
-    def build(self):
-        super().build()
-        self.camera.follow_entity(self.robot)
 
     def step(self, actions: torch.Tensor):
         # Render the camera if not headless

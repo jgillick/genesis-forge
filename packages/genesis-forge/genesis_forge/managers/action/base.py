@@ -19,7 +19,7 @@ from genesis_forge.utils import name_matches
 class DeploymentActionConfig:
     """How an action manager's process is reproduced on a robot.
 
-    Returned by :meth:`BaseActionManager.get_deployment_config` and written into
+    Returned by `BaseActionManager.get_deployment_config` and written into
     the deployment bundle. Everything here must be plain data -- no tensors, no
     references to the simulator -- because it is read back by a numpy-only
     runtime that never imports Genesis or torch.
@@ -214,7 +214,7 @@ class BaseActionManager(BaseManager):
         A wrapper for `RigidEntity.get_dofs_limits` that returns the position limits of the controlled DOFs.
 
         Args:
-            biased: Include the actuator manager's :attr:`~genesis_forge.managers.ActuatorManager.encoder_bias`,
+            biased: Include the actuator manager's `~genesis_forge.managers.ActuatorManager.encoder_bias`,
                     so this is what the robot's encoders would report. Pass False for the
                     simulator's truth, for a reward or a privileged critic observation.
 
@@ -454,12 +454,12 @@ class BaseActionManager(BaseManager):
     def get_deployment_config(self) -> DeploymentActionConfig:
         """Describe this manager's process so it can be reproduced on a robot.
 
-        Called by :func:`genesis_forge.deployment.export` after the environment is
+        Called by `genesis_forge.deployment.export` after the environment is
         built, when every process parameter has been resolved. Implementations
-        return plain data only -- see :class:`DeploymentActionConfig`.
+        return plain data only -- see `DeploymentActionConfig`.
 
         Custom action managers opt in by overriding this method and shipping a
-        matching :class:`~genesis_forge_runtime.ActionManagerProcessor` subclass.
+        matching `ActionManagerProcessor` subclass.
 
         Raises:
             NotImplementedError: This manager has not opted in to deployment export.

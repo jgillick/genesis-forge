@@ -23,7 +23,7 @@ Which subterrain(s) to place something on:
 - ``None``: anywhere on the whole terrain.
 - ``"name"``: that subterrain.
 - ``["a", "b"]``: a uniformly random choice among them, made per position.
-- A long tensor of subterrain indices (see :meth:`TerrainManager.index`), one per position.
+- A long tensor of subterrain indices (see `TerrainManager.index`), one per position.
   The index ``-1`` means the whole terrain.
 """
 
@@ -39,7 +39,7 @@ class TerrainManager(BaseManager):
     You can also generate random positions on the terrain or subterrain to place your robots on reset.
 
     Every subterrain has a unique name and an integer index. With a
-    :class:`~genesis_forge.terrain.TerrainLayout`, the names are the layout's subterrain names. With a
+    `TerrainLayout`, the names are the layout's subterrain names. With a
     plain ``gs.morphs.Terrain``, a subterrain is named after its type. Either way, a name that
     appears more than once is numbered in grid order (``flat_terrain_0``, ``flat_terrain_1``, ...),
     and the name itself selects any one of them at random.
@@ -164,7 +164,7 @@ class TerrainManager(BaseManager):
     def env_subterrain(self) -> torch.Tensor:
         """
         The index of the subterrain each environment was last placed on by
-        :meth:`generate_random_env_pos`, in the shape ``(num_envs,)``.
+        `generate_random_env_pos`, in the shape ``(num_envs,)``.
         ``-1`` means the whole terrain (or not placed yet).
         """
         return self._env_subterrain
@@ -253,7 +253,7 @@ class TerrainManager(BaseManager):
 
         Args:
             num: How many indices to choose.
-            selection: Which subterrains to choose from. See :data:`SubterrainSelection`.
+            selection: Which subterrains to choose from. See `SubterrainSelection`.
             envs_idx: For a tensor selection with one index for every environment, the
                       environments to read it for. Otherwise the tensor has one index per position.
 
@@ -315,7 +315,7 @@ class TerrainManager(BaseManager):
         Args:
             subterrains: Any of:
 
-                - A long tensor of subterrain indices, like :attr:`env_subterrain`. ``-1`` is
+                - A long tensor of subterrain indices, like `env_subterrain`. ``-1`` is
                   the whole terrain.
                 - A name, or a list of names: every subterrain they select, including each
                   one sharing a name.
@@ -336,7 +336,7 @@ class TerrainManager(BaseManager):
         """
         Get the terrain height at world coordinates (x, y).
 
-        On a ``gs.morphs.Terrain`` (including a :class:`~genesis_forge.terrain.TerrainLayout`), this is
+        On a ``gs.morphs.Terrain`` (including a `TerrainLayout`), this is
         the exact surface rigid bodies rest on, and positions outside the terrain get the height at its
         nearest edge. On anything else, like a plane, the ground is taken as flat at its z position.
 
@@ -389,7 +389,7 @@ class TerrainManager(BaseManager):
             usable_ratio: How much of the terrain/subterrain area should be used for random positions.
                           For example, 0.25 will only generate positions within the center 25% of the area of the terrain/subterrain.
                           This helps avoid placing things right on the edge of the terrain/subterrain.
-            subterrain: The subterrain(s) to generate positions on. See :data:`SubterrainSelection`.
+            subterrain: The subterrain(s) to generate positions on. See `SubterrainSelection`.
                         A tensor selection has one index per generated position.
                         If None, positions will be generated for the entire terrain.
             height_offset: The offset to add to the terrain height.
@@ -436,7 +436,7 @@ class TerrainManager(BaseManager):
         """
         Generate one X/Y/Z position on the terrain for each environment.
         The X & Y positions will be random points and the Z position will be at the terrain height at that point.
-        The chosen subterrain is recorded in :attr:`env_subterrain`.
+        The chosen subterrain is recorded in `env_subterrain`.
 
         Args:
             envs_idx: The indices of the environments to generate positions for.
@@ -445,7 +445,7 @@ class TerrainManager(BaseManager):
             usable_ratio: How much of the terrain/subterrain area should be used for random positions.
                           For example, 0.25 will only generate positions within the center 25% of the area of the terrain/subterrain.
                           This helps avoid placing things right on the edge of the terrain/subterrain.
-            subterrain: The subterrain(s) to place the environments on. See :data:`SubterrainSelection`.
+            subterrain: The subterrain(s) to place the environments on. See `SubterrainSelection`.
                         A tensor selection has the shape ``(num_envs,)`` -- one index for every
                         environment, of which only the ``envs_idx`` entries are read.
                         If None, positions will be generated for the entire terrain.

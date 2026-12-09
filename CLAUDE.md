@@ -16,6 +16,10 @@ A uv workspace publishing two packages, released together by default:
 uv sync
 ```
 
+Tasks are run with [just](https://just.systems), which `uv sync` installs into
+the venv as a dev dependency. Run them as `uv run just <task>`, or plain
+`just <task>` with the venv active; `just` alone lists them.
+
 Run the tests, which cover the pure-Python framework (config item dispatch, MDP
 function lifecycle) against a fake environment — no Genesis scene, no GPU:
 
@@ -27,6 +31,13 @@ Anything touching the simulator is verified by running an example briefly:
 
 ```bash
 uv run --directory examples/stand_up python train.py -n 16 --max_iterations 1
+```
+
+To run every example this way (one iteration, 16 envs, CPU) against the repo's code:
+
+```bash
+just smoke                 # all of them
+just smoke basic contacts  # only these
 ```
 
 Each example has its own venv holding a **non-editable** copy of genesis-forge,
@@ -41,8 +52,8 @@ or refresh the copy with `uv sync --directory examples/stand_up --reinstall-pack
 Rebuild docs and regenerate `llms.txt` / `llms-full.txt`:
 
 ```bash
-make docs        # builds docs + copies llms files to repo root
-make serve       # live-reloading docs preview
+just docs        # builds docs + copies llms files to repo root
+just serve       # live-reloading docs preview
 ```
 
 When a subterrain type is added or its defaults change, re-render the terrain
@@ -60,26 +71,26 @@ uv run python packages/genesis-forge/scripts/render_debug_markers.py
 ```
 
 Cut a release. By default both packages ship together at the same version:
-`make version` rewrites both pyprojects, the runtime pin, and `uv.lock`, then
-commits and tags `vX.Y.Z`. `make build` refuses if those disagree, and
-`make deploy` refuses unless HEAD carries the matching tag.
+`just version` rewrites both pyprojects, the runtime pin, and `uv.lock`, then
+commits and tags `vX.Y.Z`. `just build` refuses if those disagree, and
+`just deploy` refuses unless HEAD carries the matching tag.
 
 ```bash
-make version V=1.1.0   # bump both, commit, tag v1.1.0
-make build             # lint + test + uv build into dist/
-make deploy            # uploads both to PyPI via twine
+just version 1.1.0   # bump both, commit, tag v1.1.0
+just build           # lint + test + uv build into dist/
+just deploy          # uploads both to PyPI via twine
 ```
 
 The packages always share a major.minor version, and genesis-forge pins the
 runtime to that minor (`>=X.Y.Z,<X.(Y+1)`), so a patch to one package can ship
 on its own. Each of `version`, `build`, and `deploy` has `-forge` and `-runtime`
 variants; the tag is then `genesis-forge-vX.Y.Z` or `genesis-forge-runtime-vX.Y.Z`.
-A new major or minor always goes through `make version`. The rules live in
+A new major or minor always goes through `just version`. The rules live in
 `scripts/versions.py`.
 
 ```bash
-make version-runtime V=1.1.1   # runtime patch alone, tag genesis-forge-runtime-v1.1.1
-make deploy-runtime            # uploads only genesis-forge-runtime
+just version-runtime 1.1.1   # runtime patch alone, tag genesis-forge-runtime-v1.1.1
+just deploy-runtime          # uploads only genesis-forge-runtime
 ```
 
 ## Architecture

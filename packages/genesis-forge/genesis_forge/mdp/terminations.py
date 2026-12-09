@@ -147,7 +147,7 @@ class out_of_bounds(MdpFn):
                       keeps the robot inside any of them.
                     - A list of names: any of those subterrains.
                     - ``True``: the subterrain each environment was last placed on
-                      (see :attr:`TerrainManager.env_subterrain`). Use this when a reset
+                      (see `TerrainManager.env_subterrain`). Use this when a reset
                       spreads environments across several subterrains.
                     - ``None`` or ``False``: the whole terrain.
         border_margin: The margin (in meters) to add to the terrain bounds

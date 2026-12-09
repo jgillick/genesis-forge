@@ -1,7 +1,3 @@
-"""
-Simplified Go2 Locomotion Environment using managers to handle everything.
-"""
-
 import genesis as gs
 import torch
 
@@ -40,17 +36,12 @@ class Go2BasicEnv(ManagedEnvironment):
             max_episode_random_scaling=0.1,
         )
 
-        # Set the target robot direction, along the X axis
-        self.target_linear_velocity = torch.tensor(
-            [TARGET_X_VELOCITY, 0.0], device=gs.device, dtype=gs.tc_float
-        ).repeat(self.num_envs, 1)
-
         # Construct the scene
         self.scene = gs.Scene(
             show_viewer=not headless,
             sim_options=gs.options.SimOptions(dt=self.dt, substeps=2),
             viewer_options=gs.options.ViewerOptions(
-                camera_pos=(2.0, 0.0, 2.5),
+                camera_pos=(-2.5, -1.5, 1.0),
                 camera_lookat=(0.0, 0.0, 0.5),
                 camera_fov=40,
             ),
@@ -77,18 +68,27 @@ class Go2BasicEnv(ManagedEnvironment):
 
         # Camera, for headless video recording
         self.camera = self.scene.add_camera(
-            pos=(-2.5, -1.5, 1.0),
+            pos=(-2.0, -1.5, 1.75),
             lookat=(0.0, 0.0, 0.0),
             res=(1280, 720),
             fov=40,
             env_idx=0,
             debug=True,
         )
+        self.camera.follow_entity(self.robot)
+        if self.scene.viewer is not None:
+            self.scene.viewer.follow_entity(self.robot)
 
     def config(self):
         """
         Configure the environment managers
         """
+
+        # Set the target robot direction, along the X axis
+        self.target_linear_velocity = torch.tensor(
+            [TARGET_X_VELOCITY, 0.0], device=gs.device, dtype=gs.tc_float
+        ).repeat(self.num_envs, 1)
+
         ##
         # Events
         # i.e. what happens to the robot at the start of an episode
@@ -111,12 +111,7 @@ class Go2BasicEnv(ManagedEnvironment):
         # Joint Actions
         self.actuator_manager = ActuatorManager(
             self,
-            joint_names=[
-                "FL_.*_joint",
-                "FR_.*_joint",
-                "RL_.*_joint",
-                "RR_.*_joint",
-            ],
+            joint_names=[".*"],
             default_pos={
                 ".*_hip_joint": 0.0,
                 "FL_thigh_joint": 0.8,
@@ -131,7 +126,6 @@ class Go2BasicEnv(ManagedEnvironment):
         self.action_manager = PositionActionManager(
             self,
             scale=0.25,
-            clip=(-100.0, 100.0),
             use_default_offset=True,
             actuator_manager=self.actuator_manager,
         )
@@ -168,7 +162,7 @@ class Go2BasicEnv(ManagedEnvironment):
                     "fn": rewards.ang_vel_xy_l2(entity=self.robot),
                 },
                 # Discourage the robot from making jittery actuator movements
-                # Penalizes actions that change back-and-forth a lot
+                # by penalizing actions that change back-and-forth a lot
                 "action_rate": {
                     "weight": -0.01,
                     "fn": rewards.action_rate_l2(),
@@ -187,10 +181,10 @@ class Go2BasicEnv(ManagedEnvironment):
                     "fn": terminations.timeout(),
                     "time_out": True,
                 },
-                # Terminate if the robot's pitch and yaw angles are too large
+                # Terminate if the robot tips over too much
                 "fall_over": {
                     "fn": terminations.bad_orientation(
-                        limit_angle=20.0,
+                        limit_angle=30.0,  # degrees
                         entity=self.robot,
                     ),
                 },
@@ -204,11 +198,9 @@ class Go2BasicEnv(ManagedEnvironment):
             cfg={
                 "angle_velocity": {
                     "fn": observations.entity_angular_velocity(entity=self.robot),
-                    "scale": 0.25,
                 },
                 "linear_velocity": {
                     "fn": observations.entity_linear_velocity(entity=self.robot),
-                    "scale": 2.0,
                 },
                 "projected_gravity": {
                     "fn": observations.entity_projected_gravity(entity=self.robot),
@@ -225,7 +217,3 @@ class Go2BasicEnv(ManagedEnvironment):
                 },
             },
         )
-
-    def build(self):
-        super().build()
-        self.camera.follow_entity(self.robot)

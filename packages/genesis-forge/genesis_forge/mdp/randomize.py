@@ -1,5 +1,5 @@
 """
-Domain randomization events, used by the :class:`EventManager`.
+Domain randomization events, used by the `EventManager`.
 
 Each one samples per environment, so each of your parallel environments trains a
 slightly different robot and the policy learns to work across a range, not one exact
@@ -27,7 +27,7 @@ further from the model each time.
 
 Each also works as a reset event, if a task wants the parameter resampled per episode.
 Changing mass or friction is not cheap, so prefer startup unless the task needs it.
-:class:`link_mass_shift` is the one written for ``on_reset``: it adds mass rather than
+`link_mass_shift` is the one written for ``on_reset``: it adds mass rather than
 scaling it, and can run less often than every episode.
 """
 
@@ -61,10 +61,10 @@ class LinkRandomizer(EventMdpFn):
     """
     Base class for a randomizer that targets a set of an entity's links.
 
-    :meth:`build` resolves the link name patterns, so a subclass that overrides it calls
+    `build` resolves the link name patterns, so a subclass that overrides it calls
     ``super().build()`` first and then has ``self._entity``, ``self._links_idx_local``
-    and :attr:`num_links`. Randomize in ``__call__``, drawing values with
-    :meth:`sample`::
+    and `num_links`. Randomize in ``__call__``, drawing values with
+    `sample`::
 
         @dataclass(kw_only=True, eq=False)
         class my_randomizer(LinkRandomizer):
@@ -214,7 +214,7 @@ class link_mass(LinkRandomizer):
     ``model mass * scale``.
 
     Put this in the manager's ``on_startup`` config. For a mass that changes per episode
-    use :class:`link_mass_shift` instead: on genesis-world < 1.4 both write the mass
+    use `link_mass_shift` instead: on genesis-world < 1.4 both write the mass
     outright, so running this on every reset alongside a shift makes the two overwrite
     each other.
 
@@ -267,10 +267,10 @@ class link_mass_shift(LinkRandomizer):
     """
     Add a per-environment mass offset to an entity's links, resampled on every call.
 
-    Where :class:`link_mass` scales the model's mass once at startup, this adds a freshly
+    Where `link_mass` scales the model's mass once at startup, this adds a freshly
     sampled offset each time it runs, which suits a payload the robot carries in one
     episode and not the next. Put it in the event manager's ``on_reset`` config. The offset is
-    always measured from the model's mass, and a startup :class:`link_mass` scale still
+    always measured from the model's mass, and a startup `link_mass` scale still
     applies underneath it.
 
     Changing mass is slow, whether for one environment or all of them, so doing it on

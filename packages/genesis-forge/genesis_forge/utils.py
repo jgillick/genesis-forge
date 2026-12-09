@@ -126,7 +126,7 @@ def entity_lin_vel(entity: RigidEntity, frame: VelocityFrame = "base") -> torch.
 
     Args:
         entity: The entity to calculate the linear velocity of
-        frame: The frame to express the velocity in. See :data:`VelocityFrame`.
+        frame: The frame to express the velocity in. See `VelocityFrame`.
 
     Returns:
         torch.Tensor: Linear velocity in the local frame
@@ -144,7 +144,7 @@ def entity_ang_vel(entity: RigidEntity, frame: VelocityFrame = "base") -> torch.
 
     Args:
         entity: The entity to calculate the angular velocity of
-        frame: The frame to express the velocity in. See :data:`VelocityFrame`.
+        frame: The frame to express the velocity in. See `VelocityFrame`.
 
     Returns:
         torch.Tensor: Angular velocity in the local frame
@@ -225,7 +225,7 @@ def to_base_frame(vec: torch.Tensor, quat: torch.Tensor) -> torch.Tensor:
 def to_heading_frame(vec: torch.Tensor, quat: torch.Tensor) -> torch.Tensor:
     """
     Rotate world-frame vectors into the heading frame: the frame that turns with the
-    entity's heading (see :func:`heading_from_quat`) but stays level with the ground.
+    entity's heading (see `heading_from_quat`) but stays level with the ground.
 
     Args:
         vec: World-frame vectors, shape (num_envs, 3)
@@ -443,7 +443,7 @@ def get_links_com(
 
     Returns None on a version of Genesis that has no accessor for it, and instead takes
     a *shift* from the model's center of mass (< 1.4). Pass whatever this returns
-    straight to :func:`set_links_com_offset`, which handles both.
+    straight to `set_links_com_offset`, which handles both.
 
     Args:
         entity: The entity to read from.
@@ -479,7 +479,7 @@ def set_links_com_offset(
         offset: How far to move each link's center of mass, in metres, along each axis.
                 Shape ``(len(envs_idx), n_links, 3)``.
         model_com: The center of mass the robot model gives for those links, from
-                     :func:`get_links_com`. Ignored, and may be None, on a version that
+                     `get_links_com`. Ignored, and may be None, on a version that
                      takes a shift.
         links_idx_local: The local indices of the links. Defaults to every link.
         envs_idx: The environments to write to. Defaults to all of them.

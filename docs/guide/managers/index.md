@@ -1,44 +1,36 @@
-# Manager Overview
+# Managers
 
-Each manager handles a specific aspect of your RL environment, making your code more modular and maintainable.
-
-## Why use managers?
-
-Traditional RL environment code often becomes a monolithic mess as features are added. Genesis Forge's manager architecture provides:
-
-1. **Separation of Concerns**: Each manager handles one specific area of your program
-2. **Reusability**: Managers can be shared across environments
-3. **Configurability**: Easy to modify behavior through configuration
-4. **Logging**: Automatic tensorboard logging support
-5. **Less Boilerplate**: Common patterns are handled for you
-
-## Basic example
-
-When your environment class inherits from `ManagedEnvironment`, managers are automatically coordinated throughout your environment's build/step/reset lifecycles.
-
-```python
-from genesis_forge import ManagedEnvironment
-
-class MyEnv(ManagedEnvironment):
-    def __init__(self, ...):
-        super().__init__(...)
-        # Build your scene here
-
-    def config(self):
-        """Configure all managers here"""
-        self.actuators = ActuatorManager(self, ...)
-        PositionActionManager(self, ...)
-        RewardManager(self, ...)
-        TerminationManager(self, ...)
-        ObservationManager(self, ...)
-```
+Each manager handles one part of your training program: rewards, observations, actions, and so on. You set them up in your environment's `config()` method, and `ManagedEnvironment` calls them at the right time. [Building an Environment](../environment.md) shows how an environment is put together.
 
 ## Manager lifecycle
 
-All managers follow a consistent lifecycle:
+All managers follow the same lifecycle:
 
-2. **Build**: Called before the very first step to initialize manager and its buffers.
-3. **Step**: Called at each environment step
-4. **Reset**: Called when environments reset
+1. **Build**: Called once, before the first step, to set up the manager and its buffers
+2. **Step**: Called on every environment step
+3. **Reset**: Called when an episode ends, for the environments that are resetting
 
-Explore the managers to learn more.
+[The training loop](../index.md#the-training-loop) shows the order the managers run in on each step.
+
+## Where to start
+
+You don't need every manager to train a robot. Start with the basics, and add the others when your robot needs them.
+
+**The basics.** Nearly every environment uses these:
+
+- [Event](event.md) - Reset and randomize your robot, and push it around
+- [Actuator](actuator.md) - Configure your robot's joints
+- [Action](action.md) - Turn the policy's output into joint commands
+- [Observation](observation.md) - Define what the policy can sense
+- [Reward](reward.md) - Tell the robot what you want it to do
+- [Termination](termination.md) - Decide when an episode ends
+
+**Commands and sensing.** Add these to direct your robot and sense the world around it:
+
+- [Command](command.md) - Give your robot a velocity, a goal, or a pose to follow
+- [Contact](contact.md) - Detect foot steps and collisions
+- [Terrain](terrain.md) - Train on rough ground
+
+**Robustness and logging.** Add these to get ready for a real robot:
+
+- [Monitor](monitor.md) - Log values like motor power and torque

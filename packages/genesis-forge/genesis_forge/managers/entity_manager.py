@@ -66,7 +66,7 @@ class EntityResetConfig(ConfigItemDict):
 class EntityManager(BaseManager):
     """
     Deprecated. Pass the entity itself to an MDP function, as ``entity``, and move an
-    ``on_reset`` config to the :class:`EventManager`.
+    ``on_reset`` config to the `EventManager`.
 
     This manager cached an entity's base-frame values for the MDP functions that read
     them. Those values are cheap enough to compute on demand that the cache was not worth
@@ -91,7 +91,7 @@ class EntityManager(BaseManager):
         env: The environment instance.
         entity: The entity to manage.
         on_reset: Deprecated. Reset configuration for the entity. Use the
-                  :class:`EventManager` ``on_reset`` config instead.
+                  `EventManager` ``on_reset`` config instead.
     """
 
     @deprecated_params(

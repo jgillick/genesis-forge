@@ -3,25 +3,25 @@ Manager classes for Genesis Forge environments.
 
 Each manager owns one aspect of the RL loop and self-registers with the
 environment on construction (via ``super().__init__(env, type="...")``).
-Managers are created inside :meth:`ManagedEnvironment.config` and their
+Managers are created inside `ManagedEnvironment.config` and their
 ``build()``, ``step()``, and ``reset(envs_idx)`` hooks are called
 automatically by the environment.
 
 Available managers:
-- :class:`RewardManager` — weighted reward components
-- :class:`TerminationManager` — episode termination/truncation conditions
-- :class:`ObservationManager` — observation space definition
-- :class:`PositionActionManager` / :class:`PositionWithinLimitsActionManager` — joint position actions
-- :class:`VelocityActionManager` — joint velocity actions (e.g. continuously-rotating wheels)
-- :class:`TorqueActionManager` — joint torque actions, bypassing the PD controller
-- :class:`ActuatorManager` — PD controller gains and default joint positions
-- :class:`EntityManager` — deprecated: pass ``entity`` to an MDP function instead
-- :class:`EventManager` — events during an episode, such as random pushes
-- :class:`ContactManager` — per-link contact force tracking
-- :class:`TerrainManager` — terrain height queries and bounds
-- :class:`Monitor` / :class:`DofMonitor` / :class:`PowerMonitor` / :class:`ActuatorMonitor` — values calculated and logged each step
-- :class:`DelayBuffer` — per-env latency for actions and observations
-- :class:`CommandManager` / :class:`VelocityCommandManager` / :class:`Pose2dCommand` / :class:`AttitudeCommandManager` — sampled command signals
+- `RewardManager` — weighted reward components
+- `TerminationManager` — episode termination/truncation conditions
+- `ObservationManager` — observation space definition
+- `PositionActionManager` / `PositionWithinLimitsActionManager` — joint position actions
+- `VelocityActionManager` — joint velocity actions (e.g. continuously-rotating wheels)
+- `TorqueActionManager` — joint torque actions, bypassing the PD controller
+- `ActuatorManager` — PD controller gains and default joint positions
+- `EntityManager` — deprecated: pass ``entity`` to an MDP function instead
+- `EventManager` — events during an episode, such as random pushes
+- `ContactManager` — per-link contact force tracking
+- `TerrainManager` — terrain height queries and bounds
+- `Monitor` / `DofMonitor` / `PowerMonitor` / `ActuatorMonitor` — values calculated and logged each step
+- `DelayBuffer` — per-env latency for actions and observations
+- `CommandManager` / `VelocityCommandManager` / `Pose2dCommand` / `AttitudeCommandManager` — sampled command signals
 """
 
 from .action.action_delay_buffer import ActionDelayBuffer

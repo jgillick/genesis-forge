@@ -9,6 +9,137 @@
   margin-left: .5rem;
 }
 
+/* Inline diagrams (docs/media/diagrams), themed for light and dark mode */
+.gf-diagram-wrap {
+  margin: 1.5em auto;
+  max-width: 680px;
+}
+.gf-diagram {
+  width: 100%;
+  height: auto;
+  color: var(--md-default-fg-color--light);
+  font-family: var(--md-text-font-family, inherit);
+}
+.gf-diagram .gf-line { stroke: currentColor; stroke-width: 1.5; fill: none; }
+.gf-diagram .gf-label { fill: var(--md-default-fg-color--light); font-size: 12px; }
+.gf-diagram .gf-title { font-size: 14px; font-weight: 500; }
+.gf-diagram .gf-sub { font-size: 12px; }
+.gf-diagram rect { stroke-width: 1; }
+.gf-diagram .gf-purple rect { fill: #EEEDFE; stroke: #534AB7; }
+.gf-diagram .gf-purple .gf-title { fill: #3C3489; }
+.gf-diagram .gf-purple .gf-sub { fill: #534AB7; }
+.gf-diagram .gf-teal rect { fill: #E1F5EE; stroke: #0F6E56; }
+.gf-diagram .gf-teal .gf-title { fill: #085041; }
+.gf-diagram .gf-teal .gf-sub { fill: #0F6E56; }
+[data-md-color-scheme="slate"] .gf-diagram .gf-purple rect { fill: #3C3489; stroke: #AFA9EC; }
+[data-md-color-scheme="slate"] .gf-diagram .gf-purple .gf-title { fill: #EEEDFE; }
+[data-md-color-scheme="slate"] .gf-diagram .gf-purple .gf-sub { fill: #CECBF6; }
+[data-md-color-scheme="slate"] .gf-diagram .gf-teal rect { fill: #085041; stroke: #5DCAA5; }
+[data-md-color-scheme="slate"] .gf-diagram .gf-teal .gf-title { fill: #E1F5EE; }
+[data-md-color-scheme="slate"] .gf-diagram .gf-teal .gf-sub { fill: #9FE1CB; }
+
+/* Sidebar sections ("Get Started", "Guide", "Managers"). By default a section's
+   title is dimmer than its pages and they share a left edge, so the pages read
+   as siblings of the title. Make the title a clear label, with a line between
+   sections. */
+@media screen and (min-width: 76.25em) {
+  .md-sidebar--primary .md-nav__item--section {
+    margin-top: 1.2em;
+    padding-top: 1em;
+    border-top: 0.05rem solid var(--md-default-fg-color--lightest);
+  }
+
+  .md-sidebar--primary .md-nav__item--section:first-child {
+    margin-top: 0;
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  .md-sidebar--primary .md-nav__item--section > .md-nav__link {
+    color: var(--md-default-fg-color);
+    font-size: 0.65rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+}
+
+/* Example cards on the Examples page: a clip of the trained result, then what
+   the example teaches. Every clip is cropped to the same shape so the cards
+   line up. */
+.gf-examples {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr));
+  gap: 0.8rem;
+  margin: 1em 0 1.5em;
+}
+
+.gf-example {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 0.05rem solid var(--md-default-fg-color--lightest);
+  border-radius: 0.4rem;
+  background: var(--md-default-bg-color);
+  transition: border-color 125ms, box-shadow 125ms;
+}
+
+.gf-example:hover {
+  border-color: var(--md-accent-fg-color);
+  box-shadow: var(--md-shadow-z2);
+}
+
+.gf-example video,
+.gf-example > img,
+.gf-clip-placeholder {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  background: var(--md-default-fg-color--lightest);
+}
+
+.gf-clip-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--md-default-fg-color--light);
+  font-size: 0.65rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.gf-example__body {
+  padding: 0.2rem 0.8rem 0.6rem;
+  font-size: 0.7rem;
+}
+
+.gf-example__body p {
+  margin: 0.5em 0;
+}
+
+.gf-example__body p:first-child {
+  font-size: 0.8rem;
+}
+
+.gf-example__step {
+  display: inline-block;
+  min-width: 1.4em;
+  margin-right: 0.2em;
+  border-radius: 1em;
+  background: var(--md-primary-fg-color);
+  color: var(--md-primary-bg-color);
+  font-size: 0.65rem;
+  font-weight: 700;
+  line-height: 1.4em;
+  text-align: center;
+}
+
+.gf-example__more {
+  color: var(--md-default-fg-color--light);
+  font-size: 0.65rem;
+}
+
 /* An identifier split across two lines is unreadable, and Material breaks code
    anywhere it runs out of room. In a table, let it wrap between tokens or not at all. */
 .md-typeset table:not([class]) td code,

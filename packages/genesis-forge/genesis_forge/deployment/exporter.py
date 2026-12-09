@@ -50,7 +50,7 @@ def export(
     the export aborts and names the component that diverged.
 
     Args:
-        env: A built :class:`~genesis_forge.ManagedEnvironment`.
+        env: A built `ManagedEnvironment`.
         path: Where to write the bundle. Gains a ``.gfb`` suffix if it has none,
             unless ``archive`` is False, in which case it names a directory.
         policy_path: The exported policy file, or files, to export with the bundle.
@@ -67,7 +67,7 @@ def export(
         verbose: Print a short summary of what was written.
 
     Returns:
-        The :class:`~genesis_forge_runtime.Bundle` written, with its manifest and
+        The `Bundle` written, with its manifest and
         golden samples already in memory. ``bundle.path`` is where it landed.
 
     Raises:

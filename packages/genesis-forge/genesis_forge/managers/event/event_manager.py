@@ -47,7 +47,7 @@ class EventManager(BaseManager):
         on_interval: Events that fire on their own timer during an episode.
         on_startup: Events that run once, when the environment is built.
         on_reset: Events that run when one or more environments reset.
-        debug_visualizer: Draw the events that support it (see :meth:`EventMdpFn.debug_draw`).
+        debug_visualizer: Draw the events that support it (see `EventMdpFn.debug_draw`).
                           To see this in camera renders or recorded videos, the camera needs
                           to be created with ``debug=True``.
         debug_visualizer_cfg: The configuration for the debug visualizer.
@@ -231,7 +231,7 @@ class EventManager(BaseManager):
         """
         Run the ``on_startup`` events once, for every environment, in config order.
 
-        Called by :meth:`build`. Calling it again is a no-op, so a randomization that is
+        Called by `build`. Calling it again is a no-op, so a randomization that is
         meant to hold for the whole run cannot be applied twice. A manager that is not
         ``enabled`` when it is built runs none of them.
         """
@@ -265,7 +265,7 @@ class EventManager(BaseManager):
             self._visualizer.clear()
 
     def reset(self, envs_idx: torch.Tensor | None = None):
-        """One or more environments have been reset: see :meth:`reset_intervals`."""
+        """One or more environments have been reset: see `reset_intervals`."""
         self.reset_intervals(envs_idx)
 
     def reset_intervals(self, envs_idx: torch.Tensor | None = None):
@@ -274,7 +274,7 @@ class EventManager(BaseManager):
 
         This runs early in the reset, so anything an ending event restores can be
         overridden by the managers that set the episode's starting state. The
-        ``on_reset`` events themselves run later, in :meth:`run_reset_events`.
+        ``on_reset`` events themselves run later, in `run_reset_events`.
         """
         if envs_idx is None:
             envs_idx = self.env.all_envs_idx

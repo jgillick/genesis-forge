@@ -1,6 +1,8 @@
 # Contact Manager
 
-The Contact Manager tracks collisions and contacts between your robot and the environment. It's essential for detecting foot contacts, illegal collisions, and computing contact-based rewards or terminations.
+The Contact Manager tracks contacts between your robot and the world around it. Use it to detect foot steps and collisions, and to build rewards and terminations from them.
+
+You can see a full example using the contact manager in [examples/contacts](https://github.com/jgillick/genesis-forge/tree/main/examples/contacts).
 
 ## Basic usage
 
@@ -14,7 +16,7 @@ class MyEnv(ManagedEnvironment):
         self.contact_manager = ContactManager(
             self,
             entity=self.robot,
-            sensor_links=["body"],
+            link_names=["body"],
             with_entity=self.terrain,
         )
 
@@ -69,7 +71,7 @@ Penalize or terminate on the robot hitting itself.
 ```python
 class MyEnv(ManagedEnvironment):
     def config(self):
-        # Detect the body links colliding with other body liks
+        # Detect the body links colliding with other body links
         self.contact_manager = ContactManager(
             self,
             entity=self.robot,
@@ -82,8 +84,8 @@ class MyEnv(ManagedEnvironment):
                 "self_contact": {
                     "weight": -1.0,
                     "fn": rewards.contact_force(
-                        threshold=1.0,  # Only collisions that are above 1.0N
-                        contact_manager=self.self_contact,
+                        threshold=1.0, # Only collisions that are above 1.0N
+                        contact_manager=self.contact_manager,
                     ),
                 },
             },
@@ -94,7 +96,7 @@ class MyEnv(ManagedEnvironment):
 
 `with_entity` also accepts a list, which is how you detect a robot hitting any one of several obstacles.
 
-A robot driving around is always touching the ground, so "is anything touching the robot" is not a useful collision test. Filtering by the obstacles solves that, and it lets you track *every* link of the robot rather than hand-picking links that happen not to touch the floor — so clipping an obstacle with a wheel counts just as much as hitting it head-on.
+A robot that's driving around is always touching the ground, so you can't detect a collision by checking if anything is touching the robot. By only checking against the obstacles, you can track every link of the robot, including the ones that touch the ground. Clipping an obstacle with a wheel then counts the same as hitting it head-on.
 
 ```python
 class MyEnv(ManagedEnvironment):
@@ -135,7 +137,7 @@ To visualize which contacts are being registered, you can enable debugging, with
 self.contact_manager = ContactManager(
     self,
     entity=self.robot,
-    sensor_links=["body"],
+    link_names=["body"],
     with_entity=self.terrain,
     debug_visualizer=True,
 )
@@ -156,3 +158,9 @@ self.contact_manager = ContactManager(
 !!! tip "Many environments"
 
     The spheres are drawn in every environment the scene renders. To keep the viewer fast and uncluttered, render just a few environments with `rendered_envs_idx` in the scene's `VisOptions`.
+
+## Next steps
+
+- See foot contacts used in a full environment in the [contacts example](https://github.com/jgillick/genesis-forge/tree/main/examples/contacts)
+- End episodes on a collision with the [Termination Manager](termination.md)
+- Learn when a foot air time reward is a fair nudge in [Designing Rewards](../rewards.md#when-a-nudge-is-fair)

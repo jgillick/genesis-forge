@@ -76,7 +76,7 @@ def check_parity(
         atol: Absolute tolerance for the numpy-vs-torch comparison.
 
     Returns:
-        A :class:`ParityReport`, including golden samples to ship in the bundle.
+        A `ParityReport`, including golden samples to ship in the bundle.
 
     Raises:
         ParityError: The two pipelines disagreed. The message names the component.

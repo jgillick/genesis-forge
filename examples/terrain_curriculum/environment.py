@@ -106,6 +106,7 @@ class Go2TerrainCurriculumEnv(ManagedEnvironment):
             env_idx=0,
             debug=True,
         )
+        self.camera.follow_entity(self.robot)
 
     def config(self):
         """
@@ -341,10 +342,6 @@ class Go2TerrainCurriculumEnv(ManagedEnvironment):
             vertical_scale=0.001,  # the Go2 robot is small
             grid=grid,
         )
-
-    def build(self):
-        super().build()
-        self.camera.follow_entity(self.robot)
 
     def reset(
         self, env_ids: torch.Tensor | Sequence[int] | None = None

@@ -228,9 +228,9 @@ class ContactManager(BaseManager):
 
     def has_made_contact(self, dt: float, time_margin: float = 1.0e-8) -> torch.Tensor:
         """
-        Checks if links that have established contact within the last :attr:`dt` seconds.
+        Checks if links that have established contact within the last `dt` seconds.
 
-        This function checks if the links have established contact within the last :attr:`dt` seconds
+        This function checks if the links have established contact within the last `dt` seconds
         by comparing the current contact time with the given time period. If the contact time is less
         than the given time period, then the links are considered to be in contact.
 
@@ -240,7 +240,7 @@ class ContactManager(BaseManager):
 
         Returns:
             A boolean tensor indicating the links that have established contact within the last
-            :attr:`dt` seconds. Shape is (n_envs, n_target_links)
+            `dt` seconds. Shape is (n_envs, n_target_links)
 
         Raises:
             RuntimeError: If the manager is not configured to track air time.
@@ -259,9 +259,9 @@ class ContactManager(BaseManager):
     def has_broken_contact(
         self, dt: float, time_margin: float = 1.0e-8
     ) -> torch.Tensor:
-        """Checks links that have broken contact within the last :attr:`dt` seconds.
+        """Checks links that have broken contact within the last `dt` seconds.
 
-        This function checks if the links have broken contact within the last :attr:`dt` seconds
+        This function checks if the links have broken contact within the last `dt` seconds
         by comparing the current air time with the given time period. If the air time is less
         than the given time period, then the links are considered to not be in contact.
 
@@ -271,7 +271,7 @@ class ContactManager(BaseManager):
 
         Returns:
             A boolean tensor indicating the links that have broken contact within the last
-            :attr:`dt` seconds. Shape is (n_envs, n_target_links)
+            `dt` seconds. Shape is (n_envs, n_target_links)
 
         Raises:
             RuntimeError: If the manager is not configured to track air time.

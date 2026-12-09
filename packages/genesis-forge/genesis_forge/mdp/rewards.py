@@ -143,7 +143,7 @@ class base_height_exp(base_height):
     Reward the base for being near the target height, using the exponential kernel.
 
     The reward is ``exp(-error² / sensitivity)``: 1 at the target, falling toward 0 as
-    the base moves away. Unlike :class:`base_height`, it's bounded between 0 and 1, so
+    the base moves away. Unlike `base_height`, it's bounded between 0 and 1, so
     it works well with a height command, where the target changes. Use it with a
     positive weight.
 
@@ -892,12 +892,12 @@ class command_tracking_attitude(flat_orientation_l2):
     kernel: 1 at the target, falling toward 0 as the base tilts away from it.
 
     The error is measured on the projected gravity vector, like
-    :class:`flat_orientation_l2`, which is close to the squared angle error for small
+    `flat_orientation_l2`, which is close to the squared angle error for small
     errors.
 
     Far from the target, the reward is close to 0 and gives little signal. If your robot
     starts far from the command, like lying on the ground, pair it with
-    :class:`flat_orientation_l2` and a negative weight, which keeps pulling at any
+    `flat_orientation_l2` and a negative weight, which keeps pulling at any
     distance.
 
     Args:
@@ -943,7 +943,7 @@ class stopped_joint_deviation_l1(MdpFn):
     """
     Penalize offsets from the default joint positions when the command is very small.
 
-    Deprecated: use :class:`dof_similar_to_default` with
+    Deprecated: use `dof_similar_to_default` with
     ``"when": self.velocity_command.when_stopped()``.
 
     Args:
@@ -979,7 +979,7 @@ class stopped_joint_deviation_l1(MdpFn):
 )
 @dataclass(kw_only=True, eq=False)
 class stand_still_joint_deviation_l1(stopped_joint_deviation_l1):
-    """Deprecated alias of :class:`stopped_joint_deviation_l1`."""
+    """Deprecated alias of `stopped_joint_deviation_l1`."""
 
 
 @deprecated(
@@ -992,7 +992,7 @@ class stopped_dof_velocity_l2(MdpFn):
     Penalize joint velocities when the velocity command is stopped (no linear or angular velocity commanded),
     using the L2 squared kernel.
 
-    Deprecated: use :class:`dof_velocity_l2` with
+    Deprecated: use `dof_velocity_l2` with
     ``"when": self.velocity_command.when_stopped()``.
 
     Args:
@@ -1065,7 +1065,7 @@ class heading_progress(MdpFn):
     Reward for turning the right way, measured as the speed (rad/s) at which the entity
     is closing the angle. Turning the wrong way is penalized.
 
-    This is the heading counterpart to :class:`position_progress`, and like it, pays for
+    This is the heading counterpart to `position_progress`, and like it, pays for
     *changing* rather than for *being*: an entity sitting still earns exactly nothing,
     however well it is lined up. Over a whole goal it can only ever add up to the angle
     it started with, so there is no way to farm it by turning back and forth.

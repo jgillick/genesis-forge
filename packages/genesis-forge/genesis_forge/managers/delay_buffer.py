@@ -10,7 +10,7 @@ class DelayBuffer:
     Delays a per-environment value by a whole number of steps, to emulate latency:
     an action reaching the actuator late, or a sensor reading reaching the policy late.
 
-    Each step, :meth:`push` records the new values and returns the ones from ``delay``
+    Each step, `push` records the new values and returns the ones from ``delay``
     steps ago. The delay is either one int for every environment, or a ``(min, max)``
     range each environment draws from on build and on every reset.
 
@@ -113,7 +113,7 @@ class DelayBuffer:
 
     @property
     def enabled(self) -> bool:
-        """Whether there's any delay. If not, :meth:`push` returns its input untouched."""
+        """Whether there's any delay. If not, `push` returns its input untouched."""
         return self._range[1] > 0
 
     @property

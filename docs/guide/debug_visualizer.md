@@ -1,4 +1,4 @@
-# 🔍 Debug Visualizer
+# Debug Visualizer
 
 The debug visualizer draws arrows, spheres, frames, and your own shapes on your robots, so you can see what your environment is doing. The built-in managers use it for their debug visuals, like the command arrows and contact points, and you can use it in your own managers and environments too. 
 
@@ -16,9 +16,16 @@ You can see the velocity command's markers in [examples/command_direction](https
     )
     ```
 
-!!! tip "Rendered environments"
+!!! tip "Many environments"
 
-    Markers are drawn in every environment the scene renders (`rendered_envs_idx` in the scene's `VisOptions`). To keep the viewer fast and uncluttered, render just a few environments.
+    Markers are drawn in every environment the scene renders. To keep the viewer fast and uncluttered, render just a few environments by setting `rendered_envs_idx` on your scene:
+
+    ```python
+    self.scene = gs.Scene(
+        vis_options=gs.options.VisOptions(rendered_envs_idx=[0]),  # <~ only the first environment
+        # ...
+    )
+    ```
 
 ## Basic usage
 
@@ -26,7 +33,6 @@ Create a `DebugVisualizer`, add markers to it, and update them each step:
 
 ```python
 from genesis_forge.debug import DebugVisualizer
-
 
 class MyEnv(ManagedEnvironment):
     def config(self):
@@ -130,6 +136,6 @@ if self.debug.should_draw():
 
 ## Next steps
 
-- [Command Manager](managers/command.md) - The built-in command arrows
-- [Event Manager](managers/event.md) - Draw your own events
-- [Debug Visualizer API](../api/other/debug.md)
+- Turn on the built-in debug visuals in [Videos and Debug Visuals](recording.md#debug-visuals)
+- Draw your own events with the [Event Manager](managers/event.md)
+- See every marker's settings in the [Debug Visualizer API](../api/other/debug.md)

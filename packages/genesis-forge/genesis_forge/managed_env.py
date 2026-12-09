@@ -188,11 +188,11 @@ class ManagedEnvironment(GenesisEnv):
     @property
     def observation_space(self) -> spaces.Space:
         """
-        Observation space after :meth:`build`.
+        Observation space after `build`.
 
         If a manager is named ``"policy"``, that manager's space is used. Otherwise
         all observation managers are concatenated in registration order (same as
-        :meth:`get_observations`).
+        `get_observations`).
         """
         if self._observation_space is not None:
             return self._observation_space
@@ -301,7 +301,7 @@ class ManagedEnvironment(GenesisEnv):
         Performs a step in all environments with the given actions.
 
         Args:
-            actions: Batch of actions for each environment with the :attr:`action_space` shape.
+            actions: Batch of actions for each environment with the `action_space` shape.
 
         Returns:
             Batch of (observations, rewards, terminations, truncations, extras)
@@ -458,7 +458,7 @@ class ManagedEnvironment(GenesisEnv):
         """Each action manager's ``(start, end)`` slice of the action vector.
 
         Indices line up with ``managers["action"]`` in registration order, which is
-        the same order :meth:`step` slices the incoming actions in. Deployment
+        the same order `step` slices the incoming actions in. Deployment
         export records these so a robot can route the policy's output to the right
         processor.
         """
@@ -499,11 +499,11 @@ class ManagedEnvironment(GenesisEnv):
 
     def _build_observation_managers(self) -> None:
         """
-        Build observation managers and set :attr:`observation_space`.
+        Build observation managers and set `observation_space`.
 
         If any manager is named ``"policy"``, use that manager's space only. Otherwise
         concatenate all managers in registration order (same layout as
-        :meth:`get_observations`).
+        `get_observations`).
         """
         obs_managers = self.managers["observation"]
         if len(obs_managers) == 0:

@@ -90,51 +90,56 @@ class set_rotation(EventMdpFn):
 @dataclass(kw_only=True, eq=False)
 class position(EventMdpFn):
     """
-    Reset the entity to a fixed position and (optional) rotation
+    Reset the entity to a fixed position and rotation.
 
     Args:
-        position: The position to set the entity to.
-        quat: The quaternion to set the entity to.
+        position: The position to set the entity to. Defaults to the entity's initial
+                  position, where it was placed when it was added to the scene.
+        quat: The quaternion to set the entity to. Defaults to the entity's initial
+              rotation.
         zero_velocity: Whether to zero the velocity of all the entity's dofs.
                        Defaults to True. This is a safety measure after a sudden change in entity pose.
         entity: The entity to act on. Defaults to ``env.robot``.
     """
 
-    position: tuple[float, float, float]
+    position: tuple[float, float, float] | None = None
     quat: tuple[float, float, float, float] | None = None
     zero_velocity: bool = True
     entity: RigidEntity | None = None
 
     def build(self):
         self._entity = self.resolve_entity(self.entity)
-        self.reset_pos = torch.tensor(self.position, device=gs.device)
-        self._pos_buffer = torch.zeros(
-            (self.env.num_envs, 3), device=gs.device, dtype=gs.tc_float
-        )
+        # Where the entity was placed when it was added to the scene, for a position or
+        # quat left as None. Read once: by a later rebuild a reset has already moved the
+        # entity, so it is only read again when the entity itself changes.
+        if getattr(self, "_initial_pose_of", None) is not self._entity:
+            self._initial_pos = self._entity.get_pos().clone()
+            self._initial_quat = self._entity.get_quat().clone()
+            self._initial_pose_of = self._entity
 
-        self.reset_quat = None
-        self._quat_buffer = None
+        num_envs = self.env.num_envs
+        self.reset_pos = self._initial_pos
+        if self.position is not None:
+            self.reset_pos = torch.tensor(
+                self.position, device=gs.device, dtype=gs.tc_float
+            ).repeat(num_envs, 1)
+        self.reset_quat = self._initial_quat
         if self.quat is not None:
-            self.reset_quat = torch.tensor(self.quat, device=gs.device)
-            self._quat_buffer = torch.zeros(
-                (self.env.num_envs, 4), device=gs.device, dtype=gs.tc_float
-            )
+            self.reset_quat = torch.tensor(
+                self.quat, device=gs.device, dtype=gs.tc_float
+            ).repeat(num_envs, 1)
 
     def __call__(self, env: GenesisEnv, envs_idx: torch.Tensor):
-        self._pos_buffer[envs_idx] = self.reset_pos
         self._entity.set_pos(
-            self._pos_buffer[envs_idx],
+            self.reset_pos[envs_idx],
             envs_idx=envs_idx,
             zero_velocity=self.zero_velocity,
         )
-
-        if self.reset_quat is not None and self._quat_buffer is not None:
-            self._quat_buffer[envs_idx] = self.reset_quat.reshape(1, -1)
-            self._entity.set_quat(
-                self._quat_buffer[envs_idx],
-                envs_idx=envs_idx,
-                zero_velocity=self.zero_velocity,
-            )
+        self._entity.set_quat(
+            self.reset_quat[envs_idx],
+            envs_idx=envs_idx,
+            zero_velocity=self.zero_velocity,
+        )
 
 
 @dataclass(kw_only=True, eq=False)
@@ -151,13 +156,13 @@ class randomize_terrain_position(EventMdpFn):
             - ``"flat"``: that subterrain.
             - ``["flat", "rough"]``: a random choice per environment.
             - A long tensor in the shape ``(num_envs,)`` holding each environment's
-                subterrain index (see :meth:`TerrainManager.index`).
+                subterrain index (see `TerrainManager.index`).
             - A callable, with no arguments, that returns any of the above.
                 It is called on every reset.
 
             Names are checked when the environment is built.
             The subterrain each environment lands on is recorded in
-            :attr:`TerrainManager.env_subterrain`.
+            `TerrainManager.env_subterrain`.
         usable_ratio: How much of the subterrain area to place the entity in, centered.
                       For example, 0.5 keeps the entity out of the outer quarter on each side.
         rotation: The X/Y/Z rotation to set the entity to. Defaults to a random rotation around the z-axis.
@@ -419,7 +424,7 @@ Deprecated names
 @dataclass(kw_only=True, eq=False)
 class randomize_link_mass_shift(_link_mass_shift):
     """
-    Deprecated: moved to :class:`genesis_forge.mdp.randomize.link_mass_shift`, where
+    Deprecated: moved to `genesis_forge.mdp.randomize.link_mass_shift`, where
     ``link_name`` is ``link_names``. This takes either.
     """
 

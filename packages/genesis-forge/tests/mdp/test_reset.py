@@ -15,6 +15,17 @@ class FakeEntity:
         self.pos_calls = []
         self.quat_calls = []
         self.mass_shift_calls = []
+        # Where the entity starts: a different position in each of the 4 envs
+        self.pos = (
+            torch.tensor([[0.5, -0.5, 0.3]]).repeat(4, 1) + torch.arange(4.0)[:, None]
+        )
+        self.quat = torch.tensor([[0.0, 0.0, 0.0, 1.0]]).repeat(4, 1)
+
+    def get_pos(self):
+        return self.pos
+
+    def get_quat(self):
+        return self.quat
 
     def set_pos(self, pos, envs_idx, zero_velocity=None):
         self.pos_calls.append((pos.clone(), list(envs_idx), zero_velocity))
@@ -131,14 +142,60 @@ def test_position_sets_pos_and_quat_for_the_given_envs(env):
     )
 
 
-def test_position_skips_quat_when_not_provided(env):
+def test_position_defaults_quat_to_the_initial_rotation(env):
     entity = FakeEntity()
     fn = built(reset.position(position=(0.0, 0.0, 0.4), entity=entity), env)
 
     fn(env, [0])
 
-    assert len(entity.pos_calls) == 1
-    assert len(entity.quat_calls) == 0
+    pos, _, _ = entity.pos_calls[0]
+    assert torch.allclose(pos, torch.tensor([[0.0, 0.0, 0.4]]))
+    quat, _, _ = entity.quat_calls[0]
+    assert torch.allclose(quat, torch.tensor([[0.0, 0.0, 0.0, 1.0]]))
+
+
+def test_position_defaults_position_to_the_initial_position(env):
+    entity = FakeEntity()
+    fn = built(reset.position(quat=(1.0, 0.0, 0.0, 0.0), entity=entity), env)
+
+    fn(env, [2])
+
+    pos, _, _ = entity.pos_calls[0]
+    assert torch.allclose(pos, torch.tensor([[2.5, 1.5, 2.3]]))
+    quat, _, _ = entity.quat_calls[0]
+    assert torch.allclose(quat, torch.tensor([[1.0, 0.0, 0.0, 0.0]]))
+
+
+def test_position_defaults_to_each_envs_initial_pose(env):
+    entity = FakeEntity()
+    fn = built(reset.position(entity=entity), env)
+
+    fn(env, [0, 2])
+
+    pos, envs_idx, zero_vel = entity.pos_calls[0]
+    assert envs_idx == [0, 2]
+    assert torch.allclose(pos, torch.tensor([[0.5, -0.5, 0.3], [2.5, 1.5, 2.3]]))
+    quat, _, quat_zero_vel = entity.quat_calls[0]
+    assert torch.allclose(
+        quat, torch.tensor([[0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0, 1.0]])
+    )
+    assert zero_vel is True and quat_zero_vel is True
+
+
+def test_position_param_change_keeps_the_initial_pose_from_the_first_build(env):
+    entity = FakeEntity()
+    fn = built(reset.position(entity=entity), env)
+
+    # The entity moves during training, then a curriculum changes a param
+    entity.pos = torch.zeros(4, 3)
+    entity.quat = torch.tensor([[1.0, 0.0, 0.0, 0.0]]).repeat(4, 1)
+    fn.zero_velocity = False
+    fn(env, [1])
+
+    pos, _, _ = entity.pos_calls[0]
+    assert torch.allclose(pos, torch.tensor([[1.5, 0.5, 1.3]]))
+    quat, _, _ = entity.quat_calls[0]
+    assert torch.allclose(quat, torch.tensor([[0.0, 0.0, 0.0, 1.0]]))
 
 
 def test_position_param_change_rebuilds_the_target(env):

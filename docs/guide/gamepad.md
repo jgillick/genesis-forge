@@ -1,35 +1,38 @@
-# 🎮 Gamepad Controllers
+# Gamepad Controllers
 
 <video autoplay="" muted="" loop="" playsinline="" controls="" src="../media/gamepad.webm"></video>
 
-Genesis Forge integrates with game controllers through SDL2, supporting a wide range of controllers including Xbox, PlayStation, Nintendo Switch Pro, and many others.
+Drive your trained policy with a game controller. It's a quick way to see how your robot handles the commands you choose, and not only the random ones from training. Most USB and Bluetooth controllers work, including Xbox, PlayStation and Nintendo Switch Pro.
+
+You can see a full example in [examples/command_direction](https://github.com/jgillick/genesis-forge/tree/main/examples/command_direction).
 
 <figure markdown="span">
   ![Logitech F710 game controller](../media/f710.webp){ width="350" }
-  <figcaption>Game controllers (like the Logitech F710) work seamlessly with Genesis Forge</figcaption>
+  <figcaption>The Logitech F710, one of the many controllers that work</figcaption>
 </figure>
 
-# Installation
+## Installation
 
-Genesis Forge uses SDL2 for gamepad support. The required dependencies (`pysdl2` and `pysdl2-dll`) are automatically installed with genesis-forge. No additional system-level installation is required in most cases.
+There's usually nothing to install (if you're on Linux, read the section below). Genesis Forge uses SDL2 for gamepad support, and its packages (`pysdl2` and `pysdl2-dll`) are installed along with genesis-forge.
 
-## Linux (optional)
+### Linux
 
-On Linux, you may want to ensure your user has permission to access gamepad devices. Most modern distributions handle this automatically, but if you encounter issues, you may need to add udev rules:
+On Linux, your user needs permission to read gamepad devices. Most distributions handle this for you. If your controller isn't detected, add yourself to the `input` group:
 
 ```bash
 sudo usermod -a -G input $USER
 ```
 
-Then log out and back in for the changes to take effect.
+Then log out and back in.
 
 ## Usage
 
-If you have one or more [command managers](managers/command.md) defined in your environment, you can easily connect the gamepad to them in your eval program.
+If you have one or more [command managers](managers/command.md) defined in your environment, you can connect the gamepad to them in your eval script.
 
 For example, let's say you have both a velocity command and a target height command defined in your environment:
 
 ```python title="environment.py"
+
 self.velocity_command = VelocityCommandManager(
     self,
     range={
@@ -44,6 +47,7 @@ self.height_command = CommandManager(self, range=(0.2, 0.4))
 Now let's create an eval script that uses the gamepad controller to set these values:
 
 ```python title="eval.py"
+
 from genesis_forge.gamepads import Gamepad
 
 # This is where the trained policy was saved
@@ -82,23 +86,37 @@ This maps joystick axis 0 and 1 (left joystick) to the robot's Y and X movements
 
 ### Waiting for a connection
 
-`Gamepad()` returns immediately, whether or not a controller is plugged in. Use `wait_for_connection()` to block until one is attached, and the `connected` property to check whether one still is:
+Creating a `Gamepad()` doesn't wait for a controller. If none is plugged in, your script keeps running, and every axis reads zero, so your robot just stands there as if the sticks were centered.
+
+To make sure a controller is there before you start, call `wait_for_connection()`. It pauses your script until one is connected, or until the timeout runs out:
 
 ```python
 gamepad = Gamepad()
-if not gamepad.wait_for_connection(timeout=10.0):
+if not gamepad.wait_for_connection(timeout=10.0):  # <~ False if 10 seconds pass with no controller
     raise RuntimeError("No gamepad connected")
+```
 
-print(gamepad.connected)  # True
+A controller can also be unplugged, or run out of battery, while your script is running. The `connected` property tells you if it's still there:
+
+```python
+if not gamepad.connected:
+    print("The gamepad was disconnected")
 ```
 
 ## Supported controllers
 
-SDL2 provides built-in support for a wide variety of game controllers:
+SDL2 supports a wide variety of game controllers:
+
 - Xbox controllers (360, One, Series X/S)
 - PlayStation controllers (DualShock 3, 4, DualSense)
 - Nintendo Switch Pro Controller
 - Logitech gamepads (F310, F710, etc.)
 - Many other USB and Bluetooth controllers
 
-Controllers are automatically detected and mapped when connected.
+Controllers are detected and mapped automatically when you connect them.
+
+## Next steps
+
+- Set up the commands your gamepad drives with the [Command Manager](managers/command.md)
+- Record your driving with [Videos and Debug Visuals](recording.md)
+- Take the policy to hardware with [Sim to Real](sim_to_real.md)

@@ -1,6 +1,6 @@
 # Actuator Manager
 
-The Actuator Manager configures and manages the DOF actuators (joints) of your robot. It handles setting PD controller gains, default positions, force limits, and physical properties like damping and stiffness. The actuator manager is generally used in concert with the [Action Manager](action.md) to control the robot.
+The Actuator Manager sets up your robot's joints: their gains, default positions, force limits, and physical properties like damping. It's used together with an [Action Manager](action.md), which sends the policy's commands to those joints.
 
 You can see a full example using the actuator manager in [examples/basic](https://github.com/jgillick/genesis-forge/tree/main/examples/basic).
 
@@ -148,7 +148,7 @@ Constrain the maximum force that actuators can apply:
 self.actuator_manager = ActuatorManager(
     self,
     joint_names=[".*"],
-    max_force=8.0,  # +/- 8.0 N
+    max_force=8.0,  # +/- 8.0 Nm
     kp=20,
     kv=0.5,
 )
@@ -199,9 +199,9 @@ The deployment bundle records the value each joint trained with, including the s
 
 `default_pos` is the exception: a joint it doesn't cover resets to 0.
 
-## Sim2Real - physical properties
+## Physical properties
 
-Set physical properties like damping, stiffness, friction loss, and armature, to match your real actuators.
+Set physical properties like damping, stiffness, friction loss, and armature, to match your real actuators. See [Sim to Real](../sim_to_real.md#match-your-robot) for why this matters.
 
 ```python
 self.actuator_manager = ActuatorManager(
@@ -237,7 +237,8 @@ self.actuator_manager = ActuatorManager(
 Add domain randomization to any actuator value using `NoisyValue`.
 
 ```python
-from genesis_forge.managers import ActuatorManager, NoisyValue
+from genesis_forge.managers import ActuatorManager
+from genesis_forge.managers.actuator import NoisyValue
 
 self.actuator_manager = ActuatorManager(
     self,
@@ -256,6 +257,17 @@ NoisyValue(20, noise=0.5)
 
 In this case, the base value is `20` and random noise will be added to it in the range of `-0.5` to `+0.5`.
 The noise is randomized across each joint at environment reset.
+
+!!! note "Randomizing armature"
+
+    Randomizing `armature` only works when the scene is built with `batch_dofs_info=True`:
+
+    ```python
+    self.scene = gs.Scene(
+        rigid_options=gs.options.RigidOptions(batch_dofs_info=True),
+        # ...
+    )
+    ```
 
 ### Encoder bias
 
@@ -344,3 +356,9 @@ self.actuator_manager.set_dofs_position(positions)
 target_positions = torch.zeros((self.num_envs, self.actuator_manager.num_dofs))
 self.actuator_manager.control_dofs_position(target_positions)
 ```
+
+## Next steps
+
+- Send the policy's commands to your joints with an [Action Manager](action.md)
+- Match your real motors and add noise in [Sim to Real](../sim_to_real.md)
+- Log motor torque and power with a [Monitor](monitor.md)

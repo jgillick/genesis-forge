@@ -51,7 +51,7 @@ class IntervalEventConfig(ConfigItemDict):
 
     Each environment keeps its own timer, so pushes and kicks don't arrive in lockstep.
     An entry with no ``interval_range_s`` has no timer at all and only fires when
-    :meth:`EventManager.trigger` asks for it.
+    `EventManager.trigger` asks for it.
     """
 
     fn: (
@@ -68,7 +68,7 @@ class IntervalEventConfig(ConfigItemDict):
     """
     The time to wait before the event fires, counted from the environment's reset or the
     end of its previous event. A (min, max) tuple is sampled separately for each
-    environment, every time. Leave it out to only fire it with :meth:`EventManager.trigger`.
+    environment, every time. Leave it out to only fire it with `EventManager.trigger`.
     """
 
     duration_range_s: NotRequired[TimeRange]
@@ -80,9 +80,9 @@ class IntervalEventConfig(ConfigItemDict):
 
 EventConfig = IntervalEventConfig
 """
-Deprecated alias of :class:`IntervalEventConfig`.
+Deprecated alias of `IntervalEventConfig`.
 
-When :class:`EventManager` only ran interval events, this was the only event config
+When `EventManager` only ran interval events, this was the only event config
 there was. It is the same type, kept so existing annotations keep importing.
 """
 

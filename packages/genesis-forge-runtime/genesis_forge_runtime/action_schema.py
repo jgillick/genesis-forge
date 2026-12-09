@@ -1,6 +1,6 @@
 """How the policy's output maps onto real joints.
 
-The half of the manifest that :mod:`genesis_forge_runtime.processors` consumes: which
+The half of the manifest that `genesis_forge_runtime.processors` consumes: which
 slice of the policy vector belongs to each action manager, how to process it, and
 the actuator settings the robot should match.
 """
@@ -41,7 +41,7 @@ class ActionManagerSpec:
     slice_end: int
     config: dict[str, Any]
     processor_import_path: str | None = None
-    #: One action index per joint, positionally matched to :attr:`joint_names`.
+    #: One action index per joint, positionally matched to `joint_names`.
     #: None when every joint has its own action.
     joint_action_index: tuple[int, ...] | None = None
 
@@ -54,7 +54,7 @@ class ActionManagerSpec:
     def num_joints(self) -> int:
         """How many joint targets it produces.
 
-        Larger than :attr:`num_actions` when joints share an action.
+        Larger than `num_actions` when joints share an action.
         """
         return len(self.joint_names)
 

@@ -1,5 +1,7 @@
 # Multi-Agent Reinforcement Learning (MASQ)
 
+<img src="../../docs/media/examples/multi_agent_rl.svg" alt="Shared observations feed four agents, one for each leg of the robot" width="480" />
+
 This is a more advanced example that shows how to use **multiple agents** to cooperatively train a single robot. In this case, each leg has its own agent, which learn in parallel to execute a shared task: walking. It is inspired by [**MASQ** — Multi-Agent RL for a single quadruped](https://arxiv.org/abs/2408.13759): many policies, one physical robot, shared team reward.
 
 When done well, "MASQ not only speeds up learning convergence but also enhances robustness in real-world settings".

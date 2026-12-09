@@ -1,11 +1,11 @@
 """
-Typed subterrain definitions for a :class:`~genesis_forge.terrain.TerrainLayout`.
+Typed subterrain definitions for a `TerrainLayout`.
 
 Each class generates one subterrain of the terrain grid. Most built-in types wrap the
 generators Genesis uses for ``gs.morphs.Terrain``. Unlike ``gs.morphs.Terrain``, every
 subterrain has its own params and its own random seed.
 
-Subclass :class:`Subterrain` to make your own.
+Subclass `Subterrain` to make your own.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ class Subterrain:
     """
     Base class for one subterrain of a terrain layout.
 
-    Subclasses declare their params as dataclass fields and implement :meth:`generate`.
+    Subclasses declare their params as dataclass fields and implement `generate`.
 
     Example - A terrain with a single step in the middle::
 
@@ -52,7 +52,7 @@ class Subterrain:
     How far in from the edges, in meters, the heights ease down to 0, so the subterrain
     meets its neighbors without a step. 0 leaves the edges wherever they land.
 
-    Best for ground that varies around 0, like :class:`Fractal` or :class:`RandomUniform`.
+    Best for ground that varies around 0, like `Fractal` or `RandomUniform`.
     A ramp or staircase that ends well above or below 0 gets a steep wall at its edge
     instead.
     """
@@ -68,7 +68,7 @@ class Subterrain:
     layout must be a whole multiple of the finest one, and the subterrain size a whole
     multiple of each.
 
-    :meth:`generate` receives the resolved spacing as its ``horizontal_scale`` argument; use
+    `generate` receives the resolved spacing as its ``horizontal_scale`` argument; use
     that, since this field may be None.
     """
 
@@ -88,7 +88,7 @@ class Subterrain:
             shape: The ``(x, y)`` number of height field points. The first and last points
                    on each axis lie on the subterrain's edges, and are shared with its neighbor.
             horizontal_scale: The distance between two height field points, in meters: this
-                              subterrain's own :attr:`horizontal_scale`, or the layout's.
+                              subterrain's own `horizontal_scale`, or the layout's.
             vertical_scale: The height resolution of the terrain, in meters.
 
         Returns:
@@ -100,13 +100,13 @@ class Subterrain:
 
     def ease_edges(self, heights: np.ndarray, horizontal_scale: float) -> np.ndarray:
         """
-        Ease the heights down to 0 over :attr:`border_width` from each edge, to ease the
-        transition from one subterrain to another. The :class:`~genesis_forge.terrain.TerrainLayout`
-        calls this on whatever :meth:`generate` returns, once it's filled in to the layout's
+        Ease the heights down to 0 over `border_width` from each edge, to ease the
+        transition from one subterrain to another. The `TerrainLayout`
+        calls this on whatever `generate` returns, once it's filled in to the layout's
         height field spacing.
 
         Args:
-            heights: The heights from :meth:`generate`, in meters.
+            heights: The heights from `generate`, in meters.
             horizontal_scale: The distance between two height field points, in meters.
         """
         if self.border_width <= 0:
@@ -137,8 +137,8 @@ class Subterrain:
         """
         An empty Genesis terrain of one subterrain, for Genesis' terrain generators to write into.
 
-        Pass the arguments :meth:`generate` received, run a generator from
-        ``genesis.ext.isaacgym.terrain_utils`` on it, and return :meth:`genesis_heights`::
+        Pass the arguments `generate` received, run a generator from
+        ``genesis.ext.isaacgym.terrain_utils`` on it, and return `genesis_heights`::
 
             def generate(self, shape, horizontal_scale, vertical_scale):
                 genesis_terrain = self.empty_genesis_terrain(shape, horizontal_scale, vertical_scale)
@@ -156,7 +156,7 @@ class Subterrain:
     def genesis_heights(genesis_terrain: terrain_utils.SubTerrain) -> np.ndarray:
         """
         The heights a Genesis terrain generator wrote, in meters, ready to return from
-        :meth:`generate`. See :meth:`empty_genesis_terrain`.
+        `generate`. See `empty_genesis_terrain`.
         """
         return (
             np.asarray(genesis_terrain.height_field_raw, dtype=np.float64)

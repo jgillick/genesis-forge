@@ -1,6 +1,6 @@
 # Terrain Manager
 
-The Terrain Manager loads a terrain and provides helpful function, like calculating your robot's hight above a varied terrain, or placing it at random places around a specific subterrain.
+The Terrain Manager loads a terrain and provides helpful functions, like calculating your robot's height above a varied terrain, or placing it at random places around a specific subterrain.
 
 You can see a full example in [examples/rough_terrain](https://github.com/jgillick/genesis-forge/tree/main/examples/rough_terrain).
 
@@ -328,3 +328,10 @@ self.terrain_manager.get_bounds("flat")  # (x_min, x_max, y_min, y_max)
 ```
 
 All of this comes from `self.terrain_manager.terrain_map`, which also has each subterrain's type and bounds. It works the same whether your terrain is a `TerrainLayout` or a plain `gs.morphs.Terrain`.
+
+## Next steps
+
+- Detect what your robot touches with the [Contact Manager](contact.md)
+- Learn how to design one in the [Curriculum guide](../curriculum.md)
+- See a terrain curriculum in the [terrain curriculum example](https://github.com/jgillick/genesis-forge/tree/main/examples/terrain_curriculum)
+- Browse every subterrain type in the [API reference](../../api/subterrains/index.md)

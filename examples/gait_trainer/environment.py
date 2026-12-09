@@ -15,9 +15,6 @@ from genesis_forge.managers import (
 )
 from genesis_forge.mdp import observations, reset, rewards, terminations
 
-HEIGHT_OFFSET = 0.4
-INITIAL_BODY_POSITION = (0.0, 0.0, HEIGHT_OFFSET)
-INITIAL_QUAT = (1.0, 0.0, 0.0, 0.0)
 CURRICULUM_CHECK_EVERY_STEPS = 100
 
 
@@ -68,8 +65,8 @@ class Go2GaitTrainingEnv(ManagedEnvironment):
         self.robot = self.scene.add_entity(
             gs.morphs.URDF(
                 file="urdf/go2/urdf/go2.urdf",
-                pos=INITIAL_BODY_POSITION,
-                quat=INITIAL_QUAT,
+                pos=(0.0, 0.0, 0.4),
+                quat=(1.0, 0.0, 0.0, 0.0),
                 links_to_keep=["FL_foot", "FR_foot", "RL_foot", "RR_foot"],
             ),
         )
@@ -98,11 +95,7 @@ class Go2GaitTrainingEnv(ManagedEnvironment):
             on_reset={
                 # Reset the robot's initial position
                 "position": {
-                    "fn": reset.position(
-                        position=INITIAL_BODY_POSITION,
-                        quat=INITIAL_QUAT,
-                        zero_velocity=True,
-                    ),
+                    "fn": reset.position(),
                 },
             },
         )

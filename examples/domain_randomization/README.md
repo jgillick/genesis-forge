@@ -58,12 +58,7 @@ self.event_manager = EventManager(
     # Every time an episode starts
     on_reset={
         "position": {
-            "fn": reset.position(
-                entity=self.robot,
-                position=INITIAL_BODY_POSITION,
-                quat=INITIAL_QUAT,
-                zero_velocity=True,
-            ),
+            "fn": reset.position(entity=self.robot),
         },
         # Add/subtract a random amount of mass to the robot's body. Unlike the startup
         # randomizers above, this one is re-rolled per episode.

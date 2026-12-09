@@ -14,8 +14,6 @@ from genesis_forge.managers import (
 from genesis_forge.managers.terrain_manager import TerrainManager
 from genesis_forge.mdp import observations, reset, rewards, terminations
 
-INITIAL_BODY_POSITION = (0.0, 0.0, 0.0458)
-INITIAL_QUAT = (1.0, 0.0, 0.0, 0.0)
 MAX_WHEEL_VELOCITY = 20.0  # ~200RPM
 
 
@@ -61,8 +59,8 @@ class WheeledRobotCommandDirectionEnv(ManagedEnvironment):
         self.robot = self.scene.add_entity(
             gs.morphs.MJCF(
                 file="./Freenove4WD/Freenove4WD.xml",
-                pos=INITIAL_BODY_POSITION,
-                quat=INITIAL_QUAT,
+                pos=(0.0, 0.0, 0.0458),
+                quat=(1.0, 0.0, 0.0, 0.0),
             ),
         )
 
@@ -94,11 +92,7 @@ class WheeledRobotCommandDirectionEnv(ManagedEnvironment):
             on_reset={
                 # Reset the robot's initial position
                 "position": {
-                    "fn": reset.position(
-                        position=INITIAL_BODY_POSITION,
-                        quat=INITIAL_QUAT,
-                        zero_velocity=True,
-                    ),
+                    "fn": reset.position(),
                 },
             },
         )

@@ -249,11 +249,7 @@ class ManagedEnvironment(GenesisEnv):
                     self,
                     on_reset={
                         "position": {
-                            "fn": reset.position(
-                                entity=self.robot,
-                                position=INITIAL_BODY_POSITION,
-                                quat=INITIAL_QUAT,
-                            ),
+                            "fn": reset.position(entity=self.robot),
                         },
                     },
                 )

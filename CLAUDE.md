@@ -40,6 +40,14 @@ just smoke                 # all of them
 just smoke basic contacts  # only these
 ```
 
+`template/` is a [copier](https://copier.readthedocs.io) template for new
+projects (`copier.yml` at the repo root), copied from `examples/basic`. When the
+basic example changes, update the template to match and check it:
+
+```bash
+just smoke-template   # create a project from the template and train it once
+```
+
 Each example has its own venv holding a **non-editable** copy of genesis-forge,
 so repo changes are not picked up by default. Either shadow it:
 

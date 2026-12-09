@@ -1,0 +1,34 @@
+# {{ project_name }}
+
+{{ description }}
+
+This project was created from the [Genesis Forge](https://github.com/jgillick/genesis-forge) template. It starts as a Go2 robot dog learning to walk forward, so you can train it right away and then make it your own.
+
+## Train
+
+```shell
+uv run ./train.py
+```
+
+If you don't have a GPU, or run out of memory, train on the CPU or with fewer robots:
+
+```shell
+uv run ./train.py -d cpu
+uv run ./train.py -n 1024
+```
+
+Training saves its videos, charts and checkpoints to `./logs/{{ project_slug }}`. To see the charts:
+
+```shell
+uv run tensorboard --logdir ./logs/
+```
+
+## Watch the trained robot
+
+```shell
+uv run ./eval.py
+```
+
+## Make it your own
+
+Everything the robot learns comes from `environment.py`. Swap in your robot's model, update its joints, and change the rewards for your task. The [Quick Start](https://docs.genesisforge.io/en/latest/guide/quick_start.html) walks through how the file works, and [Building an Environment](https://docs.genesisforge.io/en/latest/guide/environment.html) goes further.

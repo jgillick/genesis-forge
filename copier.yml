@@ -1,0 +1,42 @@
+# Creates a new Genesis Forge project from template/:
+#
+#   uvx copier copy gh:jgillick/genesis-forge my-robot
+
+_subdirectory: template
+_templates_suffix: .jinja
+_min_copier_version: "9.0.0"
+
+project_name:
+  type: str
+  help: What's your project called?
+  default: My Robot
+
+project_slug:
+  type: str
+  help: The package name, used for the project and its experiment logs
+  default: "{{ project_name | lower | replace(' ', '-') | replace('_', '-') }}"
+  validator: >-
+    {% if not (project_slug | regex_search('^[a-z][a-z0-9-]*$')) %}
+    Use lowercase letters, numbers and dashes, starting with a letter
+    {% endif %}
+
+env_class:
+  type: str
+  help: The name of your environment class
+  default: "{{ project_name | title | replace(' ', '') | replace('-', '') | replace('_', '') }}Env"
+  validator: >-
+    {% if not (env_class | regex_search('^[A-Z][A-Za-z0-9]*$')) %}
+    Use a Python class name, such as MyRobotEnv
+    {% endif %}
+
+description:
+  type: str
+  help: A one-line description of your project
+  default: A robot trained with Genesis Forge
+
+# Install genesis-forge from this folder, not PyPI. Used to test the template
+# against an unreleased checkout: --data genesis_forge_path=/path/to/packages/genesis-forge
+genesis_forge_path:
+  type: str
+  default: ""
+  when: false

@@ -47,18 +47,18 @@ self.height_command = CommandManager(self, range=(0.2, 0.4))
 Now let's create an eval script that uses the gamepad controller to set these values:
 
 ```python title="eval.py"
-
+import genesis as gs
 from genesis_forge.gamepads import Gamepad
+from genesis_forge.training import Experiment, load_rsl_rl_policy, run_policy
+from genesis_forge.wrappers import RslRlWrapper
 
-# This is where the trained policy was saved
-EXPERIMENT_DIR = "./logs/experiment"
-TRAINED_MODEL = f"{EXPERIMENT_DIR}/model_100.pt"
-[cfg] = pickle.load(open(f"{EXPERIMENT_DIR}/cfgs.pkl", "rb"))
-
-# Initialize the genesis simulator
+# Initialize Genesis
 gs.init(logging_level="warning", backend=gs.gpu)
 
-# Setup the environment
+# Load the trained experiment from ./logs/my-robot
+exp = Experiment.load("my-robot")
+
+# Set up the environment
 env = MyEnv(num_envs=1, headless=False)
 env.build()
 
@@ -69,17 +69,11 @@ env.velocity_command.use_gamepad(
 )
 env.height_command.use_gamepad(gamepad, range_axis=3)
 
-# Setup policy runner
+# Load the policy and run it
 env = RslRlWrapper(env)
-runner = OnPolicyRunner(env, cfg, EXPERIMENT_DIR, device=gs.device)
-runner.load(TRAINED_MODEL)
-policy = runner.get_inference_policy(device=gs.device)
-
-obs, _ = env.reset()
-with torch.no_grad():
-    while True:
-        actions = policy(obs)
-        obs, _rews, _dones, _infos = env.step(actions)
+policy = load_rsl_rl_policy(env, exp)
+run_policy(env, policy)
+gamepad.stop()  # <~ stop reading the controller
 ```
 
 This maps joystick axis 0 and 1 (left joystick) to the robot's Y and X movements, and axis 2 and 3 (right joystick) to rotation and height.

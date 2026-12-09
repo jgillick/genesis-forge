@@ -264,7 +264,6 @@ class Go2BasicEnv(ManagedEnvironment):
                 # Reset the robot's initial position
                 "position": {
                     "fn": reset.position(
-                        entity=self.robot,
                         position=INITIAL_BODY_POSITION,
                         quat=INITIAL_QUAT,
                         zero_velocity=True,
@@ -314,18 +313,17 @@ class Go2BasicEnv(ManagedEnvironment):
                     "weight": 1.0,
                     "fn": rewards.command_tracking_lin_vel(
                         command=self.target_linear_velocity,
-                        entity=self.robot,
                     ),
                 },
                 # Discourage the robot from bounding up and down (z-axis linear velocity)
                 "linear_velocity_penalty": {
                     "weight": -2.0,
-                    "fn": rewards.lin_vel_z_l2(entity=self.robot),
+                    "fn": rewards.lin_vel_z_l2(),
                 },
                 # Penalize excessive angular velocity in the x and y axes (roll and pitch)
                 "angular_velocity_penalty": {
                     "weight": -0.05,
-                    "fn": rewards.ang_vel_xy_l2(entity=self.robot),
+                    "fn": rewards.ang_vel_xy_l2(),
                 },
                 # Discourage the robot from making jittery actuator movements
                 # by penalizing actions that change back-and-forth a lot
@@ -351,7 +349,6 @@ class Go2BasicEnv(ManagedEnvironment):
                 "fall_over": {
                     "fn": terminations.bad_orientation(
                         limit_angle=30.0,  # degrees
-                        entity=self.robot,
                     ),
                 },
             },
@@ -363,19 +360,23 @@ class Go2BasicEnv(ManagedEnvironment):
             self,
             cfg={
                 "angle_velocity": {
-                    "fn": observations.entity_angular_velocity(entity=self.robot),
+                    "fn": observations.entity_angular_velocity(),
                 },
                 "linear_velocity": {
-                    "fn": observations.entity_linear_velocity(entity=self.robot),
+                    "fn": observations.entity_linear_velocity(),
                 },
                 "projected_gravity": {
-                    "fn": observations.entity_projected_gravity(entity=self.robot),
+                    "fn": observations.entity_projected_gravity(),
                 },
                 "dof_position": {
-                    "fn": lambda env: self.action_manager.get_dofs_position(),
+                    "fn": observations.entity_dofs_position(
+                        action_manager=self.action_manager
+                    ),
                 },
                 "dof_velocity": {
-                    "fn": lambda env: self.action_manager.get_dofs_velocity(),
+                    "fn": observations.entity_dofs_velocity(
+                        action_manager=self.action_manager
+                    ),
                     "scale": 0.05,
                 },
                 "actions": {
@@ -390,14 +391,14 @@ The training script, `train.py`, is mostly settings for the training algorithm. 
 examples/basic/train.py
 
 ```
-# Create environment
+# Create the environment
 env = Go2BasicEnv(num_envs=args.num_envs, headless=True)
 
-# Record videos in regular intervals
+# Record videos at regular intervals
 env = VideoWrapper(
     env,
     video_length_sec=10,
-    out_dir=os.path.join(log_path, "videos"),
+    out_dir=exp.log_dir / "videos",
     episode_trigger=lambda e: True,
 )
 
@@ -408,7 +409,7 @@ env.reset()
 
 # Train
 print("💪 Training model...")
-runner = OnPolicyRunner(env, copy.deepcopy(cfg), log_path, device=gs.device)
+runner = OnPolicyRunner(env, exp.cfg, str(exp.log_dir), device=gs.device)
 runner.add_git_repo_to_log(".")
 runner.learn(
     num_learning_iterations=args.max_iterations, init_at_random_ep_len=False
@@ -452,7 +453,17 @@ Try changing a reward weight next, and see what the robot does with it. [Designi
 
 ## Start your own project
 
-When you're ready to build your own environment, create a new project and install Genesis Forge and a training library. We recommend RSL-RL:
+When you're ready to build your own environment, create a new project from the Genesis Forge template:
+
+```
+uvx copier copy gh:jgillick/genesis-forge my-robot
+cd my-robot
+uv run ./train.py
+```
+
+It asks for your project's name, then creates a copy of this example with its own `environment.py`, `train.py` and `eval.py`, ready to train. From there, swap in your robot and change the rewards. [Building an Environment](https://docs.genesisforge.io/en/latest/guide/environment.html) and [Training and Evaluating](https://docs.genesisforge.io/en/latest/guide/training.html) explain what's in each file.
+
+If you'd rather set it up yourself, create a project and install Genesis Forge and a training library. We recommend RSL-RL:
 
 ```
 uv init my-robot
@@ -972,15 +983,19 @@ Most of `train.py` is settings. The part that does the work is short:
 ```
 import genesis as gs
 from rsl_rl.runners import OnPolicyRunner
+from genesis_forge.training import Experiment
 from genesis_forge.wrappers import RslRlWrapper, VideoWrapper
 
 gs.init(logging_level="warning", backend=gs.gpu)  # <~ gs.cpu if you don't have a GPU
+
+# Create the log folder, ./logs/my-robot, and save your training settings in it
+exp = Experiment.create("my-robot", cfg)
 
 # Create your environment, with thousands of robots and no viewer
 env = MyEnv(num_envs=4096, headless=True)
 
 # Record videos as it trains
-env = VideoWrapper(env, video_length_sec=10, out_dir="./logs/my-robot/videos")
+env = VideoWrapper(env, video_length_sec=10, out_dir=exp.log_dir / "videos")
 
 # Make the environment speak RSL-RL's language, and build it
 env = RslRlWrapper(env)
@@ -988,7 +1003,7 @@ env.build()
 env.reset()
 
 # Train
-runner = OnPolicyRunner(env, cfg, "./logs/my-robot", device=gs.device)
+runner = OnPolicyRunner(env, exp.cfg, str(exp.log_dir), device=gs.device)
 runner.learn(num_learning_iterations=155)
 env.close()
 ```
@@ -1006,6 +1021,16 @@ The example scripts take the same options on the command line:
 
 ```
 uv run ./train.py -n 1024 -i 300 -e my-experiment
+```
+
+The scripts get these options from `train_parser()`. Add your own options before you call `parse_args()`:
+
+```
+from genesis_forge.training import train_parser
+
+parser = train_parser(exp_name="my-robot", max_iterations=155)  # <~ the defaults
+parser.add_argument("--terrain", type=str, default="rough")
+args = parser.parse_args()
 ```
 
 ## Training settings
@@ -1038,14 +1063,14 @@ logs/my-experiment/
 ├── model_0.pt      # the policy, saved every `save_interval` iterations
 ├── model_100.pt
 ├── model_154.pt    # the last iteration
-├── cfgs.pkl        # the training settings, which eval.py loads
+├── cfgs.pkl        # the training settings, saved by Experiment.create()
 ├── videos/         # from the VideoWrapper
 └── events.out...   # the charts, for tensorboard
 ```
 
 Training again replaces the last run
 
-The example scripts delete the log folder before they start. If you train twice with the same experiment name, the first run is gone. Use `-e` to give a run you want to keep its own name.
+`Experiment.create()` deletes the log folder before training starts. If you train twice with the same experiment name, the first run is gone. Use `-e` to give a run you want to keep its own name.
 
 To see the charts for all of your runs:
 
@@ -1063,17 +1088,31 @@ uv run tensorboard --logdir ./logs/
 uv run ./eval.py -e my-experiment
 ```
 
+To watch an earlier policy, name its checkpoint with `-c`:
+
+```
+uv run ./eval.py -e my-experiment -c model_100.pt
+```
+
 Here's the part of the script that does it:
 
 ```
+from genesis_forge.training import Experiment, load_rsl_rl_policy, run_policy
+
+# Load the training settings, and find the last saved policy
+exp = Experiment.load("my-experiment")
+
 env = MyEnv(num_envs=1, headless=False)  # <~ one robot, with the viewer
 env = RslRlWrapper(env)
 env.build()
 
-runner = OnPolicyRunner(env, cfg, log_path, device=gs.device)
-runner.load("./logs/my-experiment/model_154.pt")
-policy = runner.get_inference_policy(device=gs.device)
+policy = load_rsl_rl_policy(env, exp)
+run_policy(env, policy)  # <~ runs until you close the viewer
+```
 
+`run_policy()` is a short loop. If you need to do something on every step, write the loop yourself:
+
+```
 obs, _ = env.reset()
 with torch.no_grad():
     while True:
@@ -1090,8 +1129,12 @@ A policy that scores well can still walk badly, so always watch it before you ca
 To keep training a policy you've already saved, load it before you call `learn()`:
 
 ```
-runner = OnPolicyRunner(env, cfg, "./logs/my-experiment-2", device=gs.device)
-runner.load("./logs/my-experiment/model_154.pt")
+# Start a new run with the same settings as the one you're continuing
+previous = Experiment.load("my-experiment")
+exp = Experiment.create("my-experiment-2", previous.cfg)
+
+runner = OnPolicyRunner(env, exp.cfg, str(exp.log_dir), device=gs.device)
+runner.load(str(previous.checkpoint))  # <~ start from its last saved policy
 runner.learn(num_learning_iterations=100)  # <~ 100 more iterations
 ```
 
@@ -1113,7 +1156,7 @@ If you run into this often, please [open an issue](https://github.com/jgillick/g
 
 ## Other training libraries
 
-Genesis Forge also works with [skrl](https://skrl.readthedocs.io/en/latest/). Wrap your environment in the `SkrlEnvWrapper` in place of the `RslRlWrapper`. The [wrappers API](https://docs.genesisforge.io/en/latest/api/wrappers/index.html) has the details, and the [multi-agent example](https://github.com/jgillick/genesis-forge/tree/main/examples/multi_agent_rl) trains with skrl, using a wrapper of its own.
+Genesis Forge also works with [skrl](https://skrl.readthedocs.io/en/latest/). Wrap your environment in the `SkrlEnvWrapper` in place of the `RslRlWrapper`. The [wrappers API](https://docs.genesisforge.io/en/latest/api/wrappers/index.html) has the details, and the [multi-agent example](https://github.com/jgillick/genesis-forge/tree/main/examples/multi_agent_rl) trains with skrl, using a wrapper of its own. `Experiment` and `run_policy()` work with any library. Only `load_rsl_rl_policy()` is specific to RSL-RL.
 
 ## Next steps
 
@@ -1924,17 +1967,18 @@ Now let's create an eval script that uses the gamepad controller to set these va
 eval.py
 
 ```
+import genesis as gs
 from genesis_forge.gamepads import Gamepad
+from genesis_forge.training import Experiment, load_rsl_rl_policy, run_policy
+from genesis_forge.wrappers import RslRlWrapper
 
-# This is where the trained policy was saved
-EXPERIMENT_DIR = "./logs/experiment"
-TRAINED_MODEL = f"{EXPERIMENT_DIR}/model_100.pt"
-[cfg] = pickle.load(open(f"{EXPERIMENT_DIR}/cfgs.pkl", "rb"))
-
-# Initialize the genesis simulator
+# Initialize Genesis
 gs.init(logging_level="warning", backend=gs.gpu)
 
-# Setup the environment
+# Load the trained experiment from ./logs/my-robot
+exp = Experiment.load("my-robot")
+
+# Set up the environment
 env = MyEnv(num_envs=1, headless=False)
 env.build()
 
@@ -1945,17 +1989,11 @@ env.velocity_command.use_gamepad(
 )
 env.height_command.use_gamepad(gamepad, range_axis=3)
 
-# Setup policy runner
+# Load the policy and run it
 env = RslRlWrapper(env)
-runner = OnPolicyRunner(env, cfg, EXPERIMENT_DIR, device=gs.device)
-runner.load(TRAINED_MODEL)
-policy = runner.get_inference_policy(device=gs.device)
-
-obs, _ = env.reset()
-with torch.no_grad():
-    while True:
-        actions = policy(obs)
-        obs, _rews, _dones, _infos = env.step(actions)
+policy = load_rsl_rl_policy(env, exp)
+run_policy(env, policy)
+gamepad.stop()  # <~ stop reading the controller
 ```
 
 This maps joystick axis 0 and 1 (left joystick) to the robot's Y and X movements, and axis 2 and 3 (right joystick) to rotation and height.
@@ -2013,7 +2051,7 @@ Not to get started. Most of the examples read the robot's state directly:
 
 ```
 "angle_velocity": {
-    "fn": observations.entity_angular_velocity(entity=self.robot),
+    "fn": observations.entity_angular_velocity(),
 },
 ```
 
@@ -2331,10 +2369,10 @@ ObservationManager(
     name="privileged",
     cfg={
         "linear_velocity": {
-            "fn": observations.entity_linear_velocity(entity=self.robot),
+            "fn": observations.entity_linear_velocity(),
         },
         "projected_gravity": {
-            "fn": observations.entity_projected_gravity(entity=self.robot),
+            "fn": observations.entity_projected_gravity(),
         },
     },
 )
@@ -2432,7 +2470,7 @@ ObservationManager(
     self,
     cfg={
         "dof_position": {
-            "fn": lambda env: self.action_manager.get_dofs_position(),
+            "fn": observations.entity_dofs_position(action_manager=self.action_manager),
             "noise": 0.01,  # <~ +/- 0.01 radians
         },
         # ...
@@ -2571,6 +2609,7 @@ Once you have a trained policy, a short script exports your environment into a p
 import genesis as gs
 from rsl_rl.runners import OnPolicyRunner
 from genesis_forge.deployment import export
+from genesis_forge.training import Experiment
 from genesis_forge.wrappers import RslRlWrapper
 
 # Build your environment
@@ -2580,8 +2619,9 @@ env.build()
 
 # Load your trained policy and export it to ONNX.
 # This step is done by your training library, which is RSL-RL here
-runner = OnPolicyRunner(env, cfg, "./logs/go2_walk", device=gs.device)  # <~ cfg is your training settings
-runner.load("./logs/go2_walk/model_154.pt")
+exp = Experiment.load("go2_walk")  # <~ the training settings and last saved policy in ./logs/go2_walk
+runner = OnPolicyRunner(env, exp.cfg, str(exp.log_dir), device=gs.device)
+runner.load(str(exp.checkpoint))
 runner.export_policy_to_onnx(path="./exported", filename="policy.onnx")
 
 # Export the bundle
@@ -3451,6 +3491,20 @@ self.actuator_manager = ActuatorManager(
 )
 ```
 
+Caution
+
+Give your joint position observation the actuator manager, not the entity:
+
+```
+"dof_position": {
+    "fn": observations.entity_dofs_position(
+        actuator_manager=self.actuator_manager
+    ),
+},
+```
+
+If you don't set actuator_manager, the policy will not see the bias noise adjusted position, which will defeat the purpose of using it.
+
 Use a pattern dict to give different joints different amounts. Joints you leave out have no bias:
 
 ```
@@ -3844,8 +3898,10 @@ ObservationManager(
                 clip_to_max_force=True,
             ),
         },
-        "joint_positions": {  # Use a lambda for simple data returns
-            "fn": lambda env: self.action_manager.get_dofs_position(),
+        "joint_positions": {
+            "fn": observations.entity_dofs_position(
+                action_manager=self.action_manager,
+            ),
         },
         "actions": {  # The policy's last actions
             "fn": observations.current_actions(),
@@ -3888,7 +3944,7 @@ Neural networks learn best when their inputs are all roughly in the same range, 
 
 ```
 "joint_velocities": {
-    "fn": lambda env: self.action_manager.get_dofs_velocity(),
+    "fn": observations.entity_dofs_velocity(action_manager=self.action_manager),
     "clip": (-100.0, 100.0),  # rad/s; a healthy robot stays well inside this
     "scale": 0.05,
 },
@@ -4065,21 +4121,17 @@ ObservationManager(
     noise=0.1,  # Add noise to simulate real sensor noise
     cfg={
         "velocity_cmd": {"fn": self.velocity_command.observation},
-        "angle_velocity": {
-            "fn": observations.entity_angular_velocity(entity=self.robot)
+        "angle_velocity": {"fn": observations.entity_angular_velocity()},
+        "linear_velocity": {"fn": observations.entity_linear_velocity()},
+        "projected_gravity": {"fn": observations.entity_projected_gravity()},
+        "dof_position": {
+            "fn": observations.entity_dofs_position(action_manager=self.action_manager),
         },
-        "linear_velocity": {
-            "fn": observations.entity_linear_velocity(entity=self.robot)
-        },
-        "projected_gravity": {
-            "fn": observations.entity_projected_gravity(entity=self.robot)
-        },
-        "dof_position": {"fn": lambda env: self.action_manager.get_dofs_position()},
         "dof_velocity": {
-            "fn": lambda env: self.action_manager.get_dofs_velocity(),
+            "fn": observations.entity_dofs_velocity(action_manager=self.action_manager),
             "scale": 0.05,
         },
-        "actions": {"fn": lambda env: self.action_manager.get_actions()},
+        "actions": {"fn": observations.current_actions()},
     },
 )
 
@@ -4096,26 +4148,22 @@ ObservationManager(
             ),
         },
         "dof_force": {
-            "fn": lambda env: self.action_manager.get_dofs_force(),
+            "fn": observations.entity_dofs_force(actuator_manager=self.actuator_manager),
             "scale": 0.1,
         },
         # Same observations as policy (for consistency)
         "velocity_cmd": {"fn": self.velocity_command.observation},
-        "angle_velocity": {
-            "fn": observations.entity_angular_velocity(entity=self.robot)
+        "angle_velocity": {"fn": observations.entity_angular_velocity()},
+        "linear_velocity": {"fn": observations.entity_linear_velocity()},
+        "projected_gravity": {"fn": observations.entity_projected_gravity()},
+        "dof_position": {
+            "fn": observations.entity_dofs_position(action_manager=self.action_manager),
         },
-        "linear_velocity": {
-            "fn": observations.entity_linear_velocity(entity=self.robot)
-        },
-        "projected_gravity": {
-            "fn": observations.entity_projected_gravity(entity=self.robot)
-        },
-        "dof_position": {"fn": lambda env: self.action_manager.get_dofs_position()},
         "dof_velocity": {
-            "fn": lambda env: self.action_manager.get_dofs_velocity(),
+            "fn": observations.entity_dofs_velocity(action_manager=self.action_manager),
             "scale": 0.05,
         },
-        "actions": {"fn": lambda env: self.action_manager.get_actions()},
+        "actions": {"fn": observations.current_actions()},
     },
 )
 ```
@@ -5720,7 +5768,7 @@ In this example we put these in `on_startup` because writing mass or friction in
 
 Caution
 
-Keep `link_mass` in `on_startup` if you also use `link_mass_shift`. On genesis-world < 1.4 both write the mass outright, so a scale that runs on every reset and a shift overwrite each other. For a mass that changes per episode, use `link_mass_shift` on its own.
+Keep `link_mass` in `on_startup` if you also use `link_mass_shift`. On genesis-world >= 1.4 `link_mass_shift` has no native mass shift to call, so it writes the mass outright, and a scale that runs on every reset and a shift overwrite each other. For a mass that changes per episode, use `link_mass_shift` on its own.
 
 `randomize.link_mass_shift` works well in `on_reset`. It adds mass instead of scaling it, for a load your robot carries in one episode and not the next, and `min_step_count_between_reset` keeps it from changing the mass on every single episode:
 
@@ -5777,7 +5825,7 @@ It can help to start with small pushes, and make them stronger as your robot lea
 self.event_manager["shove"].fn.force = (20.0, 60.0)
 
 # Used the next time each environment starts waiting
-self.event_manager["shove"].interval_range_s = (2.0, 5.0)
+self.event_manager.on_interval["shove"].interval_range_s = (2.0, 5.0)
 ```
 
 Looking an event up by name searches all three modes, so every event needs its own name. Reusing one across two modes is an error.

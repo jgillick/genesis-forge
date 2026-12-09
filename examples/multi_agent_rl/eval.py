@@ -2,12 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
-import glob
-import os
-import pickle
-import sys
-
 import genesis as gs
 import torch
 from env_wrapper import SkrlMasqWrapper
@@ -15,52 +9,26 @@ from environment import Go2MasqLocomotionEnv
 from models import MasqGaussianPolicy, MasqValue
 from skrl.multi_agents.torch.mappo import MAPPO
 
-EXPERIMENT_NAME = "go2-multi-agent"
+from genesis_forge.training import Experiment, play_parser
 
-parser = argparse.ArgumentParser(add_help=True)
-parser.add_argument(
-    "--checkpoint",
-    type=str,
-    default=None,
-    help="Path to a MAPPO checkpoint file (*.pt)",
-)
-parser.add_argument("-d", "--device", type=str, default="gpu")
-parser.add_argument("-e", "--exp_name", type=str, default=EXPERIMENT_NAME)
+parser = play_parser(exp_name="go2-multi-agent")
 args = parser.parse_args()
 
 
-def get_latest_model(log_dir: str) -> str | None:
-    best = os.path.join(log_dir, "checkpoints", "best_agent.pt")
-    if os.path.exists(best):
-        return best
-    model_checkpoints = glob.glob(os.path.join(log_dir, "agent_*.pt"))
-    if len(model_checkpoints) == 0:
-        print(
-            f"Warning: No model files found at '{log_dir}' (you might need to train more)."
-        )
-        sys.exit(1)
-    # Sort by the file with the highest number
-    sorted_models = sorted(
-        model_checkpoints,
-        key=lambda x: int(os.path.basename(x).split("_")[1].split(".")[0]),
-    )
-    return sorted_models[-1]
-
-
 def main() -> None:
-    # Processor backend (GPU or CPU)
-    backend = gs.gpu
-    if args.device == "cpu":
-        backend = gs.cpu
-        torch.set_default_device("cpu")
+    backend = gs.cpu if args.device == "cpu" else gs.gpu
     gs.init(logging_level="warning", backend=backend)
 
-    # Load training configuration
-    log_path = f"./logs/{args.exp_name}"
-    model = args.checkpoint or get_latest_model(log_path)
-    with open(f"{log_path}/cfgs.pkl", "rb") as f:
-        [cfg] = pickle.load(f)
-    print(f"Loading checkpoint: {model}")
+    # skrl saves its checkpoints, and its best policy, to checkpoints/ in the log folder
+    exp = Experiment.load(
+        args.exp_name, args.checkpoint, checkpoint_pattern="checkpoints/agent_*.pt"
+    )
+
+    # Without -c, run the best policy, or the latest one if there's no best yet
+    best = exp.log_dir / "checkpoints" / "best_agent.pt"
+    if args.checkpoint is None and best.is_file():
+        exp.checkpoint = best
+    print(f"🎬 Loading {exp.checkpoint}...")
 
     # Setup environment
     core_env = Go2MasqLocomotionEnv(num_envs=1, headless=False)
@@ -115,9 +83,9 @@ def main() -> None:
         state_spaces=wrapped.state_spaces,
         action_spaces=wrapped.action_spaces,
         device=gs.device,
-        cfg=cfg,
+        cfg=exp.cfg,
     )
-    agent.load(model)
+    agent.load(str(exp.checkpoint))
     agent.enable_training_mode(False, apply_to_models=True)
 
     obs, _info = wrapped.reset()

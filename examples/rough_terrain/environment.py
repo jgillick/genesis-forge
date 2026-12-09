@@ -119,7 +119,6 @@ class Go2RoughTerrainEnv(ManagedEnvironment):
                 # Place each robot at a random spot near the middle of the terrain, after reset
                 "position": {
                     "fn": reset.randomize_terrain_position(
-                        entity=self.robot,
                         height_offset=HEIGHT_OFFSET,
                         terrain_manager=self.terrain_manager,
                     ),
@@ -194,7 +193,6 @@ class Go2RoughTerrainEnv(ManagedEnvironment):
                     "weight": 1.5,
                     "fn": rewards.command_tracking_lin_vel(
                         vel_cmd_manager=self.velocity_command,
-                        entity=self.robot,
                     ),
                 },
                 # Encourage the robot to follow the commanded angular velocity
@@ -202,18 +200,17 @@ class Go2RoughTerrainEnv(ManagedEnvironment):
                     "weight": 0.75,
                     "fn": rewards.command_tracking_ang_vel(
                         vel_cmd_manager=self.velocity_command,
-                        entity=self.robot,
                     ),
                 },
                 # Discourage the robot from bounding up and down (z-axis linear velocity)
                 "linear_velocity_penalty": {
                     "weight": -2.0,
-                    "fn": rewards.lin_vel_z_l2(entity=self.robot),
+                    "fn": rewards.lin_vel_z_l2(),
                 },
                 # Penalize excessive angular velocity in the x and y axes (roll and pitch)
                 "angular_velocity_penalty": {
                     "weight": -0.05,
-                    "fn": rewards.ang_vel_xy_l2(entity=self.robot),
+                    "fn": rewards.ang_vel_xy_l2(),
                 },
                 # Penalize non-foot body parts from contacting the terrain
                 "undesired_contacts": {
@@ -269,7 +266,6 @@ class Go2RoughTerrainEnv(ManagedEnvironment):
                 "bad_orientation": {
                     "fn": terminations.bad_orientation(
                         limit_angle=30.0,
-                        entity=self.robot,
                         grace_steps=20,
                     ),
                 },
@@ -283,19 +279,23 @@ class Go2RoughTerrainEnv(ManagedEnvironment):
             cfg={
                 "velocity_cmd": {"fn": self.velocity_command.observation},
                 "angle_velocity": {
-                    "fn": observations.entity_angular_velocity(entity=self.robot),
+                    "fn": observations.entity_angular_velocity(),
                 },
                 "linear_velocity": {
-                    "fn": observations.entity_linear_velocity(entity=self.robot),
+                    "fn": observations.entity_linear_velocity(),
                 },
                 "projected_gravity": {
-                    "fn": observations.entity_projected_gravity(entity=self.robot),
+                    "fn": observations.entity_projected_gravity(),
                 },
                 "dof_position": {
-                    "fn": lambda env: self.action_manager.get_dofs_position(),
+                    "fn": observations.entity_dofs_position(
+                        action_manager=self.action_manager
+                    ),
                 },
                 "dof_velocity": {
-                    "fn": lambda env: self.action_manager.get_dofs_velocity(),
+                    "fn": observations.entity_dofs_velocity(
+                        action_manager=self.action_manager
+                    ),
                     "scale": 0.02,
                 },
                 "actions": {

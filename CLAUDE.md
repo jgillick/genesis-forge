@@ -40,6 +40,14 @@ just smoke                 # all of them
 just smoke basic contacts  # only these
 ```
 
+`template/` is a [copier](https://copier.readthedocs.io) template for new
+projects (`copier.yml` at the repo root), copied from `examples/basic`. When the
+basic example changes, update the template to match and check it:
+
+```bash
+just smoke-template   # create a project from the template and train it once
+```
+
 Each example has its own venv holding a **non-editable** copy of genesis-forge,
 so repo changes are not picked up by default. Either shadow it:
 
@@ -313,6 +321,7 @@ Paths in this section and the next are relative to
 | Config TypedDicts | Subclass `ConfigItemDict` from `managers/config/` |
 | Terrain layouts and subterrain types | `terrain/` |
 | Wrappers | `wrappers/` |
+| Helpers for example train/eval/play scripts (`Experiment`, `run_policy`, ...) | `training/` — RSL-RL-specific code only in `training/rsl_rl.py` |
 | Deployment export | `deployment/` — reads the contract off managers, gates it on parity |
 | Robot-side runtime | `packages/genesis-forge-runtime/genesis_forge_runtime/` (from the repo root) |
 | Examples | `examples/<name>/environment.py` (from the repo root) |

@@ -62,8 +62,10 @@ ObservationManager(
                 clip_to_max_force=True,
             ),
         },
-        "joint_positions": {  # Use a lambda for simple data returns
-            "fn": lambda env: self.action_manager.get_dofs_position(),
+        "joint_positions": {
+            "fn": observations.entity_dofs_position(
+                action_manager=self.action_manager,
+            ),
         },
         "actions": {  # The policy's last actions
             "fn": observations.current_actions(),
@@ -106,7 +108,7 @@ Neural networks learn best when their inputs are all roughly in the same range, 
 
 ```python
 "joint_velocities": {
-    "fn": lambda env: self.action_manager.get_dofs_velocity(),
+    "fn": observations.entity_dofs_velocity(action_manager=self.action_manager),
     "clip": (-100.0, 100.0),  # rad/s; a healthy robot stays well inside this
     "scale": 0.05,
 },
@@ -283,21 +285,17 @@ ObservationManager(
     noise=0.1,  # Add noise to simulate real sensor noise
     cfg={
         "velocity_cmd": {"fn": self.velocity_command.observation},
-        "angle_velocity": {
-            "fn": observations.entity_angular_velocity(entity=self.robot)
+        "angle_velocity": {"fn": observations.entity_angular_velocity()},
+        "linear_velocity": {"fn": observations.entity_linear_velocity()},
+        "projected_gravity": {"fn": observations.entity_projected_gravity()},
+        "dof_position": {
+            "fn": observations.entity_dofs_position(action_manager=self.action_manager),
         },
-        "linear_velocity": {
-            "fn": observations.entity_linear_velocity(entity=self.robot)
-        },
-        "projected_gravity": {
-            "fn": observations.entity_projected_gravity(entity=self.robot)
-        },
-        "dof_position": {"fn": lambda env: self.action_manager.get_dofs_position()},
         "dof_velocity": {
-            "fn": lambda env: self.action_manager.get_dofs_velocity(),
+            "fn": observations.entity_dofs_velocity(action_manager=self.action_manager),
             "scale": 0.05,
         },
-        "actions": {"fn": lambda env: self.action_manager.get_actions()},
+        "actions": {"fn": observations.current_actions()},
     },
 )
 
@@ -314,26 +312,22 @@ ObservationManager(
             ),
         },
         "dof_force": {
-            "fn": lambda env: self.action_manager.get_dofs_force(),
+            "fn": observations.entity_dofs_force(actuator_manager=self.actuator_manager),
             "scale": 0.1,
         },
         # Same observations as policy (for consistency)
         "velocity_cmd": {"fn": self.velocity_command.observation},
-        "angle_velocity": {
-            "fn": observations.entity_angular_velocity(entity=self.robot)
+        "angle_velocity": {"fn": observations.entity_angular_velocity()},
+        "linear_velocity": {"fn": observations.entity_linear_velocity()},
+        "projected_gravity": {"fn": observations.entity_projected_gravity()},
+        "dof_position": {
+            "fn": observations.entity_dofs_position(action_manager=self.action_manager),
         },
-        "linear_velocity": {
-            "fn": observations.entity_linear_velocity(entity=self.robot)
-        },
-        "projected_gravity": {
-            "fn": observations.entity_projected_gravity(entity=self.robot)
-        },
-        "dof_position": {"fn": lambda env: self.action_manager.get_dofs_position()},
         "dof_velocity": {
-            "fn": lambda env: self.action_manager.get_dofs_velocity(),
+            "fn": observations.entity_dofs_velocity(action_manager=self.action_manager),
             "scale": 0.05,
         },
-        "actions": {"fn": lambda env: self.action_manager.get_actions()},
+        "actions": {"fn": observations.current_actions()},
     },
 )
 ```

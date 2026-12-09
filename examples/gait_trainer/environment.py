@@ -99,7 +99,6 @@ class Go2GaitTrainingEnv(ManagedEnvironment):
                 # Reset the robot's initial position
                 "position": {
                     "fn": reset.position(
-                        entity=self.robot,
                         position=INITIAL_BODY_POSITION,
                         quat=INITIAL_QUAT,
                         zero_velocity=True,
@@ -208,14 +207,13 @@ class Go2GaitTrainingEnv(ManagedEnvironment):
                 # Make sure the robot stays standing at a reasonable height (0.3 meters)
                 "height_target": {
                     "weight": -25.0,
-                    "fn": rewards.base_height(target_height=0.35, entity=self.robot),
+                    "fn": rewards.base_height(target_height=0.35),
                 },
                 # Encourage the robot to follow the commanded linear velocity
                 "command_linear_velocity": {
                     "weight": 1.0,
                     "fn": rewards.command_tracking_lin_vel(
                         vel_cmd_manager=self.velocity_command,
-                        entity=self.robot,
                     ),
                 },
                 # Encourage the robot to follow the commanded angular velocity
@@ -223,7 +221,6 @@ class Go2GaitTrainingEnv(ManagedEnvironment):
                     "weight": 0.5,
                     "fn": rewards.command_tracking_ang_vel(
                         vel_cmd_manager=self.velocity_command,
-                        entity=self.robot,
                     ),
                 },
                 # Penalizes actions that change back-and-forth a lot
@@ -257,7 +254,6 @@ class Go2GaitTrainingEnv(ManagedEnvironment):
                 "fall_over": {
                     "fn": terminations.bad_orientation(
                         limit_angle=20.0,
-                        entity=self.robot,
                     ),
                 },
                 # Terminate if the body falls over
@@ -284,19 +280,23 @@ class Go2GaitTrainingEnv(ManagedEnvironment):
                     "fn": self.velocity_command.observation,
                 },
                 "angle_velocity": {
-                    "fn": observations.entity_angular_velocity(entity=self.robot),
+                    "fn": observations.entity_angular_velocity(),
                 },
                 "linear_velocity": {
-                    "fn": observations.entity_linear_velocity(entity=self.robot),
+                    "fn": observations.entity_linear_velocity(),
                 },
                 "projected_gravity": {
-                    "fn": observations.entity_projected_gravity(entity=self.robot),
+                    "fn": observations.entity_projected_gravity(),
                 },
                 "dof_position": {
-                    "fn": lambda env: self.action_manager.get_dofs_position(),
+                    "fn": observations.entity_dofs_position(
+                        action_manager=self.action_manager
+                    ),
                 },
                 "dof_velocity": {
-                    "fn": lambda env: self.action_manager.get_dofs_velocity(),
+                    "fn": observations.entity_dofs_velocity(
+                        action_manager=self.action_manager
+                    ),
                     "scale": 0.05,
                 },
                 "actions": {

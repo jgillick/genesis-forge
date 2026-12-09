@@ -95,7 +95,6 @@ class WheeledRobotCommandDirectionEnv(ManagedEnvironment):
                 # Reset the robot's initial position
                 "position": {
                     "fn": reset.position(
-                        entity=self.robot,
                         position=INITIAL_BODY_POSITION,
                         quat=INITIAL_QUAT,
                         zero_velocity=True,
@@ -177,14 +176,12 @@ class WheeledRobotCommandDirectionEnv(ManagedEnvironment):
                     "weight": 1.0,
                     "fn": rewards.command_tracking_lin_vel(
                         vel_cmd_manager=self.velocity_command,
-                        entity=self.robot,
                     ),
                 },
                 "tracking_ang_vel": {
                     "weight": 0.8,
                     "fn": rewards.command_tracking_ang_vel(
                         vel_cmd_manager=self.velocity_command,
-                        entity=self.robot,
                     ),
                 },
                 "action_rate": {
@@ -193,9 +190,7 @@ class WheeledRobotCommandDirectionEnv(ManagedEnvironment):
                 },
                 "body_acceleration_exp": {
                     "weight": -0.1,
-                    "fn": rewards.body_acceleration_exp(
-                        entity=self.robot,
-                    ),
+                    "fn": rewards.body_acceleration_exp(),
                 },
                 # When the command is stopped, the wheels should not be moving
                 "stopped_dof_velocity": {
@@ -249,16 +244,18 @@ class WheeledRobotCommandDirectionEnv(ManagedEnvironment):
             name="privileged",
             cfg={
                 "angle_velocity": {
-                    "fn": observations.entity_angular_velocity(entity=self.robot),
+                    "fn": observations.entity_angular_velocity(),
                 },
                 "linear_velocity": {
-                    "fn": observations.entity_linear_velocity(entity=self.robot),
+                    "fn": observations.entity_linear_velocity(),
                 },
                 "projected_gravity": {
-                    "fn": observations.entity_projected_gravity(entity=self.robot),
+                    "fn": observations.entity_projected_gravity(),
                 },
                 "dof_velocity": {
-                    "fn": lambda env: self.action_manager.get_dofs_velocity(),
+                    "fn": observations.entity_dofs_velocity(
+                        action_manager=self.action_manager
+                    ),
                     "scale": 0.05,
                 },
             },

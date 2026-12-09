@@ -107,7 +107,6 @@ class Go2DomainRandomizationEnv(ManagedEnvironment):
                 # carries the foot's collision geometry.
                 "foot_friction": {
                     "fn": randomize.friction(
-                        entity=self.robot,
                         link_names=".*_calf",
                         ratio_range=(0.7, 1.3),
                     ),
@@ -115,7 +114,6 @@ class Go2DomainRandomizationEnv(ManagedEnvironment):
                 # Scale the body's mass
                 "body_mass": {
                     "fn": randomize.link_mass(
-                        entity=self.robot,
                         link_names="base",
                         scale_range=(0.9, 1.1),
                     ),
@@ -123,7 +121,6 @@ class Go2DomainRandomizationEnv(ManagedEnvironment):
                 # Move the body's center of mass by up to a centimetre on each axis
                 "body_com": {
                     "fn": randomize.link_com(
-                        entity=self.robot,
                         link_names="base",
                         offset_range=0.01,  # metres
                     ),
@@ -134,7 +131,6 @@ class Go2DomainRandomizationEnv(ManagedEnvironment):
                 # Reset the robot's initial position
                 "position": {
                     "fn": reset.position(
-                        entity=self.robot,
                         position=INITIAL_BODY_POSITION,
                         quat=INITIAL_QUAT,
                         zero_velocity=True,
@@ -144,7 +140,6 @@ class Go2DomainRandomizationEnv(ManagedEnvironment):
                 # startup randomizers above, this one is re-rolled per episode.
                 "mass_randomization": {
                     "fn": randomize.link_mass_shift(
-                        entity=self.robot,
                         link_names="base",
                         mass_range=(-0.5, 1.0),  # kg
                         # Changing mass is slow, so change it at most once every 100 steps
@@ -156,7 +151,6 @@ class Go2DomainRandomizationEnv(ManagedEnvironment):
             on_interval={
                 "push": {
                     "fn": events.push_force(
-                        entity=self.robot,
                         force=(80.0, 150.0),  # newtons
                         torque=(5.0, 10.0),  # newton-meters, around a random axis
                     ),
@@ -231,7 +225,6 @@ class Go2DomainRandomizationEnv(ManagedEnvironment):
                     "weight": 1.0,
                     "fn": rewards.command_tracking_lin_vel(
                         vel_cmd_manager=self.velocity_command,
-                        entity=self.robot,
                     ),
                 },
                 # Encourage the robot to follow the commanded angular velocity
@@ -239,18 +232,17 @@ class Go2DomainRandomizationEnv(ManagedEnvironment):
                     "weight": 0.5,
                     "fn": rewards.command_tracking_ang_vel(
                         vel_cmd_manager=self.velocity_command,
-                        entity=self.robot,
                     ),
                 },
                 # Discourage the robot from bounding up and down (z-axis linear velocity)
                 "linear_velocity_penalty": {
                     "weight": -1.0,
-                    "fn": rewards.lin_vel_z_l2(entity=self.robot),
+                    "fn": rewards.lin_vel_z_l2(),
                 },
                 # Penalize excessive angular velocity in the x and y axes (roll and pitch)
                 "angular_velocity_penalty": {
                     "weight": -0.05,
-                    "fn": rewards.ang_vel_xy_l2(entity=self.robot),
+                    "fn": rewards.ang_vel_xy_l2(),
                 },
                 # Penalizes actions that change back-and-forth a lot
                 # which discourages the robot from making jittery actuator movements
@@ -283,7 +275,6 @@ class Go2DomainRandomizationEnv(ManagedEnvironment):
                 "fall_over": {
                     "fn": terminations.bad_orientation(
                         limit_angle=30.0,
-                        entity=self.robot,
                     ),
                 },
             },
@@ -299,23 +290,27 @@ class Go2DomainRandomizationEnv(ManagedEnvironment):
                     "fn": self.velocity_command.observation,
                 },
                 "angle_velocity": {
-                    "fn": observations.entity_angular_velocity(entity=self.robot),
+                    "fn": observations.entity_angular_velocity(),
                     "noise": 0.1,
                 },
                 "linear_velocity": {
-                    "fn": observations.entity_linear_velocity(entity=self.robot),
+                    "fn": observations.entity_linear_velocity(),
                     "noise": 0.1,
                 },
                 "projected_gravity": {
-                    "fn": observations.entity_projected_gravity(entity=self.robot),
+                    "fn": observations.entity_projected_gravity(),
                     "noise": 0.05,
                 },
                 "dof_position": {
-                    "fn": lambda env: self.action_manager.get_dofs_position(),
+                    "fn": observations.entity_dofs_position(
+                        action_manager=self.action_manager
+                    ),
                     "noise": 0.01,
                 },
                 "dof_velocity": {
-                    "fn": lambda env: self.action_manager.get_dofs_velocity(),
+                    "fn": observations.entity_dofs_velocity(
+                        action_manager=self.action_manager
+                    ),
                     "scale": 0.02,
                     "noise": 1.5,
                 },

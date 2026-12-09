@@ -143,6 +143,38 @@ def test_dofs_position_prefers_actuator_manager_over_entity(env):
     assert torch.equal(fn(env), torch.tensor([[1.0, 2.0]]))
 
 
+class FakeActionManager:
+    """Controls a subset of the actuator's DOFs."""
+
+    def get_dofs_position(self):
+        return torch.tensor([[5.0]])
+
+    def get_dofs_velocity(self):
+        return torch.tensor([[6.0]])
+
+
+def test_dofs_position_prefers_action_manager_over_actuator_manager(env):
+    actuator = FakeActuatorManager(pos=torch.tensor([[1.0, 2.0]]))
+    fn = built(
+        observations.entity_dofs_position(
+            action_manager=FakeActionManager(), actuator_manager=actuator
+        ),
+        env,
+    )
+    assert torch.equal(fn(env), torch.tensor([[5.0]]))
+
+
+def test_dofs_velocity_prefers_action_manager_over_actuator_manager(env):
+    actuator = FakeActuatorManager(vel=torch.tensor([[1.0, 2.0]]))
+    fn = built(
+        observations.entity_dofs_velocity(
+            action_manager=FakeActionManager(), actuator_manager=actuator
+        ),
+        env,
+    )
+    assert torch.equal(fn(env), torch.tensor([[6.0]]))
+
+
 def test_dofs_force_clip_to_max_force_is_passed_through(env):
     actuator = FakeActuatorManager(force=torch.tensor([[10.0, 10.0]]))
     fn = built(
@@ -383,6 +415,45 @@ def scan(env, terrain, pos=(0.0, 0.0, 0.0), quat=None, **params):
         env,
     )
     return fn, fn(env)
+
+
+"""
+base_height
+"""
+
+
+class FakeEntityWithPos:
+    """An entity whose base is at the given positions."""
+
+    def __init__(self, pos):
+        self.pos = pos
+
+    def get_pos(self):
+        return self.pos
+
+
+def test_base_height_is_the_base_z(env):
+    entity = FakeEntityWithPos(torch.tensor([[1.0, 2.0, 0.4], [0.0, 0.0, 0.3]]))
+    fn = built(observations.base_height(entity=entity), env)
+    assert torch.allclose(fn(env), torch.tensor([[0.4], [0.3]]))
+
+
+def test_base_height_is_measured_from_the_terrain(env):
+    """Ground at 0.5 * x: a base at x=1.0, z=0.9 is 0.4 above it."""
+    entity = FakeEntityWithPos(torch.tensor([[1.0, 0.0, 0.9]]))
+    fn = built(
+        observations.base_height(
+            entity=entity, terrain_manager=FakeTerrainManager(slope=0.5)
+        ),
+        env,
+    )
+    assert torch.allclose(fn(env), torch.tensor([[0.4]]))
+
+
+def test_base_height_falls_back_to_env_robot(env):
+    env.robot = FakeEntityWithPos(torch.tensor([[0.0, 0.0, 0.25]]))
+    fn = built(observations.base_height(), env)
+    assert torch.allclose(fn(env), torch.tensor([[0.25]]))
 
 
 def test_height_scan_default_grid_has_187_points(env):

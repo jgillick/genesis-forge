@@ -22,6 +22,19 @@ test:
 smoke *EXAMPLES:
     uv run python scripts/smoke_examples.py {{EXAMPLES}}
 
+# Create a project from the copier template, and train it for one iteration on the CPU
+smoke-template:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    dir=$(mktemp -d)
+    trap 'rm -rf "$dir"' EXIT
+    # --vcs-ref HEAD includes uncommitted changes to the template
+    uvx copier copy --quiet --defaults --vcs-ref HEAD \
+        --data genesis_forge_path="$PWD/packages/genesis-forge" . "$dir"
+    cd "$dir"
+    # uv caches the local package by version, so rebuild it to pick up the repo's changes
+    uv run --reinstall-package genesis-forge python train.py -n 16 -d cpu -i 1
+
 # Both packages are released together by default. The -forge and -runtime
 # variants of build, deploy, and version release one package on its own, for a
 # patch that only touches that package.

@@ -1,0 +1,17 @@
+[project]
+name = "{{ project_slug }}"
+version = "0.1.0"
+description = "{{ description }}"
+readme = "README.md"
+# Genesis doesn't support Python 3.14 yet
+requires-python = ">=3.10,<3.14"
+dependencies = [
+    "genesis-forge>=1.3",
+    "rsl-rl-lib~=5.0",
+    "tensorboard",
+]
+{%- if genesis_forge_path %}
+
+[tool.uv.sources]
+genesis-forge = { path = "{{ genesis_forge_path }}" }
+{%- endif %}

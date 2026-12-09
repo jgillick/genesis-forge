@@ -45,10 +45,10 @@ ObservationManager(
     name="privileged",
     cfg={
         "linear_velocity": {
-            "fn": observations.entity_linear_velocity(entity=self.robot),
+            "fn": observations.entity_linear_velocity(),
         },
         "projected_gravity": {
-            "fn": observations.entity_projected_gravity(entity=self.robot),
+            "fn": observations.entity_projected_gravity(),
         },
     },
 )
@@ -146,7 +146,7 @@ ObservationManager(
     self,
     cfg={
         "dof_position": {
-            "fn": lambda env: self.action_manager.get_dofs_position(),
+            "fn": observations.entity_dofs_position(action_manager=self.action_manager),
             "noise": 0.01,  # <~ +/- 0.01 radians
         },
         # ...

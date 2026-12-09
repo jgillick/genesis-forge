@@ -3,12 +3,8 @@
 from __future__ import annotations
 
 import argparse
-import os
-import pickle
-import shutil
 
 import genesis as gs
-import torch
 from env_wrapper import SkrlMasqWrapper
 from environment import Go2MasqLocomotionEnv
 from models import MasqGaussianPolicy, MasqValue, MpsCompatRunningStandardScaler
@@ -18,6 +14,7 @@ from skrl.multi_agents.torch.mappo import MAPPO
 from skrl.multi_agents.torch.mappo.mappo_cfg import MAPPO_CFG
 from skrl.trainers.torch import SequentialTrainer
 
+from genesis_forge.training import Experiment
 from genesis_forge.wrappers import VideoWrapper
 
 EXPERIMENT_NAME = "go2-multi-agent"
@@ -40,22 +37,12 @@ args = parser.parse_args()
 
 
 def main() -> None:
-    # Initialize Genesis
-    # Processor backend (GPU or CPU)
-    backend = gs.gpu
-    if args.device == "cpu":
-        backend = gs.cpu
-        torch.set_default_device("cpu")
+    backend = gs.cpu if args.device == "cpu" else gs.gpu
     gs.init(logging_level="warning", backend=backend, performance_mode=True)
 
-    # Logging directory
-    log_base_dir = "./logs"
-    experiment_name = args.exp_name
-    log_path = os.path.join(log_base_dir, experiment_name)
-    if os.path.exists(log_path):
-        shutil.rmtree(log_path)
-    os.makedirs(log_path, exist_ok=True)
-    print(f"Logging to: {log_path}")
+    # The MAPPO configuration needs the environment's agents, so it's saved below
+    exp = Experiment.create(args.exp_name)
+    print(f"Logging to: {exp.log_dir}")
 
     # Create environment
     env = Go2MasqLocomotionEnv(num_envs=args.num_envs, headless=True)
@@ -63,7 +50,7 @@ def main() -> None:
         env,
         camera_attr="camera",
         video_length_sec=12,
-        out_dir=os.path.join(log_path, "videos"),
+        out_dir=exp.log_dir / "videos",
         episode_trigger=lambda episode_id: episode_id % 2 == 0,
         logging=False,
     )
@@ -110,14 +97,13 @@ def main() -> None:
         value_preprocessor=for_each_agent(MpsCompatRunningStandardScaler),
         value_preprocessor_kwargs=for_each_agent({"size": 1, "device": gs.device}),
         experiment=ExperimentCfg(
-            directory=log_base_dir,
-            experiment_name=args.exp_name,
+            directory=str(exp.log_dir.parent),
+            experiment_name=exp.log_dir.name,
             write_interval=max(1, args.timesteps // 100),
             checkpoint_interval=max(1000, args.timesteps // 10),
         ),
     )
-    with open(os.path.join(log_path, "cfgs.pkl"), "wb") as f:
-        pickle.dump([cfg], f)
+    exp.save_cfg(cfg)
 
     # SKRL memory is (rollout_steps, num_envs, …); use rollouts as the time axis (see skrl Runner).
     memories = {

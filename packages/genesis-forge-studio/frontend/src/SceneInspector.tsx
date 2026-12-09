@@ -6,6 +6,7 @@ import { CameraPlacement, ScenePart, ViewHandle } from "./RobotView";
 import { FormContext } from "./formContext";
 import { NO_AUTOFILL, Row } from "./inputs";
 import { FUNCTION_KINDS } from "./templates";
+import type { Posing } from "./PosePanel";
 import { ParamsForm, Problems, ValueField } from "./SchemaForm";
 import { vector } from "./spec";
 import type { SpecEdit } from "./useSpecHistory";
@@ -69,11 +70,12 @@ interface SceneInspectorProps {
   spec: SpecData;
   registry: Registry | null;
   edit: SpecEdit;
+  posing: Posing;
   /** The 3D view's camera, for looking through the spec's and taking its place from the view */
   view: MutableRefObject<ViewHandle | null>;
 }
 
-export function SceneInspector({ experimentId, spec, registry, edit, part, view }: SceneInspectorProps) {
+export function SceneInspector({ experimentId, spec, registry, edit, posing, part, view }: SceneInspectorProps) {
   switch (part) {
     case "robot": {
       // The picker sets these, so the form leaves them out rather than listing them as extra
@@ -85,11 +87,13 @@ export function SceneInspector({ experimentId, spec, registry, edit, part, view 
           <RobotPicker
             experimentId={experimentId}
             robot={spec.scene.robot}
-            onPick={(robot) =>
+            onPick={(robot) => {
+              // Where the last robot stood is rarely right for this one
+              if (robot.file !== file) posing.placeOnGround();
               edit((d) => {
                 d.scene.robot = robot;
-              })
-            }
+              });
+            }}
           />
           <ParamsForm
             params={ROBOT_PARAMS}
@@ -101,7 +105,10 @@ export function SceneInspector({ experimentId, spec, registry, edit, part, view 
               })
             }
           />
-          <p className="doc">Pose its joints, and stand it on the ground, from Pose at the bottom left of the 3D view.</p>
+          <p className="doc">
+            A robot you pick is placed on the ground, posed in its default_pos. Pose its joints, and place it on the ground
+            again, from Pose at the bottom left of the 3D view.
+          </p>
           <h4 title={`gs.morphs.${morph}`}>{morph} options</h4>
           <p className="doc">How Genesis loads the file: its collision shapes, which links it merges, and the joints' armature.</p>
           {morphInfo ? (

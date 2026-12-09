@@ -25,6 +25,8 @@ export interface Posing {
   loadDefaults: () => void;
   pose: RobotPose | null;
   error: string | null;
+  /** Stand the robot on the ground once Genesis has measured it, as a robot just picked is */
+  placeOnGround: () => void;
 }
 
 /** A joint's position, as a slider over its range and a number. */
@@ -150,7 +152,13 @@ export function PosePanel({ spec, preview, posing, edit }: PosePanelProps) {
  * Posing the robot: the joint positions it's shown in, and the preview with its links where
  * Genesis posed them, for the 3D view and the inspector.
  */
-export function usePosing(experimentId: string, spec: SpecData | null, preview: RobotPreview | null, ready: boolean) {
+export function usePosing(
+  experimentId: string,
+  spec: SpecData | null,
+  preview: RobotPreview | null,
+  ready: boolean,
+  edit: SpecEdit,
+) {
   const [joints, setJoints] = useState<Record<string, number> | null>(null);
 
   // The robot stands in the spec's default_pos, and moves to it again whenever that changes.
@@ -163,7 +171,18 @@ export function usePosing(experimentId: string, spec: SpecData | null, preview: 
     if (stance) setJoints(JSON.parse(stance));
   }, [stance]);
 
-  const { pose, error } = usePose(experimentId, spec?.scene.robot, joints, ready);
+  const { pose, measured, error } = usePose(experimentId, spec?.scene.robot, joints, ready);
+
+  // The preview shown when a robot was picked, to wait for the new robot's own. Until it comes,
+  // poses are of the new robot in the last one's joints, not in its own default_pos.
+  const grounding = useRef<{ from: RobotPreview | null } | null>(null);
+  useEffect(() => {
+    if (!grounding.current || !spec || !pose || !measured || preview === grounding.current.from) return;
+    if (JSON.stringify(measured.joints) !== stance || measured.robot !== JSON.stringify(spec.scene.robot)) return;
+    grounding.current = null;
+    const { lowest } = pose;
+    if (lowest !== null) edit((d) => setHeight(d, groundHeight(spec.scene.robot.pos?.[2] ?? 0, lowest)));
+  }, [spec, preview, stance, pose, measured, edit]);
 
   const posed = useMemo((): RobotPreview | null => {
     if (!preview || !pose) return preview;
@@ -183,6 +202,9 @@ export function usePosing(experimentId: string, spec: SpecData | null, preview: 
     loadDefaults: () => spec && preview && setJoints(defaultPose(spec, movableJoints(preview))),
     pose,
     error,
+    placeOnGround: () => {
+      grounding.current = { from: preview };
+    },
   };
   return { posing, posed };
 }
@@ -200,6 +222,8 @@ function usePose(
   ready: boolean,
 ) {
   const [pose, setPose] = useState<RobotPose | null>(null);
+  // What the pose shown was measured for: the robot section, as JSON, and the joints
+  const [measured, setMeasured] = useState<{ robot: string; joints: Record<string, number> } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const busy = useRef(false);
   const waiting = useRef<{ robot: unknown; joints: Record<string, number> } | null>(null);
@@ -218,6 +242,7 @@ function usePose(
       busy.current = true;
       try {
         setPose(await api.pose(experimentId, next.robot, next.joints));
+        setMeasured({ robot: JSON.stringify(next.robot), joints: next.joints });
         setError(null);
       } catch (e) {
         setError(errorMessage(e));
@@ -232,5 +257,5 @@ function usePose(
     else send(body);
   }, [body, experimentId]);
 
-  return { pose, error };
+  return { pose, measured, error };
 }

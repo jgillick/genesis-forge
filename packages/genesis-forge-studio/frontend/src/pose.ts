@@ -158,8 +158,10 @@ export function setHeight(draft: SpecData, z: number): void {
 
 /**
  * The height that puts the robot's lowest point on the ground, given where it is now. Rounded
- * up to the millimetre, so it starts just above the ground rather than in it.
+ * up to the millimetre, so it starts just above the ground rather than in it, but not for a
+ * micrometre over: Genesis measures in float32, so a robot already placed measures a hair
+ * either side of its height, and would be moved up a millimetre every time.
  */
 export function groundHeight(currentZ: number, lowest: number): number {
-  return Math.ceil((currentZ - lowest) * 1000 - 1e-6) / 1000;
+  return Math.ceil((currentZ - lowest) * 1000 - 1e-3) / 1000;
 }

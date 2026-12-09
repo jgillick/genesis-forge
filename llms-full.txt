@@ -1247,7 +1247,7 @@ To add a sensor, click a link and choose **IMU**, **Raycaster** or **Contact**, 
 
 Choose **Pose** at the bottom left of the 3D view, and drag the sliders to move each joint. To make the pose your robot's starting pose, choose **Save to actuator_manager**. That writes it to the [actuator manager's](https://docs.genesisforge.io/en/latest/guide/managers/actuator.html) `default_pos`, which is where the joints go back to on every reset.
 
-Below the sliders, the studio works out how high your robot needs to be to stand on the ground in this pose. **Place on ground** sets its starting height to that.
+Below the sliders, the studio works out how high your robot needs to be to stand on the ground in this pose. **Place on ground** sets its starting height to that. When you pick a new robot, the studio does this for you.
 
 ### Add rewards, observations and terminations
 

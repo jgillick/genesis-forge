@@ -84,7 +84,7 @@ export function Builder({ experiment, onDirtyChange, onMissingChange, toolbar, o
     stage: previewStage,
     ready,
   } = useRobotPreview(experiment.id, spec?.scene.robot);
-  const { posing, posed } = usePosing(experiment.id, spec, preview, ready);
+  const { posing, posed } = usePosing(experiment.id, spec, preview, ready, edit);
   const { built, remember: rememberBuild } = useLastBuild(experiment.id);
 
   // Saving it, and building it to check it

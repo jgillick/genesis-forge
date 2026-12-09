@@ -1,9 +1,9 @@
 """
-SKRL MAPPO bridge for :class:`~environment.Go2MasqLocomotionEnv`.
+SKRL MAPPO bridge for `~environment.Go2MasqLocomotionEnv`.
 
-Reads per-agent :attr:`~environment.Go2MasqLocomotionEnv.observation_spaces` /
-:attr:`~environment.Go2MasqLocomotionEnv.action_spaces` from the env (after
-:meth:`~genesis_forge.ManagedEnvironment.build`) and builds decentralized observation
+Reads per-agent `~environment.Go2MasqLocomotionEnv.observation_spaces` /
+`~environment.Go2MasqLocomotionEnv.action_spaces` from the env (after
+`~genesis_forge.ManagedEnvironment.build`) and builds decentralized observation
 tensors from ``extras["observations"]``.
 """
 
@@ -25,7 +25,7 @@ from genesis_forge.managed_env import ManagedEnvironment
 
 
 class SkrlMasqWrapper(MultiAgentEnvWrapper):
-    """SKRL MAPPO wrapper for :class:`~environment.Go2MasqLocomotionEnv`."""
+    """SKRL MAPPO wrapper for `~environment.Go2MasqLocomotionEnv`."""
 
     def __init__(self, env: ManagedEnvironment):
         super().__init__(env)
@@ -85,7 +85,7 @@ class SkrlMasqWrapper(MultiAgentEnvWrapper):
     ]:
         combined_actions = torch.cat([actions[k] for k in self.possible_agents], dim=-1)
         observations, rew, term, trunc, extras = self._env.step(combined_actions)
-        
+
         self._handle_observations(observations)
 
         # Convert rewards, terminations, and truncations to dicts keyed by agent

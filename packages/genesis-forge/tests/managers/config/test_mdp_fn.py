@@ -12,7 +12,8 @@ from dataclasses import dataclass, field
 import pytest
 import torch
 
-from genesis_forge.managers.config import MdpFn, ResetMdpFn
+from genesis_forge.managers.config import EventMdpFn, MdpFn, ResetMdpFn
+from genesis_forge.managers.config.config_item import ConfigItem
 
 
 @dataclass(kw_only=True, eq=False)
@@ -293,59 +294,285 @@ def test_init_subclass_is_a_backstop_for_a_forgotten_decorator():
 
 
 """
-ResetMdpFn
+The entity an event function acts on, declared as an ordinary param
 """
 
 
-def test_reset_fn_context_stores_entity_before_build_runs(env):
+def test_an_event_fn_reads_its_entity_param_in_build(env):
     entity = object()
 
     @dataclass(kw_only=True, eq=False)
-    class Placer(ResetMdpFn):
+    class Placer(EventMdpFn):
+        entity: object = None
         height: float = 0.5
 
         def build(self):
             self.builds = getattr(self, "builds", 0) + 1
-            self.target = self.entity
+            self.target = self.resolve_entity(self.entity)
 
-        def __call__(self, env, entity, envs_idx):
+        def __call__(self, env, envs_idx):
             return self.height
 
-    fn = Placer()
-    fn.context(env, entity=entity)
+    fn = Placer(entity=entity)
+    fn.context(env)
     assert getattr(fn, "builds", 0) == 0  # context() alone still does not build
     fn.safe_build()
-    assert fn.entity is entity
-    assert fn.target is entity  # build() could already read self.entity
+    assert fn.target is entity  # build() reads the param, not an injected attribute
     assert fn.builds == 1
 
 
-def test_reset_fn_rebuilds_on_param_change(env):
+def test_an_event_fn_rebuilds_when_its_entity_changes(env):
+    """The entity is a declared param, so swapping it rebuilds like any other."""
+
     @dataclass(kw_only=True, eq=False)
-    class Placer(ResetMdpFn):
+    class Placer(EventMdpFn):
+        entity: object = None
         height: float = 0.5
 
         def build(self):
             self.builds = getattr(self, "builds", 0) + 1
+            self.target = self.resolve_entity(self.entity)
 
-        def __call__(self, env, entity, envs_idx):
+        def __call__(self, env, envs_idx):
             return self.height
 
-    fn = Placer()
-    fn.context(env, entity=object())
+    fn = Placer(entity=object())
+    fn.context(env)
     fn.safe_build()
+
     fn.height = 1.5
     assert fn.builds == 2
 
+    replacement = object()
+    fn.entity = replacement
+    assert fn.builds == 3
+    assert fn.target is replacement
 
-def test_reset_fn_entity_access_before_context_raises():
+
+def test_resolve_entity_falls_back_to_the_environments_robot(env):
+    """The fallback the released functions were built on."""
+    robot = object()
+    env.robot = robot
+
     @dataclass(kw_only=True, eq=False)
-    class Placer(ResetMdpFn):
-        def __call__(self, env, entity, envs_idx):
+    class Placer(EventMdpFn):
+        entity: object = None
+
+        def __call__(self, env, envs_idx):
+            return None
+
+    fn = Placer()
+    fn.context(env)
+    assert fn.resolve_entity(fn.entity) is robot
+
+
+def test_resolve_entity_raises_when_no_entity_was_given(env):
+    @dataclass(kw_only=True, eq=False)
+    class Placer(EventMdpFn):
+        entity: object = None
+
+        def __call__(self, env, envs_idx):
+            return None
+
+    fn = Placer()
+    fn.context(env)
+    with pytest.raises(RuntimeError, match="no entity"):
+        fn.resolve_entity(fn.entity)
+
+
+def test_resolve_entity_before_context_raises():
+    @dataclass(kw_only=True, eq=False)
+    class Placer(EventMdpFn):
+        entity: object = None
+
+        def __call__(self, env, envs_idx):
             return None
 
     with pytest.raises(RuntimeError, match="not bound"):
-        Placer().entity  # noqa: B018
+        Placer().resolve_entity(None)
+
+
+def test_subclassing_the_deprecated_reset_mdp_fn_warns():
+    with pytest.warns(DeprecationWarning, match="ResetMdpFn"):
+
+        @dataclass(kw_only=True, eq=False)
+        class Placer(ResetMdpFn):
+            def __call__(self, env, envs_idx):
+                return None
+
+    # It is otherwise an ordinary event function
+    assert issubclass(Placer, EventMdpFn)
+
+
+def test_the_deprecated_reset_mdp_fn_still_gets_the_old_three_arg_call(env):
+    """The old signature keeps working, so a deprecation is not a breakage."""
+    seen = []
+
+    with pytest.warns(DeprecationWarning):
+
+        @dataclass(kw_only=True, eq=False)
+        class Placer(ResetMdpFn):
+            def __call__(self, env, entity, envs_idx):
+                seen.append((entity, list(envs_idx)))
+
+    entity = object()
+    fn = Placer(entity=entity)
+    fn.context(env)
+    fn.safe_build()
+
+    fn(env, [0, 2])
+
+    assert seen == [(entity, [0, 2])]
+
+
+def test_a_legacy_subclass_can_chain_up_with_super(env):
+    """A legacy subclass of a legacy subclass calls super().__call__(env, entity,
+    envs_idx). The shim rebinds __call__ on both, so it has to accept the three-argument
+    form as well as the two the manager uses."""
+    seen = []
+
+    with pytest.warns(DeprecationWarning):
+
+        @dataclass(kw_only=True, eq=False)
+        class Base(ResetMdpFn):
+            def __call__(self, env, entity, envs_idx):
+                seen.append(("base", entity, list(envs_idx)))
+
+    with pytest.warns(DeprecationWarning):
+
+        @dataclass(kw_only=True, eq=False)
+        class Child(Base):
+            def __call__(self, env, entity, envs_idx):
+                seen.append(("child", entity, list(envs_idx)))
+                super().__call__(env, entity, envs_idx)
+
+    entity = object()
+    fn = Child(entity=entity)
+    fn.context(env)
+    fn.safe_build()
+
+    fn(env, [1])
+
+    assert seen == [("child", entity, [1]), ("base", entity, [1])]
+
+
+def test_a_legacy_call_taking_var_args_is_left_alone(env):
+    """Guessing at a *args signature would be worse than not adapting it, so the shim
+    declines and the function keeps whatever signature it was written with."""
+    with pytest.warns(DeprecationWarning):
+
+        @dataclass(kw_only=True, eq=False)
+        class Loose(ResetMdpFn):
+            def __call__(self, env, *args):
+                return args
+
+    fn = Loose(entity=object())
+    fn.context(env)
+    fn.safe_build()
+
+    # Unadapted: it receives exactly what the manager passes, with no entity spliced in
+    assert fn(env, [0]) == ([0],)
+
+
+def test_a_four_arg_call_whose_third_param_is_not_entity_is_left_alone(env):
+    """Four parameters alone does not make it the legacy signature."""
+    with pytest.warns(DeprecationWarning):
+
+        @dataclass(kw_only=True, eq=False)
+        class NotLegacy(ResetMdpFn):
+            def __call__(self, env, envs_idx, scale):
+                return (list(envs_idx), scale)
+
+    fn = NotLegacy(entity=object())
+    fn.context(env)
+    fn.safe_build()
+
+    assert fn(env, [3], 2.0) == ([3], 2.0)
+
+
+def test_the_deprecated_reset_mdp_fn_resolves_entity_before_build(env):
+    """Subclasses read self.entity in build(), which used to come from the manager."""
+    built_with = []
+
+    with pytest.warns(DeprecationWarning):
+
+        @dataclass(kw_only=True, eq=False)
+        class Placer(ResetMdpFn):
+            def build(self):
+                built_with.append(self.entity)
+
+            def __call__(self, env, entity, envs_idx):
+                return None
+
+    robot = object()
+    env.robot = robot
+    fn = Placer()  # no entity passed: falls back to env.robot
+    fn.context(env)
+    fn.safe_build()
+
+    assert built_with == [robot]
+    assert fn.entity is robot
+
+
+def test_the_deprecated_reset_mdp_fn_runs_through_a_config_item(env):
+    """
+    The way every manager actually reaches a reset function: ConfigItem.execute passes
+    ``envs_idx`` by KEYWORD. A shim that only took positional args raised TypeError on
+    the first reset, which calling it positionally never caught.
+    """
+    seen = []
+
+    with pytest.warns(DeprecationWarning):
+
+        @dataclass(kw_only=True, eq=False)
+        class Placer(ResetMdpFn):
+            def __call__(self, env, entity, envs_idx):
+                seen.append((entity, list(envs_idx)))
+
+    robot = object()
+    env.robot = robot
+    item = ConfigItem({"fn": Placer()}, env)
+    item.build()
+
+    item.execute(envs_idx=[0, 2])
+
+    assert seen == [(robot, [0, 2])]
+
+
+def test_the_deprecated_reset_mdp_fn_rejects_an_unknown_keyword(env):
+    """The shim takes **kwargs, so it has to reject a typo rather than swallow it."""
+    with pytest.warns(DeprecationWarning):
+
+        @dataclass(kw_only=True, eq=False)
+        class Placer(ResetMdpFn):
+            def __call__(self, env, entity, envs_idx):
+                pass
+
+    fn = Placer(entity=object())
+    fn.context(env)
+    fn.safe_build()
+
+    with pytest.raises(TypeError, match="unexpected keyword argument 'env_ids'"):
+        fn(env, env_ids=[1])
+
+
+def test_the_deprecated_reset_mdp_fn_leaves_a_two_arg_call_alone(env):
+    seen = []
+
+    with pytest.warns(DeprecationWarning):
+
+        @dataclass(kw_only=True, eq=False)
+        class Placer(ResetMdpFn):
+            def __call__(self, env, envs_idx):
+                seen.append(list(envs_idx))
+
+    fn = Placer(entity=object())
+    fn.context(env)
+    fn.safe_build()
+
+    fn(env, [1])
+
+    assert seen == [[1]]
 
 
 """
@@ -434,3 +661,25 @@ def test_default_factory_is_inherited_with_multiple_parents():
 
     assert Both().items == [1]
     assert Both().names == []
+
+
+def test_a_legacy_subclass_reads_the_entity_off_underscore_entity(env):
+    """The deprecated base resolved the entity onto `_entity`, so a legacy subclass
+    that reads it there keeps working."""
+    seen = []
+
+    with pytest.warns(DeprecationWarning):
+
+        @dataclass(kw_only=True, eq=False)
+        class Placer(ResetMdpFn):
+            def __call__(self, env, entity, envs_idx):
+                seen.append(self._entity)
+
+    entity = object()
+    fn = Placer(entity=entity)
+    fn.context(env)
+    fn.safe_build()
+
+    fn(env, [0])
+
+    assert seen == [entity]

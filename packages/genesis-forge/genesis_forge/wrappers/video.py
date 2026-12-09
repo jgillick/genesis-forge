@@ -84,7 +84,7 @@ class VideoWrapper(Wrapper):
                              iteration is also passed to a ``filename`` function.
         iteration_offset: The training iteration the first step belongs to. Set this when resuming from a checkpoint.
                           Only used when ``steps_per_iteration`` is set. Can also be assigned after construction via the
-                          :attr:`iteration_offset` property, as long as it is set before the first step.
+                          `iteration_offset` property, as long as it is set before the first step.
         wait_for_episode_start: Delay each triggered recording until the next episode of the watched environment begins.
                                 Has no effect with ``episode_trigger``, which always starts on the first step of an episode.
         video_length_sec: Length of each video, in seconds. ``None`` records until the environment is closed, through
@@ -132,8 +132,8 @@ class VideoWrapper(Wrapper):
             step_trigger=lambda step: step % 1500 == 0
         )
 
-    A recording in progress is saved when :meth:`close` is called, when a step raises (such as Genesis's
-    "Viewer closed." error when the viewer window is closed), or when Python exits. Calling :meth:`close` is still
+    A recording in progress is saved when `close` is called, when a step raises (such as Genesis's
+    "Viewer closed." error when the viewer window is closed), or when Python exits. Calling `close` is still
     the most reliable way to save it.
 
     Record a play session from start to end::

@@ -8,6 +8,8 @@ You can see a full example using the observation manager in [examples/basic](htt
 
 ```python
 from genesis_forge.managers import ObservationManager
+from genesis_forge.mdp import observations
+
 
 class MyEnv(ManagedEnvironment):
     def config(self):
@@ -38,11 +40,12 @@ class MyEnv(ManagedEnvironment):
 Each observation configuration dict can have:
 
 - **fn**: Function that returns observation values
+- **delay**: Steps of sensor latency to emulate (see [Sensor delay](#sensor-delay))
 - **noise**: Random noise scale for training robustness, in the raw units `fn` returns
 - **clip**: `(min, max)` bounds applied after noise
 - **scale**: Multiplier to normalize values, applied last
 
-The processing order is: noise -> clip -> scale.
+The processing order is: delay -> noise -> clip -> scale.
 
 ```python
 ObservationManager(
@@ -51,7 +54,7 @@ ObservationManager(
         "robot_velocity": {
             "fn": observations.entity_linear_velocity(),
             "noise": 0.025,  # ±0.025 m/s of raw sensor noise
-            "scale": 2.0,    # then scale up small values for the policy
+            "scale": 2.0,  # then scale up small values for the policy
         },
         "joint_forces": {
             "fn": observations.entity_dofs_force(
@@ -59,8 +62,10 @@ ObservationManager(
                 clip_to_max_force=True,
             ),
         },
-        "joint_positions": {  # Use a lambda for simple data returns
-            "fn": lambda env: self.action_manager.get_dofs_position(),
+        "joint_positions": {
+            "fn": observations.entity_dofs_position(
+                action_manager=self.action_manager,
+            ),
         },
         "actions": {  # The policy's last actions
             "fn": observations.current_actions(),
@@ -103,7 +108,7 @@ Neural networks learn best when their inputs are all roughly in the same range, 
 
 ```python
 "joint_velocities": {
-    "fn": lambda env: self.action_manager.get_dofs_velocity(),
+    "fn": observations.entity_dofs_velocity(action_manager=self.action_manager),
     "clip": (-100.0, 100.0),  # rad/s; a healthy robot stays well inside this
     "scale": 0.05,
 },
@@ -145,19 +150,17 @@ ObservationManager(
 Some observations are noisier in reality:
 
 ```python
-cfg={
+cfg = {
     # Encoders are precise
     "joint_pos": {
         "fn": get_joint_pos,
         "noise": 0.001,  # Very little noise
     },
-
     # IMU is moderately noisy
     "orientation": {
         "fn": get_orientation,
         "noise": 0.05,
     },
-
     # Force sensors are very noisy
     "contact_forces": {
         "fn": get_forces,
@@ -165,6 +168,52 @@ cfg={
     },
 }
 ```
+
+## Sensor delay
+
+Real sensors are a little behind. For example, most robots calculate joint velocity from the change in position, so it's a step behind the position reading. Use `delay` to train with the same lag:
+
+```python
+"joint_velocities": {
+    "fn": observations.entity_dofs_velocity(
+        actuator_manager=self.actuator_manager
+    ),
+    "delay": 1,  # The policy sees the previous step's velocity
+    "scale": 0.05,
+},
+```
+
+Like `delay_step` on the [action managers](action.md), you can pass a `(min, max)` range instead, and each environment picks its own delay at the start and after every reset:
+
+```python
+"projected_gravity": {
+    "fn": observations.entity_projected_gravity(),
+    "delay": (0, 1),  # Each env is delayed by 0 or 1 steps
+},
+```
+
+After a reset, the first reading repeats until there's enough history for the delay, since zero might not be a value your sensor can read.
+
+The delay isn't added to the [deployment bundle](../deployment.md), since it's just simulating the latency your real robot already has.
+
+## Padding
+
+If you train several policies for one robot, it's handy to give them all the same observation layout, so you can swap one policy for another on the robot without changing your control loop.
+
+When an entry is only used by some of your tasks, hold its place with `observations.padding`, which fills it with zeros:
+
+```python
+ObservationManager(
+    self,
+    cfg={
+        ...
+        "head_cmd": {"fn": observations.padding(size=4)},  # This task doesn't use it
+        "body_cmd": {"fn": self.body_command.observation},
+    },
+)
+```
+
+On your robot, the [deployment runtime](../deployment.md) fills padding with zeros for you, so you don't need to send anything for it.
 
 ## Observation history
 
@@ -192,11 +241,14 @@ class feet_in_contact(MdpFn):
     """
     Return the number of feet in contact with the ground with at least `threshold` force.
     """
+
     threshold: float = 1.0
     contact_manager: ContactManager = None
+
     def __call__(self, env: GenesisEnv) -> torch.Tensor:
         has_contact = self.contact_manager.contacts[:, :].norm(dim=-1) > self.threshold
         return has_contact.sum(dim=1)
+
 
 ...
 
@@ -232,16 +284,18 @@ ObservationManager(
     name="policy",
     noise=0.1,  # Add noise to simulate real sensor noise
     cfg={
-        "velocity_cmd": { "fn": self.velocity_command.observation },
-        "angle_velocity": { "fn": lambda env: self.robot_manager.get_angular_velocity() },
-        "linear_velocity": { "fn": lambda env: self.robot_manager.get_linear_velocity() },
-        "projected_gravity": { "fn": lambda env: self.robot_manager.get_projected_gravity() },
-        "dof_position": { "fn": lambda env: self.action_manager.get_dofs_position() },
+        "velocity_cmd": {"fn": self.velocity_command.observation},
+        "angle_velocity": {"fn": observations.entity_angular_velocity()},
+        "linear_velocity": {"fn": observations.entity_linear_velocity()},
+        "projected_gravity": {"fn": observations.entity_projected_gravity()},
+        "dof_position": {
+            "fn": observations.entity_dofs_position(action_manager=self.action_manager),
+        },
         "dof_velocity": {
-            "fn": lambda env: self.action_manager.get_dofs_velocity(),
+            "fn": observations.entity_dofs_velocity(action_manager=self.action_manager),
             "scale": 0.05,
         },
-        "actions": { "fn": lambda env: self.action_manager.get_actions() },
+        "actions": {"fn": observations.current_actions()},
     },
 )
 
@@ -258,20 +312,22 @@ ObservationManager(
             ),
         },
         "dof_force": {
-            "fn": lambda env: self.action_manager.get_dofs_force(),
+            "fn": observations.entity_dofs_force(actuator_manager=self.actuator_manager),
             "scale": 0.1,
         },
         # Same observations as policy (for consistency)
-        "velocity_cmd": { "fn": self.velocity_command.observation },
-        "angle_velocity": { "fn": lambda env: self.robot_manager.get_angular_velocity() },
-        "linear_velocity": { "fn": lambda env: self.robot_manager.get_linear_velocity() },
-        "projected_gravity": { "fn": lambda env: self.robot_manager.get_projected_gravity() },
-        "dof_position": { "fn": lambda env: self.action_manager.get_dofs_position() },
+        "velocity_cmd": {"fn": self.velocity_command.observation},
+        "angle_velocity": {"fn": observations.entity_angular_velocity()},
+        "linear_velocity": {"fn": observations.entity_linear_velocity()},
+        "projected_gravity": {"fn": observations.entity_projected_gravity()},
+        "dof_position": {
+            "fn": observations.entity_dofs_position(action_manager=self.action_manager),
+        },
         "dof_velocity": {
-            "fn": lambda env: self.action_manager.get_dofs_velocity(),
+            "fn": observations.entity_dofs_velocity(action_manager=self.action_manager),
             "scale": 0.05,
         },
-        "actions": { "fn": lambda env: self.action_manager.get_actions() },
+        "actions": {"fn": observations.current_actions()},
     },
 )
 ```

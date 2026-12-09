@@ -30,6 +30,7 @@ API reference to look up the exact settings of a class or function.
 - [Designing Rewards](https://docs.genesisforge.io/en/latest/guide/rewards.md): How to choose rewards, read the charts, and fix common problems
 - [Curriculum](https://docs.genesisforge.io/en/latest/guide/curriculum.md): Make the task harder as the robot improves
 - [Videos and Debug Visuals](https://docs.genesisforge.io/en/latest/guide/recording.md): Record videos, and draw debug arrows and markers
+- [Debug Visualizer](https://docs.genesisforge.io/en/latest/guide/debug_visualizer.md): Draw arrows, spheres and your own shapes in each environment
 - [Gamepad](https://docs.genesisforge.io/en/latest/guide/gamepad.md): Drive your robot with a game controller
 - [Sensors](https://docs.genesisforge.io/en/latest/guide/sensors.md): Add an IMU and other sensors, and match them to the real ones
 - [Sim to Real](https://docs.genesisforge.io/en/latest/guide/sim_to_real.md): Noise, randomization and delays, so the policy works on a real robot
@@ -39,7 +40,6 @@ API reference to look up the exact settings of a class or function.
 ## Managers
 
 - [Overview](https://docs.genesisforge.io/en/latest/guide/managers/index.md): What each manager does, and the order they run in
-- [Entity](https://docs.genesisforge.io/en/latest/guide/managers/entity.md): Reset the robot, and read its position and velocity
 - [Actuator](https://docs.genesisforge.io/en/latest/guide/managers/actuator.md): Joint gains, limits, default positions and randomization
 - [Action](https://docs.genesisforge.io/en/latest/guide/managers/action.md): Turn the policy's actions into joint targets
 - [Observation](https://docs.genesisforge.io/en/latest/guide/managers/observation.md): What the policy sees, with noise, clipping and scaling
@@ -74,7 +74,6 @@ API reference to look up the exact settings of a class or function.
 - [TerrainManager](https://docs.genesisforge.io/en/latest/api/managers/terrain.md)
 - [Action](https://docs.genesisforge.io/en/latest/api/managers/action/index.md)
 - [AffineDofActionManager](https://docs.genesisforge.io/en/latest/api/managers/action/affine.md)
-- [ActionDelayBuffer](https://docs.genesisforge.io/en/latest/api/managers/action/delay_buffer.md)
 - [PositionActionManager](https://docs.genesisforge.io/en/latest/api/managers/action/position.md)
 - [PositionWithinLimitsActionManager](https://docs.genesisforge.io/en/latest/api/managers/action/position_w_limits.md)
 - [TorqueActionManager](https://docs.genesisforge.io/en/latest/api/managers/action/torque.md)
@@ -91,6 +90,7 @@ API reference to look up the exact settings of a class or function.
 - [Events](https://docs.genesisforge.io/en/latest/api/mdp/events.md)
 - [MdpFn Base Classes](https://docs.genesisforge.io/en/latest/api/mdp/mdp_fn.md)
 - [Observations](https://docs.genesisforge.io/en/latest/api/mdp/observations.md)
+- [Randomizers](https://docs.genesisforge.io/en/latest/api/mdp/randomize.md)
 - [Reset](https://docs.genesisforge.io/en/latest/api/mdp/reset.md)
 - [Rewards](https://docs.genesisforge.io/en/latest/api/mdp/rewards.md)
 - [Terminations](https://docs.genesisforge.io/en/latest/api/mdp/terminations.md)
@@ -140,7 +140,11 @@ API reference to look up the exact settings of a class or function.
 
 ## API reference: Other
 
+- [Debug Visualizer](https://docs.genesisforge.io/en/latest/api/other/debug.md)
+- [DelayBuffer](https://docs.genesisforge.io/en/latest/api/other/delay_buffer.md)
 - [Gamepad](https://docs.genesisforge.io/en/latest/api/other/gamepad.md)
 - [Meshes](https://docs.genesisforge.io/en/latest/api/other/meshes.md)
+- [MJCF Sites](https://docs.genesisforge.io/en/latest/api/other/mjcf.md)
 - [Terrain Layout](https://docs.genesisforge.io/en/latest/api/other/terrain.md)
+- [Training Scripts](https://docs.genesisforge.io/en/latest/api/other/training.md)
 

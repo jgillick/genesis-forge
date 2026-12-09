@@ -1,7 +1,7 @@
 """ConfigItem dispatch across the two kinds of ``fn`` a manager config may carry.
 
 A config item's ``fn`` is either a plain function paired with a params dict, or a
-constructed :class:`MdpFn` instance. Each has a different lifecycle, and the managers
+constructed `MdpFn` instance. Each has a different lifecycle, and the managers
 must be able to drive both through the same interface.
 """
 
@@ -12,8 +12,8 @@ import torch
 
 from genesis_forge.managers.config import (
     ConfigItem,
+    EventMdpFn,
     MdpFn,
-    ResetMdpFn,
     RewardConfigItem,
     TerminationConfigItem,
 )
@@ -123,28 +123,32 @@ def test_mdp_fn_with_populated_params_raises(env):
 
 
 """
-MdpFn on the entity-reset path
+MdpFn on the event path
 """
 
 
-def test_reset_mdp_fn_receives_entity_and_envs_idx(env):
+def test_event_mdp_fn_receives_env_and_envs_idx(env):
+    """Startup, reset and interval events share one signature, and the entity an event
+    acts on is a param it was constructed with rather than something the manager
+    injects at the call."""
     entity = object()
 
     @dataclass(kw_only=True, eq=False)
-    class Placer(ResetMdpFn):
+    class Placer(EventMdpFn):
+        entity: object = None
         height: float = 0.5
 
-        def __call__(self, env, entity, envs_idx):
-            self.calls = getattr(self, "calls", []) + [(env, entity, list(envs_idx))]
+        def __call__(self, env, envs_idx):
+            self.calls = getattr(self, "calls", []) + [(env, list(envs_idx))]
 
-    fn = Placer()
+    fn = Placer(entity=entity)
     item = ConfigItem({"fn": fn}, env)
-    item.build(entity=entity)
+    item.build()
 
     item.execute(envs_idx=[1, 3])
 
     assert fn.entity is entity
-    assert fn.calls == [(env, entity, [1, 3])]
+    assert fn.calls == [(env, [1, 3])]
 
 
 """

@@ -11,15 +11,19 @@ Most of `train.py` is settings. The part that does the work is short:
 ```python
 import genesis as gs
 from rsl_rl.runners import OnPolicyRunner
+from genesis_forge.training import Experiment
 from genesis_forge.wrappers import RslRlWrapper, VideoWrapper
 
 gs.init(logging_level="warning", backend=gs.gpu)  # <~ gs.cpu if you don't have a GPU
+
+# Create the log folder, ./logs/my-robot, and save your training settings in it
+exp = Experiment.create("my-robot", cfg)
 
 # Create your environment, with thousands of robots and no viewer
 env = MyEnv(num_envs=4096, headless=True)
 
 # Record videos as it trains
-env = VideoWrapper(env, video_length_sec=10, out_dir="./logs/my-robot/videos")
+env = VideoWrapper(env, video_length_sec=10, out_dir=exp.log_dir / "videos")
 
 # Make the environment speak RSL-RL's language, and build it
 env = RslRlWrapper(env)
@@ -27,7 +31,7 @@ env.build()
 env.reset()
 
 # Train
-runner = OnPolicyRunner(env, cfg, "./logs/my-robot", device=gs.device)
+runner = OnPolicyRunner(env, exp.cfg, str(exp.log_dir), device=gs.device)
 runner.learn(num_learning_iterations=155)
 env.close()
 ```
@@ -45,6 +49,16 @@ The example scripts take the same options on the command line:
 
 ```bash
 uv run ./train.py -n 1024 -i 300 -e my-experiment
+```
+
+The scripts get these options from `train_parser()`. Add your own options before you call `parse_args()`:
+
+```python
+from genesis_forge.training import train_parser
+
+parser = train_parser(exp_name="my-robot", max_iterations=155)  # <~ the defaults
+parser.add_argument("--terrain", type=str, default="rough")
+args = parser.parse_args()
 ```
 
 ## Training settings
@@ -77,14 +91,14 @@ logs/my-experiment/
 ├── model_0.pt      # the policy, saved every `save_interval` iterations
 ├── model_100.pt
 ├── model_154.pt    # the last iteration
-├── cfgs.pkl        # the training settings, which eval.py loads
+├── cfgs.pkl        # the training settings, saved by Experiment.create()
 ├── videos/         # from the VideoWrapper
 └── events.out...   # the charts, for tensorboard
 ```
 
 !!! warning "Training again replaces the last run"
 
-    The example scripts delete the log folder before they start. If you train twice with the same experiment name, the first run is gone. Use `-e` to give a run you want to keep its own name.
+    `Experiment.create()` deletes the log folder before training starts. If you train twice with the same experiment name, the first run is gone. Use `-e` to give a run you want to keep its own name.
 
 To see the charts for all of your runs:
 
@@ -102,17 +116,31 @@ uv run tensorboard --logdir ./logs/
 uv run ./eval.py -e my-experiment
 ```
 
+To watch an earlier policy, name its checkpoint with `-c`:
+
+```bash
+uv run ./eval.py -e my-experiment -c model_100.pt
+```
+
 Here's the part of the script that does it:
 
 ```python
+from genesis_forge.training import Experiment, load_rsl_rl_policy, run_policy
+
+# Load the training settings, and find the last saved policy
+exp = Experiment.load("my-experiment")
+
 env = MyEnv(num_envs=1, headless=False)  # <~ one robot, with the viewer
 env = RslRlWrapper(env)
 env.build()
 
-runner = OnPolicyRunner(env, cfg, log_path, device=gs.device)
-runner.load("./logs/my-experiment/model_154.pt")
-policy = runner.get_inference_policy(device=gs.device)
+policy = load_rsl_rl_policy(env, exp)
+run_policy(env, policy)  # <~ runs until you close the viewer
+```
 
+`run_policy()` is a short loop. If you need to do something on every step, write the loop yourself:
+
+```python
 obs, _ = env.reset()
 with torch.no_grad():
     while True:
@@ -129,8 +157,12 @@ A policy that scores well can still walk badly, so always watch it before you ca
 To keep training a policy you've already saved, load it before you call `learn()`:
 
 ```python
-runner = OnPolicyRunner(env, cfg, "./logs/my-experiment-2", device=gs.device)
-runner.load("./logs/my-experiment/model_154.pt")
+# Start a new run with the same settings as the one you're continuing
+previous = Experiment.load("my-experiment")
+exp = Experiment.create("my-experiment-2", previous.cfg)
+
+runner = OnPolicyRunner(env, exp.cfg, str(exp.log_dir), device=gs.device)
+runner.load(str(previous.checkpoint))  # <~ start from its last saved policy
 runner.learn(num_learning_iterations=100)  # <~ 100 more iterations
 ```
 
@@ -152,7 +184,7 @@ If you run into this often, please [open an issue](https://github.com/jgillick/g
 
 ## Other training libraries
 
-Genesis Forge also works with [skrl](https://skrl.readthedocs.io/en/latest/). Wrap your environment in the `SkrlEnvWrapper` in place of the `RslRlWrapper`. The [wrappers API](../api/wrappers/index.md) has the details, and the [multi-agent example](https://github.com/jgillick/genesis-forge/tree/main/examples/multi_agent_rl) trains with skrl, using a wrapper of its own.
+Genesis Forge also works with [skrl](https://skrl.readthedocs.io/en/latest/). Wrap your environment in the `SkrlEnvWrapper` in place of the `RslRlWrapper`. The [wrappers API](../api/wrappers/index.md) has the details, and the [multi-agent example](https://github.com/jgillick/genesis-forge/tree/main/examples/multi_agent_rl) trains with skrl, using a wrapper of its own. `Experiment` and `run_policy()` work with any library. Only `load_rsl_rl_policy()` is specific to RSL-RL.
 
 ## Next steps
 

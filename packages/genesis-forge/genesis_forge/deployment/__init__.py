@@ -15,13 +15,13 @@ only on numpy so it installs on a Raspberry Pi or Jetson.
 
 The modules behind it:
 
-* :mod:`~genesis_forge.deployment.errors` -- every exception raised here
-* :mod:`~genesis_forge.deployment.provenance` -- where a bundle came from
-* :mod:`~genesis_forge.deployment.capture` -- reading the contract off managers
-* :mod:`~genesis_forge.deployment.comparison` -- tolerances and float comparison
-* :mod:`~genesis_forge.deployment.sampling` -- the inputs parity compares on
-* :mod:`~genesis_forge.deployment.parity` -- the gate itself
-* :mod:`~genesis_forge.deployment.exporter` -- ``export()``
+* `errors` -- every exception raised here
+* `provenance` -- where a bundle came from
+* `capture` -- reading the contract off managers
+* `comparison` -- tolerances and float comparison
+* `sampling` -- the inputs parity compares on
+* `parity` -- the gate itself
+* `exporter` -- ``export()``
 """
 
 from .capture import Capture, capture_environment

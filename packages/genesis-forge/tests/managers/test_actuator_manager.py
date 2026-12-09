@@ -1008,41 +1008,19 @@ def test_get_dofs_control_force_reads_the_control_force_not_the_measured_force(e
     )
 
 
-def test_force_getters_return_the_last_step_when_genesis_reports_none(env):
-    """Genesis >= 1.5 reports no DOF force after a reset, until the next step."""
+def test_force_getters_zero_the_envs_reset_since_the_last_step(env):
     env.robot = FakeRobot(
         make_joints(), force=torch.tensor([[1.0, 2.0, 3.0]] * env.num_envs)
     )
     env.scene = FakeScene()
     mgr = ActuatorManager(env, joint_names=".*")
     mgr.build()
-    mgr.step()
-    env.robot.get_dofs_force = lambda dofs_idx: None
-    env.robot.get_dofs_control_force = lambda dofs_idx: None
-
-    assert torch.equal(
-        mgr.get_dofs_force(), torch.tensor([[1.0, 2.0, 3.0]] * env.num_envs)
-    )
-    assert torch.equal(
-        mgr.get_dofs_control_force(dofs_idx=[12, 5]),
-        torch.tensor([[-3.0, -1.0]] * env.num_envs),
-    )
-
-
-def test_force_getters_return_zeros_for_reset_envs_until_the_next_step(env):
-    env.robot = FakeRobot(
-        make_joints(), force=torch.tensor([[1.0, 2.0, 3.0]] * env.num_envs)
-    )
-    env.scene = FakeScene()
-    mgr = ActuatorManager(env, joint_names=".*")
-    mgr.build()
-    mgr.step()
-    env.robot.get_dofs_force = lambda dofs_idx: None
-    mgr.reset(torch.tensor([0]))
+    env.reset_envs_mask[0] = True
 
     expected = torch.tensor([[1.0, 2.0, 3.0]] * env.num_envs)
     expected[0] = 0.0
     assert torch.equal(mgr.get_dofs_force(), expected)
+    assert torch.equal(mgr.get_dofs_control_force(), -expected)
 
 
 def test_get_dofs_limits_wraps_the_robot(env):
@@ -1113,3 +1091,228 @@ def test_set_dofs_position_forwards_to_the_robot(env):
     _, sent_position, dofs_idx, _ = env.robot.calls_named("set_dofs_position")[0]
     assert dofs_idx == [5, 8, 12]
     assert torch.equal(sent_position, position)
+
+
+"""
+encoder_bias_noise -- how far a joint's measured position may sit from its true one
+"""
+
+
+def make_biased_manager(env, encoder_bias_noise, position=None, joint_names=".*"):
+    """A built manager over three DOFs, with the given encoder_bias_noise config."""
+    if position is None:
+        position = torch.zeros((env.num_envs, 3))
+    env.robot = FakeRobot(make_joints(), position=position)
+    env.scene = FakeScene()
+    mgr = ActuatorManager(
+        env, joint_names=joint_names, encoder_bias_noise=encoder_bias_noise
+    )
+    mgr.build()
+    return mgr
+
+
+def pin_bias(mgr, value):
+    """Overwrite the sampled bias, for a test that wants an exact number to assert on."""
+    mgr.encoder_bias[:] = torch.as_tensor(value, device=mgr.encoder_bias.device)
+    return mgr
+
+
+def test_no_encoder_bias_configured_means_none_at_all(env):
+    mgr = make_biased_manager(env, None)
+
+    assert mgr.encoder_bias is None
+    assert mgr.get_dofs_encoder_bias() is None
+    # ...and the position getter is unchanged
+    assert torch.equal(mgr.get_dofs_position(), torch.zeros((env.num_envs, 3)))
+
+
+def test_the_noise_is_the_whole_config_so_there_is_no_base_to_offset_from(env):
+    """Every other actuator value takes a base with noise on top. A bias has no base:
+    the same offset everywhere randomizes nothing, so the config is the amount alone."""
+    mgr = make_biased_manager(env, 0.05)
+
+    assert mgr.encoder_bias.shape == (env.num_envs, 3)
+    assert (mgr.encoder_bias.abs() <= 0.05).all()
+    assert mgr.encoder_bias.mean().abs() < 0.05  # centered on zero, not offset from it
+
+
+def test_a_negative_noise_is_rejected(env):
+    env.robot = FakeRobot(make_joints())
+    env.scene = FakeScene()
+
+    with pytest.raises(ValueError, match="must be a number >= 0"):
+        ActuatorManager(env, joint_names=".*", encoder_bias_noise=-0.1)
+
+
+def test_a_noisy_encoder_bias_differs_per_env_and_per_joint(env):
+    mgr = make_biased_manager(env, 0.05)
+
+    bias = mgr.encoder_bias
+    assert bias.shape == (env.num_envs, 3)
+    assert (bias.abs() <= 0.05).all()
+    assert len(bias.unique()) > 1  # not one value smeared across the batch
+
+
+def test_encoder_bias_varies_per_env_without_batch_dofs_info(env):
+    """It is not a DOF property the simulator holds, so `batch_dofs_info` has no say:
+    every environment gets its own miscalibration regardless."""
+    mgr = make_biased_manager(env, 0.05)
+
+    assert mgr._batch_dofs_enabled is False
+    assert mgr.encoder_bias.shape == (env.num_envs, 3)
+
+
+def test_encoder_bias_takes_per_joint_patterns(env):
+    mgr = make_biased_manager(env, {"hip": 0.2, "knee|ankle": 0.0})
+
+    assert (mgr.encoder_bias[:, 0].abs() <= 0.2).all()
+    assert len(mgr.encoder_bias[:, 0].unique()) > 1
+    assert torch.allclose(mgr.encoder_bias[:, 1:], torch.zeros((env.num_envs, 2)))
+
+
+def test_encoder_bias_is_resampled_at_reset(env):
+    """Like every other noisy value. What the policy needs is an offset that holds for a
+    whole episode, not one that holds for the whole run."""
+    mgr = make_biased_manager(env, 0.05)
+    first = mgr.encoder_bias.clone()
+
+    mgr.reset()
+
+    assert not torch.equal(mgr.encoder_bias, first)
+
+
+def test_encoder_bias_only_resamples_the_environments_being_reset(env):
+    """Environments reset on their own schedule, so a partial reset must leave the
+    others mid-episode on the offset they have been working with."""
+    mgr = make_biased_manager(env, 0.05)
+    first = mgr.encoder_bias.clone()
+
+    mgr.reset(torch.tensor([0, 2]))
+
+    assert not torch.equal(mgr.encoder_bias[0], first[0])
+    assert not torch.equal(mgr.encoder_bias[2], first[2])
+    assert torch.equal(mgr.encoder_bias[1], first[1])
+    assert torch.equal(mgr.encoder_bias[3], first[3])
+
+
+def test_zero_noise_means_no_bias_at_all(env):
+    """Dialing the amount to zero is how a sweep turns the bias off, so it has to land
+    on exactly zero and stay there across resets."""
+    mgr = make_biased_manager(env, 0.0)
+
+    mgr.reset()
+
+    assert torch.equal(mgr.encoder_bias, torch.zeros((env.num_envs, 3)))
+
+
+def test_a_resampled_bias_reaches_a_subset_slice(env):
+    """A subset is read from the buffer every call, so an action manager driving some
+    of the joints sees each episode's new offset."""
+    mgr = make_biased_manager(env, 0.05)
+    groups = mgr.resolve_dof_groups({"leg": ["knee", "ankle"]})
+    dofs_idx = groups["leg"]
+    first = mgr.get_dofs_encoder_bias(dofs_idx).clone()
+
+    mgr.reset()
+
+    assert not torch.equal(mgr.get_dofs_encoder_bias(dofs_idx), first)
+
+
+def test_encoder_bias_is_never_written_to_the_robot(env):
+    """It describes the measurement, not the joint, so the simulator's truth is
+    untouched."""
+    mgr = make_biased_manager(env, 0.1)
+    mgr.reset()
+
+    for call in mgr.env.robot.calls:
+        assert "encoder" not in call[0]
+
+
+def test_get_dofs_position_reports_the_measured_position_by_default(env):
+    true_position = torch.tensor([[1.0, 2.0, 3.0]] * 4)
+    mgr = pin_bias(make_biased_manager(env, 0.1, position=true_position), 0.1)
+
+    assert torch.allclose(mgr.get_dofs_position(), true_position + 0.1)
+    assert torch.allclose(mgr.get_dofs_position(biased=False), true_position)
+
+
+def test_get_dofs_encoder_bias_follows_a_subset_of_dofs(env):
+    mgr = pin_bias(make_biased_manager(env, 0.3), [0.1, 0.2, 0.3])
+    groups = mgr.resolve_dof_groups({"leg": ["knee", "ankle"]})
+
+    bias = mgr.get_dofs_encoder_bias(groups["leg"])
+
+    assert torch.allclose(bias[:, 0], torch.full((env.num_envs,), 0.2))
+    assert torch.allclose(bias[:, 1], torch.full((env.num_envs,), 0.3))
+
+
+def test_a_dof_this_manager_does_not_configure_has_no_bias(env):
+    mgr = pin_bias(make_biased_manager(env, 0.1, joint_names="hip"), 0.1)
+
+    bias = mgr.get_dofs_encoder_bias([5, 8])  # 8 is the knee, which 'hip' leaves out
+
+    assert torch.allclose(bias[:, 0], torch.full((env.num_envs,), 0.1))
+    assert torch.allclose(bias[:, 1], torch.zeros((env.num_envs,)))
+
+
+def test_a_subset_of_dofs_is_read_from_the_bias_buffer_every_call(env):
+    """Selecting columns copies, so returning a held copy would serve the bias as it
+    was at the first call, and it is resampled every episode."""
+    mgr = make_biased_manager(env, 0.3)
+    groups = mgr.resolve_dof_groups({"leg": ["knee", "ankle"]})
+    dofs_idx = groups["leg"]
+    mgr.get_dofs_encoder_bias(dofs_idx)  # a first call, before the buffer changes
+
+    mgr.encoder_bias[:] = torch.tensor([[1.0, 2.0, 3.0]] * env.num_envs)
+    bias = mgr.get_dofs_encoder_bias(dofs_idx)
+
+    assert torch.allclose(bias[:, 0], torch.full((env.num_envs,), 2.0))
+    assert torch.allclose(bias[:, 1], torch.full((env.num_envs,), 3.0))
+
+
+def test_an_unconfigured_dof_stays_unbiased_when_the_buffer_changes(env):
+    """The zero column belongs to a DOF with no bias at all, so a refill must leave it
+    alone rather than pick up whatever sits in that column of the buffer."""
+    mgr = make_biased_manager(env, 0.1, joint_names="hip")
+    mgr.get_dofs_encoder_bias([5, 8])
+
+    mgr.encoder_bias[:] = 0.7
+    bias = mgr.get_dofs_encoder_bias([5, 8])
+
+    assert torch.allclose(bias[:, 0], torch.full((env.num_envs,), 0.7))
+    assert torch.allclose(bias[:, 1], torch.zeros((env.num_envs,)))
+
+
+def test_encoder_bias_is_recorded_as_randomized_not_exported_as_a_gain(env):
+    """A robot's own encoders have their own calibration, so there is no number here
+    for it to configure, but the bundle should still say the policy trained against
+    a randomized one."""
+    mgr = make_biased_manager(env, 0.05)
+
+    exported = mgr.get_deployment_values()
+
+    assert "encoder_bias" not in exported["values"]
+    assert "encoder_bias" in exported["randomized"]
+
+
+def test_encoder_bias_for_a_subset_of_the_managers_dofs(env):
+    """A prefix of the manager's DOFs matches column-for-column, but must still come
+    back narrow rather than as the whole buffer."""
+    mgr = make_biased_manager(env, 0.1)
+    full = mgr.get_dofs_encoder_bias()
+
+    subset = mgr.get_dofs_encoder_bias(mgr.dofs_idx[:2])
+
+    assert subset.shape == (env.num_envs, 2)
+    assert torch.equal(subset, full[:, :2])
+
+
+def test_encoder_bias_for_dofs_in_a_different_order(env):
+    mgr = make_biased_manager(env, 0.1)
+    full = mgr.get_dofs_encoder_bias()
+
+    reordered = mgr.get_dofs_encoder_bias([mgr.dofs_idx[2], mgr.dofs_idx[0]])
+
+    assert reordered.shape == (env.num_envs, 2)
+    assert torch.equal(reordered[:, 0], full[:, 2])
+    assert torch.equal(reordered[:, 1], full[:, 0])

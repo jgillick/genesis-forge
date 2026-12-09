@@ -104,8 +104,8 @@ class base_height(MdpFn):
         target_height: The target height to penalize the base height away from
         height_command: Get the target height from a height command manager. This expects the command to have a single range value.
         terrain_manager: The terrain manager will adjust the height based on the terrain height.
-        entity: The entity to compute the reward for. Defaults to `env.robot`. Not necessary if `entity_manager` is provided.
-        entity_manager: The entity manager for the entity.
+        entity: The entity to compute the reward for. Defaults to `env.robot`.
+        entity_manager: Deprecated. Pass ``entity`` instead.
     """
 
     target_height: float | torch.Tensor | None = None
@@ -117,14 +117,12 @@ class base_height(MdpFn):
     def __call__(self, env: GenesisEnv) -> torch.Tensor:
         return torch.square(self._height_error(env))
 
+    def build(self):
+        self._entity = self.resolve_entity(self.entity, self.entity_manager)
+
     def _height_error(self, env: GenesisEnv) -> torch.Tensor:
         """Returns how far the base is above the target height, per env (negative when below)."""
-        if self.entity_manager is not None:
-            robot = self.entity_manager.entity
-        else:
-            robot = self.entity if self.entity is not None else env.robot
-
-        base_pos = cast(torch.Tensor, robot.get_pos())
+        base_pos = cast(torch.Tensor, self._entity.get_pos())
         height_offset = 0.0
         if self.terrain_manager is not None:
             height_offset = self.terrain_manager.get_terrain_height(
@@ -145,7 +143,7 @@ class base_height_exp(base_height):
     Reward the base for being near the target height, using the exponential kernel.
 
     The reward is ``exp(-error² / sensitivity)``: 1 at the target, falling toward 0 as
-    the base moves away. Unlike :class:`base_height`, it's bounded between 0 and 1, so
+    the base moves away. Unlike `base_height`, it's bounded between 0 and 1, so
     it works well with a height command, where the target changes. Use it with a
     positive weight.
 
@@ -153,8 +151,8 @@ class base_height_exp(base_height):
         target_height: The target height to reward the base height near
         height_command: Get the target height from a height command manager. This expects the command to have a single range value.
         terrain_manager: The terrain manager will adjust the height based on the terrain height.
-        entity: The entity to compute the reward for. Defaults to `env.robot`. Not necessary if `entity_manager` is provided.
-        entity_manager: The entity manager for the entity.
+        entity: The entity to compute the reward for. Defaults to `env.robot`.
+        entity_manager: Deprecated. Pass ``entity`` instead.
         sensitivity: A lower value means the reward is more sensitive to the error.
                      An error of ``sqrt(sensitivity)`` meters decays the reward to 1/e
                      (0.1m with the default). Beyond about twice that, the reward is
@@ -182,7 +180,7 @@ class dof_similar_to_default(MdpFn):
     actuator_manager: ActuatorManager
 
     def __call__(self, env: GenesisEnv) -> torch.Tensor:
-        dof_pos = self.actuator_manager.get_dofs_position()
+        dof_pos = self.actuator_manager.get_dofs_position(biased=False)
         default_pos = self.actuator_manager.default_dofs_pos
         return torch.sum(torch.abs(dof_pos - default_pos), dim=1)
 
@@ -193,9 +191,8 @@ class lin_vel_z_l2(MdpFn):
     Penalize z axis base linear velocity
 
     Args:
-        entity_manager: The entity manager for the robot/entity the reward is being computed for.
-                        This is slightly more performant than using the `entity` parameter.
-        entity: The entity to compute the reward for. Defaults to `env.robot`. This isn't necessary if `entity_manager` is provided.
+        entity: The entity to compute the reward for. Defaults to `env.robot`.
+        entity_manager: Deprecated. Pass ``entity`` instead.
         frame: The frame the velocity is measured in. `"base"` tilts with the robot. Use
                `"heading"` when the robot pitches or rolls on purpose, so the tilt
                doesn't leak motion from one axis into another.
@@ -205,12 +202,11 @@ class lin_vel_z_l2(MdpFn):
     entity_manager: EntityManager | None = None
     frame: VelocityFrame = "base"
 
+    def build(self):
+        self._entity = self.resolve_entity(self.entity, self.entity_manager)
+
     def __call__(self, env: GenesisEnv) -> torch.Tensor:
-        if self.entity_manager is not None:
-            linear_vel = self.entity_manager.get_linear_velocity(self.frame)
-        else:
-            robot = self.entity if self.entity is not None else env.robot
-            linear_vel = entity_lin_vel(robot, self.frame)
+        linear_vel = entity_lin_vel(self._entity, self.frame)
         return torch.square(linear_vel[:, 2])
 
 
@@ -220,8 +216,8 @@ class lin_vel_xy_l2(MdpFn):
     Penalize horizontal base linear velocity.
 
     Args:
-        entity_manager: The entity manager for the robot/entity the reward is being computed for.
-        entity: The entity to compute the reward for. Defaults to `env.robot`. This isn't necessary if `entity_manager` is provided.
+        entity: The entity to compute the reward for. Defaults to `env.robot`.
+        entity_manager: Deprecated. Pass ``entity`` instead.
         frame: The frame the velocity is measured in. `"base"` tilts with the robot. Use
                `"heading"` when the robot pitches or rolls on purpose, so the tilt
                doesn't leak motion from one axis into another.
@@ -231,12 +227,11 @@ class lin_vel_xy_l2(MdpFn):
     entity_manager: EntityManager | None = None
     frame: VelocityFrame = "base"
 
+    def build(self):
+        self._entity = self.resolve_entity(self.entity, self.entity_manager)
+
     def __call__(self, env: GenesisEnv) -> torch.Tensor:
-        if self.entity_manager is not None:
-            lin_vel = self.entity_manager.get_linear_velocity(self.frame)
-        else:
-            robot = self.entity if self.entity is not None else env.robot
-            lin_vel = entity_lin_vel(robot, self.frame)
+        lin_vel = entity_lin_vel(self._entity, self.frame)
         return torch.sum(torch.square(lin_vel[:, :2]), dim=1)
 
 
@@ -246,9 +241,8 @@ class ang_vel_xy_l2(MdpFn):
     Penalize xy-axis base angular velocity using L2 squared kernel.
 
     Args:
-        entity_manager: The entity manager for the robot/entity the reward is being computed for.
-                        This is slightly more performant than using the `entity` parameter.
-        entity: The entity to compute the reward for. Defaults to `env.robot`. This isn't necessary if `entity_manager` is provided.
+        entity: The entity to compute the reward for. Defaults to `env.robot`.
+        entity_manager: Deprecated. Pass ``entity`` instead.
         frame: The frame the velocity is measured in. `"base"` tilts with the robot. Use
                `"heading"` when the robot pitches or rolls on purpose, so the tilt
                doesn't leak motion from one axis into another.
@@ -258,12 +252,11 @@ class ang_vel_xy_l2(MdpFn):
     entity_manager: EntityManager | None = None
     frame: VelocityFrame = "base"
 
+    def build(self):
+        self._entity = self.resolve_entity(self.entity, self.entity_manager)
+
     def __call__(self, env: GenesisEnv) -> torch.Tensor:
-        if self.entity_manager is not None:
-            angle_vel = self.entity_manager.get_angular_velocity(self.frame)
-        else:
-            robot = self.entity if self.entity is not None else env.robot
-            angle_vel = entity_ang_vel(robot, self.frame)
+        angle_vel = entity_ang_vel(self._entity, self.frame)
         return torch.sum(torch.square(angle_vel[:, :2]), dim=1)
 
 
@@ -281,9 +274,8 @@ class flat_orientation_l2(MdpFn):
     Args:
         attitude_command: Get the target pitch and roll from an attitude command manager.
                           Without one, the target is level.
-        entity_manager: The entity manager for the robot/entity the reward is being computed for.
-                        This is slightly more performant than using the `entity` parameter.
-        entity: The entity to compute the reward for. Defaults to `env.robot`. This isn't necessary if `entity_manager` is provided.
+        entity: The entity to compute the reward for. Defaults to `env.robot`.
+        entity_manager: Deprecated. Pass ``entity`` instead.
     """
 
     attitude_command: AttitudeCommandManager | None = None
@@ -291,6 +283,7 @@ class flat_orientation_l2(MdpFn):
     entity_manager: EntityManager | None = None
 
     def build(self):
+        self._entity = self.resolve_entity(self.entity, self.entity_manager)
         self._level_gravity = torch.tensor(
             [0.0, 0.0, -1.0], device=gs.device, dtype=gs.tc_float
         )
@@ -302,11 +295,7 @@ class flat_orientation_l2(MdpFn):
         """The squared distance between the measured and target gravity vectors, per env."""
         # Get the projected gravity vector in the robot's base frame.
         # This represents how "tilted" the robot is from upright.
-        if self.entity_manager is not None:
-            projected_gravity = self.entity_manager.get_projected_gravity()
-        else:
-            robot = self.entity if self.entity is not None else env.robot
-            projected_gravity = entity_projected_gravity(robot)
+        projected_gravity = entity_projected_gravity(self._entity)
 
         if self.attitude_command is None:
             target_gravity = self._level_gravity
@@ -338,9 +327,8 @@ class body_acceleration_exp(MdpFn):
     beyond that are all penalized about equally.
 
     Args:
-        entity_manager: The entity manager for the robot/entity the reward is being computed for.
-                        This is slightly more performant than using the `entity` parameter.
-        entity: The entity to compute the reward for. Defaults to `env.robot`. This isn't necessary if `entity_manager` is provided.
+        entity: The entity to compute the reward for. Defaults to `env.robot`.
+        entity_manager: Deprecated. Pass ``entity`` instead.
         sensitivity: Higher values penalize small accelerations more but level off sooner.
                      Lower it if large accelerations need to be discouraged.
     """
@@ -350,6 +338,7 @@ class body_acceleration_exp(MdpFn):
     sensitivity: float = 0.10
 
     def build(self):
+        self._entity = self.resolve_entity(self.entity, self.entity_manager)
         self._prev_lin_vel = torch.zeros((self.env.num_envs, 3), device=gs.device)
         self._prev_ang_vel = torch.zeros((self.env.num_envs, 3), device=gs.device)
         self._has_prev_vel = torch.zeros(
@@ -361,13 +350,8 @@ class body_acceleration_exp(MdpFn):
 
     def __call__(self, env: GenesisEnv) -> torch.Tensor:
         # Current velocities
-        if self.entity_manager is not None:
-            curr_lin_vel = self.entity_manager.get_linear_velocity()
-            curr_ang_vel = self.entity_manager.get_angular_velocity()
-        else:
-            robot = self.entity if self.entity is not None else env.robot
-            curr_lin_vel = entity_lin_vel(robot)
-            curr_ang_vel = entity_ang_vel(robot)
+        curr_lin_vel = entity_lin_vel(self._entity)
+        curr_ang_vel = entity_ang_vel(self._entity)
 
         # Acceleration since the previous step
         lin_acc = (curr_lin_vel - self._prev_lin_vel) / env.dt
@@ -562,6 +546,62 @@ class dof_torque_l2(MdpFn):
 
 
 @dataclass(kw_only=True, eq=False)
+class dof_torque_rate(MdpFn):
+    """
+    Penalizes the change in joint torque between policy steps, using the L2 squared kernel.
+
+    The action rate penalties only see the position target. With a PD controller, a target
+    far ahead of the joint is effectively a torque command, so the torque can slam from zero
+    to the force limit in a single step (e.g. at touchdown) while the target moves smoothly.
+    This penalizes that torque slew directly, in (N·m per step)^2, summed over the joints.
+    Being squared, it is dominated by the large jumps rather than ordinary gait motion.
+
+    The torque is the controller output, clipped to the actuator force limit, since that is
+    what the motor can actually deliver. The first step after a reset has no previous torque
+    to compare against, so it produces zero penalty.
+
+    Should be registered with a negative weight.
+
+    Args:
+        actuator_manager: The actuator manager to read joint torques from.
+
+    Example::
+        self.reward_manager = RewardManager(
+            self,
+            cfg={
+                "torque_rate": {
+                    "weight": -1e-3,
+                    "fn": DofTorqueRateMdp(actuator_manager=self.actuator_manager),
+                },
+            },
+        )
+    """
+
+    actuator_manager: ActuatorManager
+
+    def build(self):
+        self._prev_torque = torch.zeros(
+            (self.env.num_envs, self.actuator_manager.num_dofs), device=gs.device
+        )
+        self._has_prev = torch.zeros(
+            self.env.num_envs, dtype=torch.bool, device=gs.device
+        )
+
+    def reset(self, envs_idx: torch.Tensor):
+        self._has_prev[envs_idx] = False
+
+    def __call__(self, env: GenesisEnv) -> torch.Tensor:
+        torque = self.actuator_manager.get_dofs_control_force(clip_to_max_force=True)
+        penalty = torch.sum(torch.square(torque - self._prev_torque), dim=1)
+        penalty = torch.where(self._has_prev, penalty, 0.0)
+
+        self._prev_torque.copy_(torque)
+        self._has_prev[:] = True
+
+        return penalty
+
+
+@dataclass(kw_only=True, eq=False)
 class dof_velocity_l2(MdpFn):
     """
     Penalize joint angular velocities using the L2 squared kernel.
@@ -737,9 +777,8 @@ class command_tracking_lin_vel(MdpFn):
                      If not defined, the sensitivity will be derived from the command manager's range on every step
                      using the formulation: (0.5 * max_command) ** 2, where max_command is the largest commanded
                      speed the range allows (the norm of the largest absolute lin_vel_x and lin_vel_y values).
-        entity_manager: The entity manager for the robot/entity the reward is being computed for.
-                        This is slightly more performant than using the `entity` parameter.
-        entity: The entity to compute the reward for. Defaults to `env.robot`. This isn't necessary if `entity_manager` is provided.
+        entity: The entity to compute the reward for. Defaults to `env.robot`.
+        entity_manager: Deprecated. Pass ``entity`` instead.
         frame: The frame the velocity is measured in. `"base"` tilts with the robot. Use
                `"heading"` when the robot pitches or rolls on purpose, so the tilt
                doesn't leak motion from one axis into another.
@@ -756,13 +795,10 @@ class command_tracking_lin_vel(MdpFn):
         assert self.command is not None or self.vel_cmd_manager is not None, (
             "Either command or vel_cmd_manager must be provided to command_tracking_lin_vel"
         )
+        self._entity = self.resolve_entity(self.entity, self.entity_manager)
 
     def __call__(self, env: GenesisEnv) -> torch.Tensor:
-        if self.entity_manager is not None:
-            linear_vel_local = self.entity_manager.get_linear_velocity(self.frame)
-        else:
-            robot = self.entity if self.entity is not None else env.robot
-            linear_vel_local = entity_lin_vel(robot, self.frame)
+        linear_vel_local = entity_lin_vel(self._entity, self.frame)
 
         command = self.command
         if self.vel_cmd_manager is not None:
@@ -804,9 +840,8 @@ class command_tracking_ang_vel(MdpFn):
         sensitivity: A lower value means the reward is more sensitive to the error
                      If not defined, the sensitivity will be derived from the command manager's range on every step
                      using the formulation: (0.5 * max_command) ** 2, where max_command is the largest absolute value of the command range.
-        entity_manager: The entity manager for the robot/entity the reward is being computed for.
-                        This is slightly more performant than using the `entity` parameter.
-        entity: The entity to compute the reward for. Defaults to `env.robot`. This isn't necessary if `entity_manager` is provided.
+        entity: The entity to compute the reward for. Defaults to `env.robot`.
+        entity_manager: Deprecated. Pass ``entity`` instead.
         frame: The frame the velocity is measured in. `"base"` tilts with the robot. Use
                `"heading"` when the robot pitches or rolls on purpose, so the tilt
                doesn't leak motion from one axis into another.
@@ -823,13 +858,10 @@ class command_tracking_ang_vel(MdpFn):
         assert self.commanded_ang_vel is not None or self.vel_cmd_manager is not None, (
             "Either commanded_ang_vel or vel_cmd_manager must be provided to command_tracking_ang_vel"
         )
+        self._entity = self.resolve_entity(self.entity, self.entity_manager)
 
     def __call__(self, env: GenesisEnv) -> torch.Tensor:
-        if self.entity_manager is not None:
-            angular_vel = self.entity_manager.get_angular_velocity(self.frame)
-        else:
-            robot = self.entity if self.entity is not None else env.robot
-            angular_vel = entity_ang_vel(robot, self.frame)
+        angular_vel = entity_ang_vel(self._entity, self.frame)
 
         target = self.commanded_ang_vel
         if self.vel_cmd_manager is not None:
@@ -860,12 +892,12 @@ class command_tracking_attitude(flat_orientation_l2):
     kernel: 1 at the target, falling toward 0 as the base tilts away from it.
 
     The error is measured on the projected gravity vector, like
-    :class:`flat_orientation_l2`, which is close to the squared angle error for small
+    `flat_orientation_l2`, which is close to the squared angle error for small
     errors.
 
     Far from the target, the reward is close to 0 and gives little signal. If your robot
     starts far from the command, like lying on the ground, pair it with
-    :class:`flat_orientation_l2` and a negative weight, which keeps pulling at any
+    `flat_orientation_l2` and a negative weight, which keeps pulling at any
     distance.
 
     Args:
@@ -877,9 +909,8 @@ class command_tracking_attitude(flat_orientation_l2):
                      tilt the range allows (the norm of the largest absolute pitch and roll values),
                      and never less than 0.2 radians. So it's at least 0.01, which decays the
                      reward to 1/e at about 0.1 radians of error.
-        entity_manager: The entity manager for the robot/entity the reward is being computed for.
-                        This is slightly more performant than using the `entity` parameter.
-        entity: The entity to compute the reward for. Defaults to `env.robot`. This isn't necessary if `entity_manager` is provided.
+        entity: The entity to compute the reward for. Defaults to `env.robot`.
+        entity_manager: Deprecated. Pass ``entity`` instead.
     """
 
     sensitivity: float | None = None
@@ -912,7 +943,7 @@ class stopped_joint_deviation_l1(MdpFn):
     """
     Penalize offsets from the default joint positions when the command is very small.
 
-    Deprecated: use :class:`dof_similar_to_default` with
+    Deprecated: use `dof_similar_to_default` with
     ``"when": self.velocity_command.when_stopped()``.
 
     Args:
@@ -931,7 +962,7 @@ class stopped_joint_deviation_l1(MdpFn):
         self._manager = _dof_manager(self, self.actuator_manager, self.action_manager)
 
     def __call__(self, env: GenesisEnv) -> torch.Tensor:
-        joint_pos = self._manager.get_dofs_position()
+        joint_pos = self._manager.get_dofs_position(biased=False)
         default_pos = self._manager.default_dofs_pos
         joint_deviation = torch.sum(torch.abs(joint_pos - default_pos), dim=1)
 
@@ -948,7 +979,7 @@ class stopped_joint_deviation_l1(MdpFn):
 )
 @dataclass(kw_only=True, eq=False)
 class stand_still_joint_deviation_l1(stopped_joint_deviation_l1):
-    """Deprecated alias of :class:`stopped_joint_deviation_l1`."""
+    """Deprecated alias of `stopped_joint_deviation_l1`."""
 
 
 @deprecated(
@@ -961,7 +992,7 @@ class stopped_dof_velocity_l2(MdpFn):
     Penalize joint velocities when the velocity command is stopped (no linear or angular velocity commanded),
     using the L2 squared kernel.
 
-    Deprecated: use :class:`dof_velocity_l2` with
+    Deprecated: use `dof_velocity_l2` with
     ``"when": self.velocity_command.when_stopped()``.
 
     Args:
@@ -1034,7 +1065,7 @@ class heading_progress(MdpFn):
     Reward for turning the right way, measured as the speed (rad/s) at which the entity
     is closing the angle. Turning the wrong way is penalized.
 
-    This is the heading counterpart to :class:`position_progress`, and like it, pays for
+    This is the heading counterpart to `position_progress`, and like it, pays for
     *changing* rather than for *being*: an entity sitting still earns exactly nothing,
     however well it is lined up. Over a whole goal it can only ever add up to the angle
     it started with, so there is no way to farm it by turning back and forth.
@@ -1159,9 +1190,7 @@ class keep_clear(MdpFn):
         entities: The entities to keep clear of.
         clearance: The distance (in meters, centre to centre) at which the penalty starts.
         entity: The entity being kept clear of them. Defaults to `env.robot`.
-        entity_manager: The entity manager for the above, which is slightly faster than
-                        passing `entity` since it reads a position cached once per step
-                        instead of querying the simulator.
+        entity_manager: Deprecated. Pass ``entity`` instead.
     """
 
     entities: list[RigidEntity]
@@ -1170,25 +1199,13 @@ class keep_clear(MdpFn):
     entity_manager: EntityManager | None = None
 
     def build(self):
-        if (
-            self.entity is None
-            and self.entity_manager is None
-            and self.env.robot is None
-        ):
-            raise ValueError(
-                "keep_clear: no entity to compute the reward for -- pass entity or "
-                "entity_manager, or set env.robot"
-            )
+        self._entity = self.resolve_entity(self.entity, self.entity_manager)
 
     def __call__(self, env: GenesisEnv) -> torch.Tensor:
         if not self.entities:
             return torch.zeros(env.num_envs, device=gs.device)
 
-        if self.entity_manager is not None:
-            entity_xy = self.entity_manager.base_pos[:, :2]
-        else:
-            entity = self.entity if self.entity is not None else env.robot
-            entity_xy = cast(torch.Tensor, entity.get_pos())[:, :2]
+        entity_xy = cast(torch.Tensor, self._entity.get_pos())[:, :2]
 
         # Measure every obstacle at once, rather than one at a time in a loop
         obstacle_positions = [cast(torch.Tensor, o.get_pos()) for o in self.entities]

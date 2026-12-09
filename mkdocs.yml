@@ -92,6 +92,7 @@ plugins:
           - guide/rewards.md: How to choose rewards, read the charts, and fix common problems
           - guide/curriculum.md: Make the task harder as the robot improves
           - guide/recording.md: Record videos, and draw debug arrows and markers
+          - guide/debug_visualizer.md: Draw arrows, spheres and your own shapes in each environment
           - guide/gamepad.md: Drive your robot with a game controller
           - guide/sensors.md: Add an IMU and other sensors, and match them to the real ones
           - guide/sim_to_real.md: Noise, randomization and delays, so the policy works on a real robot
@@ -99,7 +100,6 @@ plugins:
           - guide/isaac_lab.md: Where things are for someone who knows Isaac Lab
         Managers:
           - guide/managers/index.md: What each manager does, and the order they run in
-          - guide/managers/entity.md: Reset the robot, and read its position and velocity
           - guide/managers/actuator.md: Joint gains, limits, default positions and randomization
           - guide/managers/action.md: Turn the policy's actions into joint targets
           - guide/managers/observation.md: What the policy sees, with noise, clipping and scaling
@@ -158,6 +158,7 @@ nav:
           - Designing Rewards: guide/rewards.md
           - Curriculum: guide/curriculum.md
           - Videos and Debug Visuals: guide/recording.md
+          - Debug Visualizer: guide/debug_visualizer.md
           - Gamepad: guide/gamepad.md
           - Sensors: guide/sensors.md
           - Sim to Real: guide/sim_to_real.md
@@ -166,7 +167,7 @@ nav:
       - 📦 Managers:
           - Overview: guide/managers/index.md
           - The Basics:
-              - Entity: guide/managers/entity.md
+              - Event: guide/managers/event.md
               - Actuator: guide/managers/actuator.md
               - Action: guide/managers/action.md
               - Observation: guide/managers/observation.md
@@ -177,7 +178,6 @@ nav:
               - Contact: guide/managers/contact.md
               - Terrain: guide/managers/terrain.md
           - Robustness and Logging:
-              - Event: guide/managers/event.md
               - Monitor: guide/managers/monitor.md
   - API Reference:
       - api/index.md
@@ -205,7 +205,6 @@ nav:
               - VelocityActionManager: api/managers/action/velocity.md
               - TorqueActionManager: api/managers/action/torque.md
               - AffineDofActionManager: api/managers/action/affine.md
-              - ActionDelayBuffer: api/managers/action/delay_buffer.md
           - Command Managers:
               - api/managers/command/index.md
               - CommandManager: api/managers/command/command.md
@@ -217,6 +216,7 @@ nav:
           - MdpFn Base Classes: api/mdp/mdp_fn.md
           - Events: api/mdp/events.md
           - Observations: api/mdp/observations.md
+          - Randomizers: api/mdp/randomize.md
           - Reset: api/mdp/reset.md
           - Rewards: api/mdp/rewards.md
           - Terminations: api/mdp/terminations.md
@@ -256,6 +256,10 @@ nav:
           - Errors: api/runtime/errors.md
           - Constants: api/runtime/constants.md
       - Other:
+          - Debug Visualizer: api/other/debug.md
+          - DelayBuffer: api/other/delay_buffer.md
           - Gamepad: api/other/gamepad.md
           - Meshes: api/other/meshes.md
+          - MJCF Sites: api/other/mjcf.md
           - Terrain Layout: api/other/terrain.md
+          - Training Scripts: api/other/training.md

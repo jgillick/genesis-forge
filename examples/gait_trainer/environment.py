@@ -6,7 +6,7 @@ from genesis_forge import ManagedEnvironment
 from genesis_forge.managers import (
     ActuatorManager,
     ContactManager,
-    EntityManager,
+    EventManager,
     ObservationManager,
     PositionActionManager,
     RewardManager,
@@ -15,9 +15,6 @@ from genesis_forge.managers import (
 )
 from genesis_forge.mdp import observations, reset, rewards, terminations
 
-HEIGHT_OFFSET = 0.4
-INITIAL_BODY_POSITION = (0.0, 0.0, HEIGHT_OFFSET)
-INITIAL_QUAT = (1.0, 0.0, 0.0, 0.0)
 CURRICULUM_CHECK_EVERY_STEPS = 100
 
 
@@ -68,8 +65,8 @@ class Go2GaitTrainingEnv(ManagedEnvironment):
         self.robot = self.scene.add_entity(
             gs.morphs.URDF(
                 file="urdf/go2/urdf/go2.urdf",
-                pos=INITIAL_BODY_POSITION,
-                quat=INITIAL_QUAT,
+                pos=(0.0, 0.0, 0.4),
+                quat=(1.0, 0.0, 0.0, 0.0),
                 links_to_keep=["FL_foot", "FR_foot", "RL_foot", "RR_foot"],
             ),
         )
@@ -91,19 +88,14 @@ class Go2GaitTrainingEnv(ManagedEnvironment):
         Configure the environment managers
         """
         ##
-        # Robot manager
-        # i.e. what to do with the robot when it is reset
-        self.robot_manager = EntityManager(
+        # Events
+        # i.e. what happens to the robot at the start of an episode
+        self.event_manager = EventManager(
             self,
-            entity=self.robot,
             on_reset={
                 # Reset the robot's initial position
                 "position": {
-                    "fn": reset.position(
-                        position=INITIAL_BODY_POSITION,
-                        quat=INITIAL_QUAT,
-                        zero_velocity=True,
-                    ),
+                    "fn": reset.position(),
                 },
             },
         )
@@ -208,14 +200,13 @@ class Go2GaitTrainingEnv(ManagedEnvironment):
                 # Make sure the robot stays standing at a reasonable height (0.3 meters)
                 "height_target": {
                     "weight": -25.0,
-                    "fn": rewards.base_height(target_height=0.35, entity=self.robot),
+                    "fn": rewards.base_height(target_height=0.35),
                 },
                 # Encourage the robot to follow the commanded linear velocity
                 "command_linear_velocity": {
                     "weight": 1.0,
                     "fn": rewards.command_tracking_lin_vel(
                         vel_cmd_manager=self.velocity_command,
-                        entity_manager=self.robot_manager,
                     ),
                 },
                 # Encourage the robot to follow the commanded angular velocity
@@ -223,7 +214,6 @@ class Go2GaitTrainingEnv(ManagedEnvironment):
                     "weight": 0.5,
                     "fn": rewards.command_tracking_ang_vel(
                         vel_cmd_manager=self.velocity_command,
-                        entity_manager=self.robot_manager,
                     ),
                 },
                 # Penalizes actions that change back-and-forth a lot
@@ -257,7 +247,6 @@ class Go2GaitTrainingEnv(ManagedEnvironment):
                 "fall_over": {
                     "fn": terminations.bad_orientation(
                         limit_angle=20.0,
-                        entity_manager=self.robot_manager,
                     ),
                 },
                 # Terminate if the body falls over
@@ -284,19 +273,23 @@ class Go2GaitTrainingEnv(ManagedEnvironment):
                     "fn": self.velocity_command.observation,
                 },
                 "angle_velocity": {
-                    "fn": lambda env: self.robot_manager.get_angular_velocity(),
+                    "fn": observations.entity_angular_velocity(),
                 },
                 "linear_velocity": {
-                    "fn": lambda env: self.robot_manager.get_linear_velocity(),
+                    "fn": observations.entity_linear_velocity(),
                 },
                 "projected_gravity": {
-                    "fn": lambda env: self.robot_manager.get_projected_gravity(),
+                    "fn": observations.entity_projected_gravity(),
                 },
                 "dof_position": {
-                    "fn": lambda env: self.action_manager.get_dofs_position(),
+                    "fn": observations.entity_dofs_position(
+                        action_manager=self.action_manager
+                    ),
                 },
                 "dof_velocity": {
-                    "fn": lambda env: self.action_manager.get_dofs_velocity(),
+                    "fn": observations.entity_dofs_velocity(
+                        action_manager=self.action_manager
+                    ),
                     "scale": 0.05,
                 },
                 "actions": {

@@ -6,6 +6,7 @@ from typing import Any
 import torch
 
 from genesis_forge.genesis_env import GenesisEnv
+from genesis_forge.managers.delay_buffer import DelayBuffer
 
 from .config_item_dict import ConfigItemDict
 from .mdp_fn import MdpFn
@@ -46,7 +47,8 @@ class ConfigItem:
             # Any other class
             raise TypeError(
                 f"{self._fn.__name__} is a class constructor, not a callable instance. "
-                "If this is a subclass of MdpFnClass or ResetMdpFnClass, see the 1.0.0 UPGRADE.md notes"
+                "If this is a subclass of MdpFnClass or ResetMdpFnClass, it must be "
+                "converted to an MdpFn subclass with keyword-only dataclass fields."
             )
 
         # Cannot pass params to a MdpFn instance
@@ -72,7 +74,7 @@ class ConfigItem:
 
     @property
     def is_mdp_class_fn(self) -> bool:
-        """Whether ``fn`` is a constructed :class:`MdpFn` instance."""
+        """Whether ``fn`` is a constructed `MdpFn` instance."""
         return self._is_mdp_class_fn
 
     @property
@@ -80,7 +82,7 @@ class ConfigItem:
         """
         The params provided for the function.
 
-        Empty for an :class:`MdpFn`, whose params are typed fields on the instance --
+        Empty for an `MdpFn`, whose params are typed fields on the instance --
         read and write them there (``cfg.fn.target_height``) to get type checking.
         """
         return self._params
@@ -137,7 +139,7 @@ class GatedConfigItem(ConfigItem):
     """
     A config item that can be switched off per environment by a ``when`` condition.
 
-    ``when`` is a plain function of the env, or a constructed :class:`MdpFn`, returning
+    ``when`` is a plain function of the env, or a constructed `MdpFn`, returning
     a boolean tensor of shape ``(num_envs,)``. The item's function still runs every
     step; the manager zeroes its result where the condition is false.
     """
@@ -258,6 +260,7 @@ class ObservationConfigItem(ConfigItem):
 
     def __init__(self, cfg: dict, env: GenesisEnv):
         super().__init__(cfg, env)
+        self.delay = DelayBuffer(cfg.get("delay", 0))
         self.scale = cfg.get("scale", 1.0)
         self.noise = cfg.get("noise", None)
         self.clip = self._validated_clip(cfg.get("clip", None))
@@ -266,6 +269,16 @@ class ObservationConfigItem(ConfigItem):
         # the robot-side listing says what each value means and where it comes from.
         self.description = cfg.get("description", None)
         self.units = cfg.get("units", None)
+
+    @property
+    def is_padding(self) -> bool:
+        """Whether this entry is padding, which is always zeros."""
+        return getattr(self.fn, "is_padding", False)
+
+    def reset(self, envs_idx: torch.Tensor):
+        """Reset the function, and clear the delayed values queued for these environments."""
+        super().reset(envs_idx)
+        self.delay.reset(envs_idx)
 
     @staticmethod
     def _validated_clip(clip) -> tuple[float, float] | None:

@@ -2,22 +2,22 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Any, NotRequired, TypedDict, cast
+from typing import TYPE_CHECKING, Any, NotRequired, TypedDict, cast
 
 import genesis as gs
 import torch
-from genesis.utils.geom import (
-    inv_quat,
-    transform_by_quat,
-)
 
+from genesis_forge.debug import ArrowMarker
 from genesis_forge.genesis_env import GenesisEnv
 from genesis_forge.managers import DurationEventMdpFn, EntityManager, EventMdpFn
-from genesis_forge.meshes import arrow_meshes, draw_debug_mesh
 from genesis_forge.utils import (
     apply_external_wrench,
     links_by_name_pattern,
+    to_base_frame,
 )
+
+if TYPE_CHECKING:
+    from genesis.engine.entities import RigidEntity
 
 
 class PushAxisRanges(TypedDict):
@@ -62,29 +62,37 @@ class PushEvent(EventMdpFn):
     """
     Base class for events that push an entity, and draws the push in the debug visualizer.
 
-    For a duration push, also extend :class:`DurationEventMdpFn`::
+    For a duration push, also extend `DurationEventMdpFn`::
 
         class my_push(PushEvent, DurationEventMdpFn):
             ...
 
+    Call ``super().build()`` from your own ``build``, and push ``self._entity``, which it
+    resolves from the params below.
+
     Args:
-        entity_manager: The manager of the entity to push.
-        debug_style: How the push is drawn by the :class:`EventManager` debug visualizer.
+        entity: The entity to push. Defaults to ``env.robot``.
+        entity_manager: Deprecated. Pass ``entity`` instead.
+        debug_style: How the push is drawn by the `EventManager` debug visualizer.
     """
 
-    entity_manager: EntityManager
+    entity: RigidEntity | None = None
+    entity_manager: EntityManager | None = None
     debug_style: PushDebugStyle | None = None
 
     def build(self):
+        self._entity = self.resolve_entity(self.entity, self.entity_manager)
+
         # Keep the debug vector after a push ends, since it can still be drawn for a moment
         if not hasattr(self, "_debug_vec"):
             self._debug_vec = torch.zeros(
                 (self.env.num_envs, 3), device=gs.device, dtype=gs.tc_float
             )
+            self._debug_arrow: ArrowMarker | None = None
 
     def _push_position(self, envs_idx: torch.Tensor) -> torch.Tensor:
         """Where the entity is pushed, in the environment's local frame. Shape is (len(envs_idx), 3)."""
-        pos = self.entity_manager.entity.get_pos(envs_idx=envs_idx)
+        pos = self._entity.get_pos(envs_idx=envs_idx)
         return cast(torch.Tensor, pos)
 
     def _record_push(self, envs_idx: torch.Tensor, push: torch.Tensor, max_push: float):
@@ -105,16 +113,23 @@ class PushEvent(EventMdpFn):
             **DEFAULT_PUSH_DEBUG_STYLE,
             **(self.debug_style or {}),
         }
-        scene = self.env.scene
-        offset = scene.envs_offset[envs_idx.cpu().numpy()]
-        position = self._push_position(envs_idx).cpu().numpy()
-        meshes = arrow_meshes(
-            pos=position + offset + (0.0, 0.0, style["arrow_offset"]),
-            vec=self._debug_vec[envs_idx].cpu().numpy() * style["arrow_max_length"],
-            radius=style["arrow_radius"],
-            color=style["color"],
-        )
-        return [draw_debug_mesh(scene, mesh) for mesh in meshes]
+        if self._debug_arrow is None:
+            if len(envs_idx) == 0:
+                return []
+            self._debug_arrow = ArrowMarker(
+                self.env, radius=style["arrow_radius"], color=style["color"]
+            )
+
+        num_envs = self.env.num_envs
+        visible = torch.zeros(num_envs, dtype=torch.bool, device=gs.device)
+        visible[envs_idx] = True
+        pos = torch.zeros((num_envs, 3), device=gs.device, dtype=gs.tc_float)
+        if len(envs_idx) > 0:
+            pos[envs_idx] = self._push_position(envs_idx)
+        pos[:, 2] += style["arrow_offset"]
+        vec = self._debug_vec * style["arrow_max_length"]
+        self._debug_arrow.update(pos, vec, visible=visible)
+        return []
 
     @staticmethod
     def _require_min_max(name: str, value: tuple[float, float] | None) -> None:
@@ -146,16 +161,16 @@ class push_velocity(PushEvent):
     Example::
 
         events.push_velocity(
-            entity_manager=self.robot_manager,
+            entity=self.robot,
             linear={"x": (-0.5, 0.5), "y": (-0.5, 0.5)},
             angular={"z": (-0.3, 0.3)},
         )
 
     Args:
-        entity_manager: The manager of the entity to push.
+        entity: The entity to push. Defaults to ``env.robot``.
         linear: The (min, max) change in linear velocity along each axis, in m/s.
         angular: The (min, max) change in angular velocity around each axis, in rad/s.
-        debug_style: How the push is drawn by the :class:`EventManager` debug visualizer.
+        debug_style: How the push is drawn by the `EventManager` debug visualizer.
     """
 
     linear: PushAxisRanges | None = None
@@ -164,7 +179,7 @@ class push_velocity(PushEvent):
     def build(self):
         super().build()
 
-        base_joint = self.entity_manager.entity.base_joint
+        base_joint = self._entity.base_joint
         if base_joint.n_dofs != 6:
             raise ValueError(
                 "push_velocity requires an entity with a free base. Use push_force instead."
@@ -187,7 +202,7 @@ class push_velocity(PushEvent):
         )
 
     def __call__(self, env: GenesisEnv, envs_idx: torch.Tensor) -> None:
-        entity = self.entity_manager.entity
+        entity = self._entity
 
         delta = torch.zeros((len(envs_idx), 6), device=gs.device, dtype=gs.tc_float)
         for axis, value_range in enumerate(self._ranges):
@@ -199,8 +214,7 @@ class push_velocity(PushEvent):
         # A free joint's linear velocity is in the world frame, but its angular velocity
         # is in the base link's frame, as used by the solver (including any morph offset)
         base_quat = entity.get_quat(envs_idx=envs_idx, relative=False)
-        ang_vel = transform_by_quat(delta[:, 3:], inv_quat(base_quat))
-        delta[:, 3:] = cast(torch.Tensor, ang_vel)
+        delta[:, 3:] = to_base_frame(delta[:, 3:], base_quat)
 
         velocity = entity.get_dofs_velocity(self._dofs_idx, envs_idx=envs_idx)
         entity.set_dofs_velocity(velocity + delta, self._dofs_idx, envs_idx=envs_idx)
@@ -219,11 +233,11 @@ class push_force(PushEvent, DurationEventMdpFn):
     The approximate change in velocity is: ``force * duration / mass``
 
     Args:
-        entity_manager: The manager of the entity to push.
+        entity: The entity to push. Defaults to ``env.robot``.
         force: The (min, max) size of the force, in newtons.
         torque: The (min, max) size of an additional torque around a random axis, in newton-meters.
         link_name: The name, or regex pattern, of the link to push. Defaults to the base link.
-        debug_style: How the push is drawn by the :class:`EventManager` debug visualizer.
+        debug_style: How the push is drawn by the `EventManager` debug visualizer.
     """
 
     force: tuple[float, float]
@@ -238,7 +252,7 @@ class push_force(PushEvent, DurationEventMdpFn):
         self._require_min_max("force", self.force)
         self._require_min_max("torque", self.torque)
 
-        entity = self.entity_manager.entity
+        entity = self._entity
         link = entity.base_link
         if self.link_name is not None:
             links = links_by_name_pattern(entity, self.link_name)
@@ -298,7 +312,7 @@ class push_force(PushEvent, DurationEventMdpFn):
         if self.torque is not None:
             torque = self._torque_buf[envs_idx].unsqueeze(1)
         apply_external_wrench(
-            self.entity_manager.entity,
+            self._entity,
             links_idx_local=self._links_idx_local,
             envs_idx=envs_idx,
             force=force,
@@ -313,6 +327,6 @@ class push_force(PushEvent, DurationEventMdpFn):
         self._torque_buf[envs_idx] = 0.0
 
     def _push_position(self, envs_idx: torch.Tensor) -> torch.Tensor:
-        entity = self.entity_manager.entity
+        entity = self._entity
         pos = entity.get_links_pos(self._links_idx_local, envs_idx=envs_idx)[:, 0]
         return cast(torch.Tensor, pos)

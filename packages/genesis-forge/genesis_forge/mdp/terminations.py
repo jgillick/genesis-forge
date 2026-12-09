@@ -52,9 +52,8 @@ class bad_orientation(MdpFn):
 
     Args:
         limit_angle: Maximum allowed tilt angle in degrees (default: 40 degrees)
-        entity_manager: The entity manager for the entity.
         entity: The entity to check. Defaults to `env.robot`.
-                        This isn't necessary if `entity_manager` is provided.
+        entity_manager: Deprecated. Pass ``entity`` instead.
         grace_steps: Number of steps at episode start to ignore tilt detection (default: 0)
                      This gives the robot a chance to stabilize before tilt detection is active.
     """
@@ -64,15 +63,12 @@ class bad_orientation(MdpFn):
     entity_manager: EntityManager | None = None
     grace_steps: int = 0
 
+    def build(self):
+        self._entity = self.resolve_entity(self.entity, self.entity_manager)
+
     def __call__(self, env: GenesisEnv) -> torch.Tensor:
         in_grace_period = env.episode_length <= self.grace_steps
-
-        # Get the projected gravity vector in body frame
-        if self.entity_manager is not None:
-            projected_gravity = self.entity_manager.get_projected_gravity()
-        else:
-            entity = self.entity if self.entity is not None else env.robot
-            projected_gravity = entity_projected_gravity(entity)
+        projected_gravity = entity_projected_gravity(self._entity)
 
         # Calculate the magnitude of tilt (distance from perfectly upright)
         projected_gravity_xy = projected_gravity[:, :2]
@@ -95,8 +91,8 @@ class is_upsidedown(MdpFn):
 
     Args:
         threshold: Terminate when projected_gravity[:, 2] exceeds this value.
-        entity_manager: The entity manager for the robot
-        entity: The entity to check. Defaults to `env.robot`. Not necessary if entity_manager is provided
+        entity: The entity to check. Defaults to `env.robot`.
+        entity_manager: Deprecated. Pass ``entity`` instead.
         grace_steps: Steps at episode start to ignore this check
     """
 
@@ -105,14 +101,12 @@ class is_upsidedown(MdpFn):
     entity_manager: EntityManager | None = None
     grace_steps: int = 0
 
+    def build(self):
+        self._entity = self.resolve_entity(self.entity, self.entity_manager)
+
     def __call__(self, env: GenesisEnv) -> torch.Tensor:
         in_grace_period = env.episode_length <= self.grace_steps
-
-        if self.entity_manager is not None:
-            projected_gravity = self.entity_manager.get_projected_gravity()
-        else:
-            entity = self.entity if self.entity is not None else env.robot
-            projected_gravity = entity_projected_gravity(entity)
+        projected_gravity = entity_projected_gravity(self._entity)
 
         return (~in_grace_period) & (projected_gravity[:, 2] > self.threshold)
 
@@ -124,21 +118,19 @@ class base_height_below_minimum(MdpFn):
 
     Args:
         minimum_height: Minimum allowed base height in meters
-        entity_manager: The entity manager for the entity.
         entity: The entity to check. Defaults to `env.robot`.
-                        This isn't necessary if `entity_manager` is provided.
+        entity_manager: Deprecated. Pass ``entity`` instead.
     """
 
     minimum_height: float = 0.05
     entity: RigidEntity | None = None
     entity_manager: EntityManager | None = None
 
+    def build(self):
+        self._entity = self.resolve_entity(self.entity, self.entity_manager)
+
     def __call__(self, env: GenesisEnv) -> torch.Tensor:
-        if self.entity_manager is not None:
-            base_pos = self.entity_manager.base_pos
-        else:
-            entity = self.entity if self.entity is not None else env.robot
-            base_pos = cast(torch.Tensor, entity.get_pos())
+        base_pos = cast(torch.Tensor, self._entity.get_pos())
         return base_pos[:, 2] < self.minimum_height
 
 
@@ -155,7 +147,7 @@ class out_of_bounds(MdpFn):
                       keeps the robot inside any of them.
                     - A list of names: any of those subterrains.
                     - ``True``: the subterrain each environment was last placed on
-                      (see :attr:`TerrainManager.env_subterrain`). Use this when a reset
+                      (see `TerrainManager.env_subterrain`). Use this when a reset
                       spreads environments across several subterrains.
                     - ``None`` or ``False``: the whole terrain.
         border_margin: The margin (in meters) to add to the terrain bounds

@@ -3,7 +3,7 @@ import genesis as gs
 from genesis_forge import ManagedEnvironment
 from genesis_forge.managers import (
     ActuatorManager,
-    EntityManager,
+    EventManager,
     ObservationManager,
     PositionActionManager,
     RewardManager,
@@ -11,10 +11,6 @@ from genesis_forge.managers import (
     VelocityCommandManager,
 )
 from genesis_forge.mdp import observations, reset, rewards, terminations
-
-HEIGHT_OFFSET = 0.4
-INITIAL_BODY_POSITION = (0.0, 0.0, HEIGHT_OFFSET)
-INITIAL_QUAT = (1.0, 0.0, 0.0, 0.0)
 
 
 class Go2CommandDirectionEnv(ManagedEnvironment):
@@ -62,8 +58,8 @@ class Go2CommandDirectionEnv(ManagedEnvironment):
         self.robot = self.scene.add_entity(
             gs.morphs.URDF(
                 file="urdf/go2/urdf/go2.urdf",
-                pos=INITIAL_BODY_POSITION,
-                quat=INITIAL_QUAT,
+                pos=(0.0, 0.0, 0.4),
+                quat=(1.0, 0.0, 0.0, 0.0),
             ),
         )
 
@@ -87,19 +83,14 @@ class Go2CommandDirectionEnv(ManagedEnvironment):
         Configure the environment managers
         """
         ##
-        # Robot manager
-        # i.e. what to do with the robot when it is reset
-        self.robot_manager = EntityManager(
+        # Events
+        # i.e. what happens to the robot at the start of an episode
+        self.event_manager = EventManager(
             self,
-            entity=self.robot,
             on_reset={
                 # Reset the robot's initial position
                 "position": {
-                    "fn": reset.position(
-                        position=INITIAL_BODY_POSITION,
-                        quat=INITIAL_QUAT,
-                        zero_velocity=True,
-                    ),
+                    "fn": reset.position(),
                 },
             },
         )
@@ -139,9 +130,6 @@ class Go2CommandDirectionEnv(ManagedEnvironment):
             stopped_probability=0.02,
             resample_time_sec=5.0,
             debug_visualizer=True,
-            debug_visualizer_cfg={
-                "envs_idx": [0],
-            },
         )
 
         ##
@@ -162,7 +150,6 @@ class Go2CommandDirectionEnv(ManagedEnvironment):
                     "weight": 1.0,
                     "fn": rewards.command_tracking_lin_vel(
                         vel_cmd_manager=self.velocity_command,
-                        entity_manager=self.robot_manager,
                     ),
                 },
                 # Encourage the robot to follow the commanded angular velocity
@@ -170,18 +157,17 @@ class Go2CommandDirectionEnv(ManagedEnvironment):
                     "weight": 0.5,
                     "fn": rewards.command_tracking_ang_vel(
                         vel_cmd_manager=self.velocity_command,
-                        entity_manager=self.robot_manager,
                     ),
                 },
                 # Discourage the robot from bounding up and down (z-axis linear velocity)
                 "linear_velocity_penalty": {
                     "weight": -2.0,
-                    "fn": rewards.lin_vel_z_l2(entity_manager=self.robot_manager),
+                    "fn": rewards.lin_vel_z_l2(),
                 },
                 # Penalize excessive angular velocity in the x and y axes (roll and pitch)
                 "angular_velocity_penalty": {
                     "weight": -0.05,
-                    "fn": rewards.ang_vel_xy_l2(entity_manager=self.robot_manager),
+                    "fn": rewards.ang_vel_xy_l2(),
                 },
                 # Discourage the robot from making jittery actuator movements
                 # by penalizing actions that change back-and-forth a lot
@@ -207,7 +193,6 @@ class Go2CommandDirectionEnv(ManagedEnvironment):
                 "fall_over": {
                     "fn": terminations.bad_orientation(
                         limit_angle=30.0,  # degrees
-                        entity_manager=self.robot_manager,
                     ),
                 },
             },
@@ -220,19 +205,23 @@ class Go2CommandDirectionEnv(ManagedEnvironment):
             cfg={
                 "velocity_cmd": {"fn": self.velocity_command.observation},
                 "angle_velocity": {
-                    "fn": lambda env: self.robot_manager.get_angular_velocity(),
+                    "fn": observations.entity_angular_velocity(),
                 },
                 "linear_velocity": {
-                    "fn": lambda env: self.robot_manager.get_linear_velocity(),
+                    "fn": observations.entity_linear_velocity(),
                 },
                 "projected_gravity": {
-                    "fn": lambda env: self.robot_manager.get_projected_gravity(),
+                    "fn": observations.entity_projected_gravity(),
                 },
                 "dof_position": {
-                    "fn": lambda env: self.action_manager.get_dofs_position(),
+                    "fn": observations.entity_dofs_position(
+                        action_manager=self.action_manager
+                    ),
                 },
                 "dof_velocity": {
-                    "fn": lambda env: self.action_manager.get_dofs_velocity(),
+                    "fn": observations.entity_dofs_velocity(
+                        action_manager=self.action_manager
+                    ),
                     "scale": 0.05,
                 },
                 "actions": {

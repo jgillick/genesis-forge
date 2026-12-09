@@ -1,6 +1,7 @@
 """Numerical behavior of the observation functions in genesis_forge.mdp.observations."""
 
 import math
+from types import SimpleNamespace
 
 import pytest
 import torch
@@ -8,26 +9,34 @@ from helpers import built
 
 from genesis_forge.mdp import observations
 
+UPRIGHT = torch.tensor([[1.0, 0.0, 0.0, 0.0]])
 
-class FakeEntityManager:
-    def __init__(self, lin_vel=None, ang_vel=None, projected_gravity=None):
-        self._lin = lin_vel
-        self._ang = ang_vel
-        self._gravity = projected_gravity
 
-    def get_linear_velocity(self):
-        return self._lin
-
-    def get_angular_velocity(self):
-        return self._ang
-
-    def get_projected_gravity(self):
-        return self._gravity
+def yaw_quat(yaw):
+    """A quaternion turned ``yaw`` radians around z, for one environment."""
+    return torch.tensor([[math.cos(yaw / 2), 0.0, 0.0, math.sin(yaw / 2)]])
 
 
 class FakeEntity:
+    """An entity with the given world-frame state. Upright and still by default."""
+
+    def __init__(self, pos=None, quat=None, vel=None, ang=None):
+        self._pos = pos if pos is not None else torch.zeros((1, 3))
+        self._quat = quat if quat is not None else UPRIGHT
+        self._vel = vel if vel is not None else torch.zeros((1, 3))
+        self._ang = ang if ang is not None else torch.zeros((1, 3))
+
+    def get_pos(self):
+        return self._pos
+
     def get_quat(self):
-        return torch.tensor([[1.0, 0.0, 0.0, 0.0]])  # identity: upright
+        return self._quat
+
+    def get_vel(self):
+        return self._vel
+
+    def get_ang(self):
+        return self._ang
 
 
 class FakeActuatorManager:
@@ -49,12 +58,18 @@ entity_projected_gravity
 """
 
 
-def test_entity_projected_gravity_prefers_entity_manager(env):
-    env.robot = FakeEntity()  # upright: its own gravity would be (0, 0, -1)
-    mgr = FakeEntityManager(projected_gravity=torch.tensor([[0.1, 0.2, -0.9]]))
-    fn = built(observations.entity_projected_gravity(entity_manager=mgr), env)
+def test_entity_projected_gravity_reads_the_entitys_orientation(env):
+    fn = built(observations.entity_projected_gravity(entity=FakeEntity()), env)
 
-    assert torch.equal(fn(env), torch.tensor([[0.1, 0.2, -0.9]]))
+    assert torch.allclose(fn(env), torch.tensor([[0.0, 0.0, -1.0]]), atol=1e-6)
+
+
+def test_entity_projected_gravity_falls_back_to_the_env_robot(env):
+    env.robot = FakeEntity(quat=torch.tensor([[0.0, 1.0, 0.0, 0.0]]))  # upside down
+
+    fn = built(observations.entity_projected_gravity(entity=env.robot), env)
+
+    assert torch.allclose(fn(env), torch.tensor([[0.0, 0.0, 1.0]]), atol=1e-6)
 
 
 """
@@ -62,16 +77,49 @@ entity_linear_velocity / entity_angular_velocity
 """
 
 
-def test_entity_linear_velocity_uses_entity_manager(env):
-    mgr = FakeEntityManager(lin_vel=torch.tensor([[1.0, 0.0, 0.0]]))
-    fn = built(observations.entity_linear_velocity(entity_manager=mgr), env)
-    assert torch.equal(fn(env), torch.tensor([[1.0, 0.0, 0.0]]))
+def test_entity_linear_velocity_is_in_the_entitys_own_frame(env):
+    """Yawed 90 degrees left, so travelling along world +x is motion along its own -y."""
+    entity = FakeEntity(quat=yaw_quat(math.pi / 2), vel=torch.tensor([[1.0, 0.0, 0.0]]))
+
+    fn = built(observations.entity_linear_velocity(entity=entity), env)
+
+    assert torch.allclose(fn(env), torch.tensor([[0.0, -1.0, 0.0]]), atol=1e-6)
 
 
-def test_entity_angular_velocity_uses_entity_manager(env):
-    mgr = FakeEntityManager(ang_vel=torch.tensor([[0.0, 0.0, 0.5]]))
-    fn = built(observations.entity_angular_velocity(entity_manager=mgr), env)
-    assert torch.equal(fn(env), torch.tensor([[0.0, 0.0, 0.5]]))
+def test_entity_angular_velocity_is_in_the_entitys_own_frame(env):
+    entity = FakeEntity(quat=yaw_quat(math.pi / 2), ang=torch.tensor([[1.0, 0.0, 0.0]]))
+
+    fn = built(observations.entity_angular_velocity(entity=entity), env)
+
+    assert torch.allclose(fn(env), torch.tensor([[0.0, -1.0, 0.0]]), atol=1e-6)
+
+
+"""
+The deprecated entity_manager param
+"""
+
+
+def test_a_deprecated_entity_manager_still_names_the_entity(env):
+    """It is only read for the entity it holds, so a bare namespace is enough."""
+    entity = FakeEntity(vel=torch.tensor([[0.4, 0.0, 0.0]]))
+
+    fn = built(
+        observations.entity_linear_velocity(
+            entity_manager=SimpleNamespace(entity=entity)
+        ),
+        env,
+    )
+
+    assert torch.allclose(fn(env), torch.tensor([[0.4, 0.0, 0.0]]), atol=1e-6)
+
+
+def test_entity_wins_over_the_deprecated_entity_manager(env):
+    direct = FakeEntity()
+    fn = observations.entity_linear_velocity(
+        entity=direct, entity_manager=SimpleNamespace(entity=FakeEntity())
+    )
+
+    assert built(fn, env)._entity is direct
 
 
 """
@@ -88,30 +136,67 @@ def test_dofs_position_prefers_actuator_manager_over_entity(env):
             return torch.tensor([[9.0, 9.0]])
 
     env.robot = FakeEntityWithDofs()
-    fn = built(observations.entity_dofs_position(actuator_manager=actuator), env)
+    fn = built(
+        observations.entity_dofs_position(actuator_manager=actuator, entity=env.robot),
+        env,
+    )
     assert torch.equal(fn(env), torch.tensor([[1.0, 2.0]]))
+
+
+class FakeActionManager:
+    """Controls a subset of the actuator's DOFs."""
+
+    def get_dofs_position(self):
+        return torch.tensor([[5.0]])
+
+    def get_dofs_velocity(self):
+        return torch.tensor([[6.0]])
+
+
+def test_dofs_position_prefers_action_manager_over_actuator_manager(env):
+    actuator = FakeActuatorManager(pos=torch.tensor([[1.0, 2.0]]))
+    fn = built(
+        observations.entity_dofs_position(
+            action_manager=FakeActionManager(), actuator_manager=actuator
+        ),
+        env,
+    )
+    assert torch.equal(fn(env), torch.tensor([[5.0]]))
+
+
+def test_dofs_velocity_prefers_action_manager_over_actuator_manager(env):
+    actuator = FakeActuatorManager(vel=torch.tensor([[1.0, 2.0]]))
+    fn = built(
+        observations.entity_dofs_velocity(
+            action_manager=FakeActionManager(), actuator_manager=actuator
+        ),
+        env,
+    )
+    assert torch.equal(fn(env), torch.tensor([[6.0]]))
 
 
 def test_dofs_force_clip_to_max_force_is_passed_through(env):
     actuator = FakeActuatorManager(force=torch.tensor([[10.0, 10.0]]))
     fn = built(
         observations.entity_dofs_force(
-            actuator_manager=actuator, clip_to_max_force=True
+            actuator_manager=actuator, clip_to_max_force=True, entity=FakeEntity()
         ),
         env,
     )
     assert torch.equal(fn(env), torch.tensor([[5.0, 5.0]]))
 
 
-def test_dofs_force_raises_without_actuator_manager_when_genesis_reports_none(env):
+def test_dofs_force_without_actuator_manager_zeros_reset_envs(env):
     class FakeEntityWithDofs:
         def get_dofs_force(self, dofs_idx):
-            return None  # Genesis >= 1.5 after a reset
+            return torch.ones(env.num_envs, 2)
 
     env.robot = FakeEntityWithDofs()
-    fn = built(observations.entity_dofs_force(), env)
-    with pytest.raises(RuntimeError, match="actuator_manager"):
-        fn(env)
+    env.reset_envs_mask[1] = True
+    fn = built(observations.entity_dofs_force(entity=env.robot), env)
+    expected = torch.ones(env.num_envs, 2)
+    expected[1] = 0.0
+    assert torch.equal(fn(env), expected)
 
 
 def test_dofs_velocity_prefers_actuator_manager_over_entity(env):
@@ -122,7 +207,10 @@ def test_dofs_velocity_prefers_actuator_manager_over_entity(env):
             return torch.tensor([[9.0, 9.0]])
 
     env.robot = FakeEntityWithDofs()
-    fn = built(observations.entity_dofs_velocity(actuator_manager=actuator), env)
+    fn = built(
+        observations.entity_dofs_velocity(actuator_manager=actuator, entity=env.robot),
+        env,
+    )
     assert torch.equal(fn(env), torch.tensor([[1.0, 2.0]]))
 
 
@@ -133,7 +221,9 @@ def test_dofs_velocity_falls_back_to_entity(env):
             return torch.tensor([[3.0, 4.0]])
 
     env.robot = FakeEntityWithDofs()
-    fn = built(observations.entity_dofs_velocity(dofs_idx=[0, 1]), env)
+    fn = built(
+        observations.entity_dofs_velocity(dofs_idx=[0, 1], entity=env.robot), env
+    )
     assert torch.equal(fn(env), torch.tensor([[3.0, 4.0]]))
 
 
@@ -302,13 +392,6 @@ height_scan
 """
 
 
-class FakeBaseEntityManager:
-    def __init__(self, base_pos, base_quat):
-        """An entity manager with the given base positions and quaternions."""
-        self.base_pos = base_pos
-        self.base_quat = base_quat
-
-
 class FakeTerrainManager:
     """Ground height is ``slope * x``, so a point's height shows where it was sampled."""
 
@@ -322,23 +405,55 @@ class FakeTerrainManager:
         return self.height + self.slope * x
 
 
-def yaw_quat(yaw):
-    """A quaternion turned ``yaw`` radians around z, for one environment."""
-    return torch.tensor([[math.cos(yaw / 2), 0.0, 0.0, math.sin(yaw / 2)]])
-
-
 def scan(env, terrain, pos=(0.0, 0.0, 0.0), quat=None, **params):
     """Build a height_scan for one base at ``pos``, and return it with one scan's values."""
-    manager = FakeBaseEntityManager(
-        torch.tensor([pos]), quat if quat is not None else yaw_quat(0.0)
+    entity = FakeEntity(
+        pos=torch.tensor([pos]), quat=quat if quat is not None else yaw_quat(0.0)
     )
     fn = built(
-        observations.height_scan(
-            terrain_manager=terrain, entity_manager=manager, **params
-        ),
+        observations.height_scan(terrain_manager=terrain, entity=entity, **params),
         env,
     )
     return fn, fn(env)
+
+
+"""
+base_height
+"""
+
+
+class FakeEntityWithPos:
+    """An entity whose base is at the given positions."""
+
+    def __init__(self, pos):
+        self.pos = pos
+
+    def get_pos(self):
+        return self.pos
+
+
+def test_base_height_is_the_base_z(env):
+    entity = FakeEntityWithPos(torch.tensor([[1.0, 2.0, 0.4], [0.0, 0.0, 0.3]]))
+    fn = built(observations.base_height(entity=entity), env)
+    assert torch.allclose(fn(env), torch.tensor([[0.4], [0.3]]))
+
+
+def test_base_height_is_measured_from_the_terrain(env):
+    """Ground at 0.5 * x: a base at x=1.0, z=0.9 is 0.4 above it."""
+    entity = FakeEntityWithPos(torch.tensor([[1.0, 0.0, 0.9]]))
+    fn = built(
+        observations.base_height(
+            entity=entity, terrain_manager=FakeTerrainManager(slope=0.5)
+        ),
+        env,
+    )
+    assert torch.allclose(fn(env), torch.tensor([[0.4]]))
+
+
+def test_base_height_falls_back_to_env_robot(env):
+    env.robot = FakeEntityWithPos(torch.tensor([[0.0, 0.0, 0.25]]))
+    fn = built(observations.base_height(), env)
+    assert torch.allclose(fn(env), torch.tensor([[0.25]]))
 
 
 def test_height_scan_default_grid_has_187_points(env):
@@ -401,7 +516,9 @@ def test_height_scan_steps_along_x_first(env):
 
 def test_height_scan_offset_defaults_to_zero(env):
     """Without an offset, the values are the base's height above the ground."""
-    fn = observations.height_scan(terrain_manager=FakeTerrainManager())
+    fn = observations.height_scan(
+        terrain_manager=FakeTerrainManager(), entity=FakeEntity()
+    )
 
     assert fn.offset == 0.0
 
@@ -432,14 +549,13 @@ def test_height_scan_ignores_pitch(env):
 
 def test_height_scan_scans_each_env_around_its_own_base(env):
     """Each environment's grid is centered on its own base."""
-    manager = FakeBaseEntityManager(
-        torch.tensor([[0.0, 0.0, 0.0], [5.0, 0.0, 0.0]]),
-        torch.cat([yaw_quat(0.0), yaw_quat(0.0)]),
+    entity = FakeEntity(
+        pos=torch.tensor([[0.0, 0.0, 0.0], [5.0, 0.0, 0.0]]),
+        quat=torch.cat([yaw_quat(0.0), yaw_quat(0.0)]),
     )
     fn = built(
         observations.height_scan(
-            terrain_manager=FakeTerrainManager(slope=1.0),
-            entity_manager=manager,
+            terrain_manager=FakeTerrainManager(slope=1.0), entity=entity
         ),
         env,
     )
@@ -486,3 +602,19 @@ def test_dof_power_returns_the_power_per_motor(env):
     fn = built(observations.dof_power(power_monitor=FakePowerMonitor(power)), env)
 
     assert torch.equal(fn(env), power)
+
+
+"""
+padding
+"""
+
+
+def test_padding_returns_zeros_of_its_size(env):
+    fn = built(observations.padding(size=4), env)
+    assert torch.equal(fn(env), torch.zeros((env.num_envs, 4)))
+
+
+@pytest.mark.parametrize("size", [0, -1, 1.5, True])
+def test_padding_refuses_a_malformed_size(env, size):
+    with pytest.raises(ValueError, match="padding size"):
+        built(observations.padding(size=size), env)

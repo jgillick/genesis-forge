@@ -76,13 +76,18 @@ def check_parity(
         atol: Absolute tolerance for the numpy-vs-torch comparison.
 
     Returns:
-        A :class:`ParityReport`, including golden samples to ship in the bundle.
+        A `ParityReport`, including golden samples to ship in the bundle.
 
     Raises:
         ParityError: The two pipelines disagreed. The message names the component.
     """
     manifest: Manifest = capture.manifest
     assembler = ObservationAssembler(manifest.observations)
+    padding_zeros = {
+        entry.name: np.zeros(entry.size, dtype=np.float32)
+        for entry in manifest.observations.entries
+        if entry.padding
+    }
     processor = ActionProcessor(manifest.actions)
 
     rng = np.random.default_rng(seed)
@@ -104,7 +109,10 @@ def check_parity(
             observation_values = sample_observation_values(manifest, rng)
 
             numpy_obs = assembler.assemble(observation_values)
-            torch_obs = torch_observations(capture, observation_values)
+            # Training overrides every entry, so it's given the padding's zeros
+            torch_obs = torch_observations(
+                capture, {**padding_zeros, **observation_values}
+            )
 
             error = max_abs_error(numpy_obs, torch_obs)
             report.max_observation_error = max(report.max_observation_error, error)

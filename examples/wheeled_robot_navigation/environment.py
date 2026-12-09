@@ -6,7 +6,7 @@ from genesis_forge import ManagedEnvironment
 from genesis_forge.managers import (
     ActuatorManager,
     ContactManager,
-    EntityManager,
+    EventManager,
     ObservationManager,
     Pose2dCommand,
     PositionActionManager,
@@ -17,8 +17,6 @@ from genesis_forge.managers import (
 from genesis_forge.managers.terrain_manager import TerrainManager
 from genesis_forge.mdp import observations, reset, rewards, terminations
 
-INITIAL_BODY_POSITION = (0.0, 0.0, 0.0458)
-INITIAL_QUAT = (1.0, 0.0, 0.0, 0.0)
 NUM_OBSTACLES = 30
 OBSTACLE_SIZE = (0.1, 0.1, 0.1)
 OBSTACLE_COLORS = [
@@ -84,8 +82,8 @@ class WheeledRobotNavigationEnv(ManagedEnvironment):
         self.robot = self.scene.add_entity(
             gs.morphs.MJCF(
                 file="../wheeled_robot/Freenove4WD/Freenove4WD.xml",
-                pos=INITIAL_BODY_POSITION,
-                quat=INITIAL_QUAT,
+                pos=(0.0, 0.0, 0.0458),
+                quat=(1.0, 0.0, 0.0, 0.0),
             ),
         )
 
@@ -120,7 +118,7 @@ class WheeledRobotNavigationEnv(ManagedEnvironment):
                 noise=0.003,
                 resolution=0.003,
                 draw_debug=True,
-                debug_ray_start_color=(0.0, 0.0, 0.0, 0.0)
+                debug_ray_start_color=(0.0, 0.0, 0.0, 0.0),
             )
         )
 
@@ -151,45 +149,36 @@ class WheeledRobotNavigationEnv(ManagedEnvironment):
         Configure the environment managers
         """
         self.terrain_manager = TerrainManager(self, terrain=self.terrain)
-
         ##
-        # Robot manager
-        self.robot_manager = EntityManager(
+        # Events
+        # i.e. what happens to the robot and the obstacles at the start of an episode
+        self.event_manager = EventManager(
             self,
-            entity=self.robot,
             on_reset={
                 "position": {
-                    "fn": reset.position(
-                        position=INITIAL_BODY_POSITION,
-                        quat=INITIAL_QUAT,
-                        zero_velocity=True,
-                    ),
+                    "fn": reset.position(),
                 },
                 # Start facing a random direction, so the goal is not reliably ahead
                 # and the policy has to actually read the goal vector to turn correctly.
                 "rotation": {
-                    "fn": reset.set_rotation(z=(0.0, 2 * math.pi)),
+                    "fn": reset.set_rotation(
+                        z=(0.0, 2 * math.pi),
+                    ),
                 },
-            },
-        )
-
-        ##
-        # Obstacles: a new layout every reset
-        self.obstacle_managers = [
-            EntityManager(
-                self,
-                entity=obstacle,
-                on_reset={
-                    "position": {
+                # Obstacles: a new layout every reset. Each one is an event naming
+                # the entity it places, so they need no manager of their own.
+                **{
+                    f"obstacle_{i}": {
                         "fn": reset.randomize_annulus_position(
+                            entity=obstacle,
                             radius_range=(0.5, 3.0),
                             z=OBSTACLE_SIZE[2] / 2,
                         ),
-                    },
+                    }
+                    for i, obstacle in enumerate(self.obstacles)
                 },
-            )
-            for obstacle in self.obstacles
-        ]
+            },
+        )
 
         ##
         # Wheel actuation with one action per side
@@ -260,18 +249,13 @@ class WheeledRobotNavigationEnv(ManagedEnvironment):
             range={"x": (-2.5, 2.5), "y": (-2.5, 2.5), "heading": (-math.pi, math.pi)},
             goal_reached_threshold=0.2,
             heading_reached_threshold=math.radians(30),
-            entity_manager=self.robot_manager,
             debug_visualizer=True,
-            debug_visualizer_cfg={
-                "envs_idx": [0],
-            },
         )
 
         ##
         # Track collisions between the robot and the obstacles
         self.collision_manager = ContactManager(
             self,
-            entity=self.robot,
             with_entity=self.obstacles,
         )
 
@@ -325,7 +309,6 @@ class WheeledRobotNavigationEnv(ManagedEnvironment):
                 "body_acceleration_exp": {
                     "weight": -0.02,
                     "fn": rewards.body_acceleration_exp(
-                        entity_manager=self.robot_manager,
                         sensitivity=0.02,
                     ),
                 },
@@ -337,7 +320,6 @@ class WheeledRobotNavigationEnv(ManagedEnvironment):
                     "fn": rewards.keep_clear(
                         entities=self.obstacles,
                         clearance=0.3,
-                        entity_manager=self.robot_manager,
                     ),
                 },
                 "collision": {
@@ -382,17 +364,21 @@ class WheeledRobotNavigationEnv(ManagedEnvironment):
                 # far to the left, and how far to turn to face the right way on arrival.
                 "goal_pose": {"fn": self.pose_command.observation},
                 "angle_velocity": {
-                    "fn": lambda env: self.robot_manager.get_angular_velocity(),
+                    "fn": observations.entity_angular_velocity(),
                 },
                 "linear_velocity": {
-                    "fn": lambda env: self.robot_manager.get_linear_velocity(),
+                    "fn": observations.entity_linear_velocity(),
                 },
                 "dof_velocity": {
-                    "fn": lambda env: self.wheel_action_manager.get_dofs_velocity(),
+                    "fn": observations.entity_dofs_velocity(
+                        action_manager=self.wheel_action_manager
+                    ),
                     "scale": 0.05,
                 },
                 "head_pan": {
-                    "fn": lambda env: self.head_action_manager.get_dofs_position(),
+                    "fn": observations.entity_dofs_position(
+                        action_manager=self.head_action_manager
+                    ),
                 },
                 "actions": {
                     "fn": observations.current_actions(),

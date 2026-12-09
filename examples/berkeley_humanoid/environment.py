@@ -4,7 +4,7 @@ from genesis_forge import ManagedEnvironment
 from genesis_forge.managers import (
     ActuatorManager,
     ContactManager,
-    EntityManager,
+    EventManager,
     ObservationManager,
     PositionActionManager,
     RewardManager,
@@ -12,9 +12,6 @@ from genesis_forge.managers import (
     VelocityCommandManager,
 )
 from genesis_forge.mdp import observations, reset, rewards, terminations
-
-INITIAL_BODY_POSITION = (0.0, 0.0, 0.515)
-INITIAL_QUAT = (1.0, 0.0, 0.0, 0.0)
 
 
 class BerkeleyHumanoidEnv(ManagedEnvironment):
@@ -61,8 +58,8 @@ class BerkeleyHumanoidEnv(ManagedEnvironment):
         self.robot = self.scene.add_entity(
             gs.morphs.MJCF(
                 file="./model/berkeley_humanoid.xml",
-                pos=INITIAL_BODY_POSITION,
-                quat=INITIAL_QUAT,
+                pos=(0.0, 0.0, 0.515),
+                quat=(1.0, 0.0, 0.0, 0.0),
             ),
         )
 
@@ -82,18 +79,13 @@ class BerkeleyHumanoidEnv(ManagedEnvironment):
         Configure the environment managers
         """
         ##
-        # Robot manager
-        # i.e. what to do with the robot when it is reset
-        self.robot_manager = EntityManager(
+        # Events
+        # i.e. what happens to the robot at the start of an episode
+        self.event_manager = EventManager(
             self,
-            entity=self.robot,
             on_reset={
                 "position": {
-                    "fn": reset.position(
-                        position=INITIAL_BODY_POSITION,
-                        quat=INITIAL_QUAT,
-                        zero_velocity=True,
-                    ),
+                    "fn": reset.position(),
                 },
             },
         )
@@ -148,7 +140,6 @@ class BerkeleyHumanoidEnv(ManagedEnvironment):
             resample_time_sec=5.0,
             debug_visualizer=True,
             debug_visualizer_cfg={
-                "envs_idx": [0],
                 "arrow_offset": 0.4,
             },
         )
@@ -175,23 +166,21 @@ class BerkeleyHumanoidEnv(ManagedEnvironment):
                     "weight": 1.0,
                     "fn": rewards.command_tracking_lin_vel(
                         vel_cmd_manager=self.velocity_command,
-                        entity_manager=self.robot_manager,
                     ),
                 },
                 "commanded_angular_velocity": {
                     "weight": 0.5,
                     "fn": rewards.command_tracking_ang_vel(
                         vel_cmd_manager=self.velocity_command,
-                        entity_manager=self.robot_manager,
                     ),
                 },
                 "linear_velocity_penalty": {
                     "weight": -2.0,
-                    "fn": rewards.lin_vel_z_l2(entity_manager=self.robot_manager),
+                    "fn": rewards.lin_vel_z_l2(),
                 },
                 "angular_velocity_penalty": {
                     "weight": -0.05,
-                    "fn": rewards.ang_vel_xy_l2(entity_manager=self.robot_manager),
+                    "fn": rewards.ang_vel_xy_l2(),
                 },
                 "action_rate": {
                     "weight": -0.01,
@@ -236,19 +225,23 @@ class BerkeleyHumanoidEnv(ManagedEnvironment):
             cfg={
                 "velocity_cmd": {"fn": self.velocity_command.observation},
                 "angle_velocity": {
-                    "fn": lambda env: self.robot_manager.get_angular_velocity(),
+                    "fn": observations.entity_angular_velocity(),
                 },
                 "linear_velocity": {
-                    "fn": lambda env: self.robot_manager.get_linear_velocity(),
+                    "fn": observations.entity_linear_velocity(),
                 },
                 "projected_gravity": {
-                    "fn": lambda env: self.robot_manager.get_projected_gravity(),
+                    "fn": observations.entity_projected_gravity(),
                 },
                 "dof_position": {
-                    "fn": lambda env: self.action_manager.get_dofs_position(),
+                    "fn": observations.entity_dofs_position(
+                        action_manager=self.action_manager
+                    ),
                 },
                 "dof_velocity": {
-                    "fn": lambda env: self.action_manager.get_dofs_velocity(),
+                    "fn": observations.entity_dofs_velocity(
+                        action_manager=self.action_manager
+                    ),
                     "scale": 0.05,
                 },
                 "actions": {

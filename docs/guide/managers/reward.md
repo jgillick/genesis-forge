@@ -12,6 +12,7 @@ This page covers how to configure rewards. For help deciding what your rewards s
 from genesis_forge.managers import RewardManager
 from genesis_forge.mdp import rewards
 
+
 class MyEnv(ManagedEnvironment):
     def config(self):
         RewardManager(
@@ -52,8 +53,8 @@ A plain function paired with a **params** dict also works, and is how custom rew
 functions that take no state can be written:
 
 ```python
-def my_reward(env, target_height=0.3):
-    ...
+def my_reward(env, target_height=0.3): ...
+
 
 RewardManager(
     self,
@@ -120,13 +121,12 @@ Set `frame="heading"` to measure velocity in a frame that turns with the robot b
 ```python
 "lin_vel_z": {
     "weight": -1.0,
-    "fn": rewards.lin_vel_z_l2(entity_manager=self.robot_manager, frame="heading"),
+    "fn": rewards.lin_vel_z_l2(frame="heading"),
 },
 "tracking_lin_vel": {
     "weight": 1.0,
     "fn": rewards.command_tracking_lin_vel(
         vel_cmd_manager=self.velocity_command,
-        entity_manager=self.robot_manager,
         frame="heading",
     ),
 },
@@ -142,10 +142,7 @@ RewardManager(
     cfg={
         "orientation": {
             "weight": -5.0,
-            "fn": rewards.flat_orientation_l2(
-                entity_manager=self.robot_manager,
-                attitude_command=self.attitude_command,
-            ),
+            "fn": rewards.flat_orientation_l2(attitude_command=self.attitude_command),
         },
     },
 )
@@ -176,7 +173,9 @@ A custom reward function is defined as a simple dataclass with a `__call__` meth
 @dataclass(kw_only=True, eq=False)
 class target_height_reward(MdpFn):
     """Reward for reaching a target height."""
+
     target_height: float = 0.3
+
     def __call__(self, env: GenesisEnv) -> torch.Tensor:
         base_pos = env.robot.get_pos()
         return torch.square(base_pos[:, 2] - self.target_height)
@@ -265,20 +264,23 @@ Adjust rewards based on training progress. See the [Curriculum guide](../curricu
 ```python
 class MyEnv(ManagedEnvironment):
     def config(self):
-        self.reward_manager = RewardManager(self, cfg={
-            "forward_vel": {
-                "weight": 1.0,
-                "fn": ...,
+        self.reward_manager = RewardManager(
+            self,
+            cfg={
+                "forward_vel": {
+                    "weight": 1.0,
+                    "fn": ...,
+                },
+                "upright": {
+                    "weight": -1.5,
+                    "fn": ...,
+                },
+                "height": {
+                    "weight": -50.0,
+                    "fn": rewards.base_height(target_height=0.3),
+                },
             },
-            "upright": {
-                "weight": -1.5,
-                "fn": ...,
-            },
-            "height": {
-                "weight": -50.0,
-                "fn": rewards.base_height(target_height=0.3),
-            },
-        })
+        )
 
     def step(self, actions):
         self.update_curriculum()

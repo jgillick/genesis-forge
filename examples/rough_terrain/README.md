@@ -31,7 +31,6 @@ def __init__(self):
         ],
     )
 
-
     # ... other managers ...
 ```
 

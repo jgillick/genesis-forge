@@ -34,7 +34,7 @@ class PositionActionManager(AffineDofActionManager):
                                  Defaults to 1.0.
         delay_step: Steps to delay actions by, to emulate actuator/bus latency. This is
                     either a fixed step value or a min/max range to create random delays
-                    from. See `ActionDelayBuffer`.
+                    from. See `DelayBuffer`.
 
     Example::
 
@@ -190,4 +190,8 @@ class PositionActionManager(AffineDofActionManager):
         """
         Sends the actions as position commands to the actuators in the simulation.
         """
+        # Remove the encoder bias from the targets sent to the simulator
+        bias = self.actuator_manager.get_dofs_encoder_bias(self._dofs_idx_tensor)
+        if bias is not None:
+            actions = actions - bias
         self.actuator_manager.control_dofs_position(actions, self._dofs_idx_tensor)

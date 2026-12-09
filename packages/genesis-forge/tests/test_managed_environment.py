@@ -55,6 +55,12 @@ class RecordingManager(BaseManager):
     def reset(self, envs_idx=None):
         self.log.append(("reset", self.type, envs_idx))
 
+    def run_reset_events(self, envs_idx=None):
+        """Only an event manager gets this second reset hook: `reset()` clears the
+        interval timers early, and this runs the reset-mode events later, where the
+        episode's starting state is set."""
+        self.log.append(("reset_events", self.type, envs_idx))
+
 
 class RecordingActionManager(BaseManager):
     """`_build_action_managers` also reads `.action_space` to merge action spaces."""
@@ -452,6 +458,22 @@ def test_step_triggers_reset_for_envs_that_terminated_or_truncated():
         assert sorted(envs_idx.tolist()) == [1, 3]
 
 
+def test_reset_envs_mask_holds_the_envs_reset_since_the_last_step():
+    def configure(env):
+        terminated = torch.tensor([False, True, False, False])
+        RecordingTerminationManager(env, [], terminated=terminated)
+
+    env = ConfigurableEnv(configure=configure, num_envs=4)
+    env.build()
+    env.reset()
+    assert env.reset_envs_mask.all()
+
+    env.step(torch.zeros((4, 0)))
+    assert env.reset_envs_mask.tolist() == [False, True, False, False]
+    env.reset([3])
+    assert env.reset_envs_mask.tolist() == [False, True, False, True]
+
+
 def test_step_does_not_reset_when_nothing_is_done():
     log = []
 
@@ -558,8 +580,40 @@ def test_reset_calls_every_manager_type_with_the_given_env_ids():
         "observation",
     }
     for entry in log:
-        if entry[0] == "reset":
+        if entry[0] in ("reset", "reset_events"):
             assert entry[2].tolist() == [0, 2]
+
+
+def test_reset_runs_reset_events_where_entity_state_is_set():
+    """Interval timers clear first, so an ending event cannot undo the starting state.
+    The reset events then run after the actuators have taken the joints to their
+    default pose, and alongside the entity managers."""
+    log = []
+
+    def configure(env):
+        RecordingManager(env, "event", log)
+        RecordingManager(env, "actuator", log)
+        RecordingActionManager(env, log)
+        RecordingManager(env, "entity", log)
+
+    env = ConfigurableEnv(configure=configure, num_envs=4)
+    env.build()
+    log.clear()
+
+    env.reset([0, 2])
+
+    order = [
+        entry[1] if entry[0] == "reset" else "event:reset_events"
+        for entry in log
+        if entry[0] in ("reset", "reset_events")
+    ]
+    assert order == [
+        "event",  # interval timers cleared
+        "actuator",
+        "action",
+        "event:reset_events",  # the starting state
+        "entity",
+    ]
 
 
 def test_reset_with_specific_env_ids_does_not_return_real_observations():

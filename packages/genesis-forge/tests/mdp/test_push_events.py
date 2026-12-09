@@ -2,13 +2,12 @@
 
 import math
 from types import SimpleNamespace
-from typing import Any
 
 import genesis as gs
-import numpy as np
 import pytest
 import torch
 
+from genesis_forge.managers import EntityManager
 from genesis_forge.mdp import events
 
 # A 90 degree rotation around the z-axis
@@ -65,53 +64,53 @@ def bind(fn, env):
 
 
 @pytest.fixture
-def mgr(env):
-    return SimpleNamespace(entity=FakeEntity(env.num_envs))
+def entity(env):
+    return FakeEntity(env.num_envs)
 
 
-def test_push_velocity_adds_to_the_current_velocity(env, mgr):
+def test_push_velocity_adds_to_the_current_velocity(env, entity):
     fn = bind(
         events.push_velocity(
-            entity_manager=mgr, linear={"x": (0.5, 0.5)}, angular={"x": (1.0, 1.0)}
+            entity=entity, linear={"x": (0.5, 0.5)}, angular={"x": (1.0, 1.0)}
         ),
         env,
     )
     fn(env, torch.tensor([1, 3]))
     # World x is the base's -y, after a 90 degree rotation around z
     expected = torch.tensor([1.5, 1.0, 1.0, 1.0, 0.0, 1.0])
-    assert torch.allclose(mgr.entity.vel[[1, 3]], expected, atol=1e-6)
-    assert torch.equal(mgr.entity.vel[[0, 2]], torch.ones((2, 6)))
+    assert torch.allclose(entity.vel[[1, 3]], expected, atol=1e-6)
+    assert torch.equal(entity.vel[[0, 2]], torch.ones((2, 6)))
 
 
 def test_push_velocity_requires_a_free_base(env):
-    mgr: Any = SimpleNamespace(entity=FakeEntity(env.num_envs, n_dofs=0))
+    fixed_base = FakeEntity(env.num_envs, n_dofs=0)
     with pytest.raises(ValueError, match="free base"):
-        bind(events.push_velocity(entity_manager=mgr, linear={"x": (0, 1)}), env)
+        bind(events.push_velocity(entity=fixed_base, linear={"x": (0, 1)}), env)
 
 
-def test_push_velocity_requires_an_axis(env, mgr):
+def test_push_velocity_requires_an_axis(env, entity):
     with pytest.raises(ValueError, match="at least one axis"):
-        bind(events.push_velocity(entity_manager=mgr), env)
+        bind(events.push_velocity(entity=entity), env)
     with pytest.raises(ValueError, match="at least one axis"):
-        bind(events.push_velocity(entity_manager=mgr, linear={}, angular={}), env)
+        bind(events.push_velocity(entity=entity, linear={}, angular={}), env)
 
 
-def test_push_velocity_uses_changed_ranges(env, mgr):
-    fn = bind(events.push_velocity(entity_manager=mgr, linear={"x": (1, 1)}), env)
+def test_push_velocity_uses_changed_ranges(env, entity):
+    fn = bind(events.push_velocity(entity=entity, linear={"x": (1, 1)}), env)
     fn.linear = {"y": (2, 2), "z": (3, 3)}
     fn(env, torch.tensor([0]))
     expected = torch.tensor([1.0, 3.0, 4.0, 1.0, 1.0, 1.0])
-    assert torch.allclose(mgr.entity.vel[0], expected, atol=1e-6)
+    assert torch.allclose(entity.vel[0], expected, atol=1e-6)
 
 
-def test_push_force_is_horizontal_constant_and_cleared(env, mgr):
-    fn = bind(events.push_force(entity_manager=mgr, force=(10.0, 40.0)), env)
+def test_push_force_is_horizontal_constant_and_cleared(env, entity):
+    fn = bind(events.push_force(entity=entity, force=(10.0, 40.0)), env)
     envs_idx = torch.tensor([0, 2])
     fn.start(envs_idx)
     fn.step(envs_idx)
     fn.step(envs_idx)
 
-    first, second = mgr.entity.solver.calls
+    first, second = entity.solver.calls
     assert first[0] == "force" and first[2:] == ([10], [0, 2], "link_com")
     assert first[1].shape == (2, 1, 3)
     assert torch.equal(first[1], second[1])
@@ -124,32 +123,32 @@ def test_push_force_is_horizontal_constant_and_cleared(env, mgr):
     assert (fn.current_force == 0).all()
 
 
-def test_push_force_with_torque(env, mgr):
+def test_push_force_with_torque(env, entity):
     fn = bind(
         events.push_force(
-            entity_manager=mgr, force=(1.0, 1.0), torque=(2.0, 2.0), link_name="FL_.*"
+            entity=entity, force=(1.0, 1.0), torque=(2.0, 2.0), link_name="FL_.*"
         ),
         env,
     )
     envs_idx = torch.tensor([0, 2])
     fn.start(envs_idx)
     fn.step(envs_idx)
-    _, torque = mgr.entity.solver.calls
+    _, torque = entity.solver.calls
     assert torque[0] == "torque" and torque[2] == [11]
     assert torch.allclose(torque[1].norm(dim=-1), torch.tensor(2.0))
 
 
-def test_push_force_survives_a_param_change(env, mgr):
-    fn = bind(events.push_force(entity_manager=mgr, force=(10.0, 10.0)), env)
+def test_push_force_survives_a_param_change(env, entity):
+    fn = bind(events.push_force(entity=entity, force=(10.0, 10.0)), env)
     fn.start(torch.tensor([0]))
     before = fn.current_force.clone()
     fn.force = (20.0, 20.0)
     assert torch.equal(fn.current_force, before)
 
 
-def test_removing_the_torque_mid_push_stops_reporting_it(env, mgr):
+def test_removing_the_torque_mid_push_stops_reporting_it(env, entity):
     fn = bind(
-        events.push_force(entity_manager=mgr, force=(10.0, 10.0), torque=(1.0, 1.0)),
+        events.push_force(entity=entity, force=(10.0, 10.0), torque=(1.0, 1.0)),
         env,
     )
     fn.start(torch.tensor([0]))
@@ -159,19 +158,19 @@ def test_removing_the_torque_mid_push_stops_reporting_it(env, mgr):
 
 
 @pytest.mark.parametrize("name", ["nope", ".*_foot"])
-def test_push_force_requires_exactly_one_link(env, mgr, name):
+def test_push_force_requires_exactly_one_link(env, entity, name):
     with pytest.raises(ValueError, match="Expected one link"):
-        bind(events.push_force(entity_manager=mgr, force=(1, 1), link_name=name), env)
+        bind(events.push_force(entity=entity, force=(1, 1), link_name=name), env)
 
 
-def test_push_force_on_genesis_1_4(env, mgr, monkeypatch):
+def test_push_force_on_genesis_1_4(env, entity, monkeypatch):
     calls = []
     frames = SimpleNamespace(link_COM="com")
     monkeypatch.setattr(gs, "link_ref_frame", frames, raising=False)
-    mgr.entity.solver = SimpleNamespace(
+    entity.solver = SimpleNamespace(
         apply_links_external_wrench=lambda **kwargs: calls.append(kwargs)
     )
-    fn = bind(events.push_force(entity_manager=mgr, force=(5.0, 5.0)), env)
+    fn = bind(events.push_force(entity=entity, force=(5.0, 5.0)), env)
     envs_idx = torch.tensor([1])
     fn.start(envs_idx)
     fn.step(envs_idx)
@@ -182,24 +181,12 @@ def test_push_force_on_genesis_1_4(env, mgr, monkeypatch):
     assert torch.allclose(calls[0]["force"].norm(), torch.tensor(5.0))
 
 
-class FakeScene:
-    """Records the meshes that were drawn."""
-
-    def __init__(self, num_envs):
-        self.envs_offset = np.zeros((num_envs, 3))
-        self.envs_offset[:, 0] = np.arange(num_envs) * 10
-        self.meshes = []
-
-    def draw_debug_mesh(self, mesh):
-        self.meshes.append(mesh)
-        return mesh
-
-
-def test_push_velocity_draws_an_arrow_relative_to_the_strongest_push(env, mgr):
-    env.scene = FakeScene(env.num_envs)
+def test_push_velocity_draws_an_arrow_relative_to_the_strongest_push(
+    env, entity, debug_scene
+):
     fn = bind(
         events.push_velocity(
-            entity_manager=mgr,
+            entity=entity,
             linear={"x": (0.5, 0.5)},
             debug_style={"arrow_max_length": 2.0},
         ),
@@ -207,43 +194,108 @@ def test_push_velocity_draws_an_arrow_relative_to_the_strongest_push(env, mgr):
     )
     envs_idx = torch.tensor([1, 3])
     fn(env, envs_idx)
-    nodes = fn.debug_draw(envs_idx)
-    assert len(nodes) == 2
-    # The entity is at x=1, and env 1 is offset by 10
-    assert nodes[0].bounds[:, 0] == pytest.approx([11.0, 13.0], abs=1e-4)
-    assert nodes[1].bounds[:, 0] == pytest.approx([31.0, 33.0], abs=1e-4)
+    assert fn.debug_draw(envs_idx) == []
+
+    arrow = fn._debug_arrow
+    assert debug_scene.shown(arrow._head._debug_object) == [1, 3]
+    # Drawn from the entity, in its environment's own coordinates
+    assert torch.allclose(arrow._shaft._debug_object.poses[1, :3, 3], torch.ones(3))
+    # The strongest push is drawn at full length
+    vec = debug_scene.arrow_vec(arrow)[1]
+    assert torch.linalg.norm(vec).item() == pytest.approx(2.0)
 
 
-def test_push_force_is_drawn_after_it_ends(env, mgr):
-    env.scene = FakeScene(env.num_envs)
-    fn = bind(events.push_force(entity_manager=mgr, force=(10.0, 40.0)), env)
+def test_push_force_is_drawn_after_it_ends(env, entity, debug_scene):
+    fn = bind(events.push_force(entity=entity, force=(10.0, 40.0)), env)
     envs_idx = torch.tensor([0])
     fn.start(envs_idx)
     fn.end(envs_idx)
-    assert len(fn.debug_draw(envs_idx)) == 1
+    fn.debug_draw(envs_idx)
+    assert debug_scene.shown(fn._debug_arrow._head._debug_object) == [0]
 
 
-def test_an_angular_push_draws_nothing(env, mgr):
-    env.scene = FakeScene(env.num_envs)
-    fn = bind(events.push_velocity(entity_manager=mgr, angular={"z": (1.0, 1.0)}), env)
+def test_a_push_is_hidden_when_drawn_in_no_envs(env, entity, debug_scene):
+    fn = bind(events.push_velocity(entity=entity, linear={"x": (1.0, 1.0)}), env)
+    no_envs = torch.zeros(0, dtype=torch.long)
+    fn.debug_draw(no_envs)
+    assert debug_scene.meshes == []  # nothing is created to hide
+
     fn(env, torch.tensor([0]))
-    assert fn.debug_draw(torch.tensor([0])) == []
+    fn.debug_draw(torch.tensor([0]))
+    fn.debug_draw(no_envs)
+    assert debug_scene.shown(fn._debug_arrow._head._debug_object) == []
+
+
+def test_an_angular_push_draws_nothing(env, entity, debug_scene):
+    fn = bind(events.push_velocity(entity=entity, angular={"z": (1.0, 1.0)}), env)
+    fn(env, torch.tensor([0]))
+    fn.debug_draw(torch.tensor([0]))
+    assert debug_scene.shown(fn._debug_arrow._head._debug_object) == []
 
 
 INVALID_RANGES = [(2.0, 1.0), 3.0, (1.0,), (0.0, float("inf")), ("a", "b")]
 
 
 @pytest.mark.parametrize("value", INVALID_RANGES)
-def test_invalid_ranges_are_rejected_when_built(env, mgr, value):
+def test_invalid_ranges_are_rejected_when_built(env, entity, value):
     with pytest.raises(ValueError, match="force must be"):
-        bind(events.push_force(entity_manager=mgr, force=value), env)
+        bind(events.push_force(entity=entity, force=value), env)
     with pytest.raises(ValueError, match="torque must be"):
-        bind(events.push_force(entity_manager=mgr, force=(1, 1), torque=value), env)
+        bind(events.push_force(entity=entity, force=(1, 1), torque=value), env)
     with pytest.raises(ValueError, match=r"angular\['y'\] must be"):
-        bind(events.push_velocity(entity_manager=mgr, angular={"y": value}), env)
+        bind(events.push_velocity(entity=entity, angular={"y": value}), env)
 
 
-def test_an_invalid_range_is_rejected_when_changed(env, mgr):
-    fn = bind(events.push_force(entity_manager=mgr, force=(1.0, 2.0)), env)
+def test_an_invalid_range_is_rejected_when_changed(env, entity):
+    fn = bind(events.push_force(entity=entity, force=(1.0, 2.0)), env)
     with pytest.raises(ValueError, match="force must be"):
         fn.force = (5.0, 2.0)
+
+
+"""
+Naming the entity to push
+"""
+
+
+def test_the_entity_can_be_named_directly(env, entity):
+    fn = bind(events.push_velocity(entity=entity, linear={"x": (1, 1)}), env)
+
+    assert fn._entity is entity
+
+
+def test_the_entity_defaults_to_the_env_robot(env, entity):
+    """Naming no entity still resolves to the robot."""
+    env.robot = entity
+    fn = bind(events.push_velocity(linear={"x": (1, 1)}), env)
+
+    assert fn._entity is entity
+
+
+def test_entity_wins_over_the_deprecated_entity_manager(env, entity):
+    """So adding 'entity' is all it takes to migrate, whatever the manager still holds."""
+    other = FakeEntity(env.num_envs)
+
+    fn = bind(
+        events.push_velocity(
+            entity=other,
+            entity_manager=SimpleNamespace(entity=entity),
+            linear={"x": (1, 1)},
+        ),
+        env,
+    )
+
+    assert fn._entity is other
+
+
+def test_a_manager_may_fill_in_the_entity_it_already_holds(env, entity):
+    """An EntityManager's deprecated on_reset config sets `entity` on a function that
+    left it out, which must not read as the caller having passed both."""
+    env.robot = entity
+    fn = events.push_velocity(
+        entity_manager=SimpleNamespace(entity=entity), linear={"x": (1, 1)}
+    )
+    with pytest.warns(DeprecationWarning, match="on_reset"):
+        manager = EntityManager(env, entity=entity, on_reset={"push": {"fn": fn}})
+    manager.build()
+
+    assert fn._entity is entity

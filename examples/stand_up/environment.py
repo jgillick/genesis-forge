@@ -11,7 +11,7 @@ from genesis_forge import ManagedEnvironment
 from genesis_forge.managers import (
     ActuatorManager,
     ContactManager,
-    EntityManager,
+    EventManager,
     ObservationManager,
     PositionActionManager,
     RewardManager,
@@ -86,11 +86,10 @@ class Go2StandUpEnv(ManagedEnvironment):
 
     def config(self):
         ##
-        # Robot manager
-        # i.e. what to do with the robot when it is reset
-        self.robot_manager = EntityManager(
+        # Events
+        # i.e. what happens to the robot at the start of an episode
+        self.event_manager = EventManager(
             self,
-            entity=self.robot,
             on_reset={
                 "random_ground_pose": {
                     "fn": random_ground_pose(),
@@ -153,25 +152,22 @@ class Go2StandUpEnv(ManagedEnvironment):
                     "weight": -10.0,
                     "fn": rewards.base_height(
                         target_height=0.3,
-                        entity_manager=self.robot_manager,
                     ),
                 },
                 # Encourage the robot to stay level
                 "flat_orientation": {
                     "weight": -0.15,
-                    "fn": rewards.flat_orientation_l2(
-                        entity_manager=self.robot_manager,
-                    ),
+                    "fn": rewards.flat_orientation_l2(),
                 },
                 # Penalize excessive angular velocity in the x and y axes (roll and pitch)
                 "angular_velocity_penalty": {
                     "weight": -0.05,
-                    "fn": rewards.ang_vel_xy_l2(entity_manager=self.robot_manager),
+                    "fn": rewards.ang_vel_xy_l2(),
                 },
                 # Discourage the robot from bounding up and down (z-axis linear velocity)
                 "linear_velocity_penalty": {
                     "weight": -8.0,
-                    "fn": rewards.lin_vel_z_l2(entity_manager=self.robot_manager),
+                    "fn": rewards.lin_vel_z_l2(),
                 },
                 # Discourage the robot from making jittery actuator movements
                 # Penalizes actions that change back-and-forth a lot
@@ -229,7 +225,6 @@ class Go2StandUpEnv(ManagedEnvironment):
                 # Terminate early if the robot falls over
                 "fall_over": {
                     "fn": terminations.is_upsidedown(
-                        entity_manager=self.robot_manager,
                         threshold=-0.26,  # 75 degrees
                     ),
                 },
@@ -243,25 +238,31 @@ class Go2StandUpEnv(ManagedEnvironment):
             history_len=5,
             cfg={
                 "angle_velocity": {
-                    "fn": lambda env: self.robot_manager.get_angular_velocity(),
+                    "fn": observations.entity_angular_velocity(),
                     "scale": 0.25,
                 },
                 "linear_velocity": {
-                    "fn": lambda env: self.robot_manager.get_linear_velocity(),
+                    "fn": observations.entity_linear_velocity(),
                     "scale": 2.0,
                 },
                 "projected_gravity": {
-                    "fn": lambda env: self.robot_manager.get_projected_gravity(),
+                    "fn": observations.entity_projected_gravity(),
                 },
                 "dof_position": {
-                    "fn": lambda env: self.action_manager.get_dofs_position(),
+                    "fn": observations.entity_dofs_position(
+                        action_manager=self.action_manager
+                    ),
                 },
                 "dof_velocity": {
-                    "fn": lambda env: self.action_manager.get_dofs_velocity(),
+                    "fn": observations.entity_dofs_velocity(
+                        action_manager=self.action_manager
+                    ),
                     "scale": 0.05,
                 },
                 "dof_torque": {
-                    "fn": lambda env: self.actuator_manager.get_dofs_force(),
+                    "fn": observations.entity_dofs_force(
+                        actuator_manager=self.actuator_manager
+                    ),
                     "scale": 0.05,
                 },
                 "actions": {

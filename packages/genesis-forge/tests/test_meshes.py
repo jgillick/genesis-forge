@@ -13,6 +13,7 @@ import trimesh
 from genesis_forge.meshes import (
     arrow_mesh,
     arrow_meshes,
+    draw_debug_mesh,
     flat_arc_arrow_mesh,
 )
 
@@ -191,3 +192,20 @@ def test_color_is_applied_to_every_vertex_or_left_off(build):
     mesh = build(color)
     assert np.all(mesh.visual.vertex_colors == trimesh.visual.color.to_rgba(color))
     assert build(None).visual.kind is None
+
+
+"""
+draw_debug_mesh (deprecated)
+"""
+
+
+def test_draw_debug_mesh_uses_the_scene_before_genesis_1_5():
+    class LegacyScene:
+        """A Genesis < 1.5 scene, which has no render context"""
+
+        def draw_debug_mesh(self, mesh):
+            return ("drawn", mesh)
+
+    mesh = trimesh.creation.box(extents=(0.1, 0.1, 0.1))
+    with pytest.warns(DeprecationWarning):
+        assert draw_debug_mesh(LegacyScene(), mesh) == ("drawn", mesh)

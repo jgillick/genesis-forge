@@ -3,11 +3,11 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, NotRequired, TypedDict, cast
 
 import genesis as gs
-import numpy as np
 import torch
+from deprecated import deprecated_params
 
+from genesis_forge.debug import DebugVisualizer
 from genesis_forge.genesis_env import GenesisEnv
-from genesis_forge.meshes import arrow_mesh, draw_debug_mesh, draw_debug_sphere
 from genesis_forge.utils import (
     debug_envs_idx,
     heading_from_quat,
@@ -45,15 +45,6 @@ class Pose2dCommandRange(TypedDict):
 class Pose2dDebugVisualizerConfig(TypedDict):
     """Defines the configuration for the debug visualizer."""
 
-    envs_idx: NotRequired[list[int]]
-    """
-    The indices of the environments to visualize. Defaults to the environments the scene renders
-    (``rendered_envs_idx`` in the scene's ``VisOptions``), or all of them if it isn't set.
-    """
-
-    fps: NotRequired[int]
-    """The FPS of the debug visualization. Lower FPS means fewer frames are rendered, saving GPU memory."""
-
     marker_height: NotRequired[float]
     """The height above the ground to draw the goal marker at"""
 
@@ -72,10 +63,17 @@ class Pose2dDebugVisualizerConfig(TypedDict):
     reached_color: NotRequired[tuple[float, float, float, float]]
     """The color of the goal marker when the goal has been reached"""
 
+    ##
+    # DEPRECATED
+    #
+    envs_idx: NotRequired[list[int]]
+    """Deprecated: the visualization is drawn in every rendered environment"""
+
+    fps: NotRequired[int]
+    """Deprecated: the visualization is drawn on every step"""
+
 
 DEFAULT_VISUALIZER_CONFIG = {
-    "envs_idx": [],
-    "fps": 30,
     "marker_height": 0.05,
     "arrow_length": 0.25,
     "arrow_radius": 0.02,
@@ -151,10 +149,7 @@ class Pose2dCommand(CommandManager):
                            given up on and replaced. The clock restarts with each new goal.
                            Defaults to None: the goal only changes on reset or when reached.
         entity: The entity that is navigating to the goal. Defaults to `env.robot`.
-                This isn't necessary if `entity_manager` is provided.
-        entity_manager: The entity manager for the entity that is navigating to the goal.
-                        This is more performant than the `entity` parameter: the pose comes
-                        from the manager's per-step cache instead of the solver.
+        entity_manager: Deprecated. Pass `entity` instead.
         terrain_manager: The terrain manager, so the debug marker sits above the terrain.
                          Defaults to None: the ground is assumed to be flat at z=0.
         debug_visualizer: Enable the debug visualization. To see it in camera renders or recorded
@@ -211,6 +206,7 @@ class Pose2dCommand(CommandManager):
                 )
     """
 
+    @deprecated_params("entity_manager", reason="Pass 'entity' instead")
     def __init__(
         self,
         env: GenesisEnv,
@@ -241,12 +237,17 @@ class Pose2dCommand(CommandManager):
         self._entity_manager = entity_manager
         self.terrain_manager = terrain_manager
 
-        self.debug_visualizer = debug_visualizer
+        # Remove along with the deprecated envs_idx setting
         self.debug_envs_idx: list | None = None
         self.visualizer_cfg = (
             debug_visualizer_cfg if debug_visualizer_cfg is not None else {}
         )
-        self._debug_nodes: list = []
+        self._debug = DebugVisualizer(
+            env,
+            enabled=debug_visualizer,
+            envs_idx=self.visualizer_cfg.get("envs_idx"),
+            fps=self.visualizer_cfg.get("fps"),
+        )
 
         # Which environments had their goal replaced since rewards were last computed
         self._resampled_last_step = torch.zeros(
@@ -369,24 +370,22 @@ class Pose2dCommand(CommandManager):
     @property
     def _navigating_entity(self) -> "RigidEntity":
         """The entity that is navigating to the goal: the one given, or the env's robot."""
+        if self._entity is not None:
+            return self._entity
         if self._entity_manager is not None:
             return self._entity_manager.entity
-        return self._entity if self._entity is not None else self.env.robot
+        return self.env.robot
 
     @property
     def _entity_pos(self) -> torch.Tensor:
         """
         Where the navigating entity is, shape (num_envs, 3).
         """
-        if self._entity_manager is not None:
-            return self._entity_manager.base_pos
         return cast(torch.Tensor, self._navigating_entity.get_pos())
 
     @property
     def _entity_quat(self) -> torch.Tensor:
         """Which way the navigating entity is turned, shape (num_envs, 4)."""
-        if self._entity_manager is not None:
-            return self._entity_manager.base_quat
         return cast(torch.Tensor, self._navigating_entity.get_quat())
 
     """
@@ -414,6 +413,8 @@ class Pose2dCommand(CommandManager):
     def step(self):
         """Resample the goals of environments that reached theirs, or ran out of time."""
         if not self.enabled:
+            # Otherwise the markers stay where they were last drawn
+            self._debug.hide()
             return
 
         # This value is used for rewards, and rewards for this step have already been computed,
@@ -434,9 +435,9 @@ class Pose2dCommand(CommandManager):
         Resample the goals of the reset environments and redraw the debug visualization.
         """
         super().reset(env_ids)
-        if not self.enabled or not self.debug_visualizer or not self.debug_envs_idx:
+        if not self.enabled or not self.debug_visualizer:
             return
-        if env_ids is None or set(self.debug_envs_idx).intersection(env_ids.tolist()):
+        if env_ids is None or self._debug.envs_mask[env_ids].any():
             self._render_debug(force=True)
 
     def observation(self, env: GenesisEnv) -> torch.Tensor:
@@ -590,27 +591,30 @@ class Pose2dCommand(CommandManager):
         # so each entity's margin is compared against every environment
         return (distance < self._avoided_margins.unsqueeze(1)).any(dim=0)
 
+    @property
+    def debug_visualizer(self) -> bool:
+        """Whether the debug visualization is drawn. Turning it off hides it."""
+        return self._debug.enabled
+
+    @debug_visualizer.setter
+    def debug_visualizer(self, enabled: bool):
+        self._debug.enabled = enabled
+
     def build_debug(self):
-        """Build the debug visualizer buffers and render throttle"""
-        if not self.debug_visualizer:
-            return
+        """Build the debug visualizer markers"""
+        if self.debug_visualizer:
+            self.debug_envs_idx = debug_envs_idx(
+                self.env.scene, self.env.num_envs, self.visualizer_cfg.get("envs_idx")
+            )
 
-        self._scene_env_offset = torch.from_numpy(self.env.scene.envs_offset).to(
-            gs.device
-        )
-
-        self.debug_envs_idx = debug_envs_idx(
-            self.env.scene, self.env.num_envs, self.visualizer_cfg.get("envs_idx")
-        )
-
-        self._debug_envs_tensor = torch.tensor(
-            self.debug_envs_idx or [], dtype=torch.long, device=gs.device
-        )
-
-        # Calculate the number of steps per debug render
-        self._steps_per_debug_render = math.ceil(
-            1.0 / self._vis_cfg("fps") / self.env.dt
-        )
+        arrow_radius = self._vis_cfg("arrow_radius")
+        ball_radius = self._vis_cfg("ball_radius")
+        goal_color = self._vis_cfg("goal_color")
+        reached_color = self._vis_cfg("reached_color")
+        self._goal_arrow = self._debug.arrow(arrow_radius, goal_color)
+        self._reached_arrow = self._debug.arrow(arrow_radius, reached_color)
+        self._goal_ball = self._debug.sphere(ball_radius, goal_color)
+        self._reached_ball = self._debug.sphere(ball_radius, reached_color)
 
     def _vis_cfg(self, key: str):
         """Get a debug visualizer config value, or its default when not configured"""
@@ -618,84 +622,36 @@ class Pose2dCommand(CommandManager):
 
     def _render_debug(self, force: bool = False):
         """
-        Draw a marker at each debug environment's goal: an arrow pointing the way to be
+        Draw a marker at each rendered environment's goal: an arrow pointing the way to be
         facing on arrival, or a ball when the goal has no heading.
 
         Args:
-            force: Draw now, even if this step is not a scheduled render for the configured FPS
+            force: Draw now, even when the deprecated `fps` would skip this step
         """
-        if not self.debug_visualizer or not self.debug_envs_idx:
+        if not self._debug.should_draw(force):
             return
 
-        # Don't update for every step
-        if not force and self.env.step_count % self._steps_per_debug_render != 0:
-            return
+        pos = self._debug_marker_positions()
+        reached = self.goal_reached
+        if self._has_heading:
+            length = self._vis_cfg("arrow_length")
+            vec = torch.zeros_like(pos)
+            vec[:, 0] = torch.cos(self.goal_heading) * length
+            vec[:, 1] = torch.sin(self.goal_heading) * length
+            self._goal_arrow.update(pos, vec, visible=~reached, force=True)
+            self._reached_arrow.update(pos, vec, visible=reached, force=True)
+        else:
+            self._goal_ball.update(pos, visible=~reached, force=True)
+            self._reached_ball.update(pos, visible=reached, force=True)
 
-        self._clear_debug_objects()
-
-        goal_color = self._vis_cfg("goal_color")
-        reached_color = self._vis_cfg("reached_color")
-        envs_idx = self._debug_envs_tensor
-        positions = self._debug_marker_positions()
-        reached = self.goal_reached[envs_idx].cpu().numpy()
-        headings = (
-            self.goal_heading[envs_idx].cpu().numpy() if self._has_heading else None
-        )
-
-        for n in range(len(positions)):
-            color = reached_color if reached[n] else goal_color
-            try:
-                if headings is not None:
-                    node = self._draw_goal_arrow(positions[n], headings[n], color)
-                else:
-                    node = draw_debug_sphere(
-                        self.env.scene,
-                        pos=positions[n],
-                        radius=self._vis_cfg("ball_radius"),
-                        color=color,
-                    )
-                self._debug_nodes.append(node)
-            except Exception as e:  # noqa
-                print(f"Error drawing debug visuals in Pose2dCommand: {e}")
-
-    def _debug_marker_positions(self) -> np.ndarray:
-        """
-        The world position of the goal marker for each debug environment.
-        shape (len(debug_envs_idx), 3)
-        """
-        envs_idx = self._debug_envs_tensor
-        goal_xy = self.command[envs_idx, :2]
-
-        height = torch.full(
-            (len(envs_idx),), self._vis_cfg("marker_height"), device=gs.device
-        )
+    def _debug_marker_positions(self) -> torch.Tensor:
+        """The position of each environment's goal marker, shape (num_envs, 3)"""
+        goal_xy = self.command[:, :2]
+        pos = torch.empty(self.env.num_envs, 3, device=gs.device)
+        pos[:, :2] = goal_xy
+        pos[:, 2] = self._vis_cfg("marker_height")
         if self.terrain_manager is not None:
-            height += self.terrain_manager.get_terrain_height(
+            pos[:, 2] += self.terrain_manager.get_terrain_height(
                 goal_xy[:, 0], goal_xy[:, 1]
             )
-
-        pos = torch.empty(len(envs_idx), 3, device=gs.device)
-        pos[:, :2] = goal_xy
-        pos[:, 2] = height
-        pos += self._scene_env_offset[envs_idx]
-        return pos.cpu().numpy()
-
-    def _draw_goal_arrow(
-        self, pos: np.ndarray, heading: float, color: tuple[float, float, float, float]
-    ):
-        """Draw the arrow that shows the goal position and the way to face on arrival"""
-        length = self._vis_cfg("arrow_length")
-        vector = (math.cos(heading) * length, math.sin(heading) * length, 0.0)
-        mesh = arrow_mesh(
-            pos,
-            vector,
-            self._vis_cfg("arrow_radius"),
-            color=color,
-        )
-        return draw_debug_mesh(self.env.scene, mesh)
-
-    def _clear_debug_objects(self):
-        """Remove all debug objects drawn by the previous render"""
-        for node in self._debug_nodes:
-            self.env.scene.clear_debug_object(node)
-        self._debug_nodes = []
+        return pos

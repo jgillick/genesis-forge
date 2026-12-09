@@ -334,3 +334,62 @@ def test_the_caller_supplies_raw_readings():
     np.testing.assert_allclose(
         assembler.assemble({"dof_velocity": [10.0, 20.0]}), [0.5, 1.0]
     )
+
+
+"""Padding"""
+
+
+def padded_layout() -> ObservationLayout:
+    return layout(
+        ObservationEntry(name="gyro", size=3),
+        ObservationEntry(name="head_cmd", size=2, padding=True),
+        ObservationEntry(name="dof_pos", size=2),
+    )
+
+
+def test_padding_is_filled_with_zeros_when_not_supplied():
+    assembler = ObservationAssembler(padded_layout())
+
+    obs = assembler.assemble({"gyro": [1.0, 2.0, 3.0], "dof_pos": [4.0, 5.0]})
+
+    assert obs.tolist() == [1.0, 2.0, 3.0, 0.0, 0.0, 4.0, 5.0]
+
+
+def test_padding_zeros_are_clipped_and_scaled_like_training():
+    """Training runs the padding function's zeros through clip and scale too."""
+    assembler = ObservationAssembler(
+        layout(
+            ObservationEntry(
+                name="pad", size=2, padding=True, clip=(0.5, 1.0), scale=2.0
+            )
+        )
+    )
+
+    assert assembler.assemble({}).tolist() == [1.0, 1.0]
+
+
+def test_a_supplied_padding_value_is_still_used():
+    """Robot code written before padding was filled for you keeps working."""
+    assembler = ObservationAssembler(padded_layout())
+
+    obs = assembler.assemble(
+        {"gyro": [0.0] * 3, "head_cmd": [7.0, 8.0], "dof_pos": [0.0] * 2}
+    )
+
+    assert obs[3:5].tolist() == [7.0, 8.0]
+
+
+def test_padding_is_left_out_of_the_inputs_to_supply():
+    assembler = ObservationAssembler(padded_layout())
+
+    assert [entry.name for entry in assembler.inputs] == ["gyro", "dof_pos"]
+    assert "head_cmd" not in assembler.describe_inputs()
+
+
+def test_padding_round_trips_and_defaults_to_off_in_older_bundles():
+    entry = ObservationEntry(name="head_cmd", size=2, padding=True)
+    assert ObservationEntry.from_dict(entry.to_dict(), where="test") == entry
+
+    older = ObservationEntry.from_dict({"name": "gyro", "size": 3}, where="test")
+    assert older.padding is False
+    assert "padding" not in older.to_dict()

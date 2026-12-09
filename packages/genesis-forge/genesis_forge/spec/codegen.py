@@ -415,9 +415,13 @@ class _EnvironmentWriter:
         return os.path.relpath(self.spec_dir / file, self.out_dir)
 
     def _sensors(self) -> list[str]:
-        return [
-            self._add_sensor(name, sensor)
-            for name, sensor in self.spec.scene.sensors.items()
+        sensors = self.spec.scene.sensors
+        lines = []
+        if any(sensor.site is not None for sensor in sensors.values()):
+            mjcf_sites = self._import("genesis_forge.mjcf", "mjcf_sites")
+            lines.append(f"sites = {mjcf_sites}(self.robot)")
+        return lines + [
+            self._add_sensor(name, sensor) for name, sensor in sensors.items()
         ]
 
     def _add_sensor(self, name: str, sensor: SensorSpec) -> str:
@@ -432,14 +436,19 @@ class _EnvironmentWriter:
 
     def _sensor(self, sensor: SensorSpec, indent: int) -> str:
         """A ``gs.sensors`` options class, on a line indented by ``indent``."""
-        args = [("entity_idx", "self.robot.idx")]
-        if sensor.link is not None:
-            link = f"self.robot.get_link({_literal(sensor.link)}).idx_local"
-            args.append(("link_idx_local", link))
-        args += [
-            ("pos_offset", _literal(sensor.pos_offset)),
-            ("euler_offset", _literal(sensor.euler_offset)),
-        ]
+        args: list[tuple[str | None, str]]
+        if sensor.site is not None:
+            # The site is the sensor's entity, link and offsets
+            args = [(None, f"**sites[{_literal(sensor.site)}].as_sensor_kwargs()")]
+        else:
+            args = [("entity_idx", "self.robot.idx")]
+            if sensor.link is not None:
+                link = f"self.robot.get_link({_literal(sensor.link)}).idx_local"
+                args.append(("link_idx_local", link))
+            args += [
+                ("pos_offset", _literal(sensor.pos_offset)),
+                ("euler_offset", _literal(sensor.euler_offset)),
+            ]
         arg_indent = indent + 4
         for name, value in sensor.options.items():
             # A ray caster's pattern is a class of its own, which the spec names by "type"

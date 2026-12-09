@@ -210,12 +210,27 @@ export interface PreviewStage {
   stage_at: number | null;
 }
 
+/** A <site> of an MJCF robot: a named point on a link, to mount a sensor at. */
+export interface RobotSite {
+  name: string;
+  /** The link it's on, or null if the model leaves that link unnamed */
+  link: string | null;
+  /** In the link's frame, in metres */
+  pos: [number, number, number];
+  /** In the link's frame: w, x, y, z */
+  quat: [number, number, number, number];
+  /** Why no sensor can go on it, like a link Genesis moves when it builds the scene */
+  problem: string | null;
+}
+
 export interface RobotPreview {
   key: string;
   links: RobotLink[];
   /** A URDF's links on fixed joints, merged into their parents unless links_to_keep names them */
   merged_links?: string[];
   joints: RobotJoint[];
+  /** An MJCF robot's named sites; a URDF has none */
+  sites: RobotSite[];
   n_dofs: number;
 }
 
@@ -466,6 +481,8 @@ export interface SpecData {
 export interface SensorData {
   type: string;
   link?: string | null;
+  /** An MJCF site it's mounted on, which gives it its link and offsets in place of its own */
+  site?: string | null;
   pos_offset?: number[];
   euler_offset?: number[];
   options?: Record<string, unknown>;

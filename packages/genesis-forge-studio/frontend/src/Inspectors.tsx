@@ -3,7 +3,7 @@ import { Fragment } from "react";
 import type { ManagerData, Registry, RobotPreview, SensorData, SpecData } from "./api";
 import { movableJoints } from "./pose";
 import { JointSlider, Posing } from "./PosePanel";
-import { QUICK_SENSORS, Selection, ViewHandle } from "./RobotView";
+import { Mount, QUICK_SENSORS, Selection, siteOffsets, ViewHandle } from "./RobotView";
 import { DocText, RenameInput, Row } from "./inputs";
 import { ItemEditor, ParamsForm, Problems, ValueField } from "./SchemaForm";
 import { JointInspector, jointsOf, perJointParams } from "./JointTable";
@@ -34,7 +34,7 @@ export interface InspectorProps {
   selection: Selection;
   onSelect: (s: Selection) => void;
   edit: SpecEdit;
-  onAddSensor: (link: string, type: string) => void;
+  onAddSensor: (mount: Mount, type: string) => void;
   /** A param the page in the middle edits already, like a command manager's range, which its
    *  own settings leave out so there's one place to change it */
   drawn?: string;
@@ -42,7 +42,7 @@ export interface InspectorProps {
 
 export function Inspector(props: InspectorProps) {
   const { selection } = props;
-  if (!selection) return <p className="muted inspector-empty">Pick something on the left, or a link of the robot.</p>;
+  if (!selection) return <p className="muted inspector-empty">Pick something on the left, or a link or site of the robot.</p>;
   switch (selection.kind) {
     case "manager": {
       if (!selection.item) return <ManagerInspector {...props} id={selection.id} />;
@@ -69,6 +69,8 @@ export function Inspector(props: InspectorProps) {
       return <SensorInspector {...props} name={selection.name} />;
     case "link":
       return <LinkInspector {...props} name={selection.name} />;
+    case "site":
+      return <SiteInspector {...props} name={selection.name} />;
     case "scene":
       return <SceneInspector {...props} part={selection.part} />;
   }
@@ -231,6 +233,23 @@ function SensorInspector({ spec, registry, preview, edit, onSelect, name }: Insp
   const setPattern = (next: Record<string, unknown>) => set((s) => void (s.options = { ...(s.options ?? {}), pattern: next }));
   const setOptions = (next: Record<string, unknown>) => set((s) => void (s.options = pattern ? { ...next, pattern } : next));
   const refs = spec.managers.reduce((n, m) => n + countRefs(m.args, `sensors.${name}`), 0);
+  const sites = preview?.sites ?? [];
+  const site = sites.find((s) => s.name === sensor.site);
+  // Moving off a site keeps the sensor where it was, as a link and offsets of its own
+  const setSite = (to: string) =>
+    set((s) => {
+      if (to) {
+        s.site = to;
+        delete s.link;
+        delete s.pos_offset;
+        delete s.euler_offset;
+      } else {
+        delete s.site;
+        Object.assign(s, site ? { link: site.link, ...siteOffsets(site) } : { pos_offset: [0, 0, 0], euler_offset: [0, 0, 0] });
+      }
+    });
+  // Genesis applies an IMU's euler_offset in the world's frame, not the link's
+  const turned = site && Math.abs(Math.abs(site.quat[0]) - 1) > 1e-6;
 
   const rename = (to: string) => {
     if (!to || to === name || to in (spec.scene.sensors ?? {})) return false;
@@ -248,7 +267,11 @@ function SensorInspector({ spec, registry, preview, edit, onSelect, name }: Insp
         <span className="kind">sensor</span>
         <h2>{name}</h2>
         {info?.doc && <DocText text={info.doc} />}
-        <p className="doc">Drag it in the 3D view, or set its offset from the link here. Angles are in degrees.</p>
+        <p className="doc">
+          {sensor.site
+            ? "It sits where its site is in the robot's model."
+            : "Drag it in the 3D view, or set its offset from the link here. Angles are in degrees."}
+        </p>
       </header>
       <Problems path={path} />
       <Row label="name" hint={`Managers refer to it as sensors.${name}`}>
@@ -262,22 +285,48 @@ function SensorInspector({ spec, registry, preview, edit, onSelect, name }: Insp
         </select>
         {registry && !info && <p className="bad small">Genesis has no sensor '{sensor.type}' that attaches to a link.</p>}
       </Row>
-      <Row label="link">
-        <select className="input" value={sensor.link ?? ""} onChange={(e) => set((s) => void (s.link = e.target.value || null))}>
-          <option value="">the first link</option>
-          {(preview?.links ?? []).map((l) => (
-            <option key={l.name}>{l.name}</option>
-          ))}
-          {sensor.link && !preview?.links.some((l) => l.name === sensor.link) && <option>{sensor.link}</option>}
-        </select>
-        <Problems path={`${path}.link`} />
-      </Row>
-      <Row label="pos_offset" hint="Metres, in the link's frame">
-        <ValueField schema={vector(3)} value={sensor.pos_offset ?? [0, 0, 0]} onChange={(v) => set((s) => void (s.pos_offset = v as number[]))} path={`${path}.pos_offset`} />
-      </Row>
-      <Row label="euler_offset" hint="Degrees: roll, pitch, yaw">
-        <ValueField schema={vector(3)} value={sensor.euler_offset ?? [0, 0, 0]} onChange={(v) => set((s) => void (s.euler_offset = v as number[]))} path={`${path}.euler_offset`} />
-      </Row>
+      {(sites.length > 0 || sensor.site) && (
+        <Row label="site" hint="A point the robot's model marks, which places the sensor in place of a link and offsets">
+          <select className="input" value={sensor.site ?? ""} onChange={(e) => setSite(e.target.value)}>
+            <option value="">none, on a link</option>
+            {sites.map((s) => (
+              <option key={s.name} value={s.name} disabled={!!s.problem} title={s.problem ?? undefined}>
+                {s.name}
+              </option>
+            ))}
+            {sensor.site && !site && <option>{sensor.site}</option>}
+          </select>
+          {site && <p className="muted small">On {site.link ?? "an unnamed link"}.</p>}
+          {preview && sensor.site && !site && <p className="bad small">The robot has no site '{sensor.site}'.</p>}
+          {sensor.type === "IMU" && turned && (
+            <p className="bad small">
+              This site is turned on its link, and Genesis turns an IMU's readings in the world's frame rather than the link's,
+              so they're wrong once the robot turns. Give the IMU a body of its own in the model instead.
+            </p>
+          )}
+          <Problems path={`${path}.site`} />
+        </Row>
+      )}
+      {!sensor.site && (
+        <>
+          <Row label="link">
+            <select className="input" value={sensor.link ?? ""} onChange={(e) => set((s) => void (s.link = e.target.value || null))}>
+              <option value="">the first link</option>
+              {(preview?.links ?? []).map((l) => (
+                <option key={l.name}>{l.name}</option>
+              ))}
+              {sensor.link && !preview?.links.some((l) => l.name === sensor.link) && <option>{sensor.link}</option>}
+            </select>
+            <Problems path={`${path}.link`} />
+          </Row>
+          <Row label="pos_offset" hint="Metres, in the link's frame">
+            <ValueField schema={vector(3)} value={sensor.pos_offset ?? [0, 0, 0]} onChange={(v) => set((s) => void (s.pos_offset = v as number[]))} path={`${path}.pos_offset`} />
+          </Row>
+          <Row label="euler_offset" hint="Degrees: roll, pitch, yaw">
+            <ValueField schema={vector(3)} value={sensor.euler_offset ?? [0, 0, 0]} onChange={(v) => set((s) => void (s.euler_offset = v as number[]))} path={`${path}.euler_offset`} />
+          </Row>
+        </>
+      )}
       {(patterns.length > 0 || pattern) && (
         <>
           <h4>Pattern</h4>
@@ -335,7 +384,10 @@ function LinkInspector({ spec, registry, preview, posing, onSelect, onAddSensor,
   const joints = preview.joints.filter((j) => j.link === name);
   const movable = movableJoints(preview).filter((j) => j.link === name);
   const children = preview.links.filter((l) => l.parent === link.index);
-  const sensors = Object.entries(spec.scene.sensors ?? {}).filter(([, s]) => s.link === name);
+  const sites = preview.sites.filter((s) => s.link === name);
+  const sensors = Object.entries(spec.scene.sensors ?? {}).filter(([, s]) =>
+    s.site ? sites.some((site) => site.name === s.site) : s.link === name,
+  );
   const fmt = (v: number | null) => (v === null ? "∞" : v.toFixed(3));
 
   return (
@@ -385,31 +437,94 @@ function LinkInspector({ spec, registry, preview, posing, onSelect, onAddSensor,
           <p className="muted small">Save the whole pose from Pose, over the 3D view.</p>
         </>
       )}
+      {sites.length > 0 && (
+        <>
+          <h4>Sites</h4>
+          {sites.map((site) => (
+            <button key={site.name} className="linkish block" onClick={() => onSelect({ kind: "site", name: site.name })}>
+              {site.name}
+            </button>
+          ))}
+        </>
+      )}
       <h4>Sensors</h4>
-      {sensors.map(([sensorName, s]) => (
-        <button key={sensorName} className="linkish block" onClick={() => onSelect({ kind: "sensor", name: sensorName })}>
-          {sensorName} <span className="muted">{s.type}</span>
+      <SensorList sensors={sensors} onSelect={onSelect} />
+      <SensorAdds mount={{ link: name }} registry={registry} onAddSensor={onAddSensor} />
+    </div>
+  );
+}
+
+function SiteInspector({ spec, registry, preview, onSelect, onAddSensor, name }: InspectorProps & { name: string }) {
+  if (!preview) return <p className="muted inspector-empty">Loading the robot…</p>;
+  const site = preview.sites.find((s) => s.name === name);
+  if (!site) return <p className="muted inspector-empty">The robot has no site '{name}' any more.</p>;
+  const sensors = Object.entries(spec.scene.sensors ?? {}).filter(([, s]) => s.site === name);
+  const { euler_offset } = siteOffsets(site);
+
+  return (
+    <div className="inspector-body">
+      <header className="inspector-head">
+        <span className="kind">site</span>
+        <h2>{name}</h2>
+        <p className="doc">A point the robot's model marks on a link. A sensor added here sits exactly where it is.</p>
+      </header>
+      <Row label="link">
+        {site.link && preview.links.some((l) => l.name === site.link) ? (
+          <button className="linkish" onClick={() => onSelect({ kind: "link", name: site.link! })}>
+            {site.link}
+          </button>
+        ) : (
+          <span className="muted">{site.link ?? "unnamed"}</span>
+        )}
+      </Row>
+      <Row label="position" hint="Metres, from the link's origin">
+        <span className="mono">{site.pos.map((v) => v.toFixed(3)).join(", ")}</span>
+      </Row>
+      <Row label="rotation" hint="Degrees: roll, pitch, yaw">
+        <span className="mono">{euler_offset.join(", ")}</span>
+      </Row>
+      <h4>Sensors</h4>
+      {site.problem ? (
+        <p className="bad small">{site.problem}</p>
+      ) : (
+        <>
+          <SensorList sensors={sensors} onSelect={onSelect} />
+          <SensorAdds mount={{ site: name }} registry={registry} onAddSensor={onAddSensor} />
+        </>
+      )}
+    </div>
+  );
+}
+
+function SensorList({ sensors, onSelect }: Pick<InspectorProps, "onSelect"> & { sensors: [string, SensorData][] }) {
+  return sensors.map(([sensorName, s]) => (
+    <button key={sensorName} className="linkish block" onClick={() => onSelect({ kind: "sensor", name: sensorName })}>
+      {sensorName} <span className="muted">{s.type}</span>
+    </button>
+  ));
+}
+
+/** Buttons for the sensors most often added, and a list of the rest. */
+function SensorAdds({ mount, registry, onAddSensor }: Pick<InspectorProps, "registry" | "onAddSensor"> & { mount: Mount }) {
+  return (
+    <div className="sensor-adds">
+      {QUICK_SENSORS.map((type) => (
+        <button key={type} className="button secondary" onClick={() => onAddSensor(mount, type)}>
+          + {type}
         </button>
       ))}
-      <div className="sensor-adds">
-        {QUICK_SENSORS.map((type) => (
-          <button key={type} className="button secondary" onClick={() => onAddSensor(name, type)}>
-            + {type}
-          </button>
-        ))}
-        {registry?.sensors && (
-          <select className="input add-sensor" value="" onChange={(e) => e.target.value && onAddSensor(name, e.target.value)} aria-label="Add another sensor">
-            <option value="">+ Another…</option>
-            {Object.entries(registry.sensors)
-              .filter(([type]) => !QUICK_SENSORS.includes(type))
-              .map(([type, info]) => (
-                <option key={type} value={type} title={aboutOf(info.doc)}>
-                  {type}
-                </option>
-              ))}
-          </select>
-        )}
-      </div>
+      {registry?.sensors && (
+        <select className="input add-sensor" value="" onChange={(e) => e.target.value && onAddSensor(mount, e.target.value)} aria-label="Add another sensor">
+          <option value="">+ Another…</option>
+          {Object.entries(registry.sensors)
+            .filter(([type]) => !QUICK_SENSORS.includes(type))
+            .map(([type, info]) => (
+              <option key={type} value={type} title={aboutOf(info.doc)}>
+                {type}
+              </option>
+            ))}
+        </select>
+      )}
     </div>
   );
 }

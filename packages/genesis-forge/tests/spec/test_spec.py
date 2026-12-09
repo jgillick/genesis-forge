@@ -471,3 +471,17 @@ def test_code_must_import(registry):
     resolver = Resolver(registry, {}, num_envs=1)
     with pytest.raises(SpecError, match="couldn't import"):
         resolver.decode({"$code": "nowhere.at_all:thing"}, None, "x")
+
+
+def test_a_sensor_on_a_site_has_no_placement_of_its_own(basic):
+    basic["scene"]["sensors"] = {"imu": {"type": "IMU", "site": "imu"}}
+    # The site is its link and offsets, so none are written
+    assert Spec.from_dict(basic).to_dict()["scene"]["sensors"]["imu"] == {
+        "type": "IMU",
+        "site": "imu",
+    }
+
+    basic["scene"]["sensors"]["imu"]["link"] = "base"
+    with pytest.raises(SpecError, match="placement from the site") as raised:
+        Spec.from_dict(basic)
+    assert raised.value.where == "scene.sensors.imu"

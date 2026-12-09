@@ -3,7 +3,7 @@ import { Grid, Html, OrbitControls, TransformControls, useGLTF } from "@react-th
 import { Canvas, ThreeEvent, useFrame, useThree } from "@react-three/fiber";
 import { MutableRefObject, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
-import { api, PreviewStage, Rays, RobotLink, RobotPreview, SensorData } from "./api";
+import { api, PreviewStage, Rays, RobotLink, RobotPreview, RobotSite, SensorData } from "./api";
 import { isPlainObject } from "./spec";
 import { Stage, StageList } from "./Stages";
 
@@ -61,11 +61,16 @@ const XRAY_OPACITY = 0.2;
 
 export type Selection =
   | { kind: "link"; name: string }
+  /** A <site> of an MJCF robot, by name */
+  | { kind: "site"; name: string }
   | { kind: "sensor"; name: string }
   /** A manager, and maybe one of its items, like a reward, by name */
   | { kind: "manager"; id: string; item?: string }
   | { kind: "scene"; part: ScenePart }
   | null;
+
+/** Where a new sensor goes: on a link, at no offset, or on an MJCF site */
+export type Mount = { link: string } | { site: string };
 
 export type ScenePart = "robot" | "terrain" | "camera" | "simulation" | "training" | "imports";
 
@@ -80,7 +85,7 @@ interface RobotViewProps {
   onSelect: (selection: Selection) => void;
   /** A sensor dragged to a new offset from its link: metres, and xyz degrees */
   onMoveSensor: (name: string, pos: number[], euler: number[]) => void;
-  onAddSensor: (link: string, type: string) => void;
+  onAddSensor: (mount: Mount, type: string) => void;
   /** Links to tint, like the ones a contact manager watches */
   highlight: string[];
   /** Filled in with what can be done with the view's camera */
@@ -102,7 +107,11 @@ export function RobotView(props: RobotViewProps) {
     if (!onCamera) setFraming(null);
   }, [onCamera]);
   const selectedLink = selection?.kind === "link" ? selection.name : null;
+  const selectedSite = selection?.kind === "site" ? preview?.sites.find((s) => s.name === selection.name) : undefined;
   const selectedSensor = selection?.kind === "sensor" ? selection.name : null;
+  // A sensor on a site goes where the site is, so there's nothing to drag
+  const movable = selectedSensor !== null && !props.sensors[selectedSensor]?.site;
+  const sitesOn = (link: string) => preview?.sites.filter((s) => s.link === link) ?? [];
 
   const toggleHidden = (link: string) => {
     const next = new Set(hidden);
@@ -133,8 +142,9 @@ export function RobotView(props: RobotViewProps) {
         <axesHelper args={[0.25]} />
         {preview && (
           <Suspense fallback={null}>
-            <Robot {...props} preview={preview} selectedLink={selectedLink} hidden={hidden} xray={xray} />
-            <Sensors {...props} preview={preview} selectedSensor={selectedSensor} mode={mode} />
+            <Robot {...props} preview={preview} selectedLink={selectedLink ?? selectedSite?.link ?? null} hidden={hidden} xray={xray} />
+            <Sites preview={preview} selected={selectedSite?.name ?? null} onSelect={onSelect} />
+            <Sensors {...props} preview={preview} selectedSensor={selectedSensor} movable={movable} mode={mode} />
           </Suspense>
         )}
         <OrbitControls makeDefault />
@@ -152,7 +162,7 @@ export function RobotView(props: RobotViewProps) {
       )}
 
       <div className="viewer-toolbar">
-        {selectedSensor && (
+        {movable && (
           <div className="segmented" role="group" aria-label="Gizmo">
             <button className={mode === "translate" ? "on" : ""} onClick={() => setMode("translate")}>
               Move
@@ -166,7 +176,17 @@ export function RobotView(props: RobotViewProps) {
           <div className="segmented" role="group" aria-label={`Add a sensor to ${selectedLink}`}>
             <span className="segmented-label">Add to {selectedLink}:</span>
             {QUICK_SENSORS.map((type) => (
-              <button key={type} onClick={() => props.onAddSensor(selectedLink, type)}>
+              <button key={type} onClick={() => props.onAddSensor({ link: selectedLink }, type)}>
+                {type}
+              </button>
+            ))}
+          </div>
+        )}
+        {selectedSite && !selectedSite.problem && (
+          <div className="segmented" role="group" aria-label={`Add a sensor to the site ${selectedSite.name}`}>
+            <span className="segmented-label">Add to {selectedSite.name}:</span>
+            {QUICK_SENSORS.map((type) => (
+              <button key={type} onClick={() => props.onAddSensor({ site: selectedSite.name }, type)}>
                 {type}
               </button>
             ))}
@@ -185,7 +205,9 @@ export function RobotView(props: RobotViewProps) {
             </button>
           </div>
         )}
-        {!selection && preview && <span className="viewer-hint">Click a link to add a sensor to it</span>}
+        {!selection && preview && (
+          <span className="viewer-hint">Click a link{preview.sites.length > 0 && " or a site"} to add a sensor to it</span>
+        )}
         {preview && (
           <div className="segmented viewer-view" role="group" aria-label="View">
             {hidden.size > 0 && (
@@ -207,12 +229,13 @@ export function RobotView(props: RobotViewProps) {
           <button className="panel-title as-button" onClick={() => setShowLinks(!showLinks)}>
             <span>
               {preview.links.length} links · {preview.n_dofs} dofs
+              {preview.sites.length > 0 && ` · ${preview.sites.length} site${preview.sites.length === 1 ? "" : "s"}`}
             </span>
             <span className="muted">{showLinks ? "Hide" : "Show"}</span>
           </button>
           {showLinks && (
             <ul className="link-tree">
-              {linkTree(preview.links).map(({ link, depth }) => (
+              {linkTree(preview.links).map(({ link, depth }) => [
                 <li key={link.name} className={hidden.has(link.name) ? "hidden-link" : ""}>
                   <button
                     className={link.name === selectedLink ? "selected" : ""}
@@ -229,8 +252,19 @@ export function RobotView(props: RobotViewProps) {
                   >
                     {hidden.has(link.name) ? "show" : "hide"}
                   </button>
-                </li>
-              ))}
+                </li>,
+                ...sitesOn(link.name).map((site) => (
+                  <li key={`site:${site.name}`}>
+                    <button
+                      className={site.name === selectedSite?.name ? "selected" : ""}
+                      style={{ paddingLeft: 10 + (depth + 1) * 14 }}
+                      onClick={() => onSelect({ kind: "site", name: site.name })}
+                    >
+                      ◆ {site.name}
+                    </button>
+                  </li>
+                )),
+              ])}
             </ul>
           )}
         </div>
@@ -288,6 +322,25 @@ function sensorMatrix(link: RobotLink, sensor: SensorData): THREE.Matrix4 {
     new THREE.Quaternion().setFromEuler(new THREE.Euler(rx * DEG, ry * DEG, rz * DEG, eulerOrder)),
     new THREE.Vector3(1, 1, 1),
   );
+  return linkMatrix(link).multiply(offset);
+}
+
+/** A site's pose on its link as a sensor's offsets: metres, and roll, pitch and yaw in degrees. */
+export function siteOffsets(site: RobotSite): { pos_offset: number[]; euler_offset: number[] } {
+  const [w, x, y, z] = site.quat;
+  const euler = new THREE.Euler().setFromQuaternion(new THREE.Quaternion(x, y, z, w), eulerOrder);
+  return {
+    pos_offset: site.pos.map((v) => round(v, 4)),
+    euler_offset: [euler.x, euler.y, euler.z].map((v) => round(v / DEG, 2)),
+  };
+}
+
+/** Where a site is in the world, or null if it's on no link the robot has. */
+function siteMatrix(links: Map<string, RobotLink>, site: RobotSite): THREE.Matrix4 | null {
+  const link = links.get(site.link ?? "");
+  if (!link) return null;
+  const [w, x, y, z] = site.quat;
+  const offset = new THREE.Matrix4().compose(new THREE.Vector3(...site.pos), new THREE.Quaternion(x, y, z, w), new THREE.Vector3(1, 1, 1));
   return linkMatrix(link).multiply(offset);
 }
 
@@ -469,10 +522,11 @@ function Sensors({
   preview,
   sensors,
   selectedSensor,
+  movable,
   mode,
   onSelect,
   onMoveSensor,
-}: RobotViewProps & { preview: RobotPreview; selectedSensor: string | null; mode: "translate" | "rotate" }) {
+}: RobotViewProps & { preview: RobotPreview; selectedSensor: string | null; movable: boolean; mode: "translate" | "rotate" }) {
   const links = useMemo(() => new Map(preview.links.map((l) => [l.name, l])), [preview]);
   const [selectedObject, setSelectedObject] = useState<THREE.Object3D | null>(null);
 
@@ -493,24 +547,33 @@ function Sensors({
     );
   };
 
+  const sites = useMemo(() => new Map(preview.sites.map((s) => [s.name, s])), [preview]);
+  /** Where a sensor is: on its site, or at its offset from its link. Null for a site the robot doesn't have. */
+  const matrixOf = (sensor: SensorData) => {
+    if (!sensor.site) return sensorMatrix(links.get(sensor.link ?? "") ?? preview.links[0], sensor);
+    const site = sites.get(sensor.site);
+    return site ? siteMatrix(links, site) : null;
+  };
+
   return (
     <>
       {Object.entries(sensors).map(([name, sensor]) => {
-        const link = links.get(sensor.link ?? "") ?? preview.links[0];
+        const matrix = matrixOf(sensor);
+        if (!matrix) return null;
         const selected = name === selectedSensor;
         return (
           <SensorMarker
             key={name}
             name={name}
             sensor={sensor}
-            matrix={sensorMatrix(link, sensor)}
+            matrix={matrix}
             selected={selected}
             onPick={() => onSelect({ kind: "sensor", name })}
             objectRef={selected ? setSelectedObject : undefined}
           />
         );
       })}
-      {selectedSensor && selectedObject && sensors[selectedSensor] && (
+      {movable && selectedSensor && selectedObject && sensors[selectedSensor] && (
         // Local, so the gizmo's axes are the sensor's own, the ones its frame lines draw
         <TransformControls
           ref={keepArrowsOnTheirAxes}
@@ -521,6 +584,45 @@ function Sensors({
           onMouseUp={finishMove}
         />
       )}
+    </>
+  );
+}
+
+/** The robot's MJCF sites, as small diamonds to click, to put a sensor on one. */
+function Sites({ preview, selected, onSelect }: { preview: RobotPreview; selected: string | null; onSelect: (s: Selection) => void }) {
+  const links = useMemo(() => new Map(preview.links.map((l) => [l.name, l])), [preview]);
+  const [hovered, setHovered] = useState<string | null>(null);
+  return (
+    <>
+      {preview.sites.map((site) => {
+        const matrix = siteMatrix(links, site);
+        if (!matrix) return null;
+        const position = new THREE.Vector3().setFromMatrixPosition(matrix);
+        const on = site.name === selected;
+        return (
+          <group key={site.name} position={position}>
+            <mesh
+              onClick={(e) => {
+                e.stopPropagation();
+                onSelect({ kind: "site", name: site.name });
+              }}
+              onPointerOver={(e) => {
+                e.stopPropagation();
+                setHovered(site.name);
+              }}
+              onPointerOut={() => setHovered(null)}
+            >
+              <octahedronGeometry args={[on ? 0.011 : 0.008]} />
+              <meshStandardMaterial color={on ? "#f08a3c" : site.problem ? "#9b988f" : "#8a5cd6"} />
+            </mesh>
+            {(on || hovered === site.name) && (
+              <Html position={[0, 0, 0.03]} center className="sensor-label">
+                {site.name}
+              </Html>
+            )}
+          </group>
+        );
+      })}
     </>
   );
 }

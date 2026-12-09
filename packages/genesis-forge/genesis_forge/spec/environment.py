@@ -95,9 +95,15 @@ class SpecEnvironment(ManagedEnvironment):
             )
         )
 
+        # Read once, and only when a sensor needs them: it recompiles the robot's MJCF
+        sites = (
+            self._sites()
+            if any(sensor.site is not None for sensor in scene.sensors.values())
+            else {}
+        )
         for name, sensor in scene.sensors.items():
             self.sensors[name] = self.scene.add_sensor(
-                self._sensor_options(name, sensor)
+                self._sensor_options(name, sensor, sites)
             )
 
         if scene.camera is not None:
@@ -149,13 +155,46 @@ class SpecEnvironment(ManagedEnvironment):
             )
         return cls(**resolved)
 
-    def _sensor_options(self, name: str, sensor) -> Any:
-        """The ``gs.sensors`` options for a sensor in the spec, attached to its robot link."""
+    def _sites(self) -> dict[str, Any]:
+        """The robot's MJCF sites, by name."""
+        # Imported here, since it compiles the model with MuJoCo, which only a spec with a
+        # sensor on a site needs
+        from genesis_forge.mjcf import mjcf_sites
+
+        try:
+            return mjcf_sites(self.robot)
+        except ValueError as e:
+            raise SpecError(str(e), "scene.robot") from e
+
+    def _sensor_options(self, name: str, sensor, sites: dict[str, Any]) -> Any:
+        """
+        The ``gs.sensors`` options for a sensor in the spec, attached to its robot link or
+        its site.
+        """
         options = dict(sensor.options)
         pattern = options.get("pattern")
         if isinstance(pattern, dict):
             pattern = dict(pattern)
             options["pattern"] = getattr(gs.sensors, pattern.pop("type"))(**pattern)
+        try:
+            sensor_cls = getattr(gs.sensors, sensor.type)
+        except AttributeError as e:
+            raise SpecError(
+                f"unknown sensor type '{sensor.type}'", f"scene.sensors.{name}"
+            ) from e
+        if sensor.site is not None:
+            where = f"scene.sensors.{name}.site"
+            if sensor.site not in sites:
+                raise SpecError(
+                    f"the robot has no site '{sensor.site}'. Its sites are: "
+                    f"{sorted(sites)}",
+                    where,
+                )
+            try:
+                placement = sites[sensor.site].as_sensor_kwargs()
+            except ValueError as e:
+                raise SpecError(str(e), where) from e
+            return sensor_cls(**placement, **options)
         if sensor.link is not None:
             try:
                 options["link_idx_local"] = self.robot.get_link(sensor.link).idx_local
@@ -163,12 +202,6 @@ class SpecEnvironment(ManagedEnvironment):
                 raise SpecError(
                     f"the robot has no link '{sensor.link}'", f"scene.sensors.{name}"
                 ) from e
-        try:
-            sensor_cls = getattr(gs.sensors, sensor.type)
-        except AttributeError as e:
-            raise SpecError(
-                f"unknown sensor type '{sensor.type}'", f"scene.sensors.{name}"
-            ) from e
         return sensor_cls(
             entity_idx=self.robot.idx,
             pos_offset=sensor.pos_offset,

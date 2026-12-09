@@ -1241,6 +1241,8 @@ Choose **Robot** in the list on the left. You can start from one of Genesis's ow
 
 The 3D view shows your robot as Genesis loads it. To see its links and joints, choose **Show** at the bottom right. **X-ray** lets you see through the robot, which helps when you're picking out a link.
 
+To add a sensor, click a link and choose **IMU**, **Raycaster** or **Contact**, then drag it into place. If your MJCF model marks where a sensor goes with a `<site>`, the site shows as a small purple diamond, and under its link in **Show**. Click it to add a sensor exactly there (see [MJCF Sites](https://docs.genesisforge.io/en/latest/api/other/mjcf.html)).
+
 ### Pose it
 
 Choose **Pose** at the bottom left of the 3D view, and drag the sliders to move each joint. To make the pose your robot's starting pose, choose **Save to actuator_manager**. That writes it to the [actuator manager's](https://docs.genesisforge.io/en/latest/guide/managers/actuator.html) `default_pos`, which is where the joints go back to on every reset.

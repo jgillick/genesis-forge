@@ -132,7 +132,7 @@ export function Outline({
           item(
             { kind: "sensor", name },
             name,
-            `${sensor.type} on ${sensor.link ?? "the base"}`,
+            `${sensor.type} on ${sensor.site ? `site ${sensor.site}` : (sensor.link ?? "the base")}`,
             problems.some((p) => p.where.startsWith(`scene.sensors.${name}`)),
           ),
         )}

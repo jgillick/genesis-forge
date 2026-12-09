@@ -17,7 +17,7 @@ import genesis as gs
 import pytest
 import torch
 
-from genesis_forge import managers
+from genesis_forge import managers, mjcf
 from genesis_forge.managers import BaseManager
 from genesis_forge.spec import Registry, Spec, SpecEnvironment, SpecError
 from genesis_forge.spec import environment as environment_module
@@ -205,3 +205,38 @@ def test_a_sensor_on_a_link_the_robot_doesnt_have(everything, built, monkeypatch
     with pytest.raises(SpecError, match="no link 'tail'") as raised:
         built(spec_environment(everything, monkeypatch), environment_module, [])
     assert raised.value.where == "scene.sensors.imu"
+
+
+class FakeSite:
+    """A site of the robot's MJCF, as mjcf_sites gives it."""
+
+    def as_sensor_kwargs(self):
+        return {
+            "entity_idx": 1,
+            "link_idx_local": 3,
+            "pos_offset": (0.1, 0.0, 0.02),
+            "euler_offset": (0.0, 0.0, 0.0),
+        }
+
+
+def test_a_sensor_on_a_site_is_placed_by_it(everything, built, monkeypatch, tmp_path):
+    monkeypatch.setattr(mjcf, "mjcf_sites", lambda robot: {"imu_site": FakeSite()})
+    everything["scene"]["sensors"]["imu"] = {"type": "IMU", "site": "imu_site"}
+    sensors = list(everything["scene"]["sensors"])
+    code_env, code_module = exported(everything, tmp_path)
+    spec_env = spec_environment(everything, monkeypatch)
+
+    spec_scene, _, _ = built(spec_env, environment_module, sensors)
+    code_scene, _, _ = built(code_env, code_module, sensors)
+
+    assert code_scene.added == spec_scene.added
+    imu = next(options for kind, options in spec_scene.added if kind == "sensor")
+    assert imu == Made("IMU", FakeSite().as_sensor_kwargs())
+
+
+def test_a_sensor_on_a_site_the_robot_doesnt_have(everything, built, monkeypatch):
+    monkeypatch.setattr(mjcf, "mjcf_sites", lambda robot: {"imu_site": FakeSite()})
+    everything["scene"]["sensors"]["imu"] = {"type": "IMU", "site": "chest"}
+    with pytest.raises(SpecError, match="no site 'chest'") as raised:
+        built(spec_environment(everything, monkeypatch), environment_module, [])
+    assert raised.value.where == "scene.sensors.imu.site"

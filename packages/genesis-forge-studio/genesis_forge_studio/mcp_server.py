@@ -187,6 +187,29 @@ def create_mcp_server(studio: Studio) -> MCPServer:
         """
         return await studio.previewer.check(studio.spec_experiment(experiment).path)
 
+    @tool(READ_ONLY)
+    async def describe_robot(experiment: str) -> dict:
+        """
+        The saved spec's robot, as Genesis builds it: its links, joints, and an MJCF
+        robot's sites. A sensor goes on a link, with "link" and its offsets from it, or on
+        a site, with {"site": "<name>"} in place of both. A site with a "problem" can't
+        take one. The first call builds the robot, which takes a few seconds.
+        """
+        spec_experiment = studio.spec_experiment(experiment)
+        robot = json.loads(spec_experiment.path.read_text())["scene"]["robot"]
+        _, preview = await studio.previewer.robot(robot, spec_experiment.path.parent)
+        return {
+            "links": [
+                {"name": link["name"], "parent": link["parent"]}
+                for link in preview["links"]
+            ],
+            "joints": preview["joints"],
+            "sites": [
+                {k: site[k] for k in ("name", "link", "pos", "problem")}
+                for site in preview["sites"]
+            ],
+        }
+
     @tool(EDITS)
     def export_to_code(
         experiment: str, folder: str | None = None, overwrite: bool = False

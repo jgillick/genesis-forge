@@ -34,7 +34,7 @@ from typing import Any, Literal, TextIO
 # Building a robot compiles Genesis's kernels the first time, which can take minutes
 REQUEST_TIMEOUT_SEC = 600
 # Bumped when the GLB or its metadata change, so older cached previews aren't served
-PREVIEW_FORMAT = 3
+PREVIEW_FORMAT = 4
 # Where the robot is placed is applied by posing it, so moving it doesn't build it again
 PLACEMENT_KEYS = ("pos", "quat")
 
@@ -403,8 +403,39 @@ def export_robot(key: str, robot: dict, cwd: str, out: str) -> dict:
         "links": links,
         "merged_links": merged,
         "joints": joints,
+        "sites": _sites(entity),
         "n_dofs": int(entity.n_dofs),
     }
+
+
+def _sites(entity: Any) -> list[dict]:
+    """
+    An MJCF robot's sites, to mount sensors on: each one's link, and its pose on that link.
+    A site no sensor can go on, like one on a free body Genesis moves, says why.
+    """
+    import genesis as gs
+
+    from genesis_forge.mjcf import mjcf_sites
+
+    if not isinstance(entity.morph, gs.morphs.MJCF):
+        return []
+    sites = []
+    for site in mjcf_sites(entity).values():
+        try:
+            site.as_sensor_kwargs()
+            problem = None
+        except ValueError as e:
+            problem = str(e)
+        sites.append(
+            {
+                "name": site.name,
+                "link": site.link_name,
+                "pos": list(site.pos),
+                "quat": list(site.quat),
+                "problem": problem,
+            }
+        )
+    return sites
 
 
 def pose_robot(

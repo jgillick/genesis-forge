@@ -201,10 +201,14 @@ class TerrainSpec:
 
 @dataclass
 class SensorSpec:
-    """A Genesis sensor (``gs.sensors.<type>``), attached to a robot link."""
+    """
+    A Genesis sensor (``gs.sensors.<type>``), attached to a robot link, or to a ``<site>`` of
+    an MJCF robot, which gives it its link and offsets.
+    """
 
     type: str
     link: str | None = None
+    site: str | None = None
     pos_offset: tuple[float, float, float] = (0.0, 0.0, 0.0)
     euler_offset: tuple[float, float, float] = (0.0, 0.0, 0.0)
     #: Other sensor options. A ``pattern`` is ``{"type": "SphericalPattern", ...}``.
@@ -218,9 +222,18 @@ class SensorSpec:
     @classmethod
     def from_dict(cls, data: Any, where: str) -> SensorSpec:
         data = _object(data, where)
+        # A site is a link and offsets of its own, so a second placement would be ignored
+        placed = sorted({"link", "pos_offset", "euler_offset"} & set(data))
+        if data.get("site") is not None and placed:
+            raise SpecError(
+                f"a sensor on a site takes its placement from the site, so {placed} "
+                "would be ignored",
+                where,
+            )
         return cls(
             type=str(_require(data, "type", where)),
             link=data.get("link"),
+            site=data.get("site"),
             pos_offset=_vector(
                 data.get("pos_offset", (0, 0, 0)), 3, f"{where}.pos_offset"
             ),
@@ -232,10 +245,13 @@ class SensorSpec:
 
     def to_dict(self) -> dict[str, Any]:
         data: dict[str, Any] = {"type": self.type}
-        if self.link is not None:
-            data["link"] = self.link
-        data["pos_offset"] = list(self.pos_offset)
-        data["euler_offset"] = list(self.euler_offset)
+        if self.site is not None:
+            data["site"] = self.site
+        else:
+            if self.link is not None:
+                data["link"] = self.link
+            data["pos_offset"] = list(self.pos_offset)
+            data["euler_offset"] = list(self.euler_offset)
         if self.options:
             data["options"] = copy.deepcopy(self.options)
         return data

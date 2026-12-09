@@ -26,10 +26,17 @@ export function selectionFor(where: string, spec: SpecData): Selection {
   return { kind: "scene", part: "simulation" };
 }
 
+/**
+ * Whether what's selected is a part of the robot, a link or a site, which is looked at on the way
+ * to something else rather than edited.
+ */
+export const onlyLookedAt = (selection: Selection) => selection?.kind === "link" || selection?.kind === "site";
+
 /** Whether what's selected is on the robot or around it, and so wants the 3D view large. */
 export const onTheRobot = (selection: Selection) =>
   !selection ||
   selection.kind === "link" ||
+  selection.kind === "site" ||
   selection.kind === "sensor" ||
   (selection.kind === "scene" && ["robot", "terrain", "camera"].includes(selection.part));
 
@@ -49,7 +56,7 @@ export function selectionFromHash(experimentId: string): Selection | undefined {
     const cut = name.indexOf("/");
     return cut < 0 ? { kind, id: name } : { kind, id: name.slice(0, cut), item: name.slice(cut + 1) };
   }
-  if (kind === "link" || kind === "sensor") return { kind, name };
+  if (kind === "link" || kind === "site" || kind === "sensor") return { kind, name };
   if (kind === "scene") return { kind, part: name as ScenePart };
   return undefined;
 }

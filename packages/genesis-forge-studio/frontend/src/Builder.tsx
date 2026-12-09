@@ -7,7 +7,7 @@ import { JsonView } from "./JsonView";
 import { PosePanel, usePosing } from "./PosePanel";
 import { hashParams, navigate, setHash } from "./nav";
 import { CodeRequest } from "./templates";
-import { RobotView, Selection, ViewHandle } from "./RobotView";
+import { Mount, RobotView, Selection, ViewHandle } from "./RobotView";
 import { FormContext, FormContextValue, NameTarget } from "./formContext";
 import { ItemTable } from "./ItemTable";
 import { actionColumns, jointsOf, JointTable } from "./JointTable";
@@ -18,7 +18,7 @@ import { managerTitle, NEEDED_TO_TRAIN, Outline, PageSwitcher } from "./Outline"
 import { hasJointPage, Inspector } from "./Inspectors";
 import { groupTitle, itemGroupsOf } from "./items";
 import { DEFAULT_EPISODE_SEC } from "./SceneInspector";
-import { onTheRobot, selectionFor, selectionFromHash, selectionHashItem } from "./selection";
+import { onlyLookedAt, onTheRobot, selectionFor, selectionFromHash, selectionHashItem } from "./selection";
 import { useSpecHistory } from "./useSpecHistory";
 import { LastBuild, useCatalog, useLastBuild, useProblems, useRobotPreview } from "./builderData";
 
@@ -219,19 +219,19 @@ export function Builder({ experiment, onDirtyChange, onMissingChange, toolbar, o
   // A field that's gone with the selection gets no mouseleave or blur to say so
   useEffect(() => setPointed({ hover: null, focus: null }), [selection]);
 
-  // A link is looked at on the way to something else, so what was open before it is kept,
-  // to go back to when the link is closed
+  // A link or a site is looked at on the way to something else, so what was open before it is
+  // kept, to go back to when it's closed
   const beforeLink = useRef<Selection>(null);
   /** Show something in the inspector, opening it if it was closed. */
   const select = useCallback((next: Selection) => {
     navigate();
     const current = selectionRef.current;
-    if (next?.kind === "link") {
-      if (current?.kind !== "link") beforeLink.current = current;
-    } else if (!next && current?.kind === "link" && beforeLink.current) {
+    if (onlyLookedAt(next)) {
+      if (!onlyLookedAt(current)) beforeLink.current = current;
+    } else if (!next && onlyLookedAt(current) && beforeLink.current) {
       next = beforeLink.current;
     }
-    if (next?.kind !== "link") beforeLink.current = null;
+    if (!onlyLookedAt(next)) beforeLink.current = null;
     setSelection(next);
     setSettingsAsked(false);
     setShowOutline(false);
@@ -239,7 +239,7 @@ export function Builder({ experiment, onDirtyChange, onMissingChange, toolbar, o
   }, []);
   /** Close the inspector, or go back from a link to what was open before it. */
   const closeInspector = useCallback(() => {
-    if (selectionRef.current?.kind === "link" && beforeLink.current) select(null);
+    if (onlyLookedAt(selectionRef.current) && beforeLink.current) select(null);
     else setInspectorOpen(false);
   }, [select]);
 
@@ -390,10 +390,12 @@ export function Builder({ experiment, onDirtyChange, onMissingChange, toolbar, o
       ? actuatorManagers(spec, movableJoints(preview)).find((a) => a.id === selection.id)
       : undefined;
 
-  const addSensor = (link: string, type: string) => {
+  const addSensor = (mount: Mount, type: string) => {
     let name = type.toLowerCase();
     for (let n = 2; name in sensors; n++) name = `${type.toLowerCase()}_${n}`;
-    const sensor: SensorData = { type, link, pos_offset: [0, 0, 0], euler_offset: [0, 0, 0] };
+    // A site is the sensor's link and offsets
+    const sensor: SensorData =
+      "site" in mount ? { type, site: mount.site } : { type, link: mount.link, pos_offset: [0, 0, 0], euler_offset: [0, 0, 0] };
     const patterns = registry?.sensors?.[type]?.patterns ?? [];
     if (patterns.length) {
       const pattern = [FIRST_PATTERN[type], "GridPattern"].find((p) => p && patterns.includes(p)) ?? patterns[0];
@@ -773,8 +775,8 @@ function highlightedLinks(
     preview.joints.filter((j) => patterns.some((p) => fullMatch(p, j.name))).map((j) => j.link);
 
   if (pointed) return pointed.kind === "joint" ? jointLinks(pointed.patterns) : matching(links, pointed.patterns);
-  // A link picked to look at is shown alone, by the selection's own color
-  if (selection?.kind === "link") return [];
+  // A link or site picked to look at is shown alone, by the selection's own color
+  if (onlyLookedAt(selection)) return [];
 
   const selected = selection?.kind === "manager" ? spec.managers.find((m) => m.id === selection.id) : undefined;
   if (selected && managerType(registry, selected) === "actuator") {

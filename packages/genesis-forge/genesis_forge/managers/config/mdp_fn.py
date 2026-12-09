@@ -445,6 +445,9 @@ class ResetMdpFn(EventMdpFn):
 
     def safe_build(self) -> None:
         """Resolve ``entity`` before building, the way the EntityManager used to."""
-        # object.__setattr__ so resolving the param does not trigger a rebuild
-        object.__setattr__(self, "entity", self.resolve_entity(self.entity))
+        entity = self.resolve_entity(self.entity)
+        # object.__setattr__ so resolving the param does not trigger a rebuild.
+        # Subclasses of this deprecated base read the entity off _entity.
+        object.__setattr__(self, "entity", entity)
+        object.__setattr__(self, "_entity", entity)
         super().safe_build()

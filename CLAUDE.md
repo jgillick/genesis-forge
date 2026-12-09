@@ -232,8 +232,9 @@ A function that also takes the deprecated `entity_manager` passes both,
 `EventManager` owns everything that happens *to* an entity, in three modes: `on_startup`
 (once, at build), `on_reset` (per episode, at the point in the reset where entity state is
 written), and `on_interval` (per-env random timer, right before `scene.step()`). The mode
-is which dict the entry goes in, not something the function declares, so the same function
-works in any of them. Only `on_interval` entries use `interval_range_s` /
+is which dict the entry goes in, not something the function declares, so an `EventMdpFn`
+works in any of them. A `DurationEventMdpFn` needs a timer to start and end it, so it runs
+only in `on_interval`, which is also the only mode that takes `interval_range_s` /
 `duration_range_s`.
 
 The `build()`, `reset()` and param rules above apply to event functions too. Use

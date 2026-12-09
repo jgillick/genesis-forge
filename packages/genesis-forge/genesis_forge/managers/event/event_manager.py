@@ -171,6 +171,10 @@ class EventManager(BaseManager):
         """
         Get an event config item by name, from whichever mode it was configured in.
 
+        This is the base config item, which every mode shares. Reach for
+        ``on_interval[name]`` to get at a field only interval events have, such as
+        ``interval_range_s``.
+
         Raises:
             KeyError: No event of any mode has that name.
         """
@@ -265,8 +269,23 @@ class EventManager(BaseManager):
             self._visualizer.clear()
 
     def reset(self, envs_idx: torch.Tensor | None = None):
-        """One or more environments have been reset: see `reset_intervals`."""
+        """
+        One or more environments have been reset.
+
+        This ends the interval events and restarts their timers (`reset_intervals`), and
+        clears the per-environment state of every event function, in any mode. The
+        ``on_reset`` events themselves are not run here: they run at the point in the
+        reset where entity state is written, in `run_reset_events`.
+        """
         self.reset_intervals(envs_idx)
+
+        if envs_idx is None:
+            envs_idx = self.env.all_envs_idx
+        # A startup or reset function keeps per-environment buffers of its own, and
+        # reset_intervals only reaches the interval items
+        for items in (self.on_startup, self.on_reset):
+            for item in items.values():
+                item.reset(envs_idx)
 
     def reset_intervals(self, envs_idx: torch.Tensor | None = None):
         """
@@ -311,7 +330,7 @@ class EventManager(BaseManager):
         cfg: dict[str, Any],
         mode: str,
         wrap_item: Callable[[Any, GenesisEnv], ConfigItem],
-    ) -> dict[str, Any]:
+    ) -> dict[str, ConfigItem]:
         """Wrap each config item, naming the event in anything it raises."""
         items = {}
         for name, item in cfg.items():
@@ -341,6 +360,13 @@ class EventManager(BaseManager):
             raise TypeError(
                 f"{type(fn).__name__} is a duration event and only runs in the "
                 "'on_interval' config, where a timer gives it a start and an end."
+            )
+        # Silently ignoring these would read as a timer that never fires
+        timing = [k for k in ("interval_range_s", "duration_range_s") if k in item]
+        if timing:
+            raise ValueError(
+                f"{', '.join(timing)} only applies to an 'on_interval' event, where a "
+                "timer fires it. A startup or reset event runs at a fixed point."
             )
         return ConfigItem(item, env)
 

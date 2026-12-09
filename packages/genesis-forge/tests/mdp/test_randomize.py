@@ -5,6 +5,8 @@ these accumulate: running one twice lands in the same distribution rather than
 drifting further from the robot model.
 """
 
+from types import SimpleNamespace
+
 import pytest
 import torch
 from helpers import built
@@ -23,6 +25,13 @@ class FakeSolver:
 
     def __init__(self, is_links_info_batched=True):
         self.is_links_info_batched = is_links_info_batched
+
+
+class FakeSolver13:
+    """A genesis 1.3 solver, which keeps the flag on the options it was built with."""
+
+    def __init__(self, batch_links_info=True):
+        self._options = SimpleNamespace(batch_links_info=batch_links_info)
 
 
 class FakeEntity:
@@ -509,7 +518,10 @@ class FakeEntity14:
         # test passes even for a randomizer that re-reads the current mass every call.
         self._mass = self._mass.clone()
         if self._mass.dim() == 2:
-            self._mass[:, links_idx_local] = mass[0]
+            # A batched scene keeps a row per environment, so only the given rows change
+            rows = torch.as_tensor(envs_idx, dtype=torch.long).reshape(-1, 1)
+            cols = torch.as_tensor(links_idx_local, dtype=torch.long).reshape(1, -1)
+            self._mass[rows, cols] = mass
         else:
             self._mass[links_idx_local] = mass[0]
         self.mass_calls.append((mass.clone(), list(links_idx_local), list(envs_idx)))
@@ -751,3 +763,73 @@ def test_the_per_reset_shift_does_not_accumulate_across_resets(env):
 
     for written, _, _ in entity.mass_calls:
         assert torch.allclose(written, torch.full((env.num_envs, 1), 11.0))
+
+
+"""
+Genesis 1.3, which keeps the batching flag on the solver's options
+"""
+
+
+def test_link_mass_builds_against_a_genesis_13_solver(env):
+    """Genesis 1.3 keeps the flag on the solver's options rather than on the solver, so
+    the check has to probe for the 1.4 attribute instead of reading it."""
+    entity = FakeEntity()
+    entity.solver = FakeSolver13()
+
+    fn = built(
+        randomize.link_mass(link_names="base", scale_range=(1.0, 1.0), entity=entity),
+        env,
+    )
+    fn(env, env.all_envs_idx)
+
+    assert entity.mass_calls
+
+
+def test_link_mass_requires_batched_links_info_on_genesis_13(env):
+    entity = FakeEntity()
+    entity.solver = FakeSolver13(batch_links_info=False)
+
+    with pytest.raises(ValueError, match="batch_links_info=True"):
+        built(randomize.link_mass(link_names="base", entity=entity), env)
+
+
+def test_the_per_reset_shift_keeps_each_environments_mass(env):
+    """A startup `randomize.link_mass` leaves every environment with its own scaled
+    mass, so the shift adds to each environment's own baseline, not environment
+    zero's."""
+    mass = torch.stack([torch.tensor([10.0, 2.0, 3.0])] * env.num_envs)
+    for i in range(env.num_envs):
+        mass[i, 0] = 10.0 * (i + 1)  # as a per-environment startup scale leaves it
+    entity = FakeEntity14(mass=mass)
+
+    shift = built(
+        randomize.link_mass_shift(
+            link_names="base", mass_range=(1.0, 1.0), entity=entity
+        ),
+        env,
+    )
+    shift(env, env.all_envs_idx)
+
+    written, links_idx, _ = entity.mass_calls[-1]
+    assert links_idx == [0]
+    expected = torch.tensor([[10.0 * (i + 1) + 1.0] for i in range(env.num_envs)])
+    assert torch.allclose(written, expected)
+
+
+def test_link_mass_does_not_rescale_its_own_write_when_link_names_changes(env):
+    """The model value is read from the entity once and sliced. Reading it again on a
+    link change would pick up the mass this randomizer already wrote, for the links the
+    old and new sets share, and scale a scaled mass."""
+    entity = FakeEntity14(mass=torch.tensor([10.0, 2.0, 3.0]))
+    fn = built(
+        randomize.link_mass(link_names="base", scale_range=(2.0, 2.0), entity=entity),
+        env,
+    )
+    fn(env, env.all_envs_idx)  # the entity's base link now holds 20.0
+
+    fn.link_names = ".*"  # the base link is in both sets
+
+    fn(env, env.all_envs_idx)
+    mass, links_idx, _ = entity.mass_calls[-1]
+    assert links_idx == [0, 1, 2]
+    assert torch.allclose(mass, torch.tensor([[20.0, 4.0, 6.0]] * env.num_envs))

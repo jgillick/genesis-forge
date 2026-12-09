@@ -164,9 +164,10 @@ between episodes anyway. `friction` and `link_com` can go in `on_reset` too, at 
 !!! warning "Caution"
 
     Keep `link_mass` in `on_startup` if you also use `link_mass_shift`. On
-    genesis-world < 1.4 both write the mass outright, so a scale that runs on every
-    reset and a shift overwrite each other. For a mass that changes per episode, use
-    `link_mass_shift` on its own.
+    genesis-world >= 1.4 `link_mass_shift` has no native mass shift to call, so it
+    writes the mass outright, and a scale that runs on every reset and a shift
+    overwrite each other. For a mass that changes per episode, use `link_mass_shift`
+    on its own.
 
 `randomize.link_mass_shift` works well in `on_reset`. It adds mass instead of
 scaling it, for a load your robot carries in one episode and not the next, and
@@ -229,7 +230,7 @@ It can help to start with small pushes, and make them stronger as your robot lea
 self.event_manager["shove"].fn.force = (20.0, 60.0)
 
 # Used the next time each environment starts waiting
-self.event_manager["shove"].interval_range_s = (2.0, 5.0)
+self.event_manager.on_interval["shove"].interval_range_s = (2.0, 5.0)
 ```
 
 Looking an event up by name searches all three modes, so every event needs its own

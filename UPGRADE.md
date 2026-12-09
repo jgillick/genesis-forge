@@ -8,10 +8,12 @@ This document collects the breaking changes in each Genesis Forge release, and h
 
 - `ActionDelayBuffer` is now `DelayBuffer`, imported from `genesis_forge.managers`, since observations use it too. The old name still works, but is deprecated.
 - The `EventManager`'s `cfg` argument is now `on_interval`. The old name still works, but is deprecated.
-- The `EventManager`'s `debug_visualizer` and `debug_visualizer_cfg` are now keyword-only. `EventManager(env, {...})` is unchanged.
+- The `EventManager`'s arguments are all keyword-only now, so a positional `EventManager(env, {...})` raises `TypeError`. Pass the dict as `on_interval={...}`.
+- `EventManager.get_active(name)` is now `get_active_interval(name)`. There is no alias: only interval events have an active state.
 - The `EntityManager` is deprecated. Pass `entity` to your MDP functions instead of `entity_manager`, and move an `on_reset` config to the `EventManager`. Both still work, but are deprecated.
 - `ResetMdpFn` is deprecated: subclass `EventMdpFn` and declare the entity as a param. Subclassing it still works, including the old three-argument `__call__`.
 - `reset.randomize_link_mass_shift` moved next to the other randomizers as `randomize.link_mass_shift`, and its `link_name` param is now `link_names` to match them. The old name still works, but is deprecated.
+- `genesis_forge.utils` no longer re-exports `transform_by_quat` and `inv_quat`. Import them from `genesis.utils.geom`, or use `utils.to_base_frame`.
 - With `delay_step`, an action manager (and `ActionDelayBuffer`) now repeats the first action after a reset until there's enough history for the delay. It used to send zero actions, which could pull the joints toward position 0 or the middle of their limits.
 
 ### Events: one manager for startup, reset and interval

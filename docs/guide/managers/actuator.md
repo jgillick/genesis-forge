@@ -276,7 +276,7 @@ policy trains on is never quite the position the joint is in. `encoder_bias_nois
 how far off it may be, in radians (+/-). At each reset, an environment gets a new
 offset per joint for that episode. The offset is added to the position the policy
 observes, then subtracted again from the target before it reaches the actuators. So the
-joint settles where its *biased* reading matches the target, which is what a real robot
+joint settles where its _biased_ reading matches the target, which is what a real robot
 with a miscalibrated encoder does:
 
 ```python
@@ -287,6 +287,20 @@ self.actuator_manager = ActuatorManager(
     encoder_bias_noise=0.02,
 )
 ```
+
+!!! warning "Caution"
+
+    Give your joint position observation the actuator manager, not the entity:
+
+    ```python
+    "dof_position": {
+        "fn": observations.entity_dofs_position(
+            actuator_manager=self.actuator_manager
+        ),
+    },
+    ```
+
+    If you don't set actuator_manager, the policy will not see the bias noise adjusted position, which will defeat the purpose of using it.
 
 Use a pattern dict to give different joints different amounts. Joints you leave out
 have no bias:

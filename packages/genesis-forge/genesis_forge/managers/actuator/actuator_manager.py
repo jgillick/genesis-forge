@@ -86,9 +86,9 @@ class ActuatorManager(BaseManager):
         stiffness: The stiffness values.
         frictionloss: The frictionloss values.
         armature: The armature values.
+        entity: The robot entity to manage. Defaults to `env.robot`.
         encoder_bias_noise: How far a joint's *measured* position may sit from its true
                       position, in radians (+/-), drawn per joint at each reset.
-        entity: The robot entity to manage. Defaults to `env.robot`.
 
     A joint a value does not cover (for example, ``kp={"hip": 50}`` leaves the knee out)
     is never set by this manager, so it keeps the simulator's value -- likely from the
@@ -146,8 +146,8 @@ class ActuatorManager(BaseManager):
         stiffness: float | NoisyValue | dict = None,
         frictionloss: float | NoisyValue | dict = None,
         armature: float | NoisyValue | dict = None,
-        encoder_bias_noise: float | dict = None,
         entity: RigidEntity = None,
+        encoder_bias_noise: float | dict | None = None,
     ):
         super().__init__(env, type="actuator")
         default_pos_val = default_pos if default_pos is not None else {".*": 0.0}

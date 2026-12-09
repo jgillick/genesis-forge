@@ -883,3 +883,48 @@ def test_an_old_positional_config_is_rejected(env):
     rather than on `.items()` deep inside the constructor."""
     with pytest.raises(TypeError, match="positional"):
         EventManager(env, {"kick": {"fn": instant(), "interval_range_s": 1.0}}, True)
+
+
+@dataclass(kw_only=True, eq=False)
+class counting_with_reset(EventMdpFn):
+    """Records calls and resets apart, so the two hooks can be told from each other."""
+
+    log: list = field(default_factory=list)
+
+    def __call__(self, env, envs_idx):
+        self.log.append(("call", envs_idx.tolist()))
+
+    def reset(self, envs_idx):
+        self.log.append(("reset", envs_idx.tolist()))
+
+
+def test_a_reset_event_function_gets_its_reset_hook(env):
+    """An on_reset function keeps per-environment buffers like any other MdpFn, so the
+    manager clears them for the environments that reset."""
+    fn = counting_with_reset()
+    mgr = EventManager(env, on_reset={"position": {"fn": fn}})
+    mgr.build()
+
+    mgr.reset(torch.tensor([1, 3]))
+
+    assert fn.log == [("reset", [1, 3])]
+
+
+def test_a_startup_event_function_gets_its_reset_hook(env):
+    fn = counting_with_reset()
+    mgr = EventManager(env, on_startup={"friction": {"fn": fn}})
+    mgr.build()
+    fn.log.clear()  # drop the startup run itself
+
+    mgr.reset(torch.tensor([2]))
+
+    assert fn.log == [("reset", [2])]
+
+
+@pytest.mark.parametrize("mode", ["on_startup", "on_reset"])
+@pytest.mark.parametrize("key", ["interval_range_s", "duration_range_s"])
+def test_interval_timing_is_rejected_outside_on_interval(env, mode, key):
+    """Only on_interval entries have a timer, so accepting these and ignoring them
+    would read as an event whose timer never fires."""
+    with pytest.raises(ValueError, match="only applies to an 'on_interval' event"):
+        EventManager(env, **{mode: {"shove": {"fn": instant(), key: (1.0, 2.0)}}})

@@ -661,3 +661,25 @@ def test_default_factory_is_inherited_with_multiple_parents():
 
     assert Both().items == [1]
     assert Both().names == []
+
+
+def test_a_legacy_subclass_reads_the_entity_off_underscore_entity(env):
+    """The deprecated base resolved the entity onto `_entity`, so a legacy subclass
+    that reads it there keeps working."""
+    seen = []
+
+    with pytest.warns(DeprecationWarning):
+
+        @dataclass(kw_only=True, eq=False)
+        class Placer(ResetMdpFn):
+            def __call__(self, env, entity, envs_idx):
+                seen.append(self._entity)
+
+    entity = object()
+    fn = Placer(entity=entity)
+    fn.context(env)
+    fn.safe_build()
+
+    fn(env, [0])
+
+    assert seen == [entity]

@@ -523,3 +523,36 @@ def test_the_old_link_mass_shift_name_takes_the_new_param_too(env):
 
     _, links_idx, _ = entity.mass_shift_calls[0]
     assert links_idx == [0]
+
+
+def test_the_old_link_mass_shift_name_needs_a_link(env):
+    """It took `link_name` as a required param, so leaving it out targeted no links. The
+    class it now wraps defaults to every link, which would shift the whole robot's
+    mass."""
+    entity = FakeEntity()
+    entity.links = [FakeLink(0)]
+
+    with pytest.deprecated_call():
+        fn = reset.randomize_link_mass_shift(mass_range=(-1.0, 1.0), entity=entity)
+
+    with pytest.raises(ValueError, match="needs 'link_name'"):
+        built(fn, env, entity=entity)
+
+
+def test_relative_position_randomizes_a_range_written_as_a_list(env):
+    """A range is documented as a tuple, but a list is the easy slip to make, and it
+    used to fall through to the branch that assigns the value outright."""
+    duck = FakeEntityWithPos(torch.zeros((env.num_envs, 3)))
+    ball = FakeEntity()
+    fn = built(
+        reset.relative_position(
+            relative_to=duck, offset={"x": [0.25, 0.4]}, entity=ball
+        ),
+        env,
+    )
+
+    fn(env, env.all_envs_idx)
+
+    pos, _, _ = ball.pos_calls[0]
+    assert ((pos[:, 0] >= 0.25) & (pos[:, 0] <= 0.4)).all()
+    assert len(pos[:, 0].unique()) > 1

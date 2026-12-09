@@ -70,7 +70,7 @@ class LinkRandomizer(EventMdpFn):
         class my_randomizer(LinkRandomizer):
             value_range: Range = 0.0
 
-            def __call__(self, env: GenesisEnv, envs_idx: torch.Tensor):
+            def __call__(self, env: GenesisEnv, envs_idx: torch.Tensor) -> None:
                 value = self.sample(self.value_range, envs_idx)
                 ...
 
@@ -102,16 +102,6 @@ class LinkRandomizer(EventMdpFn):
         """How many of the entity's links this randomizer targets."""
         return self._num_links
 
-    def _model_value_key(self) -> tuple[int, tuple[int, ...]]:
-        """
-        Which links, on which entity, a value read from the robot model came from.
-
-        A model value is read once and reused, so a rebuild that retargets the
-        randomizer has to re-read it. ``id`` is safe because ``self._entity`` holds the
-        entity alive for as long as the key.
-        """
-        return (id(self._entity), tuple(self._links_idx_local))
-
     def _require_batched_links_info(self, what: str) -> None:
         """
         Fail at build when the scene cannot hold per-environment link properties.
@@ -120,7 +110,15 @@ class LinkRandomizer(EventMdpFn):
         This names the option instead.
         """
         solver = getattr(self._entity, "solver", None)
-        if solver is not None and not solver.is_links_info_batched:
+        if solver is None:
+            return
+        # Reading this off the solver raises on Genesis 1.3, which keeps the flag
+        # on the options the scene was built with instead.
+        batched = getattr(solver, "is_links_info_batched", None)
+        if batched is None:
+            options = getattr(solver, "_options", None)
+            batched = getattr(options, "batch_links_info", True)
+        if not batched:
             raise ValueError(
                 f"{what} requires the scene to be created with "
                 "gs.options.RigidOptions(batch_links_info=True), so each environment "
@@ -196,7 +194,7 @@ class friction(LinkRandomizer):
     ratio_range: tuple[float, float] = (1.0, 1.0)
     per_link: bool = False
 
-    def __call__(self, env: GenesisEnv, envs_idx: torch.Tensor):
+    def __call__(self, env: GenesisEnv, envs_idx: torch.Tensor) -> None:
         ratio = self.sample(self.ratio_range, envs_idx, per_link=self.per_link)
         self._entity.set_friction_ratio(
             ratio,
@@ -214,9 +212,9 @@ class link_mass(LinkRandomizer):
     ``model mass * scale``.
 
     Put this in the manager's ``on_startup`` config. For a mass that changes per episode
-    use `link_mass_shift` instead: on genesis-world < 1.4 both write the mass
-    outright, so running this on every reset alongside a shift makes the two overwrite
-    each other.
+    use `link_mass_shift` instead: on genesis-world >= 1.4 it has no native mass shift
+    to call, so it writes the mass outright, and running this on every reset alongside a
+    shift makes the two overwrite each other.
 
     Requires the scene built with ``RigidOptions(batch_links_info=True)`` so each
     environment can hold its own masses; this raises at build if the option is off. See
@@ -244,15 +242,15 @@ class link_mass(LinkRandomizer):
     def build(self):
         super().build()
         self._require_batched_links_info("randomize.link_mass")
-        # Read the model's masses, so a scale always applies to them rather than to
-        # whatever this wrote last time. build() re-runs on any param change, and the
-        # masses may already be scaled by then, so only re-read when the links change.
-        if getattr(self, "_model_mass_key", None) != self._model_value_key():
-            mass = get_links_mass(self._entity, links_idx_local=self._links_idx_local)
-            self._model_mass = mass[0] if mass.dim() == 2 else mass
-            self._model_mass_key = self._model_value_key()
+        # Read the whole entity's model masses, read before anything writes to them. Slicing
+        # this means retargeting with link_names cannot re-read a mass already scaled.
+        if getattr(self, "_model_mass_of", None) != id(self._entity):
+            mass = get_links_mass(self._entity)
+            self._all_mass = mass[0] if mass.dim() == 2 else mass
+            self._model_mass_of = id(self._entity)
+        self._model_mass = self._all_mass[..., self._links_idx_local]
 
-    def __call__(self, env: GenesisEnv, envs_idx: torch.Tensor):
+    def __call__(self, env: GenesisEnv, envs_idx: torch.Tensor) -> None:
         scale = self.sample(self.scale_range, envs_idx, per_link=self.per_link)
         set_links_mass(
             self._entity,
@@ -326,7 +324,7 @@ class link_mass_shift(LinkRandomizer):
             # randomizer such as randomize.link_mass runs after every build, so reading
             # now would capture the model's masses and discard its scaling.
 
-    def __call__(self, env: GenesisEnv, envs_idx: torch.Tensor):
+    def __call__(self, env: GenesisEnv, envs_idx: torch.Tensor) -> None:
         # Skip if the mass was changed too recently
         if (
             self._last_call_step is not None
@@ -346,13 +344,17 @@ class link_mass_shift(LinkRandomizer):
             )
             return
 
-        if getattr(self, "_model_mass_key", None) != self._model_value_key():
-            mass = get_links_mass(self._entity, links_idx_local=self._links_idx_local)
-            self._model_mass = mass[0] if mass.dim() == 2 else mass
-            self._model_mass_key = self._model_value_key()
+        # A startup randomize.link_mass scales each environment separately, so keep
+        # every environment's mass and add the shift to each one's own.
+        if getattr(self, "_model_mass_of", None) != id(self._entity):
+            self._all_mass = get_links_mass(self._entity)
+            self._model_mass_of = id(self._entity)
+        base = self._all_mass[..., self._links_idx_local]
+        if base.dim() == 2:
+            base = base[envs_idx]
         set_links_mass(
             self._entity,
-            self._model_mass + shift,
+            base + shift,
             links_idx_local=self._links_idx_local,
             envs_idx=envs_idx,
         )
@@ -389,17 +391,20 @@ class link_com(LinkRandomizer):
 
     def build(self):
         super().build()
-        if getattr(self, "_model_com_key", None) != self._model_value_key():
-            com = get_links_com(self._entity, links_idx_local=self._links_idx_local)
+        if getattr(self, "_model_com_of", None) != id(self._entity):
+            com = get_links_com(self._entity)
             if com is not None and com.dim() == 3:
                 com = com[0]
-            self._model_com = com
-            self._model_com_key = self._model_value_key()
+            self._all_com = com
+            self._model_com_of = id(self._entity)
+        self._model_com = None
+        if self._all_com is not None:
+            self._model_com = self._all_com[..., self._links_idx_local, :]
         # Require batching for genesis 1.4+
         if self._model_com is not None:
             self._require_batched_links_info("randomize.link_com")
 
-    def __call__(self, env: GenesisEnv, envs_idx: torch.Tensor):
+    def __call__(self, env: GenesisEnv, envs_idx: torch.Tensor) -> None:
         low, high = self._as_range(self.offset_range)
         offset = torch.empty(
             (len(envs_idx), self._num_links, 3), device=gs.device, dtype=gs.tc_float

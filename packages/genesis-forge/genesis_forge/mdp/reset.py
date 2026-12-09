@@ -77,7 +77,7 @@ class set_rotation(EventMdpFn):
     def __call__(self, env: GenesisEnv, envs_idx: torch.Tensor):
         angle_buffer = torch.zeros((len(envs_idx), 3), device=gs.device)
         for axis, angle in enumerate((self.x, self.y, self.z)):
-            if isinstance(angle, tuple):
+            if isinstance(angle, (tuple, list)):
                 angle_buffer[:, axis].uniform_(*angle)
             else:
                 angle_buffer[:, axis] = angle
@@ -209,15 +209,15 @@ class randomize_terrain_position(EventMdpFn):
         z = rotation.get("z", 0)
         n_envs = len(envs_idx)
 
-        if isinstance(x, tuple):
+        if isinstance(x, (tuple, list)):
             self._rotation_buffer[envs_idx, 0] = torch.empty(
                 n_envs, device=gs.device
             ).uniform_(*x)
-        if isinstance(y, tuple):
+        if isinstance(y, (tuple, list)):
             self._rotation_buffer[envs_idx, 1] = torch.empty(
                 n_envs, device=gs.device
             ).uniform_(*y)
-        if isinstance(z, tuple):
+        if isinstance(z, (tuple, list)):
             self._rotation_buffer[envs_idx, 2] = torch.empty(
                 n_envs, device=gs.device
             ).uniform_(*z)
@@ -316,15 +316,15 @@ class randomize_annulus_position(EventMdpFn):
             x = self.rotation.get("x", 0)
             y = self.rotation.get("y", 0)
             z = self.rotation.get("z", 0)
-            if isinstance(x, tuple):
+            if isinstance(x, (tuple, list)):
                 self._rotation_buffer[envs_idx, 0] = torch.empty(
                     n_envs, device=gs.device
                 ).uniform_(*x)
-            if isinstance(y, tuple):
+            if isinstance(y, (tuple, list)):
                 self._rotation_buffer[envs_idx, 1] = torch.empty(
                     n_envs, device=gs.device
                 ).uniform_(*y)
-            if isinstance(z, tuple):
+            if isinstance(z, (tuple, list)):
                 self._rotation_buffer[envs_idx, 2] = torch.empty(
                     n_envs, device=gs.device
                 ).uniform_(*z)
@@ -399,7 +399,7 @@ class relative_position(EventMdpFn):
 
         for axis, name in enumerate(("x", "y", "z")):
             value = self.offset.get(name, 0.0)
-            if isinstance(value, tuple):
+            if isinstance(value, (tuple, list)):
                 self._pos_buffer[envs_idx, axis] = torch.empty(
                     n_envs, device=gs.device
                 ).uniform_(*value)
@@ -433,4 +433,11 @@ class randomize_link_mass_shift(_link_mass_shift):
     def build(self):
         if self.link_name is not None:
             object.__setattr__(self, "link_names", self.link_name)
+        elif self.link_names == ".*":
+            # 'link_name' was required here, so leaving it out targeted no links. The
+            # inherited default is every link, which would shift the whole robot's mass.
+            raise ValueError(
+                "randomize_link_mass_shift needs 'link_name'. To target every link, "
+                "use randomize.link_mass_shift(link_names='.*')."
+            )
         super().build()

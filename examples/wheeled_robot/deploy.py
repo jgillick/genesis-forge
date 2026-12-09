@@ -7,10 +7,8 @@ the built environment, plus the policy as ONNX -- that the simulation-free
     uv run python deploy.py  # after training
 """
 
-import argparse
 import os
 from importlib.metadata import version
-from pathlib import Path
 
 import genesis as gs
 import numpy as np
@@ -18,13 +16,12 @@ import onnxruntime
 import torch
 from environment import WheeledRobotCommandDirectionEnv
 from rsl_rl.runners import OnPolicyRunner
-from utils import get_latest_model, load_config_pickle
 
 from genesis_forge.deployment import export
+from genesis_forge.training import Experiment, play_parser
 from genesis_forge.wrappers import RslRlWrapper
 
-parser = argparse.ArgumentParser(add_help=True)
-parser.add_argument("-e", "--exp_name", type=str, default="wheeled-robot-command")
+parser = play_parser(exp_name="wheeled-robot-command")
 parser.add_argument(
     "-o",
     "--output",
@@ -32,26 +29,23 @@ parser.add_argument(
     default="./on_robot/trained_bundle",
     help="Where to write the bundle.",
 )
+parser.set_defaults(device="cpu")
 args = parser.parse_args()
 
 
-def create_onnx_policy(env, log_path: str):
+def create_onnx_policy(env, exp: Experiment):
     """Load the trained policy and export it to ONNX.
 
-    Returns the policy's file(s), the policy runner, and the
-    checkpoint used.
+    Returns the policy's file(s) and the policy runner.
     """
-    cfg = load_config_pickle(log_path)
-    checkpoint = get_latest_model(log_path)
-
-    print("🎬 Loading last model...")
-    runner = OnPolicyRunner(env, cfg, log_path, device=gs.device)
-    runner.load(checkpoint)
+    print(f"🎬 Loading {exp.checkpoint}...")
+    runner = OnPolicyRunner(env, exp.cfg, str(exp.log_dir), device=gs.device)
+    runner.load(str(exp.checkpoint))
 
     # Export an onnx policy from rsl_rl
     policy_filename = "policy.onnx"
-    runner.export_policy_to_onnx(path=log_path, filename=policy_filename)
-    onnx_path = os.path.join(log_path, policy_filename)
+    runner.export_policy_to_onnx(path=str(exp.log_dir), filename=policy_filename)
+    onnx_path = os.path.join(exp.log_dir, policy_filename)
     policy_files = [onnx_path]
 
     # Check if onnx exported a companion data file
@@ -59,7 +53,7 @@ def create_onnx_policy(env, log_path: str):
     if os.path.isfile(weights):
         policy_files.append(weights)
 
-    return policy_files, runner, checkpoint
+    return policy_files, runner
 
 
 def verify_onnx_policy(bundle, runner: OnPolicyRunner, rtol=1e-4, atol=1e-5):
@@ -112,9 +106,9 @@ def verify_onnx_policy(bundle, runner: OnPolicyRunner, rtol=1e-4, atol=1e-5):
 
 
 def main():
-    # Initialize Genesis
-    torch.set_default_device("cpu")
-    gs.init(logging_level="warning", backend=gs.cpu)
+    backend = gs.cpu if args.device == "cpu" else gs.gpu
+    gs.init(logging_level="warning", backend=backend)
+    exp = Experiment.load(args.exp_name, args.checkpoint)
 
     # Setup environment
     env = WheeledRobotCommandDirectionEnv(num_envs=1, headless=True)
@@ -122,8 +116,7 @@ def main():
     env.build()
 
     # Export the trained policy to ONNX
-    log_path = Path("./logs") / args.exp_name
-    policy_files, policy_runner, checkpoint = create_onnx_policy(env, log_path)
+    policy_files, policy_runner = create_onnx_policy(env, exp)
 
     # Create deployable bundle
     bundle = export(
@@ -131,7 +124,7 @@ def main():
         args.output,
         policy_path=policy_files,
         additional_provenance={
-            "checkpoint": checkpoint,
+            "checkpoint": str(exp.checkpoint),
             "framework": "rsl_rl",
             "framework_version": version("rsl-rl-lib"),
         },

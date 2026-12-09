@@ -284,6 +284,7 @@ Paths in this section and the next are relative to
 | Config TypedDicts | Subclass `ConfigItemDict` from `managers/config/` |
 | Terrain layouts and subterrain types | `terrain/` |
 | Wrappers | `wrappers/` |
+| Helpers for example train/eval/play scripts (`Experiment`, `run_policy`, ...) | `training/` — RSL-RL-specific code only in `training/rsl_rl.py` |
 | Deployment export | `deployment/` — reads the contract off managers, gates it on parity |
 | Robot-side runtime | `packages/genesis-forge-runtime/genesis_forge_runtime/` (from the repo root) |
 | Examples | `examples/<name>/environment.py` (from the repo root) |

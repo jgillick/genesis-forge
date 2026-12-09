@@ -1,24 +1,11 @@
-import argparse
-import copy
-import os
-import pickle
-import shutil
-
 import genesis as gs
-import torch
 from environment import PuckEnv
 from rsl_rl.runners import OnPolicyRunner
 
-from genesis_forge.wrappers import (
-    RslRlWrapper,
-    VideoWrapper,
-)
+from genesis_forge.training import Experiment, train_parser
+from genesis_forge.wrappers import RslRlWrapper, VideoWrapper
 
-parser = argparse.ArgumentParser(add_help=True)
-parser.add_argument("-n", "--num_envs", type=int, default=4096)
-parser.add_argument("-i", "--max_iterations", type=int, default=600)
-parser.add_argument("-d", "--device", type=str, default="gpu")
-parser.add_argument("-e", "--exp_name", type=str, default="puck")
+parser = train_parser(exp_name="puck", max_iterations=600)
 args = parser.parse_args()
 
 
@@ -70,38 +57,21 @@ def training_cfg():
 
 
 def main():
-    # Initialize Genesis
-    # Processor backend (GPU or CPU)
-    backend = gs.gpu
-    if args.device == "cpu":
-        backend = gs.cpu
-        torch.set_default_device("cpu")
+    backend = gs.cpu if args.device == "cpu" else gs.gpu
     gs.init(logging_level="warning", backend=backend, performance_mode=True)
+    exp = Experiment.create(args.exp_name, training_cfg())
+    print(f"Logging to: {exp.log_dir}")
 
-    # Logging directory
-    log_base_dir = "./logs"
-    experiment_name = args.exp_name
-    log_path = os.path.join(log_base_dir, experiment_name)
-    if os.path.exists(log_path):
-        shutil.rmtree(log_path)
-    os.makedirs(log_path, exist_ok=True)
-    print(f"Logging to: {log_path}")
-
-    # Load training configuration and save snapshot of training configs
-    cfg = training_cfg()
-    with open(os.path.join(log_path, "cfgs.pkl"), "wb") as f:
-        pickle.dump([cfg], f)
-
-    # Create environment
+    # Create the environment
     env = PuckEnv(num_envs=args.num_envs, headless=True)
 
-    # Record videos in regular intervals
+    # Record videos at regular intervals
     env = VideoWrapper(
         env,
         video_length_sec=12,
-        out_dir=os.path.join(log_path, "videos"),
+        out_dir=exp.log_dir / "videos",
         iteration_trigger=lambda i: i % 25 == 0,
-        steps_per_iteration=cfg["num_steps_per_env"],
+        steps_per_iteration=exp.cfg["num_steps_per_env"],
     )
 
     # Build the environment
@@ -111,7 +81,7 @@ def main():
 
     # Train
     print("💪 Training model...")
-    runner = OnPolicyRunner(env, copy.deepcopy(cfg), log_path, device=gs.device)
+    runner = OnPolicyRunner(env, exp.cfg, str(exp.log_dir), device=gs.device)
     runner.add_git_repo_to_log(".")
     runner.learn(
         num_learning_iterations=args.max_iterations, init_at_random_ep_len=False

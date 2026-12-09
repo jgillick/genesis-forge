@@ -1,14 +1,24 @@
 from __future__ import annotations
 
 import dataclasses
+import functools
+import inspect
+import warnings
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar
+
+from deprecated import deprecated
 
 if TYPE_CHECKING:
     import torch
     from genesis.engine.entities import RigidEntity
 
     from genesis_forge.genesis_env import GenesisEnv
+    from genesis_forge.managers.entity_manager import EntityManager
+
+
+# Distinguishes "argument not passed" from a legitimate None or empty tensor
+_MISSING = object()
 
 
 @dataclass(kw_only=True, eq=False)
@@ -21,10 +31,13 @@ class MdpFn:
         @dataclass(kw_only=True, eq=False)
         class base_height(MdpFn):
             target_height: float = 0.3
-            entity_manager: EntityManager | None = None
+            entity: RigidEntity | None = None
+
+            def build(self):
+                self._entity = self.resolve_entity(self.entity)
 
             def __call__(self, env: GenesisEnv) -> torch.Tensor:
-                pos = self.entity_manager.entity.get_pos()
+                pos = self._entity.get_pos()
                 return torch.square(pos[:, 2] - self.target_height)
 
     Used in a manager config, and adjusted mid-training by a curriculum::
@@ -78,6 +91,49 @@ class MdpFn:
                 "It needs to be set via the context method."
             )
         return self._env
+
+    """
+    Helpers
+    """
+
+    def resolve_entity(
+        self,
+        entity: RigidEntity | None,
+        entity_manager: EntityManager | None = None,
+    ) -> RigidEntity:
+        """
+        Resolve the entity object from one of the args, or env.robot.
+        Throw an error if no entity can be resolved.
+
+        Args:
+            entity: The declared param's value, which may be None.
+            entity_manager: A deprecated ``entity_manager`` param, if the function still
+                            has one. The entity it holds is used when ``entity`` is None.
+
+        Returns:
+            The entity to act on.
+
+        Raises:
+            RuntimeError: Nothing named an entity, and the env has no robot.
+        """
+        if entity_manager is not None:
+            warnings.warn(
+                f"The 'entity_manager' param of {type(self).__name__} is deprecated. "
+                "Pass 'entity' instead.",
+                DeprecationWarning,
+                stacklevel=2,
+            )
+            if entity is None:
+                entity = entity_manager.entity
+        if entity is None:
+            # Where a config that named no entity has always resolved to
+            entity = getattr(self.env, "robot", None)
+        if entity is None:
+            raise RuntimeError(
+                f"{type(self).__name__} was given no entity. Pass it explicitly: "
+                f"{type(self).__name__}(entity=...)"
+            )
+        return entity
 
     """
     Public implementation API
@@ -158,8 +214,7 @@ class MdpFn:
 
         Called by the manager during the environment build phase.
 
-        Override to store additional values -- see `ResetMdpFn.context`, which
-        also stores ``entity``.
+        Override to store additional values.
         """
         object.__setattr__(self, "_env", env)
 
@@ -196,67 +251,25 @@ class MdpFn:
 
 
 @dataclass(kw_only=True, eq=False)
-class ResetMdpFn(MdpFn):
-    """
-    Base class for an entity reset function, used by the `EntityManager`.
-    """
-
-    _entity: ClassVar[RigidEntity | None] = None
-
-    @property
-    def entity(self) -> RigidEntity:
-        """
-        The entity this function resets.
-
-        Raises:
-            RuntimeError: If accessed before the manager has bound the function.
-        """
-        if self._entity is None:
-            raise RuntimeError(
-                f"{type(self).__name__} is not bound to an entity yet. "
-                "It needs to be set via the context method."
-            )
-        return self._entity
-
-    def __call__(
-        self,
-        env: GenesisEnv,
-        entity: RigidEntity,
-        envs_idx: torch.Tensor,
-    ) -> None:
-        """
-        Apply this reset to the given environments.
-
-        Args:
-            env: The Genesis Forge environment.
-            entity: The entity being reset.
-            envs_idx: The environment ids being reset.
-        """
-        raise NotImplementedError(
-            f"{type(self).__name__} must implement __call__(self, env, entity, envs_idx)"
-        )
-
-    def context(self, env: GenesisEnv, entity: RigidEntity = None) -> None:
-        """Store the environment and the entity this function resets."""
-        super().context(env)
-        object.__setattr__(self, "_entity", entity)
-
-
-@dataclass(kw_only=True, eq=False)
 class EventMdpFn(MdpFn):
     """
-    Base class for an event that happens all at once, used by the `EventManager`.
+    Base class for an event, used by the `EventManager` in any of its three
+    modes: startup, reset or interval.
 
-    For an event that lasts for a length of time, see `DurationEventMdpFn`.
+    For an interval event that lasts for a length of time, see
+    `DurationEventMdpFn`.
 
-    Example - Suddenly stop the robot::
+    Example - Suddenly stop an entity::
 
         @dataclass(kw_only=True, eq=False)
         class stop_moving(EventMdpFn):
-            entity_manager: EntityManager
+            entity: RigidEntity | None = None
+
+            def build(self):
+                self._entity = self.resolve_entity(self.entity)
 
             def __call__(self, env, envs_idx):
-                self.entity_manager.entity.zero_all_dofs_velocity(envs_idx)
+                self._entity.zero_all_dofs_velocity(envs_idx)
     """
 
     def __call__(  # pyright: ignore[reportIncompatibleMethodOverride]
@@ -307,16 +320,17 @@ class DurationEventMdpFn(EventMdpFn):
 
         @dataclass(kw_only=True, eq=False)
         class lift(DurationEventMdpFn):
-            entity_manager: EntityManager
+            entity: RigidEntity | None = None
             force: float = 10.0
 
             def build(self):
+                self._entity = self.resolve_entity(self.entity)
                 self._force = torch.zeros((self.env.num_envs, 1, 3), device=gs.device)
                 self._force[:, :, 2] = self.force
 
             def step(self, envs_idx):
                 apply_external_wrench(
-                    self.entity_manager.entity,
+                    self._entity,
                     links_idx_local=[0],  # base link
                     envs_idx=envs_idx,
                     force=self._force[envs_idx],
@@ -353,3 +367,87 @@ class DurationEventMdpFn(EventMdpFn):
         Args:
             envs_idx: The environment ids the event ended in.
         """
+
+
+@deprecated(
+    reason="Subclass EventMdpFn, declare entity as a param, and change "
+    "__call__(self, env, entity, envs_idx) to __call__(self, env, envs_idx)"
+)
+@dataclass(kw_only=True, eq=False)
+class ResetMdpFn(EventMdpFn):
+    """
+    Deprecated: subclass `EventMdpFn` instead, declare ``entity`` as a param, and
+    change ``__call__(self, env, entity, envs_idx)`` to ``__call__(self, env,
+    envs_idx)``.
+
+    Subclassing it still works: it declares ``entity`` for you, resolves it before
+    `build`, and adapts a three-argument ``__call__``.
+    """
+
+    entity: RigidEntity | None = None
+
+    def __init_subclass__(cls, **kwargs) -> None:
+        super().__init_subclass__(**kwargs)
+        warnings.warn(
+            f"{cls.__name__} subclasses ResetMdpFn, which is deprecated. Subclass "
+            "EventMdpFn instead, declare the entity as a param "
+            "(entity: RigidEntity | None = None) and change __call__(self, env, "
+            "entity, envs_idx) to __call__(self, env, envs_idx).",
+            DeprecationWarning,
+            # 2, not 3: __init_subclass__ runs from type.__new__ in C, which leaves no
+            # Python frame, so level 2 is the user's own class statement.
+            stacklevel=2,
+        )
+        cls._adapt_legacy_call()
+
+    @classmethod
+    def _adapt_legacy_call(cls) -> None:
+        """
+        Wrap a three-argument ``__call__(self, env, entity, envs_idx)`` so the manager's
+        two-argument call reaches it with the resolved entity in the middle.
+
+        Only a ``__call__`` written directly on this class, taking exactly
+        ``(self, env, entity, envs_idx)``, is adapted. A signature with ``*args``,
+        ``**kwargs`` or keyword-only parameters is left alone.
+        """
+        call = cls.__dict__.get("__call__")
+        if call is None:
+            return
+        try:
+            params = list(inspect.signature(call).parameters.values())
+        except (TypeError, ValueError):
+            return
+        positional = inspect.Parameter.POSITIONAL_OR_KEYWORD
+        if len(params) != 4 or any(p.kind is not positional for p in params):
+            return
+        if params[2].name != "entity":
+            return
+
+        @functools.wraps(call)
+        def shim(self, env: GenesisEnv, *args, **kwargs):
+            # A ConfigItem calls (env, envs_idx=...) by keyword, while a subclass
+            # chaining up with super().__call__(env, entity, envs_idx) passes them
+            # positionally. Accept either, in that order.
+            entity = kwargs.pop("entity", _MISSING)
+            envs_idx = kwargs.pop("envs_idx", _MISSING)
+            if kwargs:
+                raise TypeError(
+                    f"{type(self).__name__}.__call__() got an unexpected keyword "
+                    f"argument {next(iter(kwargs))!r}"
+                )
+            args = (*args, *(a for a in (entity, envs_idx) if a is not _MISSING))
+            if len(args) == 2:
+                return call(self, env, *args)
+            (envs_idx,) = args
+            return call(self, env, self.entity, envs_idx)
+
+        cls.__call__ = shim
+
+    def safe_build(self) -> None:
+        """Resolve ``entity`` before building, the way the EntityManager used to."""
+        entity = self.resolve_entity(self.entity)
+        # object.__setattr__ so resolving the param does not trigger a rebuild.
+        # Subclasses of this deprecated base read the entity off _entity.
+        object.__setattr__(self, "entity", entity)
+        object.__setattr__(self, "_entity", entity)
+        super().safe_build()

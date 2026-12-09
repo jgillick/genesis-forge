@@ -149,11 +149,14 @@ mutates — so params are type-checked and autocompleted at every one of them:
 ```python
 @dataclass(kw_only=True, eq=False)
 class my_reward(MdpFn):
+    entity: RigidEntity | None = None
     target_height: float = 0.3
-    entity_manager: EntityManager = None
+
+    def build(self):
+        self._entity = self.resolve_entity(self.entity)
 
     def __call__(self, env: GenesisEnv) -> torch.Tensor:
-        pos = self.entity_manager.entity.get_pos()
+        pos = self._entity.get_pos()
         return torch.square(pos[:, 2] - self.target_height)
 ```
 
@@ -196,8 +199,7 @@ class my_reward(MdpFn):
     def reset(self, envs_idx):
         self.buf[envs_idx] = 0.0
 
-    def __call__(self, env: GenesisEnv) -> torch.Tensor:
-        ...
+    def __call__(self, env: GenesisEnv) -> torch.Tensor: ...
 ```
 
 `build()` is called once by the manager, and again whenever a declared param is
@@ -212,30 +214,44 @@ the function.
 Only declared params trigger a rebuild. Anything else assigned on `self`
 (per-step scratch state, buffers created in `build()`) does not.
 
-Use `ResetMdpFn` for entity reset functions, which are bound to an entity as
-well as the environment:
+A function that acts on an entity declares `entity` as a param, so there is one
+contract for every event function. It resolves the entity in `build()`, which falls
+back to `env.robot` when a config names none:
 
 ```python
 @dataclass(kw_only=True, eq=False)
-class my_reset(ResetMdpFn):
+class my_reset(EventMdpFn):
+    entity: RigidEntity | None = None
     my_param: float = 1.0
 
     def build(self):
-        ...  # both self.env and self.entity are available here
+        self._entity = self.resolve_entity(self.entity)
 
-    def __call__(self, env, entity, envs_idx): ...
+    def __call__(self, env, envs_idx): ...
 ```
+
+A function that also takes the deprecated `entity_manager` passes both,
+`resolve_entity(self.entity, self.entity_manager)`; `entity` wins when it was given.
+
+`ResetMdpFn` and its 3-arg `__call__(env, entity, envs_idx)` are deprecated.
 
 ### Event functions
 
-Events happen during an episode (`EventManager`), right before `scene.step()`. The
-`build()`, `reset()` and param rules above apply to them too. Use `EventMdpFn` for an
-event that happens all at once:
+`EventManager` owns everything that happens *to* an entity, in three modes: `on_startup`
+(once, at build), `on_reset` (per episode, at the point in the reset where entity state is
+written), and `on_interval` (per-env random timer, right before `scene.step()`). The mode
+is which dict the entry goes in, not something the function declares, so an `EventMdpFn`
+works in any of them. A `DurationEventMdpFn` needs a timer to start and end it, so it runs
+only in `on_interval`, which is also the only mode that takes `interval_range_s` /
+`duration_range_s`.
+
+The `build()`, `reset()` and param rules above apply to event functions too. Use
+`EventMdpFn` for an event that happens all at once:
 
 ```python
 @dataclass(kw_only=True, eq=False)
 class my_event(EventMdpFn):
-    entity_manager: EntityManager
+    entity: RigidEntity | None = None
 
     def __call__(self, env: GenesisEnv, envs_idx: torch.Tensor) -> None: ...
 ```
@@ -246,8 +262,12 @@ Use `DurationEventMdpFn` for one that lasts. Implement at least one of these met
 @dataclass(kw_only=True, eq=False)
 class my_lasting_event(DurationEventMdpFn):
     def start(self, envs_idx: torch.Tensor) -> None: ...  # once, when it fires
-    def step(self, envs_idx: torch.Tensor) -> None: ...   # every active step, including the first
-    def end(self, envs_idx: torch.Tensor) -> None: ...    # once, when it's over or the env resets
+    def step(
+        self, envs_idx: torch.Tensor
+    ) -> None: ...  # every active step, including the first
+    def end(
+        self, envs_idx: torch.Tensor
+    ) -> None: ...  # once, when it's over or the env resets
 ```
 
 Leave out `interval_range_s` for an event that is only fired by `trigger()`.
@@ -255,7 +275,7 @@ Leave out `interval_range_s` for an event that is only fired by `trigger()`.
 
 ```python
 "shove": {
-    "fn": events.push_force(entity_manager=self.robot_manager, force=(10.0, 40.0)),
+    "fn": events.push_force(entity=self.robot, force=(10.0, 40.0)),
     "interval_range_s": (4.0, 8.0),
     "duration_range_s": (0.1, 0.3),
 },
@@ -267,8 +287,8 @@ APIs, and reapply them every step, since Genesis clears them after each `scene.s
 
 `MdpFnClass` and `ResetMdpFnClass` were the previous way to declare a stateful MDP
 function (params via a config `params` dict, constructed by the manager, received
-again at `__call__`). They have been removed. See `UPGRADE.md` for the conversion
-recipe if you have code still using them.
+again at `__call__`). They have been removed: convert them to `MdpFn` subclasses
+with keyword-only dataclass fields.
 
 ## What to avoid
 
@@ -276,6 +296,15 @@ recipe if you have code still using them.
   shape `(num_envs, ...)`. Python scalars or lists break multi-env parallelism.
 - **Calling `env.add_manager()` manually** — managers self-register in `__init__`.
 - **Hardcoding device** — use `gs.device`, not `"cuda"` or `torch.device("cuda")`.
+- **`transform_by_quat(vec, inv_quat(quat))`** — use `utils.to_base_frame(vec, quat)`,
+  the same rotation in 7 tensor operations rather than 61. This math is launch bound at
+  every batch size, so prefer one large operation to several small ones: measure before
+  hand-expanding anything.
+- **Allocating a constant tensor per call** — `torch.tensor([...], device=gs.device)`
+  copies from the host every time, which can cost more than the math around it.
+- **Writing entity state from a reward, termination, observation or monitor function** —
+  those run after the step, so a write there reaches the observations the policy acts on
+  next without ever being simulated. Writes belong in an `EventManager` event.
 
 ## Naming and file conventions
 
@@ -288,7 +317,7 @@ Paths in this section and the next are relative to
 | Event manager, its config and debug visualizer | `managers/event/` |
 | Debug markers (`DebugVisualizer`, `ArrowMarker`, ...) | `debug/` — the Genesis < 1.5 fallback is in `debug/legacy.py` |
 | Monitors (`Monitor`, `DofMonitor`, `PowerMonitor`, `ActuatorMonitor`) | `managers/monitor/` |
-| MDP functions | `mdp/rewards.py`, `terminations.py`, `observations.py`, `reset.py`, and `mdp/events/` |
+| MDP functions | `mdp/rewards.py`, `terminations.py`, `observations.py`, `reset.py`, `randomize.py`, and `mdp/events/` |
 | Config TypedDicts | Subclass `ConfigItemDict` from `managers/config/` |
 | Terrain layouts and subterrain types | `terrain/` |
 | Wrappers | `wrappers/` |
@@ -305,7 +334,8 @@ Paths in this section and the next are relative to
 | `ManagedEnvironment` | `managed_env.py` | Config-driven env, override `config()` |
 | `BaseManager` | `managers/base.py` | Abstract base; all managers inherit from this |
 | `MdpFn` | `managers/config/mdp_fn.py` | Base for reward/termination/obs functions with params |
-| `ResetMdpFn` | `managers/config/mdp_fn.py` | Base for entity reset functions with params |
-| `EventMdpFn` | `managers/config/mdp_fn.py` | Base for instant event functions (`__call__`), used by `EventManager` |
+| `ResetMdpFn` | `managers/config/mdp_fn.py` | Deprecated: subclass `EventMdpFn` and declare `entity` as a param |
+| `EventMdpFn` | `managers/config/mdp_fn.py` | Base for instant event functions (`__call__`), in any `EventManager` mode |
 | `DurationEventMdpFn` | `managers/config/mdp_fn.py` | Base for event functions that last (`start`/`step`/`end`) |
-| `EventManager` | `managers/event/event_manager.py` | Events during an episode, such as random pushes |
+| `EventManager` | `managers/event/event_manager.py` | Startup, reset and interval events: randomization, reset poses, pushes |
+| `EntityManager` | `managers/entity_manager.py` | Deprecated: pass `entity` to an MDP function instead |

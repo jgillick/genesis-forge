@@ -14,7 +14,7 @@ class my_reward(MdpFn):
 | Base class           | Use it for                                               |
 | -------------------- | -------------------------------------------------------- |
 | `MdpFn`              | Rewards, terminations and observations                   |
-| `ResetMdpFn`         | Entity reset functions                                   |
+| `ResetMdpFn`         | Deprecated: use `EventMdpFn` with an `entity` param      |
 | `EventMdpFn`         | Events that happen all at once                           |
 | `DurationEventMdpFn` | Events that last, with `start`, `step` and `end` methods |
 

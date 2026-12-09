@@ -100,7 +100,6 @@ plugins:
           - guide/isaac_lab.md: Where things are for someone who knows Isaac Lab
         Managers:
           - guide/managers/index.md: What each manager does, and the order they run in
-          - guide/managers/entity.md: Reset the robot, and read its position and velocity
           - guide/managers/actuator.md: Joint gains, limits, default positions and randomization
           - guide/managers/action.md: Turn the policy's actions into joint targets
           - guide/managers/observation.md: What the policy sees, with noise, clipping and scaling
@@ -168,7 +167,7 @@ nav:
       - 📦 Managers:
           - Overview: guide/managers/index.md
           - The Basics:
-              - Entity: guide/managers/entity.md
+              - Event: guide/managers/event.md
               - Actuator: guide/managers/actuator.md
               - Action: guide/managers/action.md
               - Observation: guide/managers/observation.md
@@ -179,7 +178,6 @@ nav:
               - Contact: guide/managers/contact.md
               - Terrain: guide/managers/terrain.md
           - Robustness and Logging:
-              - Event: guide/managers/event.md
               - Monitor: guide/managers/monitor.md
   - API Reference:
       - api/index.md
@@ -218,6 +216,7 @@ nav:
           - MdpFn Base Classes: api/mdp/mdp_fn.md
           - Events: api/mdp/events.md
           - Observations: api/mdp/observations.md
+          - Randomizers: api/mdp/randomize.md
           - Reset: api/mdp/reset.md
           - Rewards: api/mdp/rewards.md
           - Terminations: api/mdp/terminations.md

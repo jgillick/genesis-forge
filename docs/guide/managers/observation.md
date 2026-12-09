@@ -8,6 +8,8 @@ You can see a full example using the observation manager in [examples/basic](htt
 
 ```python
 from genesis_forge.managers import ObservationManager
+from genesis_forge.mdp import observations
+
 
 class MyEnv(ManagedEnvironment):
     def config(self):
@@ -52,7 +54,7 @@ ObservationManager(
         "robot_velocity": {
             "fn": observations.entity_linear_velocity(),
             "noise": 0.025,  # ±0.025 m/s of raw sensor noise
-            "scale": 2.0,    # then scale up small values for the policy
+            "scale": 2.0,  # then scale up small values for the policy
         },
         "joint_forces": {
             "fn": observations.entity_dofs_force(
@@ -146,19 +148,17 @@ ObservationManager(
 Some observations are noisier in reality:
 
 ```python
-cfg={
+cfg = {
     # Encoders are precise
     "joint_pos": {
         "fn": get_joint_pos,
         "noise": 0.001,  # Very little noise
     },
-
     # IMU is moderately noisy
     "orientation": {
         "fn": get_orientation,
         "noise": 0.05,
     },
-
     # Force sensors are very noisy
     "contact_forces": {
         "fn": get_forces,
@@ -239,11 +239,14 @@ class feet_in_contact(MdpFn):
     """
     Return the number of feet in contact with the ground with at least `threshold` force.
     """
+
     threshold: float = 1.0
     contact_manager: ContactManager = None
+
     def __call__(self, env: GenesisEnv) -> torch.Tensor:
         has_contact = self.contact_manager.contacts[:, :].norm(dim=-1) > self.threshold
         return has_contact.sum(dim=1)
+
 
 ...
 
@@ -279,16 +282,22 @@ ObservationManager(
     name="policy",
     noise=0.1,  # Add noise to simulate real sensor noise
     cfg={
-        "velocity_cmd": { "fn": self.velocity_command.observation },
-        "angle_velocity": { "fn": lambda env: self.robot_manager.get_angular_velocity() },
-        "linear_velocity": { "fn": lambda env: self.robot_manager.get_linear_velocity() },
-        "projected_gravity": { "fn": lambda env: self.robot_manager.get_projected_gravity() },
-        "dof_position": { "fn": lambda env: self.action_manager.get_dofs_position() },
+        "velocity_cmd": {"fn": self.velocity_command.observation},
+        "angle_velocity": {
+            "fn": observations.entity_angular_velocity(entity=self.robot)
+        },
+        "linear_velocity": {
+            "fn": observations.entity_linear_velocity(entity=self.robot)
+        },
+        "projected_gravity": {
+            "fn": observations.entity_projected_gravity(entity=self.robot)
+        },
+        "dof_position": {"fn": lambda env: self.action_manager.get_dofs_position()},
         "dof_velocity": {
             "fn": lambda env: self.action_manager.get_dofs_velocity(),
             "scale": 0.05,
         },
-        "actions": { "fn": lambda env: self.action_manager.get_actions() },
+        "actions": {"fn": lambda env: self.action_manager.get_actions()},
     },
 )
 
@@ -309,16 +318,22 @@ ObservationManager(
             "scale": 0.1,
         },
         # Same observations as policy (for consistency)
-        "velocity_cmd": { "fn": self.velocity_command.observation },
-        "angle_velocity": { "fn": lambda env: self.robot_manager.get_angular_velocity() },
-        "linear_velocity": { "fn": lambda env: self.robot_manager.get_linear_velocity() },
-        "projected_gravity": { "fn": lambda env: self.robot_manager.get_projected_gravity() },
-        "dof_position": { "fn": lambda env: self.action_manager.get_dofs_position() },
+        "velocity_cmd": {"fn": self.velocity_command.observation},
+        "angle_velocity": {
+            "fn": observations.entity_angular_velocity(entity=self.robot)
+        },
+        "linear_velocity": {
+            "fn": observations.entity_linear_velocity(entity=self.robot)
+        },
+        "projected_gravity": {
+            "fn": observations.entity_projected_gravity(entity=self.robot)
+        },
+        "dof_position": {"fn": lambda env: self.action_manager.get_dofs_position()},
         "dof_velocity": {
             "fn": lambda env: self.action_manager.get_dofs_velocity(),
             "scale": 0.05,
         },
-        "actions": { "fn": lambda env: self.action_manager.get_actions() },
+        "actions": {"fn": lambda env: self.action_manager.get_actions()},
     },
 )
 ```

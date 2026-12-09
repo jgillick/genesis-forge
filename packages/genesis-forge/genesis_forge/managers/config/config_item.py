@@ -47,7 +47,8 @@ class ConfigItem:
             # Any other class
             raise TypeError(
                 f"{self._fn.__name__} is a class constructor, not a callable instance. "
-                "If this is a subclass of MdpFnClass or ResetMdpFnClass, see the 1.0.0 UPGRADE.md notes"
+                "If this is a subclass of MdpFnClass or ResetMdpFnClass, it must be "
+                "converted to an MdpFn subclass with keyword-only dataclass fields."
             )
 
         # Cannot pass params to a MdpFn instance

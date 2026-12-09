@@ -15,8 +15,8 @@ Available managers:
 - `VelocityActionManager` — joint velocity actions (e.g. continuously-rotating wheels)
 - `TorqueActionManager` — joint torque actions, bypassing the PD controller
 - `ActuatorManager` — PD controller gains and default joint positions
-- `EntityManager` — entity spawning and per-episode resets
-- `EventManager` — events during an episode, such as random pushes
+- `EntityManager` — deprecated: pass ``entity`` to an MDP function instead
+- `EventManager` — startup, reset and interval events: randomization, reset poses, pushes
 - `ContactManager` — per-link contact force tracking
 - `TerrainManager` — terrain height queries and bounds
 - `Monitor` / `DofMonitor` / `PowerMonitor` / `ActuatorMonitor` — values calculated and logged each step

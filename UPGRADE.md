@@ -2,19 +2,6 @@
 
 This document collects the breaking changes in each Genesis Forge release, and how to update your code.
 
-## Upgrading to version 1.3
-
-### Small items
-
-- `ActionDelayBuffer` is now `DelayBuffer`, imported from `genesis_forge.managers`, since observations use it too. The old name still works, but is deprecated.
-- With `delay_step`, an action manager (and `ActionDelayBuffer`) now repeats the first action after a reset until there's enough history for the delay. It used to send zero actions, which could pull the joints toward position 0 or the middle of their limits.
-
-### Custom event debug drawing
-
-An event's `debug_draw` can now be called with an empty `envs_idx`, so an event that draws with a marker can hide it. If your `debug_draw` assumes there's at least one environment, handle the empty case.
-
-On Genesis 1.5, `scene.draw_debug_*` draws in every rendered environment, so draw your event with a marker instead. See [Event Manager](docs/guide/managers/event.md).
-
 ## Upgrading to version 1.0
 
 ### Small items
@@ -24,7 +11,7 @@ On Genesis 1.5, `scene.draw_debug_*` draws in every rendered environment, so dra
 - `*_attr` params now take the object itself (e.g. `entity_attr="robot"` → `entity=self.robot`).
   See [below](#_attr-params-replaced-with-direct-object-references).
 - `PositionActionManager` and `PositionWithinLimitsActionManager` no longer accept the `quiet_action_errors` argument.
-- `BaseManager.__init__` no longer accepts the `enabled` argument -- it was already ignored.
+- `BaseManager.__init__` no longer accepts the `enabled` argument, which it already ignored.
 - `genesis-world>=1.3.0` is now required (previously `>=1.0.0`).
 - Observation noise is now applied before `scale`
 
@@ -101,6 +88,10 @@ self.reward_manager.cfg["has_contact"].fn.update(
 
 If you wrote your own reward, termination, observation, or reset functions as
 a `MdpFnClass` or `ResetMdpFnClass` subclass, convert them to use `MdpFn` / `ResetMdpFn` data classes:
+
+> On 1.3 and later, `ResetMdpFn` is itself deprecated. Convert a `ResetMdpFnClass` with the
+> recipe below and then follow [Custom ResetMdpFn subclasses](#custom-resetmdpfn-subclasses)
+> to land on `EventMdpFn`, or go straight there. The two conversions are independent.
 
 **Before:**
 
@@ -261,7 +252,7 @@ class MyActionManager(BaseActionManager):
 
 `rewards.dof_similar_to_default`, `observations.entity_dofs_position`,
 `observations.entity_dofs_velocity`, and `observations.entity_dofs_force` no
-longer accept `action_manager` -- pass
+longer accept `action_manager`. Pass
 `actuator_manager` instead:
 
 **Before:**

@@ -40,7 +40,6 @@ API reference to look up the exact settings of a class or function.
 ## Managers
 
 - [Overview](https://docs.genesisforge.io/en/latest/guide/managers/index.md): What each manager does, and the order they run in
-- [Entity](https://docs.genesisforge.io/en/latest/guide/managers/entity.md): Reset the robot, and read its position and velocity
 - [Actuator](https://docs.genesisforge.io/en/latest/guide/managers/actuator.md): Joint gains, limits, default positions and randomization
 - [Action](https://docs.genesisforge.io/en/latest/guide/managers/action.md): Turn the policy's actions into joint targets
 - [Observation](https://docs.genesisforge.io/en/latest/guide/managers/observation.md): What the policy sees, with noise, clipping and scaling
@@ -91,6 +90,7 @@ API reference to look up the exact settings of a class or function.
 - [Events](https://docs.genesisforge.io/en/latest/api/mdp/events.md)
 - [MdpFn Base Classes](https://docs.genesisforge.io/en/latest/api/mdp/mdp_fn.md)
 - [Observations](https://docs.genesisforge.io/en/latest/api/mdp/observations.md)
+- [Randomizers](https://docs.genesisforge.io/en/latest/api/mdp/randomize.md)
 - [Reset](https://docs.genesisforge.io/en/latest/api/mdp/reset.md)
 - [Rewards](https://docs.genesisforge.io/en/latest/api/mdp/rewards.md)
 - [Terminations](https://docs.genesisforge.io/en/latest/api/mdp/terminations.md)

@@ -6,7 +6,7 @@ from genesis_forge import ManagedEnvironment
 from genesis_forge.managers import (
     ActuatorManager,
     ContactManager,
-    EntityManager,
+    EventManager,
     ObservationManager,
     PositionActionManager,
     RewardManager,
@@ -91,15 +91,15 @@ class Go2GaitTrainingEnv(ManagedEnvironment):
         Configure the environment managers
         """
         ##
-        # Robot manager
-        # i.e. what to do with the robot when it is reset
-        self.robot_manager = EntityManager(
+        # Events
+        # i.e. what happens to the robot at the start of an episode
+        self.event_manager = EventManager(
             self,
-            entity=self.robot,
             on_reset={
                 # Reset the robot's initial position
                 "position": {
                     "fn": reset.position(
+                        entity=self.robot,
                         position=INITIAL_BODY_POSITION,
                         quat=INITIAL_QUAT,
                         zero_velocity=True,
@@ -215,7 +215,7 @@ class Go2GaitTrainingEnv(ManagedEnvironment):
                     "weight": 1.0,
                     "fn": rewards.command_tracking_lin_vel(
                         vel_cmd_manager=self.velocity_command,
-                        entity_manager=self.robot_manager,
+                        entity=self.robot,
                     ),
                 },
                 # Encourage the robot to follow the commanded angular velocity
@@ -223,7 +223,7 @@ class Go2GaitTrainingEnv(ManagedEnvironment):
                     "weight": 0.5,
                     "fn": rewards.command_tracking_ang_vel(
                         vel_cmd_manager=self.velocity_command,
-                        entity_manager=self.robot_manager,
+                        entity=self.robot,
                     ),
                 },
                 # Penalizes actions that change back-and-forth a lot
@@ -257,7 +257,7 @@ class Go2GaitTrainingEnv(ManagedEnvironment):
                 "fall_over": {
                     "fn": terminations.bad_orientation(
                         limit_angle=20.0,
-                        entity_manager=self.robot_manager,
+                        entity=self.robot,
                     ),
                 },
                 # Terminate if the body falls over
@@ -284,13 +284,13 @@ class Go2GaitTrainingEnv(ManagedEnvironment):
                     "fn": self.velocity_command.observation,
                 },
                 "angle_velocity": {
-                    "fn": lambda env: self.robot_manager.get_angular_velocity(),
+                    "fn": observations.entity_angular_velocity(entity=self.robot),
                 },
                 "linear_velocity": {
-                    "fn": lambda env: self.robot_manager.get_linear_velocity(),
+                    "fn": observations.entity_linear_velocity(entity=self.robot),
                 },
                 "projected_gravity": {
-                    "fn": lambda env: self.robot_manager.get_projected_gravity(),
+                    "fn": observations.entity_projected_gravity(entity=self.robot),
                 },
                 "dof_position": {
                     "fn": lambda env: self.action_manager.get_dofs_position(),

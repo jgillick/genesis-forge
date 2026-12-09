@@ -60,7 +60,7 @@ self.event_manager = EventManager(
     cfg={
         "push": {
             "fn": events.push_force(
-                entity_manager=self.robot_manager,
+                entity=self.robot,
                 force=(5.0, 20.0),  # newtons
             ),
             "interval_range_s": (3.0, 8.0),  # how often

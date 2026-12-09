@@ -43,19 +43,18 @@ class entity_linear_velocity(MdpFn):
     The linear velocity of the entity's base link, in the entity's local frame.
 
     Args:
-        entity_manager: The entity manager for the robot/entity the observation is being computed for.
-                        This is slightly more performant than using the `entity` parameter.
-        entity: The entity to compute the observation for. Defaults to `env.robot`. This isn't necessary if `entity_manager` is provided.
+        entity: The entity to compute the observation for. Defaults to `env.robot`.
+        entity_manager: Deprecated. Pass ``entity`` instead.
     """
 
     entity_manager: EntityManager | None = None
     entity: RigidEntity | None = None
 
+    def build(self):
+        self._entity = self.resolve_entity(self.entity, self.entity_manager)
+
     def __call__(self, env: GenesisEnv) -> torch.Tensor:
-        if self.entity_manager is not None:
-            return self.entity_manager.get_linear_velocity()
-        entity = self.entity if self.entity is not None else env.robot
-        return entity_lin_vel(entity)
+        return entity_lin_vel(self._entity)
 
 
 @dataclass(kw_only=True, eq=False)
@@ -64,19 +63,18 @@ class entity_angular_velocity(MdpFn):
     The angular velocity of the entity's base link, in the entity's local frame.
 
     Args:
-        entity_manager: The entity manager for the robot/entity the observation is being computed for.
-                        This is slightly more performant than using the `entity` parameter.
-        entity: The entity to compute the observation for. Defaults to `env.robot`. This isn't necessary if `entity_manager` is provided.
+        entity: The entity to compute the observation for. Defaults to `env.robot`.
+        entity_manager: Deprecated. Pass ``entity`` instead.
     """
 
     entity_manager: EntityManager | None = None
     entity: RigidEntity | None = None
 
+    def build(self):
+        self._entity = self.resolve_entity(self.entity, self.entity_manager)
+
     def __call__(self, env: GenesisEnv) -> torch.Tensor:
-        if self.entity_manager is not None:
-            return self.entity_manager.get_angular_velocity()
-        entity = self.entity if self.entity is not None else env.robot
-        return entity_ang_vel(entity)
+        return entity_ang_vel(self._entity)
 
 
 @dataclass(kw_only=True, eq=False)
@@ -85,19 +83,18 @@ class entity_projected_gravity(MdpFn):
     The projected gravity of the entity's base link, in the entity's local frame.
 
     Args:
-        entity_manager: The entity manager for the robot/entity the observation is being computed for.
-                        This is slightly more performant than using the `entity` parameter.
-        entity: The entity to compute the observation for. Defaults to `env.robot`. This isn't necessary if `entity_manager` is provided.
+        entity: The entity to compute the observation for. Defaults to `env.robot`.
+        entity_manager: Deprecated. Pass ``entity`` instead.
     """
 
     entity_manager: EntityManager | None = None
     entity: RigidEntity | None = None
 
+    def build(self):
+        self._entity = self.resolve_entity(self.entity, self.entity_manager)
+
     def __call__(self, env: GenesisEnv) -> torch.Tensor:
-        if self.entity_manager is not None:
-            return self.entity_manager.get_projected_gravity()
-        entity = self.entity if self.entity is not None else env.robot
-        return get_entity_projected_gravity(entity)
+        return get_entity_projected_gravity(self._entity)
 
 
 """
@@ -339,9 +336,8 @@ class height_scan(MdpFn):
                 so flat ground reads close to 0.
         size: The ``(length, width)`` of the grid, in meters, along the entity's x and y axes.
         resolution: The spacing between grid points, in meters.
-        entity_manager: The entity manager for the entity.
         entity: The entity to scan around. Defaults to ``env.robot``.
-                Not necessary if ``entity_manager`` is provided.
+        entity_manager: Deprecated. Pass ``entity`` instead.
 
     Example::
 
@@ -352,7 +348,6 @@ class height_scan(MdpFn):
                 "height_scan": {
                     "fn": observations.height_scan(
                         terrain_manager=self.terrain_manager,
-                        entity_manager=self.robot_manager,
                         offset=0.3,  # the robot's standing height
                     ),
                     "noise": 0.1,
@@ -374,6 +369,8 @@ class height_scan(MdpFn):
         Check the params, and build the grid of scan points around the base, in the
         base's frame.
         """
+        self._entity = self.resolve_entity(self.entity, self.entity_manager)
+
         if self.resolution <= 0:
             raise ValueError(
                 f"height_scan resolution must be positive, got {self.resolution}."
@@ -405,13 +402,8 @@ class height_scan(MdpFn):
         Measure the terrain under every scan point, relative to the base, for every
         environment.
         """
-        if self.entity_manager is not None:
-            base_pos = self.entity_manager.base_pos
-            base_quat = self.entity_manager.base_quat
-        else:
-            entity = self.entity if self.entity is not None else env.robot
-            base_pos = cast(torch.Tensor, entity.get_pos())
-            base_quat = cast(torch.Tensor, entity.get_quat())
+        base_pos = cast(torch.Tensor, self._entity.get_pos())
+        base_quat = cast(torch.Tensor, self._entity.get_quat())
 
         # Turn the grid to each entity's heading, and place it around the base
         heading = heading_from_quat(base_quat)

@@ -1,5 +1,8 @@
 # Entity
 
-Tracks entity state (position, velocity, quaternion) and manages per-episode reset operations such as randomizing spawn positions and orientations.
+!!! warning "Deprecated"
+
+    Pass the entity itself to an MDP function, as `entity`, and move an `on_reset` config
+    to the [EventManager](event.md).
 
 ::: genesis_forge.managers.EntityManager

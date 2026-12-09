@@ -32,7 +32,8 @@ smoke-template:
     uvx copier copy --quiet --defaults --vcs-ref HEAD \
         --data genesis_forge_path="$PWD/packages/genesis-forge" . "$dir"
     cd "$dir"
-    uv run python train.py -n 16 -d cpu -i 1
+    # uv caches the local package by version, so rebuild it to pick up the repo's changes
+    uv run --reinstall-package genesis-forge python train.py -n 16 -d cpu -i 1
 
 # Both packages are released together by default. The -forge and -runtime
 # variants of build, deploy, and version release one package on its own, for a

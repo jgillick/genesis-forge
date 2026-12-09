@@ -442,9 +442,9 @@ class GaitCommandManager(CommandManager):
         self.gait_period[env_idx, 0] = mid_gait_period
 
     def _log_metrics(self):
-        self.env.extras[self.env.extras_logging_key][
-            "Metrics / num_gaits"
-        ] = self._num_gaits
+        self.env.extras[self.env.extras_logging_key]["Metrics / num_gaits"] = (
+            self._num_gaits
+        )
 
         # Log gait distribution if multiple gaits are active
         gait_names = list(GAIT_OFFSETS.keys())

@@ -4,7 +4,7 @@ from genesis_forge import EnvMode, ManagedEnvironment, terrain
 from genesis_forge.managers import (
     ActuatorManager,
     ContactManager,
-    EntityManager,
+    EventManager,
     ObservationManager,
     PositionActionManager,
     RewardManager,
@@ -110,17 +110,16 @@ class Go2RoughTerrainEnv(ManagedEnvironment):
         Configure the environment managers
         """
         self.terrain_manager = TerrainManager(self, layout=self.terrain_layout)
-
         ##
-        # Robot manager
-        # i.e. what to do with the robot when it is reset
-        self.robot_manager = EntityManager(
+        # Events
+        # i.e. what happens to the robot at the start of an episode
+        self.event_manager = EventManager(
             self,
-            entity=self.robot,
             on_reset={
                 # Place each robot at a random spot near the middle of the terrain, after reset
                 "position": {
                     "fn": reset.randomize_terrain_position(
+                        entity=self.robot,
                         height_offset=HEIGHT_OFFSET,
                         terrain_manager=self.terrain_manager,
                     ),
@@ -195,7 +194,7 @@ class Go2RoughTerrainEnv(ManagedEnvironment):
                     "weight": 1.5,
                     "fn": rewards.command_tracking_lin_vel(
                         vel_cmd_manager=self.velocity_command,
-                        entity_manager=self.robot_manager,
+                        entity=self.robot,
                     ),
                 },
                 # Encourage the robot to follow the commanded angular velocity
@@ -203,18 +202,18 @@ class Go2RoughTerrainEnv(ManagedEnvironment):
                     "weight": 0.75,
                     "fn": rewards.command_tracking_ang_vel(
                         vel_cmd_manager=self.velocity_command,
-                        entity_manager=self.robot_manager,
+                        entity=self.robot,
                     ),
                 },
                 # Discourage the robot from bounding up and down (z-axis linear velocity)
                 "linear_velocity_penalty": {
                     "weight": -2.0,
-                    "fn": rewards.lin_vel_z_l2(entity_manager=self.robot_manager),
+                    "fn": rewards.lin_vel_z_l2(entity=self.robot),
                 },
                 # Penalize excessive angular velocity in the x and y axes (roll and pitch)
                 "angular_velocity_penalty": {
                     "weight": -0.05,
-                    "fn": rewards.ang_vel_xy_l2(entity_manager=self.robot_manager),
+                    "fn": rewards.ang_vel_xy_l2(entity=self.robot),
                 },
                 # Penalize non-foot body parts from contacting the terrain
                 "undesired_contacts": {
@@ -270,7 +269,7 @@ class Go2RoughTerrainEnv(ManagedEnvironment):
                 "bad_orientation": {
                     "fn": terminations.bad_orientation(
                         limit_angle=30.0,
-                        entity_manager=self.robot_manager,
+                        entity=self.robot,
                         grace_steps=20,
                     ),
                 },
@@ -284,13 +283,13 @@ class Go2RoughTerrainEnv(ManagedEnvironment):
             cfg={
                 "velocity_cmd": {"fn": self.velocity_command.observation},
                 "angle_velocity": {
-                    "fn": lambda env: self.robot_manager.get_angular_velocity(),
+                    "fn": observations.entity_angular_velocity(entity=self.robot),
                 },
                 "linear_velocity": {
-                    "fn": lambda env: self.robot_manager.get_linear_velocity(),
+                    "fn": observations.entity_linear_velocity(entity=self.robot),
                 },
                 "projected_gravity": {
-                    "fn": lambda env: self.robot_manager.get_projected_gravity(),
+                    "fn": observations.entity_projected_gravity(entity=self.robot),
                 },
                 "dof_position": {
                     "fn": lambda env: self.action_manager.get_dofs_position(),

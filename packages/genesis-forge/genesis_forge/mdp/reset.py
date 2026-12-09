@@ -7,14 +7,15 @@ from typing import TYPE_CHECKING, Literal, cast
 
 import genesis as gs
 import torch
+from deprecated import deprecated
 from genesis.utils.geom import (
     xyz_to_quat,
 )
 
 from genesis_forge.genesis_env import GenesisEnv
-from genesis_forge.managers import ResetMdpFn
+from genesis_forge.managers import EventMdpFn
 from genesis_forge.managers.terrain_manager import SubterrainSelection, TerrainManager
-from genesis_forge.utils import links_by_name_pattern
+from genesis_forge.mdp.randomize import link_mass_shift as _link_mass_shift
 
 if TYPE_CHECKING:
     from genesis.engine.entities import RigidEntity
@@ -26,19 +27,34 @@ A type that defines the rotation around the X/Y/Z axes.
 The value can either be a distinct value, or a tuple of (min, max) values to randomize within.
 """
 
+XYZOffset = dict[Literal["x", "y", "z"], float | tuple[float, float]]
+"""
+A type that defines a translation along the X/Y/Z axes.
+The value can either be a distinct value, or a tuple of (min, max) values to randomize within.
+An axis that is left out is 0.
+"""
+
 
 @dataclass(kw_only=True, eq=False)
-class zero_all_dofs_velocity(ResetMdpFn):
+class zero_all_dofs_velocity(EventMdpFn):
     """
     Zero the velocity of all dofs of the entity.
+
+    Args:
+        entity: The entity to act on. Defaults to ``env.robot``.
     """
 
-    def __call__(self, env: GenesisEnv, entity: RigidEntity, envs_idx: torch.Tensor):
-        entity.zero_all_dofs_velocity(envs_idx)
+    entity: RigidEntity | None = None
+
+    def build(self):
+        self._entity = self.resolve_entity(self.entity)
+
+    def __call__(self, env: GenesisEnv, envs_idx: torch.Tensor):
+        self._entity.zero_all_dofs_velocity(envs_idx)
 
 
 @dataclass(kw_only=True, eq=False)
-class set_rotation(ResetMdpFn):
+class set_rotation(EventMdpFn):
     """
     Set the entity's rotation in either absolute or randomized euler angles.
     If the x/y/z value is a tuple (for example: `(0, 2 * math.pi)`), the rotation will be randomized within that radian range.
@@ -47,27 +63,32 @@ class set_rotation(ResetMdpFn):
         x: The x angle or range to set the rotation to.
         y: The y angle or range to set the rotation to.
         z: The z angle or range to set the rotation to.
+        entity: The entity to act on. Defaults to ``env.robot``.
     """
 
     x: float | tuple[float, float] = 0
     y: float | tuple[float, float] = 0
     z: float | tuple[float, float] = 0
+    entity: RigidEntity | None = None
 
-    def __call__(self, env: GenesisEnv, entity: RigidEntity, envs_idx: torch.Tensor):
+    def build(self):
+        self._entity = self.resolve_entity(self.entity)
+
+    def __call__(self, env: GenesisEnv, envs_idx: torch.Tensor):
         angle_buffer = torch.zeros((len(envs_idx), 3), device=gs.device)
         for axis, angle in enumerate((self.x, self.y, self.z)):
-            if isinstance(angle, tuple):
+            if isinstance(angle, (tuple, list)):
                 angle_buffer[:, axis].uniform_(*angle)
             else:
                 angle_buffer[:, axis] = angle
 
         # Set angle as quat
         quat = xyz_to_quat(angle_buffer)
-        entity.set_quat(quat, envs_idx=envs_idx)
+        self._entity.set_quat(quat, envs_idx=envs_idx)
 
 
 @dataclass(kw_only=True, eq=False)
-class position(ResetMdpFn):
+class position(EventMdpFn):
     """
     Reset the entity to a fixed position and rotation.
 
@@ -78,18 +99,23 @@ class position(ResetMdpFn):
               rotation.
         zero_velocity: Whether to zero the velocity of all the entity's dofs.
                        Defaults to True. This is a safety measure after a sudden change in entity pose.
+        entity: The entity to act on. Defaults to ``env.robot``.
     """
 
     position: tuple[float, float, float] | None = None
     quat: tuple[float, float, float, float] | None = None
     zero_velocity: bool = True
+    entity: RigidEntity | None = None
 
     def build(self):
-        # Cache the initial position/quaternion of the entity,
-        # in case either arg is ever set to None before or during training.
-        if not hasattr(self, "_initial_pos"):
-            self._initial_pos = self.entity.get_pos().clone()
-            self._initial_quat = self.entity.get_quat().clone()
+        self._entity = self.resolve_entity(self.entity)
+        # Where the entity was placed when it was added to the scene, for a position or
+        # quat left as None. Read once: by a later rebuild a reset has already moved the
+        # entity, so it is only read again when the entity itself changes.
+        if getattr(self, "_initial_pose_of", None) is not self._entity:
+            self._initial_pos = self._entity.get_pos().clone()
+            self._initial_quat = self._entity.get_quat().clone()
+            self._initial_pose_of = self._entity
 
         num_envs = self.env.num_envs
         self.reset_pos = self._initial_pos
@@ -103,13 +129,13 @@ class position(ResetMdpFn):
                 self.quat, device=gs.device, dtype=gs.tc_float
             ).repeat(num_envs, 1)
 
-    def __call__(self, env: GenesisEnv, entity: RigidEntity, envs_idx: torch.Tensor):
-        entity.set_pos(
+    def __call__(self, env: GenesisEnv, envs_idx: torch.Tensor):
+        self._entity.set_pos(
             self.reset_pos[envs_idx],
             envs_idx=envs_idx,
             zero_velocity=self.zero_velocity,
         )
-        entity.set_quat(
+        self._entity.set_quat(
             self.reset_quat[envs_idx],
             envs_idx=envs_idx,
             zero_velocity=self.zero_velocity,
@@ -117,7 +143,7 @@ class position(ResetMdpFn):
 
 
 @dataclass(kw_only=True, eq=False)
-class randomize_terrain_position(ResetMdpFn):
+class randomize_terrain_position(EventMdpFn):
     """
     Place the entity in a random position on the terrain for each environment.
 
@@ -143,6 +169,7 @@ class randomize_terrain_position(ResetMdpFn):
                   Set to None to not set a rotation.
         zero_velocity: Whether to zero the velocity of all the entity's dofs.
                        Defaults to True. This is a safety measure after a sudden change in entity pose.
+        entity: The entity to act on. Defaults to ``env.robot``.
     """
 
     terrain_manager: TerrainManager
@@ -153,11 +180,13 @@ class randomize_terrain_position(ResetMdpFn):
         default_factory=lambda: {"z": (0, 2 * math.pi)}
     )
     zero_velocity: bool = True
+    entity: RigidEntity | None = None
 
     def build(self):
         """
         Check the subterrain selection, and initialize the buffers
         """
+        self._entity = self.resolve_entity(self.entity)
         if not callable(self.subterrain):
             num = (
                 self.env.num_envs if isinstance(self.subterrain, torch.Tensor) else None
@@ -180,15 +209,15 @@ class randomize_terrain_position(ResetMdpFn):
         z = rotation.get("z", 0)
         n_envs = len(envs_idx)
 
-        if isinstance(x, tuple):
+        if isinstance(x, (tuple, list)):
             self._rotation_buffer[envs_idx, 0] = torch.empty(
                 n_envs, device=gs.device
             ).uniform_(*x)
-        if isinstance(y, tuple):
+        if isinstance(y, (tuple, list)):
             self._rotation_buffer[envs_idx, 1] = torch.empty(
                 n_envs, device=gs.device
             ).uniform_(*y)
-        if isinstance(z, tuple):
+        if isinstance(z, (tuple, list)):
             self._rotation_buffer[envs_idx, 2] = torch.empty(
                 n_envs, device=gs.device
             ).uniform_(*z)
@@ -198,7 +227,7 @@ class randomize_terrain_position(ResetMdpFn):
             torch.Tensor, xyz_to_quat(self._rotation_buffer[envs_idx])
         )
 
-    def __call__(self, env: GenesisEnv, entity: RigidEntity, envs_idx: torch.Tensor):
+    def __call__(self, env: GenesisEnv, envs_idx: torch.Tensor):
         # Get the subterrain
         subterrain = self.subterrain
         if callable(subterrain):
@@ -211,12 +240,12 @@ class randomize_terrain_position(ResetMdpFn):
             usable_ratio=self.usable_ratio,
             height_offset=self.height_offset,
         )
-        entity.set_pos(pos, envs_idx=envs_idx, zero_velocity=self.zero_velocity)
+        self._entity.set_pos(pos, envs_idx=envs_idx, zero_velocity=self.zero_velocity)
 
         # Rotation
         if self.rotation is not None:
             self._define_quat(envs_idx, self.rotation)
-            entity.set_quat(
+            self._entity.set_quat(
                 self._quat_buffer[envs_idx],
                 envs_idx=envs_idx,
                 zero_velocity=self.zero_velocity,
@@ -224,7 +253,7 @@ class randomize_terrain_position(ResetMdpFn):
 
 
 @dataclass(kw_only=True, eq=False)
-class randomize_annulus_position(ResetMdpFn):
+class randomize_annulus_position(EventMdpFn):
     """
     Place the entity at a random position within a flat ring (annulus) around a center point.
 
@@ -249,8 +278,10 @@ class randomize_annulus_position(ResetMdpFn):
         default_factory=lambda: {"z": (0, 2 * math.pi)}
     )
     zero_velocity: bool = True
+    entity: RigidEntity | None = None
 
     def build(self):
+        self._entity = self.resolve_entity(self.entity)
         self._pos_buffer = torch.zeros(
             (self.env.num_envs, 3), device=gs.device, dtype=gs.tc_float
         )
@@ -261,7 +292,7 @@ class randomize_annulus_position(ResetMdpFn):
             (self.env.num_envs, 4), device=gs.device, dtype=gs.tc_float
         )
 
-    def __call__(self, env: GenesisEnv, entity: RigidEntity, envs_idx: torch.Tensor):
+    def __call__(self, env: GenesisEnv, envs_idx: torch.Tensor):
         n_envs = len(envs_idx)
         r_min, r_max = self.radius_range
 
@@ -274,7 +305,7 @@ class randomize_annulus_position(ResetMdpFn):
         self._pos_buffer[envs_idx, 0] = self.center[0] + radius * torch.cos(theta)
         self._pos_buffer[envs_idx, 1] = self.center[1] + radius * torch.sin(theta)
         self._pos_buffer[envs_idx, 2] = self.z
-        entity.set_pos(
+        self._entity.set_pos(
             self._pos_buffer[envs_idx],
             envs_idx=envs_idx,
             zero_velocity=self.zero_velocity,
@@ -285,22 +316,22 @@ class randomize_annulus_position(ResetMdpFn):
             x = self.rotation.get("x", 0)
             y = self.rotation.get("y", 0)
             z = self.rotation.get("z", 0)
-            if isinstance(x, tuple):
+            if isinstance(x, (tuple, list)):
                 self._rotation_buffer[envs_idx, 0] = torch.empty(
                     n_envs, device=gs.device
                 ).uniform_(*x)
-            if isinstance(y, tuple):
+            if isinstance(y, (tuple, list)):
                 self._rotation_buffer[envs_idx, 1] = torch.empty(
                     n_envs, device=gs.device
                 ).uniform_(*y)
-            if isinstance(z, tuple):
+            if isinstance(z, (tuple, list)):
                 self._rotation_buffer[envs_idx, 2] = torch.empty(
                     n_envs, device=gs.device
                 ).uniform_(*z)
             self._quat_buffer[envs_idx] = cast(
                 torch.Tensor, xyz_to_quat(self._rotation_buffer[envs_idx])
             )
-            entity.set_quat(
+            self._entity.set_quat(
                 self._quat_buffer[envs_idx],
                 envs_idx=envs_idx,
                 zero_velocity=self.zero_velocity,
@@ -308,96 +339,105 @@ class randomize_annulus_position(ResetMdpFn):
 
 
 @dataclass(kw_only=True, eq=False)
-class randomize_link_mass_shift(ResetMdpFn):
+class relative_position(EventMdpFn):
     """
-    Randomly add/subtract mass to one or more links of the entity.
-    This picks a random value from `mass_range` and adds it to the link's original mass for each environment.
+    Place an entity at an offset from another entity's current position.
 
-    genesis-world >= 1.4 requires your scene to be built with `RigidOptions(batch_links_info=True)`.
-    (See the [domain randomization example](https://github.com/jgillick/genesis-forge/blob/main/examples/domain_randomization/environment.py))
+    This reads one entity and writes another, so it has to run after whatever sets the
+    reference entity's pose. Reset events run in config order, so write this entry below
+    the one that places the entity it reads.
 
-    Changing the mass is slow, whether for one environment or all of them, so calling this on
-    every reset can slow down training. Set `min_step_count_between_reset` to change it less often.
-
-    See:
-        https://genesis-world.readthedocs.io/en/latest/api_reference/engine/entity/rigid_entity/rigid_entity.html#genesis.engine.entities.rigid_entity.rigid_entity.RigidEntity.set_links_mass
+    The offset is along the world axes, not the reference entity's heading, so a task
+    that needs "half a metre in front of the robot" should set the robot's rotation from
+    a known heading.
 
     Args:
-        link_name: The name, or regex pattern, of the link(s) to set the mass for.
-                   Can also be a list of names/patterns to target multiple sets of links.
-        mass_range: The range of the mass that will be added or subtracted from the link(s) on each reset.
-        min_step_count_between_reset: Skip a reset if the mass was changed fewer than this many steps ago
-                                      (default 0, change it on every reset). Environments reset during a
-                                      skipped call keep their previous random mass.
+        relative_to: The entity to measure from.
+        offset: The X/Y/Z offset from that entity's position. A value can be a
+                ``(min, max)`` tuple to randomize it per environment, and an axis that
+                is left out is 0.
+        entity: The entity to place. Defaults to ``env.robot``.
+        zero_velocity: Whether to zero the velocity of all the entity's dofs.
+                       Defaults to True. This is a safety measure after a sudden change
+                       in entity pose.
+
+    Example - put the ball in front of the duck that is about to kick it::
+
+        EventManager(
+            self,
+            on_reset={
+                "duck": {"fn": reset.position(entity=self.robot, position=(0.0, 0.0, 0.3))},
+                "ball": {
+                    "fn": reset.relative_position(
+                        entity=self.ball,
+                        relative_to=self.robot,
+                        offset={"x": (0.25, 0.4), "y": (-0.1, 0.1), "z": 0.05},
+                    ),
+                },
+            },
+        )
     """
 
-    link_name: str | list[str]
-    mass_range: tuple[float, float]
-    min_step_count_between_reset: int = 0
+    relative_to: RigidEntity
+    offset: XYZOffset = field(default_factory=dict)
+    entity: RigidEntity | None = None
+    zero_velocity: bool = True
 
     def build(self):
-        if (
-            not isinstance(self.min_step_count_between_reset, int)
-            or self.min_step_count_between_reset < 0
-        ):
+        self._entity = self.resolve_entity(self.entity)
+        if self.relative_to is None:
             raise ValueError(
-                f"min_step_count_between_reset must be an int >= 0, got {self.min_step_count_between_reset!r}"
+                "relative_position needs a 'relative_to' entity to measure from"
             )
-        # Kept across rebuilds, so a param change doesn't cause an early call
-        if not hasattr(self, "_last_call_step"):
-            self._last_call_step = None
-
-        self._links_idx_local = []
-        if self.link_name is None:
-            return
-        link_names = (
-            [self.link_name] if isinstance(self.link_name, str) else self.link_name
+        self._pos_buffer = torch.zeros(
+            (self.env.num_envs, 3), device=gs.device, dtype=gs.tc_float
         )
-        for name in link_names:
-            links = links_by_name_pattern(self.entity, name)
-            if len(links) == 0:
-                raise ValueError(f"No links found with name/pattern '{name}'")
-            self._links_idx_local.extend(link.idx_local for link in links)
 
-        self._use_mass_shift = hasattr(self.entity, "set_mass_shift")
-        if not self._use_mass_shift:
-            if not self.entity.solver.is_links_info_batched:
-                raise ValueError(
-                    "randomize_link_mass_shift requires the scene to be created with "
-                    "gs.options.RigidOptions(batch_links_info=True) on this version of genesis-world."
-                )
-            # Save the original masses, so shifts stay relative to them instead of accumulating
-            # across resets. Kept across rebuilds since the masses at a rebuild may
-            # already be shifted.
-            if not hasattr(self, "_base_mass"):
-                mass = self.entity.get_links_mass(links_idx_local=self._links_idx_local)
-                self._base_mass = mass[0] if mass.dim() == 2 else mass
+    def __call__(self, env: GenesisEnv, envs_idx: torch.Tensor):
+        n_envs = len(envs_idx)
+        base = self.relative_to.get_pos(envs_idx=envs_idx)
 
-    def __call__(self, env: GenesisEnv, entity: RigidEntity, envs_idx: torch.Tensor):
-        # Skip if the mass was changed too recently
-        if (
-            self._last_call_step is not None
-            and env.step_count - self._last_call_step
-            < self.min_step_count_between_reset
-        ):
-            return
-        self._last_call_step = env.step_count
+        for axis, name in enumerate(("x", "y", "z")):
+            value = self.offset.get(name, 0.0)
+            if isinstance(value, (tuple, list)):
+                self._pos_buffer[envs_idx, axis] = torch.empty(
+                    n_envs, device=gs.device
+                ).uniform_(*value)
+            else:
+                self._pos_buffer[envs_idx, axis] = value
 
-        # Randomize mass
-        mass_shift = torch.empty(
-            (len(envs_idx), len(self._links_idx_local)), device=gs.device
-        ).uniform_(*self.mass_range)
+        self._entity.set_pos(
+            base + self._pos_buffer[envs_idx],
+            envs_idx=envs_idx,
+            zero_velocity=self.zero_velocity,
+        )
 
-        # Set mass on entity
-        if self._use_mass_shift:
-            entity.set_mass_shift(
-                mass_shift,
-                links_idx_local=self._links_idx_local,
-                envs_idx=envs_idx,
+
+"""
+Deprecated names
+"""
+
+
+@deprecated(
+    reason="Use randomize.link_mass_shift, whose 'link_name' param is 'link_names'"
+)
+@dataclass(kw_only=True, eq=False)
+class randomize_link_mass_shift(_link_mass_shift):
+    """
+    Deprecated: moved to `genesis_forge.mdp.randomize.link_mass_shift`, where
+    ``link_name`` is ``link_names``. This takes either.
+    """
+
+    link_name: str | list[str] | None = None
+
+    def build(self):
+        if self.link_name is not None:
+            object.__setattr__(self, "link_names", self.link_name)
+        elif self.link_names == ".*":
+            # 'link_name' was required here, so leaving it out targeted no links. The
+            # inherited default is every link, which would shift the whole robot's mass.
+            raise ValueError(
+                "randomize_link_mass_shift needs 'link_name'. To target every link, "
+                "use randomize.link_mass_shift(link_names='.*')."
             )
-        else:
-            entity.set_links_mass(
-                self._base_mass + mass_shift,
-                links_idx_local=self._links_idx_local,
-                envs_idx=envs_idx,
-            )
+        super().build()

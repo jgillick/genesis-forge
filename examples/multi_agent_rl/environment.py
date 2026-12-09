@@ -10,7 +10,7 @@ from PIL import Image
 from genesis_forge import ManagedEnvironment
 from genesis_forge.managers import (
     ActuatorManager,
-    EntityManager,
+    EventManager,
     ObservationManager,
     PositionActionManager,
     RewardManager,
@@ -149,7 +149,7 @@ class Go2MasqLocomotionEnv(ManagedEnvironment):
 
     @property
     def action_spaces(self) -> dict[str, spaces.Box]:
-        """Per-leg posture commands (one :class:`~genesis_forge.managers.PositionActionManager` each)."""
+        """Per-leg posture commands (one `~genesis_forge.managers.PositionActionManager` each)."""
         return {
             agent: self.leg_action_managers[agent].action_space for agent in self.AGENTS
         }
@@ -166,17 +166,16 @@ class Go2MasqLocomotionEnv(ManagedEnvironment):
         ##
         # Use the terrain manager to get the terrain height information for rewards
         self.terrain_manager = TerrainManager(self, terrain=self.terrain)
-
         ##
-        # Robot manager
-        # i.e. what to do with the robot when it is reset
-        self.robot_manager = EntityManager(
+        # Events
+        # i.e. what happens to the robot at the start of an episode
+        self.event_manager = EventManager(
             self,
-            entity=self.robot,
             on_reset={
                 # Randomize the robot's position on the terrain after reset
                 "position": {
                     "fn": reset.randomize_terrain_position(
+                        entity=self.robot,
                         height_offset=HEIGHT_OFFSET,
                         terrain_manager=self.terrain_manager,
                     ),
@@ -242,7 +241,7 @@ class Go2MasqLocomotionEnv(ManagedEnvironment):
                     "weight": 1.0,
                     "fn": rewards.command_tracking_lin_vel(
                         vel_cmd_manager=self.velocity_command,
-                        entity_manager=self.robot_manager,
+                        entity=self.robot,
                     ),
                 },
                 # Encourage the robot to follow the commanded angular velocity
@@ -250,18 +249,18 @@ class Go2MasqLocomotionEnv(ManagedEnvironment):
                     "weight": 0.5,
                     "fn": rewards.command_tracking_ang_vel(
                         vel_cmd_manager=self.velocity_command,
-                        entity_manager=self.robot_manager,
+                        entity=self.robot,
                     ),
                 },
                 # Discourage the robot from bounding up and down (z-axis linear velocity)
                 "linear_velocity_penalty": {
                     "weight": -1.0,
-                    "fn": rewards.lin_vel_z_l2(entity_manager=self.robot_manager),
+                    "fn": rewards.lin_vel_z_l2(entity=self.robot),
                 },
                 # Penalize excessive angular velocity in the x and y axes (roll and pitch)
                 "angular_velocity_penalty": {
                     "weight": -0.05,
-                    "fn": rewards.ang_vel_xy_l2(entity_manager=self.robot_manager),
+                    "fn": rewards.ang_vel_xy_l2(entity=self.robot),
                 },
                 # Penalizes actions that change back-and-forth a lot
                 # which discourages the robot from making jittery actuator movements
@@ -286,7 +285,7 @@ class Go2MasqLocomotionEnv(ManagedEnvironment):
                 "fall_over": {
                     "fn": terminations.bad_orientation(
                         limit_angle=30.0,
-                        entity_manager=self.robot_manager,
+                        entity=self.robot,
                         grace_steps=10,
                     ),
                 },
@@ -301,13 +300,13 @@ class Go2MasqLocomotionEnv(ManagedEnvironment):
             cfg={
                 "velocity_cmd": {"fn": self.velocity_command.observation},
                 "angle_velocity": {
-                    "fn": lambda env: self.robot_manager.get_angular_velocity(),
+                    "fn": observations.entity_angular_velocity(entity=self.robot),
                 },
                 "linear_velocity": {
-                    "fn": lambda env: self.robot_manager.get_linear_velocity(),
+                    "fn": observations.entity_linear_velocity(entity=self.robot),
                 },
                 "projected_gravity": {
-                    "fn": lambda env: self.robot_manager.get_projected_gravity(),
+                    "fn": observations.entity_projected_gravity(entity=self.robot),
                 },
             },
         )

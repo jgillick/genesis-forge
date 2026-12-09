@@ -108,7 +108,7 @@ class AttitudeCommandManager(CommandManager):
                             "weight": 1.0,
                             "fn": rewards.command_tracking_attitude(
                                 attitude_command=self.attitude_command,
-                                entity_manager=self.robot_manager,
+                                entity=self.robot,
                             ),
                         },
                         # ... other rewards ...
@@ -207,7 +207,7 @@ class AttitudeCommandManager(CommandManager):
         Example::
 
             "flat_orientation": {
-                "fn": rewards.flat_orientation_l2(entity_manager=self.robot_manager),
+                "fn": rewards.flat_orientation_l2(entity=self.robot),
                 "weight": -5.0,
                 "when": self.attitude_command.when_level(),
             },

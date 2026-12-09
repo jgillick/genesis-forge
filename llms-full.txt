@@ -152,7 +152,7 @@ Everything the robot learned came from one file, `environment.py`. It builds the
 
 | Manager                                                                                      | What it does here                                                                                          |
 | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| [EntityManager](https://docs.genesisforge.io/en/latest/guide/managers/entity.html)           | Puts the robot back at its starting position when an episode ends                                          |
+| [EventManager](https://docs.genesisforge.io/en/latest/guide/managers/event.html)             | Puts the robot back at its starting position when an episode ends                                          |
 | [ActuatorManager](https://docs.genesisforge.io/en/latest/guide/managers/actuator.html)       | Sets up the leg joints: their gains and default standing pose                                              |
 | [PositionActionManager](https://docs.genesisforge.io/en/latest/guide/managers/action.html)   | Turns the policy's output into a target position for each joint                                            |
 | [RewardManager](https://docs.genesisforge.io/en/latest/guide/managers/reward.html)           | Scores the robot on every step. This is how you tell it what you want                                      |
@@ -170,7 +170,7 @@ import torch
 from genesis_forge import ManagedEnvironment
 from genesis_forge.managers import (
     ActuatorManager,
-    EntityManager,
+    EventManager,
     ObservationManager,
     PositionActionManager,
     RewardManager,
@@ -256,15 +256,15 @@ class Go2BasicEnv(ManagedEnvironment):
         ).repeat(self.num_envs, 1)
 
         ##
-        # Robot manager
-        # i.e. what to do with the robot when it is reset
-        self.robot_manager = EntityManager(
+        # Events
+        # i.e. what happens to the robot at the start of an episode
+        self.event_manager = EventManager(
             self,
-            entity=self.robot,
             on_reset={
                 # Reset the robot's initial position
                 "position": {
                     "fn": reset.position(
+                        entity=self.robot,
                         position=INITIAL_BODY_POSITION,
                         quat=INITIAL_QUAT,
                         zero_velocity=True,
@@ -314,18 +314,18 @@ class Go2BasicEnv(ManagedEnvironment):
                     "weight": 1.0,
                     "fn": rewards.command_tracking_lin_vel(
                         command=self.target_linear_velocity,
-                        entity_manager=self.robot_manager,
+                        entity=self.robot,
                     ),
                 },
                 # Discourage the robot from bounding up and down (z-axis linear velocity)
                 "linear_velocity_penalty": {
                     "weight": -2.0,
-                    "fn": rewards.lin_vel_z_l2(entity_manager=self.robot_manager),
+                    "fn": rewards.lin_vel_z_l2(entity=self.robot),
                 },
                 # Penalize excessive angular velocity in the x and y axes (roll and pitch)
                 "angular_velocity_penalty": {
                     "weight": -0.05,
-                    "fn": rewards.ang_vel_xy_l2(entity_manager=self.robot_manager),
+                    "fn": rewards.ang_vel_xy_l2(entity=self.robot),
                 },
                 # Discourage the robot from making jittery actuator movements
                 # by penalizing actions that change back-and-forth a lot
@@ -351,7 +351,7 @@ class Go2BasicEnv(ManagedEnvironment):
                 "fall_over": {
                     "fn": terminations.bad_orientation(
                         limit_angle=30.0,  # degrees
-                        entity_manager=self.robot_manager,
+                        entity=self.robot,
                     ),
                 },
             },
@@ -363,13 +363,13 @@ class Go2BasicEnv(ManagedEnvironment):
             self,
             cfg={
                 "angle_velocity": {
-                    "fn": lambda env: self.robot_manager.get_angular_velocity(),
+                    "fn": observations.entity_angular_velocity(entity=self.robot),
                 },
                 "linear_velocity": {
-                    "fn": lambda env: self.robot_manager.get_linear_velocity(),
+                    "fn": observations.entity_linear_velocity(entity=self.robot),
                 },
                 "projected_gravity": {
-                    "fn": lambda env: self.robot_manager.get_projected_gravity(),
+                    "fn": observations.entity_projected_gravity(entity=self.robot),
                 },
                 "dof_position": {
                     "fn": lambda env: self.action_manager.get_dofs_position(),
@@ -723,7 +723,7 @@ Here's what happens inside each step, and the manager that handles it:
 1. **The policy sends a list of actions.** For the Go2, that's 12 numbers, one for each leg joint.
 1. **The actions become motor commands.** The [action manager](https://docs.genesisforge.io/en/latest/guide/managers/action.html) scales each number and turns it into a target position for a joint. The [actuator manager](https://docs.genesisforge.io/en/latest/guide/managers/actuator.html) controls how those joint motors move, like how stiff they are.
 1. **The simulator moves forward.** Genesis works out the physics for this slice of time: the motors push, the feet hit the ground, the body moves.
-1. **Should the episode end?** The [termination manager](https://docs.genesisforge.io/en/latest/guide/managers/termination.html) checks whether the robot fell over, or ran out of time. Robots that are done get put back at the start by the [entity manager](https://docs.genesisforge.io/en/latest/guide/managers/entity.html).
+1. **Should the episode end?** The [termination manager](https://docs.genesisforge.io/en/latest/guide/managers/termination.html) checks whether the robot fell over, or ran out of time. Robots that are done get put back at the start by the [event manager](https://docs.genesisforge.io/en/latest/guide/managers/event.html).
 1. **How did it go?** The [reward manager](https://docs.genesisforge.io/en/latest/guide/managers/reward.html) runs each of your reward functions, multiplies each by its weight, and adds them up into one number.
 1. **The robot senses the world.** The [observation manager](https://docs.genesisforge.io/en/latest/guide/managers/observation.html) collects the values the policy can see. For the Go2 that's 45 numbers: body velocity, the direction of gravity, joint positions and speeds, and its last actions.
 
@@ -1138,7 +1138,7 @@ That sentence is your first reward:
     "weight": 1.0,
     "fn": rewards.command_tracking_lin_vel(
         command=self.target_linear_velocity,
-        entity_manager=self.robot_manager,
+        entity=self.robot,
     ),
 },
 ```
@@ -1513,12 +1513,12 @@ class MyEnv(ManagedEnvironment):
         self.terrain_manager = TerrainManager(self, layout=self.terrain_layout)
 
         # When a robot resets, place it on the subterrain for its level
-        self.robot_manager = EntityManager(
+        self.event_manager = EventManager(
             self,
-            entity=self.robot,
             on_reset={
                 "position": {
                     "fn": reset.randomize_terrain_position(
+                        entity=self.robot,
                         terrain_manager=self.terrain_manager,
                         subterrain=self.level,  # <~ one subterrain index for each robot
                         height_offset=0.4,
@@ -2013,7 +2013,7 @@ Not to get started. Most of the examples read the robot's state directly:
 
 ```
 "angle_velocity": {
-    "fn": lambda env: self.robot_manager.get_angular_velocity(),
+    "fn": observations.entity_angular_velocity(entity=self.robot),
 },
 ```
 
@@ -2331,10 +2331,10 @@ ObservationManager(
     name="privileged",
     cfg={
         "linear_velocity": {
-            "fn": lambda env: self.robot_manager.get_linear_velocity(),
+            "fn": observations.entity_linear_velocity(entity=self.robot),
         },
         "projected_gravity": {
-            "fn": lambda env: self.robot_manager.get_projected_gravity(),
+            "fn": observations.entity_projected_gravity(entity=self.robot),
         },
     },
 )
@@ -2455,13 +2455,13 @@ It also has settings for a constant offset, drift and delay. See [Sensors](https
 **Mass.** Make the body heavier or lighter on each reset. This covers a different battery, a payload, or a CAD model that doesn't match what you built:
 
 ```
-self.robot_manager = EntityManager(
+self.event_manager = EventManager(
     self,
-    entity=self.robot,
     on_reset={
         "mass_randomization": {
-            "fn": reset.randomize_link_mass_shift(
-                link_name="base",
+            "fn": randomize.link_mass_shift(
+                entity=self.robot,
+                link_names="base",
                 mass_range=(-0.5, 1.0),  # kg
                 min_step_count_between_reset=100,
             ),
@@ -2477,7 +2477,7 @@ For Genesis 1.4 and newer, randomizing the mass only works when the scene is bui
 ```
 self.scene = gs.Scene(
     rigid_options=gs.options.RigidOptions(
-        batch_links_info=True,  # <~ for randomize_link_mass_shift
+        batch_links_info=True,  # <~ for link_mass_shift
         batch_dofs_info=True,  # <~ for armature randomization
     ),
     # ...
@@ -2487,19 +2487,16 @@ self.scene = gs.Scene(
 **Pushes.** Shove the robot every few seconds, so it learns to recover. See the [Event Manager](https://docs.genesisforge.io/en/latest/guide/managers/event.html):
 
 ```
-self.event_manager = EventManager(
-    self,
-    cfg={
-        "push": {
-            "fn": events.push_force(
-                entity_manager=self.robot_manager,
-                force=(5.0, 20.0),  # newtons
-            ),
-            "interval_range_s": (3.0, 8.0),
-            "duration_range_s": (0.1, 0.2),
-        },
+on_interval = {
+    "push": {
+        "fn": events.push_force(
+            entity=self.robot,
+            force=(5.0, 20.0),  # newtons
+        ),
+        "interval_range_s": (3.0, 8.0),
+        "duration_range_s": (0.1, 0.2),
     },
-)
+}
 ```
 
 ### How much to randomize
@@ -2980,7 +2977,7 @@ This page shows where things have moved, and what to watch for when you bring an
 | **Simulator**                     | Isaac Sim, which needs an NVIDIA GPU                            | [Genesis](https://genesis-world.readthedocs.io/en/latest/), which runs on a Mac, an AMD or NVIDIA GPU, or a CPU       |
 | **Environment**                   | A tree of `@configclass` config classes                         | One Python class, with the managers created in `config()`                                                             |
 | **Functions and their settings**  | A function, plus a `params` dict                                | The function is constructed with its settings: `rewards.base_height(target_height=0.3)`                               |
-| **Pointing at a robot or joints** | `SceneEntityCfg("robot", joint_names=[...])`                    | Pass in the manager: `entity_manager=self.robot_manager`                                                              |
+| **Pointing at a robot or joints** | `SceneEntityCfg("robot", joint_names=[...])`                    | Pass in the entity: `entity=self.robot`                                                                               |
 | **Robot model**                   | USD                                                             | URDF, MJCF or USD                                                                                                     |
 | **Running a task**                | Register it with `gym.register`, then run `train.py --task=...` | Your own `train.py` creates your environment class                                                                    |
 | **Curriculum**                    | `CurriculumManager`                                             | A few lines of your own code. See [Curriculum](https://docs.genesisforge.io/en/latest/guide/curriculum.html)          |
@@ -2994,14 +2991,15 @@ This page shows where things have moved, and what to watch for when you bring an
 | `DirectRLEnv`                                                        | [`GenesisEnv`](https://docs.genesisforge.io/en/latest/api/environments/genesis.html)                                                          |
 | `InteractiveSceneCfg`                                                | A `gs.Scene`, built in your environment's `__init__`                                                                                          |
 | `ArticulationCfg` actuators (`stiffness`, `damping`, `effort_limit`) | [Actuator Manager](https://docs.genesisforge.io/en/latest/guide/managers/actuator.html) (`kp`, `kv`, `max_force`)                             |
-| `ArticulationCfg.init_state`                                         | [Entity Manager](https://docs.genesisforge.io/en/latest/guide/managers/entity.html) reset functions, and the Actuator Manager's `default_pos` |
+| `ArticulationCfg.init_state`                                         | [Event Manager](https://docs.genesisforge.io/en/latest/guide/managers/event.html) `on_reset` events, and the Actuator Manager's `default_pos` |
 | `ActionsCfg` with `JointPositionActionCfg`                           | [`PositionActionManager`](https://docs.genesisforge.io/en/latest/guide/managers/action.html)                                                  |
 | `ObservationsCfg`, `ObsGroup` and `ObsTerm`                          | [Observation Manager](https://docs.genesisforge.io/en/latest/guide/managers/observation.html), one for each group                             |
 | `RewardsCfg` and `RewTerm`                                           | [Reward Manager](https://docs.genesisforge.io/en/latest/guide/managers/reward.html)                                                           |
 | `TerminationsCfg` and `DoneTerm`                                     | [Termination Manager](https://docs.genesisforge.io/en/latest/guide/managers/termination.html)                                                 |
 | `CommandsCfg` with `UniformVelocityCommandCfg`                       | [`VelocityCommandManager`](https://docs.genesisforge.io/en/latest/guide/managers/command.html)                                                |
-| `EventTerm` with `mode="reset"`                                      | [Entity Manager](https://docs.genesisforge.io/en/latest/guide/managers/entity.html) `on_reset`                                                |
-| `EventTerm` with `mode="interval"`                                   | [Event Manager](https://docs.genesisforge.io/en/latest/guide/managers/event.html)                                                             |
+| `EventTerm` with `mode="startup"`                                    | [Event Manager](https://docs.genesisforge.io/en/latest/guide/managers/event.html) `on_startup`                                                |
+| `EventTerm` with `mode="reset"`                                      | [Event Manager](https://docs.genesisforge.io/en/latest/guide/managers/event.html) `on_reset`                                                  |
+| `EventTerm` with `mode="interval"`                                   | [Event Manager](https://docs.genesisforge.io/en/latest/guide/managers/event.html) `on_interval`                                               |
 | `ContactSensorCfg`                                                   | [Contact Manager](https://docs.genesisforge.io/en/latest/guide/managers/contact.html)                                                         |
 | `TerrainImporterCfg` and `TerrainGeneratorCfg`                       | [Terrain Manager](https://docs.genesisforge.io/en/latest/guide/managers/terrain.html) and `TerrainLayout`                                     |
 | `RslRlVecEnvWrapper`                                                 | [`RslRlWrapper`](https://docs.genesisforge.io/en/latest/guide/training.html)                                                                  |
@@ -3067,10 +3065,13 @@ In Genesis Forge, it's a small class, and the settings are its fields:
 @dataclass(kw_only=True, eq=False)
 class base_height_l2(MdpFn):
     target_height: float = 0.3
-    entity_manager: EntityManager = None
+    entity: RigidEntity | None = None
+
+    def build(self):
+        self._entity = self.resolve_entity(self.entity)
 
     def __call__(self, env: GenesisEnv) -> torch.Tensor:
-        pos = self.entity_manager.entity.get_pos()
+        pos = self._entity.get_pos()
         return torch.square(pos[:, 2] - self.target_height)
 ```
 
@@ -3093,7 +3094,6 @@ Caution
 
 A few other things work differently in Genesis Forge:
 
-- **Genesis Forge has no startup events.** Isaac Lab can randomize a value once at startup, like mass or motor gains. In Genesis Forge, randomize it when an environment resets, with a [reset function](https://docs.genesisforge.io/en/latest/guide/managers/entity.html) or the Actuator Manager's [`NoisyValue`](https://docs.genesisforge.io/en/latest/guide/managers/actuator.html#domain-randomization).
 - **Each observation group is its own manager.** Isaac Lab puts all of the groups in one `ObservationsCfg`. In Genesis Forge, you create one Observation Manager for the policy, and another with `name="critic"` for the critic. See [asymmetrical observations](https://docs.genesisforge.io/en/latest/guide/managers/observation.html#asymmetrical-observations-policy-vs-critic).
 - **Sensors are added in code.** Isaac Lab defines sensors in the scene config. In Genesis Forge, you add them to the scene in your environment's `__init__`, and they aren't loaded from your robot's model file. See [Sensors](https://docs.genesisforge.io/en/latest/guide/sensors.html).
 - **The physics are different.** Isaac Lab uses PhysX and Genesis Forge uses Genesis. They don't model contacts or motors the same way, so a policy trained in one won't behave the same in the other. Expect to retune your reward weights a little, and train again.
@@ -3154,7 +3154,7 @@ You don't need every manager to train a robot. Start with the basics, and add th
 
 **The basics.** Nearly every environment uses these:
 
-- [Entity](https://docs.genesisforge.io/en/latest/guide/managers/entity.html) - Reset your robot at the start of each episode
+- [Event](https://docs.genesisforge.io/en/latest/guide/managers/event.html) - Reset and randomize your robot, and push it around
 - [Actuator](https://docs.genesisforge.io/en/latest/guide/managers/actuator.html) - Configure your robot's joints
 - [Action](https://docs.genesisforge.io/en/latest/guide/managers/action.html) - Turn the policy's output into joint commands
 - [Observation](https://docs.genesisforge.io/en/latest/guide/managers/observation.html) - Define what the policy can sense
@@ -3169,124 +3169,7 @@ You don't need every manager to train a robot. Start with the basics, and add th
 
 **Robustness and logging.** Add these to get ready for a real robot:
 
-- [Event](https://docs.genesisforge.io/en/latest/guide/managers/event.html) - Push your robot around during training
 - [Monitor](https://docs.genesisforge.io/en/latest/guide/managers/monitor.html) - Log values like motor power and torque
-
-# Entity Manager
-
-The Entity Manager puts your robot back at its starting state when an episode ends. It can also randomize things on each reset, like the robot's position or mass.
-
-You can see a full example using the entity manager in [examples/basic](https://github.com/jgillick/genesis-forge/tree/main/examples/basic).
-
-## Basic usage
-
-```
-from genesis_forge.managers import EntityManager
-from genesis_forge.mdp import reset
-
-class MyEnv(ManagedEnvironment):
-    def __init__(self):
-        super().__init__()
-
-        # Construct the scene
-        self.scene = gs.Scene()
-        self.robot = self.scene.add_entity(gs.morphs.URDF(file="urdf/go2/urdf/go2.urdf"))
-
-    def config(self):
-        self.robot_manager = EntityManager(
-            self,
-            entity=self.robot,
-            on_reset={
-                "position": {
-                    # resets the robot to the same position and rotation at each reset
-                    "fn": reset.position(
-                        position=[0.0, 0.0, 0.4],  # X, Y, Z
-                        quat=[1.0, 0.0, 0.0, 0.0],  # W, X, Y, Z quaternion
-                    ),
-                },
-            },
-        )
-```
-
-## Reset configuration
-
-Each reset config item has the following possible values:
-
-- **fn**: A function that handles the reset, constructed with its params
-
-```
-EntityManager(
-    self,
-    entity=self.robot,
-    on_reset={
-        "position": {
-            # resets the robot to the same position and rotation at each reset
-            "fn": reset.position(
-                position=[0.0, 0.0, 0.4],  # X, Y, Z
-                quat=[1.0, 0.0, 0.0, 0.0],  # W, X, Y, Z quaternion
-            ),
-        },
-    },
-)
-```
-
-Leave out `position` or `quat` to put the robot back where, and how, it was placed when it was added to the scene, so the starting pose is defined in one place:
-
-```
-"position": {"fn": reset.position()},
-```
-
-## Built-in reset functions
-
-Genesis Forge provides many common reset functions in [`genesis_forge.mdp.reset`](https://docs.genesisforge.io/en/latest/api/mdp/reset.html):
-
-## Custom reset functions
-
-A custom reset function is defined as a simple dataclass with a `__call__` method that performs the reset. `__call__` always receives the environment, the entity, and the environment ids being reset; any other fields you declare become the function's params.
-
-For example, let's create a simple reset function that will randomly add mass to one of the entity's links:
-
-```
-@dataclass(kw_only=True, eq=False)
-class add_mass_on_reset(ResetMdpFn):
-    """Randomly add/subtract mass to a link of the robot."""
-
-    link_name: str = None
-    mass_range: tuple[float, float] = (-0.5, 1.0)
-
-    def build(self):
-        self._link = self.entity.get_link(self.link_name)
-
-    def __call__(self, env: GenesisEnv, entity: RigidEntity, envs_idx: torch.Tensor):
-        mass_shift = torch.empty(len(envs_idx), device=gs.device).uniform_(*self.mass_range)
-        entity.set_mass_shift(
-            mass_shift,
-            links_idx_local=[self._link.idx_local],
-            envs_idx=envs_idx,
-        )
-
-class MyEnv(ManagedEnvironment):
-    # ...
-
-    def config(self):
-        EntityManager(
-            self,
-            entity=self.robot,
-            on_reset={
-                "random_mass": {
-                    "fn": add_mass_on_reset(link_name="body"),
-                },
-            },
-        )
-```
-
-You can see a more advanced version of this reset function by looking at the source to [randomize_link_mass_shift](https://docs.genesisforge.io/en/latest/api/mdp/reset.html#genesis_forge.mdp.reset.randomize_link_mass_shift):
-
-## Next steps
-
-- Set up your robot's joints with the [Actuator Manager](https://docs.genesisforge.io/en/latest/guide/managers/actuator.html)
-- Push your robot around during an episode with the [Event Manager](https://docs.genesisforge.io/en/latest/guide/managers/event.html)
-- Browse every built-in reset function in the [API reference](https://docs.genesisforge.io/en/latest/api/mdp/reset.html)
 
 # Actuator Manager
 
@@ -3302,19 +3185,20 @@ The simplest way to use the ActuatorManager is to configure it with basic PD con
 from genesis_forge import ManagedEnvironment
 from genesis_forge.managers import ActuatorManager, PositionActionManager
 
+
 class MyEnv(ManagedEnvironment):
     def config(self):
         # Configure actuators
         self.actuator_manager = ActuatorManager(
             self,
-            joint_names=[".*"],      # Control all joints
-            default_pos={            # Default position for all joints.
+            joint_names=[".*"],  # Control all joints
+            default_pos={  # Default position for all joints.
                 ".*_hip_joint": 0.0,
                 ".*_thigh_joint": 0.8,
                 ".*_calf_joint": -1.5,
             },
-            kp=20,                   # Proportional gain (stiffness)
-            kv=0.5,                  # Derivative gain (damping)
+            kp=20,  # Proportional gain (stiffness)
+            kv=0.5,  # Derivative gain (damping)
         )
 
         # Use with action manager
@@ -3404,8 +3288,8 @@ Configure proportional (kp) and derivative (kv) gains for the PD controller:
 self.actuator_manager = ActuatorManager(
     self,
     joint_names=[".*"],
-    kp=20, # Positional gains
-    kv=0.5, # Velocity gains
+    kp=20,  # Positional gains
+    kv=0.5,  # Velocity gains
 )
 
 # Per-joint gains
@@ -3457,7 +3341,7 @@ self.actuator_manager = ActuatorManager(
     self,
     joint_names=[".*"],
     max_force={
-        ".*_hip_joint": (-12.0, 10.0),   # Different limits for each direction
+        ".*_hip_joint": (-12.0, 10.0),  # Different limits for each direction
         ".*_thigh_joint": (-8.0, 8.0),
         ".*_calf_joint": (-6.0, 6.0),
     },
@@ -3475,7 +3359,9 @@ self.actuator_manager = ActuatorManager(
     self,
     joint_names=[".*"],
     kp={".*_hip_joint": 25.0},  # thigh and calf joints keep the model's kp
-    max_force={".*_calf_joint": 6.0},  # hip and thigh joints keep the model's force range
+    max_force={
+        ".*_calf_joint": 6.0
+    },  # hip and thigh joints keep the model's force range
 )
 ```
 
@@ -3493,10 +3379,10 @@ self.actuator_manager = ActuatorManager(
     joint_names=[".*"],
     kp=20,
     kv=0.5,
-    damping=0.1,        # Joint damping
-    stiffness=100,      # Joint stiffness
+    damping=0.1,  # Joint damping
+    stiffness=100,  # Joint stiffness
     frictionloss=0.01,  # Friction loss
-    armature=0.01,      # Rotor inertia
+    armature=0.01,  # Rotor inertia
 )
 ```
 
@@ -3527,7 +3413,7 @@ from genesis_forge.managers.actuator import NoisyValue
 self.actuator_manager = ActuatorManager(
     self,
     joint_names=[".*"],
-    kp=NoisyValue(20, noise=0.02),   # 20 +/- 0.02
+    kp=NoisyValue(20, noise=0.02),  # 20 +/- 0.02
     kv=NoisyValue(0.5, noise=0.01),  # 0.5 +/- 0.01
     max_force=NoisyValue(8.0, noise=0.05),  # 8.0 +/- 0.05
 )
@@ -3551,6 +3437,44 @@ self.scene = gs.Scene(
     # ...
 )
 ```
+
+### Encoder bias
+
+A real servo's encoder rarely reads exactly zero at its true zero, so the position your policy trains on is never quite the position the joint is in. `encoder_bias_noise` says how far off it may be, in radians (+/-). At each reset, an environment gets a new offset per joint for that episode. The offset is added to the position the policy observes, then subtracted again from the target before it reaches the actuators. So the joint settles where its *biased* reading matches the target, which is what a real robot with a miscalibrated encoder does:
+
+```
+self.actuator_manager = ActuatorManager(
+    self,
+    joint_names=[".*"],
+    # Each joint of each environment is off by up to 0.02 radians
+    encoder_bias_noise=0.02,
+)
+```
+
+Use a pattern dict to give different joints different amounts. Joints you leave out have no bias:
+
+```
+encoder_bias_noise = {
+    ".*_hip_joint": 0.01,
+    ".*_knee_joint": 0.03,
+}
+```
+
+To get the unbiased actuator positions, for a reward or privileged critic observation:
+
+```
+pos = self.actuator_manager.get_dofs_position(biased=False)
+```
+
+Caution
+
+The target is clipped in the coordinates the policy sees, and the bias comes off afterwards. So the angle a joint is commanded to can sit outside the clip by as much as the bias, and outside the joint's real limits when `soft_limit_scale_factor` is left at `1.0`. Leave a margin wider than the bias you randomize:
+
+```
+PositionActionManager(self, soft_limit_scale_factor=0.9, ...)
+```
+
+Your whole control loop is in measured coordinates, the same as on your robot, where nothing after the encoder knows the true angle.
 
 ## Accessing joint information
 
@@ -3625,23 +3549,24 @@ By setting the offset to the default stable position (via `default_pos` and `use
 ```
 from genesis_forge.managers import PositionActionManager, ActuatorManager
 
+
 class MyEnv(ManagedEnvironment):
     def config(self):
         self.actuator_manager = ActuatorManager(
             self,
-            joint_names=[".*"],      # Control all joints
-            default_pos={            # Set a default stable position
+            joint_names=[".*"],  # Control all joints
+            default_pos={  # Set a default stable position
                 ".*_hip_joint": 0.0,
                 ".*_thigh_joint": 0.8,
                 ".*_calf_joint": -1.5,
             },
-            kp=20, # PD controller positional gains
-            kv=0.5, # PD controller velocity gains
+            kp=20,  # PD controller positional gains
+            kv=0.5,  # PD controller velocity gains
         )
         self.action_manager = PositionActionManager(
             self,
-            scale=0.25,              # Scale actions by 0.25
-            use_default_offset=True, # Add default positions as offset
+            scale=0.25,  # Scale actions by 0.25
+            use_default_offset=True,  # Add default positions as offset
             actuator_manager=self.actuator_manager,
         )
 ```
@@ -3661,9 +3586,9 @@ self.action_manager = PositionActionManager(
 self.action_manager = PositionActionManager(
     self,
     scale={
-        ".*_hip_joint": 0.3,    # Hip joints have smaller range
+        ".*_hip_joint": 0.3,  # Hip joints have smaller range
         ".*_thigh_joint": 0.5,  # Thigh joints have medium range
-        ".*_calf_joint": 0.7,   # Calf joints have larger range
+        ".*_calf_joint": 0.7,  # Calf joints have larger range
     },
 )
 ```
@@ -3674,7 +3599,7 @@ Control how actions are offset:
 # Option 1: Use default positions as offset
 self.actuator_manager = ActuatorManager(
     self,
-    default_pos={ # Set a default stable position
+    default_pos={  # Set a default stable position
         ".*_hip_joint": 0.0,
         ".*_thigh_joint": 0.8,
         ".*_calf_joint": -1.5,
@@ -3690,7 +3615,7 @@ self.action_manager = PositionActionManager(
 # Option 2: Use custom offset
 self.action_manager = PositionActionManager(
     self,
-    offset=0.2, # Apply this offset to all joints
+    offset=0.2,  # Apply this offset to all joints
     use_default_offset=False,
     # ...
 )
@@ -3725,6 +3650,7 @@ Unlike `PositionActionManager`, there is no default offset, and the actions aren
 ```
 from genesis_forge.managers import VelocityActionManager, ActuatorManager
 
+
 class MyEnv(ManagedEnvironment):
     def config(self):
         self.actuator_manager = ActuatorManager(
@@ -3734,7 +3660,7 @@ class MyEnv(ManagedEnvironment):
         )
         self.action_manager = VelocityActionManager(
             self,
-            clip=(-16.0, 16.0), # The actuator's physical velocity range
+            clip=(-16.0, 16.0),  # The actuator's physical velocity range
             actuator_manager=self.actuator_manager,
         )
 ```
@@ -3748,7 +3674,7 @@ self.action_manager = VelocityActionManager(
         "wheel1": (-16.0, 16.0),
         "wheel2": (-16.0, 16.0),
     },
-    scale=5.0,   # All actions multiplied by 5.0
+    scale=5.0,  # All actions multiplied by 5.0
     offset=0.0,  # No offset by default
     actuator_manager=self.actuator_manager,
 )
@@ -3767,6 +3693,7 @@ Without a `clip`, each joint's torque is clipped to the actuator manager's `max_
 ```
 from genesis_forge.managers import TorqueActionManager, ActuatorManager
 
+
 class MyEnv(ManagedEnvironment):
     def config(self):
         self.actuator_manager = ActuatorManager(
@@ -3776,7 +3703,7 @@ class MyEnv(ManagedEnvironment):
         )
         self.action_manager = TorqueActionManager(
             self,
-            clip=(-8.0, 8.0), # The absolute torque limit
+            clip=(-8.0, 8.0),  # The absolute torque limit
             scale=4.0,
             actuator_manager=self.actuator_manager,
         )
@@ -3863,6 +3790,8 @@ You can see a full example using the observation manager in [examples/basic](htt
 
 ```
 from genesis_forge.managers import ObservationManager
+from genesis_forge.mdp import observations
+
 
 class MyEnv(ManagedEnvironment):
     def config(self):
@@ -3907,7 +3836,7 @@ ObservationManager(
         "robot_velocity": {
             "fn": observations.entity_linear_velocity(),
             "noise": 0.025,  # ±0.025 m/s of raw sensor noise
-            "scale": 2.0,    # then scale up small values for the policy
+            "scale": 2.0,  # then scale up small values for the policy
         },
         "joint_forces": {
             "fn": observations.entity_dofs_force(
@@ -4001,19 +3930,17 @@ ObservationManager(
 Some observations are noisier in reality:
 
 ```
-cfg={
+cfg = {
     # Encoders are precise
     "joint_pos": {
         "fn": get_joint_pos,
         "noise": 0.001,  # Very little noise
     },
-
     # IMU is moderately noisy
     "orientation": {
         "fn": get_orientation,
         "noise": 0.05,
     },
-
     # Force sensors are very noisy
     "contact_forces": {
         "fn": get_forces,
@@ -4094,11 +4021,14 @@ class feet_in_contact(MdpFn):
     """
     Return the number of feet in contact with the ground with at least `threshold` force.
     """
+
     threshold: float = 1.0
     contact_manager: ContactManager = None
+
     def __call__(self, env: GenesisEnv) -> torch.Tensor:
         has_contact = self.contact_manager.contacts[:, :].norm(dim=-1) > self.threshold
         return has_contact.sum(dim=1)
+
 
 ...
 
@@ -4134,16 +4064,22 @@ ObservationManager(
     name="policy",
     noise=0.1,  # Add noise to simulate real sensor noise
     cfg={
-        "velocity_cmd": { "fn": self.velocity_command.observation },
-        "angle_velocity": { "fn": lambda env: self.robot_manager.get_angular_velocity() },
-        "linear_velocity": { "fn": lambda env: self.robot_manager.get_linear_velocity() },
-        "projected_gravity": { "fn": lambda env: self.robot_manager.get_projected_gravity() },
-        "dof_position": { "fn": lambda env: self.action_manager.get_dofs_position() },
+        "velocity_cmd": {"fn": self.velocity_command.observation},
+        "angle_velocity": {
+            "fn": observations.entity_angular_velocity(entity=self.robot)
+        },
+        "linear_velocity": {
+            "fn": observations.entity_linear_velocity(entity=self.robot)
+        },
+        "projected_gravity": {
+            "fn": observations.entity_projected_gravity(entity=self.robot)
+        },
+        "dof_position": {"fn": lambda env: self.action_manager.get_dofs_position()},
         "dof_velocity": {
             "fn": lambda env: self.action_manager.get_dofs_velocity(),
             "scale": 0.05,
         },
-        "actions": { "fn": lambda env: self.action_manager.get_actions() },
+        "actions": {"fn": lambda env: self.action_manager.get_actions()},
     },
 )
 
@@ -4164,16 +4100,22 @@ ObservationManager(
             "scale": 0.1,
         },
         # Same observations as policy (for consistency)
-        "velocity_cmd": { "fn": self.velocity_command.observation },
-        "angle_velocity": { "fn": lambda env: self.robot_manager.get_angular_velocity() },
-        "linear_velocity": { "fn": lambda env: self.robot_manager.get_linear_velocity() },
-        "projected_gravity": { "fn": lambda env: self.robot_manager.get_projected_gravity() },
-        "dof_position": { "fn": lambda env: self.action_manager.get_dofs_position() },
+        "velocity_cmd": {"fn": self.velocity_command.observation},
+        "angle_velocity": {
+            "fn": observations.entity_angular_velocity(entity=self.robot)
+        },
+        "linear_velocity": {
+            "fn": observations.entity_linear_velocity(entity=self.robot)
+        },
+        "projected_gravity": {
+            "fn": observations.entity_projected_gravity(entity=self.robot)
+        },
+        "dof_position": {"fn": lambda env: self.action_manager.get_dofs_position()},
         "dof_velocity": {
             "fn": lambda env: self.action_manager.get_dofs_velocity(),
             "scale": 0.05,
         },
-        "actions": { "fn": lambda env: self.action_manager.get_actions() },
+        "actions": {"fn": lambda env: self.action_manager.get_actions()},
     },
 )
 ```
@@ -4219,6 +4161,7 @@ This page covers how to configure rewards. For help deciding what your rewards s
 from genesis_forge.managers import RewardManager
 from genesis_forge.mdp import rewards
 
+
 class MyEnv(ManagedEnvironment):
     def config(self):
         RewardManager(
@@ -4258,8 +4201,8 @@ RewardManager(
 A plain function paired with a **params** dict also works, and is how custom reward functions that take no state can be written:
 
 ```
-def my_reward(env, target_height=0.3):
-    ...
+def my_reward(env, target_height=0.3): ...
+
 
 RewardManager(
     self,
@@ -4321,13 +4264,12 @@ Set `frame="heading"` to measure velocity in a frame that turns with the robot b
 ```
 "lin_vel_z": {
     "weight": -1.0,
-    "fn": rewards.lin_vel_z_l2(entity_manager=self.robot_manager, frame="heading"),
+    "fn": rewards.lin_vel_z_l2(frame="heading"),
 },
 "tracking_lin_vel": {
     "weight": 1.0,
     "fn": rewards.command_tracking_lin_vel(
         vel_cmd_manager=self.velocity_command,
-        entity_manager=self.robot_manager,
         frame="heading",
     ),
 },
@@ -4343,10 +4285,7 @@ RewardManager(
     cfg={
         "orientation": {
             "weight": -5.0,
-            "fn": rewards.flat_orientation_l2(
-                entity_manager=self.robot_manager,
-                attitude_command=self.attitude_command,
-            ),
+            "fn": rewards.flat_orientation_l2(attitude_command=self.attitude_command),
         },
     },
 )
@@ -4377,7 +4316,9 @@ A custom reward function is defined as a simple dataclass with a `__call__` meth
 @dataclass(kw_only=True, eq=False)
 class target_height_reward(MdpFn):
     """Reward for reaching a target height."""
+
     target_height: float = 0.3
+
     def __call__(self, env: GenesisEnv) -> torch.Tensor:
         base_pos = env.robot.get_pos()
         return torch.square(base_pos[:, 2] - self.target_height)
@@ -4465,20 +4406,23 @@ Adjust rewards based on training progress. See the [Curriculum guide](https://do
 ```
 class MyEnv(ManagedEnvironment):
     def config(self):
-        self.reward_manager = RewardManager(self, cfg={
-            "forward_vel": {
-                "weight": 1.0,
-                "fn": ...,
+        self.reward_manager = RewardManager(
+            self,
+            cfg={
+                "forward_vel": {
+                    "weight": 1.0,
+                    "fn": ...,
+                },
+                "upright": {
+                    "weight": -1.5,
+                    "fn": ...,
+                },
+                "height": {
+                    "weight": -50.0,
+                    "fn": rewards.base_height(target_height=0.3),
+                },
             },
-            "upright": {
-                "weight": -1.5,
-                "fn": ...,
-            },
-            "height": {
-                "weight": -50.0,
-                "fn": rewards.base_height(target_height=0.3),
-            },
-        })
+        )
 
     def step(self, actions):
         self.update_curriculum()
@@ -4536,6 +4480,7 @@ You can see a full example using the termination manager in [examples/rough_terr
 from genesis_forge.managers import TerminationManager
 from genesis_forge.mdp import terminations
 
+
 class MyEnv(ManagedEnvironment):
     def config(self):
         self.termination_manager = TerminationManager(
@@ -4543,7 +4488,7 @@ class MyEnv(ManagedEnvironment):
             logging_enabled=True,
             term_cfg={
                 "timeout": {
-                    "fn": terminations.timeout(), # Ends the episode when it reaches the maximum steps (env.max_episode_length)
+                    "fn": terminations.timeout(),  # Ends the episode when it reaches the maximum steps (env.max_episode_length)
                     "time_out": True,  # This is a timeout, not failure
                 },
                 "fall_over": {
@@ -4585,7 +4530,7 @@ TerminationManager(
 Genesis Forge provides common termination conditions in [`genesis_forge.mdp.terminations`](https://docs.genesisforge.io/en/latest/api/mdp/terminations.html):
 
 ```
-term_cfg={
+term_cfg = {
     "too_low": {
         "fn": terminations.base_height_below_minimum(minimum_height=0.05),
     },
@@ -4597,29 +4542,28 @@ term_cfg={
 Terminate when commanded torque or joint speed exceed safe limits:
 
 ```
-term_cfg={
-  # Uses max_force from the actuator manager when threshold is omitted
-  "dof_overforce": {
-    "fn": terminations.dof_control_force_limit(
-        actuator_manager=self.actuator_manager,
-    ),
-  },
-  # Or pass an explicit limit below the actuator clip
-  "dof_overforce_strict": {
-      "fn": terminations.dof_control_force_limit(
-          actuator_manager=self.actuator_manager,
-          threshold=18.0,
-      ),
-  },
-
-  # Actuator is moving too fast
-  "dof_overspeed": {
-      "fn": terminations.dof_velocity_limit(
-          actuator_manager=self.actuator_manager,
-          threshold=300.0,
-          unit="rpm",
-      ),
-  },
+term_cfg = {
+    # Uses max_force from the actuator manager when threshold is omitted
+    "dof_overforce": {
+        "fn": terminations.dof_control_force_limit(
+            actuator_manager=self.actuator_manager,
+        ),
+    },
+    # Or pass an explicit limit below the actuator clip
+    "dof_overforce_strict": {
+        "fn": terminations.dof_control_force_limit(
+            actuator_manager=self.actuator_manager,
+            threshold=18.0,
+        ),
+    },
+    # Actuator is moving too fast
+    "dof_overspeed": {
+        "fn": terminations.dof_velocity_limit(
+            actuator_manager=self.actuator_manager,
+            threshold=300.0,
+            unit="rpm",
+        ),
+    },
 }
 ```
 
@@ -4637,6 +4581,7 @@ class velocity_limit(MdpFn):
     def __call__(self, env: GenesisEnv) -> torch.Tensor:
         velocity = torch.norm(env.robot.get_vel(), dim=1)
         return velocity > self.max_velocity
+
 
 TerminationManager(
     self,
@@ -4666,18 +4611,21 @@ Adjust termination criteria during training. See the [Curriculum guide](https://
 ```
 class MyEnv(ManagedEnvironment):
     def config(self):
-        self.termination_manager = TerminationManager(self, term_cfg={
-            "timeout": {
-                "fn": terminations.timeout(),
-                "time_out": True,
+        self.termination_manager = TerminationManager(
+            self,
+            term_cfg={
+                "timeout": {
+                    "fn": terminations.timeout(),
+                    "time_out": True,
+                },
+                "bad_orientation": {
+                    "fn": terminations.bad_orientation(limit_angle=25),
+                },
+                "too_low": {
+                    "fn": terminations.base_height_below_minimum(minimum_height=0.05),
+                },
             },
-            "bad_orientation": {
-                "fn": terminations.bad_orientation(limit_angle=25),
-            },
-            "too_low": {
-                "fn": terminations.base_height_below_minimum(minimum_height=0.05),
-            }
-        })
+        )
 
     def step(self, actions):
         self.update_curriculum()
@@ -4698,8 +4646,12 @@ class MyEnv(ManagedEnvironment):
             height_threshold = 0.15
 
         # Update termination parameters
-        self.termination_manager.term_cfg["bad_orientation"].fn.limit_angle = limit_angle
-        self.termination_manager.term_cfg["too_low"].fn.minimum_height = height_threshold
+        self.termination_manager.term_cfg[
+            "bad_orientation"
+        ].fn.limit_angle = limit_angle
+        self.termination_manager.term_cfg[
+            "too_low"
+        ].fn.minimum_height = height_threshold
 ```
 
 ## Logging and analysis
@@ -4713,7 +4665,7 @@ To disable logging, set `logging_enabled` to `False`. To change the extras dict 
 ## Next steps
 
 - Penalize failures with `rewards.terminated()` in the [Reward Manager](https://docs.genesisforge.io/en/latest/guide/managers/reward.html)
-- Reset your robot for the next episode with the [Entity Manager](https://docs.genesisforge.io/en/latest/guide/managers/entity.html)
+- Reset your robot for the next episode with the [Event Manager](https://docs.genesisforge.io/en/latest/guide/managers/event.html)
 - Browse every built-in termination in the [API reference](https://docs.genesisforge.io/en/latest/api/mdp/terminations.html)
 
 # Command Manager
@@ -4729,6 +4681,7 @@ The most common command manager is `VelocityCommandManager` for locomotion tasks
 ```
 from genesis_forge.managers.command import VelocityCommandManager
 
+
 class MyEnv(ManagedEnvironment):
     def config(self):
         self.velocity_command = VelocityCommandManager(
@@ -4739,7 +4692,7 @@ class MyEnv(ManagedEnvironment):
                 "ang_vel_z": [-1.0, 1.0],  # Rotation
             },
             resample_time_sec=10,  # Resample new commands every 10 seconds
-            debug_visualizer=True, # Show command arrows
+            debug_visualizer=True,  # Show command arrows
         )
 ```
 
@@ -4851,7 +4804,7 @@ eval.py
 ```
 from genesis_forge.gamepads import Gamepad
 
-#...
+# ...
 
 # Setup your environment
 env = MyEnv(num_envs=1, headless=False)
@@ -4874,6 +4827,7 @@ You can see a full example in [examples/wheeled_robot_navigation](https://github
 import math
 from genesis_forge.managers.command import Pose2dCommand
 
+
 class MyEnv(ManagedEnvironment):
     def config(self):
         self.pose_command = Pose2dCommand(
@@ -4883,11 +4837,11 @@ class MyEnv(ManagedEnvironment):
                 "y": (-2.5, 2.5),
                 "heading": (-math.pi, math.pi),
             },
-            goal_reached_threshold=0.15,                # how close counts as arrived
+            goal_reached_threshold=0.15,  # how close counts as arrived
             heading_reached_threshold=math.radians(30),  # and how well lined up
-            resample_on_reached=True,                    # reaching a goal earns a new one
-            entity_manager=self.robot_manager,           # faster than reading the solver
-            debug_visualizer=True,                       # draw the goal in the scene
+            resample_on_reached=True,  # reaching a goal earns a new one
+            entity=self.robot,
+            debug_visualizer=True,  # draw the goal in the scene
         )
 ```
 
@@ -4915,7 +4869,7 @@ self.pose_command = Pose2dCommand(
     terrain_manager=self.terrain_manager,
     debug_visualizer=True,
     debug_visualizer_cfg={
-        "marker_height": 0.05, # how far above the ground the marker floats
+        "marker_height": 0.05,  # how far above the ground the marker floats
     },
 )
 ```
@@ -4990,6 +4944,7 @@ See [examples/wheeled_robot_navigation](https://github.com/jgillick/genesis-forg
 ```
 from genesis_forge.managers.command import AttitudeCommandManager
 
+
 class MyEnv(ManagedEnvironment):
     def config(self):
         self.attitude_command = AttitudeCommandManager(
@@ -5034,14 +4989,14 @@ RewardManager(
             "weight": 1.0,
             "fn": rewards.command_tracking_attitude(
                 attitude_command=self.attitude_command,
-                entity_manager=self.robot_manager,
+                entity=self.robot,
             ),
         },
         # Penalize the base moving up and down, so the robot doesn't bounce
         "lin_vel_z": {
             "weight": -1.0,
             "fn": rewards.lin_vel_z_l2(
-                entity_manager=self.robot_manager,
+                entity=self.robot,
                 frame="heading",  # <~ don't count the lean as vertical motion
             ),
         },
@@ -5076,7 +5031,7 @@ Map a gamepad axis to the pitch, the roll, or both. An angle without an axis sta
 env.attitude_command.use_gamepad(gamepad, pitch_axis=3, roll_axis=2)
 ```
 
-## Custom Command Manager
+## Custom command manager
 
 You can also create arbitrary commands with the basic `CommandManager`.
 
@@ -5088,11 +5043,14 @@ self.height_command = CommandManager(self, range=(0.1, 0.2))
 
 ```
 # Arbitrary number of ranges to support your command
-self.target_command = CommandManager(self, range={
-  "target_x": (-1.0, 1.0),
-  "target_y": (-1.0, 1.0),
-  "gait": (0.0, 5.0),
-})
+self.target_command = CommandManager(
+    self,
+    range={
+        "target_x": (-1.0, 1.0),
+        "target_y": (-1.0, 1.0),
+        "gait": (0.0, 5.0),
+    },
+)
 ```
 
 eval.py
@@ -5100,6 +5058,7 @@ eval.py
 ```
 # Connect gamepad axis 3 to the height command value
 from genesis_forge.gamepads import Gamepad
+
 gamepad = Gamepad()
 env.height_command.use_gamepad(gamepad, range_axis=3)
 
@@ -5122,6 +5081,7 @@ You can see a full example using the contact manager in [examples/contacts](http
 
 ```
 from genesis_forge.managers import ContactManager
+
 
 class MyEnv(ManagedEnvironment):
     def config(self):
@@ -5156,8 +5116,8 @@ To encourage your robot to take longer steps, use air time tracking and rewards:
 self.foot_contact_manager = ContactManager(
     self,
     link_names=[".*_foot"],
-    track_air_time=True, # Whether to track the air/contact time of the links
-    air_time_contact_threshold=5.0, # How much contact force is considered a step
+    track_air_time=True,  # Whether to track the air/contact time of the links
+    air_time_contact_threshold=5.0,  # How much contact force is considered a step
 )
 
 RewardManager(
@@ -5167,13 +5127,13 @@ RewardManager(
         "foot_air_time": {
             "weight": 1.0,
             "fn": rewards.feet_air_time(
-                time_threshold=0.5, # Target air-time, in seconds
+                time_threshold=0.5,  # Target air-time, in seconds
                 contact_manager=self.foot_contact_manager,
             ),
             # Only reward steps while the robot is commanded to move
             "when": self.velocity_command.when_moving(),
         },
-    }
+    },
 )
 ```
 
@@ -5183,7 +5143,6 @@ Penalize or terminate on the robot hitting itself.
 
 ```
 class MyEnv(ManagedEnvironment):
-
     def config(self):
         # Detect the body links colliding with other body links
         self.contact_manager = ContactManager(
@@ -5214,7 +5173,6 @@ A robot that's driving around is always touching the ground, so you can't detect
 
 ```
 class MyEnv(ManagedEnvironment):
-
     def config(self):
         self.collision_manager = ContactManager(
             self,
@@ -5288,7 +5246,8 @@ Define your terrain as a `TerrainLayout`, a grid of subterrains. Then pass it to
 
 ```
 from genesis_forge import terrain
-from genesis_forge.managers import TerrainManager
+from genesis_forge.managers import EventManager, TerrainManager
+
 
 class MyEnv(ManagedEnvironment):
     def __init__(self, *args, **kwargs):
@@ -5311,12 +5270,12 @@ class MyEnv(ManagedEnvironment):
         self.terrain_manager = TerrainManager(self, layout=self.terrain_layout)
 
         # Place the robot at random places on the flat subterrain
-        self.robot_manager = EntityManager(
+        self.event_manager = EventManager(
             self,
-            entity=self.robot,
             on_reset={
                 "position": {
                     "fn": reset.randomize_terrain_position(
+                        entity=self.robot,
                         terrain_manager=self.terrain_manager,
                         subterrain="flat",  # <~ the subterrain name from your grid
                         height_offset=0.3,  # place the robot this high above the terrain
@@ -5337,7 +5296,7 @@ class MyEnv(ManagedEnvironment):
                         terrain_manager=self.terrain_manager,
                     ),
                 },
-            }
+            },
         )
 ```
 
@@ -5353,7 +5312,7 @@ self.terrain_layout = terrain.TerrainLayout(
     subterrain_size=(12, 12),
     grid=[  # <~ grid[x][y]
         [
-            terrain.Flat(name="flat"), 
+            terrain.Flat(name="flat"),
             terrain.Wave(name="wavey"),
         ],
         [
@@ -5388,7 +5347,8 @@ Without a `surface` arg, the terrain gets a blue checkerboard of half-meter squa
 If a subterrain's edges don't line up with its neighbors, set `border_width` to ease its heights down to 0 near the edges. `Fractal` does this by default, since it drifts up or down at random. It works best on ground that varies around 0. On a `Sloped` or `Stairs` that ends well above or below 0, it just puts a steep wall at the edge.
 
 ```
-terrain.RandomUniform(name="rough", border_width=1.0)  # <~ flat at the edges, bumpy 1m in
+# Flat at the edges, bumpy 1m in
+terrain.RandomUniform(name="rough", border_width=1.0)
 ```
 
 ### Your own subterrain
@@ -5425,10 +5385,16 @@ class ChoppyWaves(terrain.Subterrain):
     type: ClassVar[str] = "choppy_waves"
 
     def generate(self, shape, horizontal_scale, vertical_scale):
-        genesis_terrain = self.empty_genesis_terrain(shape, horizontal_scale, vertical_scale)
+        genesis_terrain = self.empty_genesis_terrain(
+            shape, horizontal_scale, vertical_scale
+        )
         terrain_utils.wave_terrain(genesis_terrain, num_waves=4, amplitude=0.1)
         terrain_utils.random_uniform_terrain(  # <~ add bumps on top of the waves
-            genesis_terrain, min_height=-0.02, max_height=0.02, step=0.01, downsampled_scale=0.5
+            genesis_terrain,
+            min_height=-0.02,
+            max_height=0.02,
+            step=0.01,
+            downsampled_scale=0.5,
         )
         return self.genesis_heights(genesis_terrain)  # <~ the heights, in meters
 ```
@@ -5449,7 +5415,7 @@ It can also be a lambda:
 ```
 reset.randomize_terrain_position(
     terrain_manager=self.terrain_manager,
-    subterrain=lambda: "rough" if is_advanced else "flat"
+    subterrain=lambda: "rough" if is_advanced else "flat",
 )
 ```
 
@@ -5462,8 +5428,7 @@ self.env_terrain = torch.full((self.num_envs,), flat_idx)
 ...
 
 reset.randomize_terrain_position(
-    terrain_manager=self.terrain_manager,
-    subterrain=self.env_terrain
+    terrain_manager=self.terrain_manager, subterrain=self.env_terrain
 )
 ```
 
@@ -5476,12 +5441,12 @@ def config(self):
     flat_idx = self.terrain_manager.index("flat")
     self.env_terrain = torch.full((self.num_envs,), flat_idx)
 
-    self.robot_manager = EntityManager(
+    self.event_manager = EventManager(
         self,
-        entity=self.robot,
         on_reset={
             "position": {
                 "fn": reset.randomize_terrain_position(
+                    entity=self.robot,
                     terrain_manager=self.terrain_manager,
                     subterrain=self.env_terrain,
                     height_offset=HEIGHT_OFFSET,
@@ -5490,9 +5455,10 @@ def config(self):
         },
     )
 
+
 def promote(self, envs_idx):
     # Based on the curriculum conditions,
-    # promote an environment to the rough subterrain 
+    # promote an environment to the rough subterrain
     self.env_terrain[envs_idx] = self.terrain_manager.index("rough")
 ```
 
@@ -5510,7 +5476,7 @@ ObservationManager(
         "height_scan": {
             "fn": observations.height_scan(
                 terrain_manager=self.terrain_manager,
-                entity_manager=self.robot_manager,
+                entity=self.robot,
                 offset=0.3,  # <~ your robot's standing height
             ),
             "noise": 0.1,
@@ -5556,7 +5522,9 @@ That's the same naming a `TerrainLayout` uses for repeated names. But Genesis gi
 ```
 # Get height at robot position
 robot_pos = self.robot.get_pos()
-terrain_height = self.terrain_manager.get_terrain_height(robot_pos[:, 0], robot_pos[:, 1])
+terrain_height = self.terrain_manager.get_terrain_height(
+    robot_pos[:, 0], robot_pos[:, 1]
+)
 ```
 
 On a terrain, this asks Genesis for the exact surface your robot is standing on. On a flat `gs.morphs.Plane`, it's just the plane's height.
@@ -5586,8 +5554,8 @@ def reset(envs_idx: torch.Tensor | Sequence[int]):
 ### Look up subterrains
 
 ```
-self.terrain_manager.subterrain_names    # ["flat", "rolling"]
-self.terrain_manager.index("rolling")    # 1
+self.terrain_manager.subterrain_names  # ["flat", "rolling"]
+self.terrain_manager.index("rolling")  # 1
 self.terrain_manager.get_bounds("flat")  # (x_min, x_max, y_min, y_max)
 ```
 
@@ -5602,7 +5570,15 @@ All of this comes from `self.terrain_manager.terrain_map`, which also has each s
 
 # Event Manager
 
-The Event Manager runs functions in the middle of an episode, like randomly pushing your robot so it learns to recover.
+The Event Manager runs everything that happens *to* the entities in your environment, in three modes:
+
+| Mode          | When it runs                                              | What it's for                                                                |
+| ------------- | --------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `on_startup`  | Once, when the environment is built                       | Domain randomization: give each environment its own slightly different robot |
+| `on_reset`    | At the start of every episode                             | Spawning positions, reset poses, per-episode randomization                   |
+| `on_interval` | On each environment's own random timer, during an episode | Pushes, disturbances, anything the policy has to recover from                |
+
+The built-in functions come from three modules: [`mdp.reset`](https://docs.genesisforge.io/en/latest/api/mdp/reset.html) places and poses an entity, [`mdp.randomize`](https://docs.genesisforge.io/en/latest/api/mdp/randomize.html) varies its mass, center of mass and friction, and [`mdp.events`](https://docs.genesisforge.io/en/latest/api/mdp/events.html) pushes it around mid-episode. An event that happens all at once runs in any mode. One that lasts, like `push_force`, only runs in `on_interval`, where a timer gives it a start and an end.
 
 You can see a full example in [examples/domain_randomization](https://github.com/jgillick/genesis-forge/tree/main/examples/domain_randomization).
 
@@ -5610,22 +5586,44 @@ You can see a full example in [examples/domain_randomization](https://github.com
 
 ```
 from genesis_forge import ManagedEnvironment
-from genesis_forge.managers import EntityManager, EventManager
-from genesis_forge.mdp import events
+from genesis_forge.managers import EventManager
+from genesis_forge.mdp import events, randomize, reset
+
 
 class MyEnv(ManagedEnvironment):
     # ...
 
     def config(self):
-        self.robot_manager = EntityManager(self, entity=self.robot)
-
         self.event_manager = EventManager(
             self,
-            cfg={
+            # Once, when the environment is built
+            on_startup={
+                # Each environment's feet have their own amount of grip
+                "foot_friction": {
+                    "fn": randomize.friction(
+                        entity=self.robot,
+                        link_names=".*_foot",
+                        ratio_range=(0.7, 1.3),
+                    ),
+                },
+            },
+            # At the start of every episode
+            on_reset={
+                "position": {
+                    "fn": reset.position(
+                        entity=self.robot,
+                        position=(0.0, 0.0, 0.4),  # X, Y, Z
+                        quat=(1.0, 0.0, 0.0, 0.0),  # W, X, Y, Z quaternion
+                        zero_velocity=True,
+                    ),
+                },
+            },
+            # On each environment's own timer, during an episode
+            on_interval={
                 # Instantly change the robot's velocity every 5-10 seconds
                 "kick": {
                     "fn": events.push_velocity(
-                        entity_manager=self.robot_manager,
+                        entity=self.robot,
                         linear={"x": (-0.5, 0.5), "y": (-0.5, 0.5)},  # m/s
                     ),
                     "interval_range_s": (5.0, 10.0),
@@ -5633,7 +5631,7 @@ class MyEnv(ManagedEnvironment):
                 # Push the robot with 10-40 newtons, for 0.1-0.3 seconds
                 "shove": {
                     "fn": events.push_force(
-                        entity_manager=self.robot_manager,
+                        entity=self.robot,
                         force=(10.0, 40.0),
                     ),
                     "interval_range_s": (4.0, 8.0),
@@ -5643,31 +5641,120 @@ class MyEnv(ManagedEnvironment):
         )
 ```
 
-Setting the state on reset
-
-Events happen during an episode. To set the robot's state at the start of one, use the `on_reset` config of the [Entity Manager](https://docs.genesisforge.io/en/latest/guide/managers/entity.html).
-
 ## Event configuration
 
-Each event has the following possible values:
+Each event takes these values:
 
-- **fn**: The event function, constructed with its params
-- **interval_range_s**: How long to wait before the event fires, in seconds. This can be a number or a `(min, max)` range. Leave it out to only fire the event manually.
-- **duration_range_s**: How long the event lasts, in seconds. This can be a number or a `(min, max)` range. Only used by events that last, like `push_force`, and required for those.
+| Value              | Where         | What it does                                                                                                      |
+| ------------------ | ------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `fn`               | Any mode      | The event function, constructed with its params                                                                   |
+| `interval_range_s` | `on_interval` | How long to wait before the event fires. Leave it out to only fire the event manually.                            |
+| `duration_range_s` | `on_interval` | How long the event lasts. Required for an event that lasts, like `push_force`, and rejected for one that doesn't. |
 
-Every environment picks its own random time from each range. The interval is counted from the end of the previous event, and starts over when the environment resets.
+Both ranges are in seconds, and take either a number or a `(min, max)` pair that every environment draws its own time from. The interval is counted from the end of the previous event, and starts over when the environment resets.
+
+Entries in `on_reset` and `on_startup` run in the order you declare them, so an event can build on what an earlier one wrote.
 
 Caution
 
 The event will never fire if the episode is shorter than the interval. Keep `interval_range_s` well below your episode length. With a 10 second episode, use something like `(2.0, 5.0)`.
 
+## Resetting the entity/robot
+
+The functions in [`genesis_forge.mdp.reset`](https://docs.genesisforge.io/en/latest/api/mdp/reset.html) set an entity's starting state. They run in order, so a later entry sees what an earlier one did:
+
+```
+on_reset = {
+    # First, drop the robot at the middle of its terrain tile
+    "position": {
+        "fn": reset.randomize_terrain_position(
+            entity=self.robot,
+            terrain_manager=self.terrain_manager,
+            height_offset=0.4,
+        ),
+    },
+    # Then spin it to face a random direction
+    "rotation": {
+        "fn": reset.set_rotation(
+            entity=self.robot,
+            z=(0.0, 2 * math.pi),
+        ),
+    },
+}
+```
+
+## Domain randomization
+
+A policy trained on one exact robot model learns that robot, down to its exact masses and friction. The randomizers in [`genesis_forge.mdp.randomize`](https://docs.genesisforge.io/en/latest/api/mdp/randomize.html) give each of your parallel environments a slightly different robot, so the policy learns to work across a range, which is what it meets on real hardware.
+
+```
+on_startup = {
+    # How much grip the feet have, as a ratio of the model's friction
+    "foot_friction": {
+        "fn": randomize.friction(
+            entity=self.robot,
+            link_names=".*_foot",
+            ratio_range=(0.7, 1.3),
+        ),
+    },
+    # Scale the mass of the body
+    "body_mass": {
+        "fn": randomize.link_mass(
+            entity=self.robot,
+            link_names="base",
+            scale_range=(0.9, 1.1),
+        ),
+    },
+    # Move the body's center of mass by up to a centimetre on each axis
+    "body_com": {
+        "fn": randomize.link_com(
+            entity=self.robot,
+            link_names="base",
+            offset_range=0.01,  # metres
+        ),
+    },
+}
+```
+
+In this example we put these in `on_startup` because writing mass or friction into the simulator is slow enough to cost you training throughput, and a robot's mass distribution doesn't change between episodes anyway. `friction` and `link_com` can go in `on_reset` too, at that cost.
+
 Caution
 
-Create a new function for each event. If two events share the same `push_force` instance, one can end the other's push.
+Keep `link_mass` in `on_startup` if you also use `link_mass_shift`. On genesis-world < 1.4 both write the mass outright, so a scale that runs on every reset and a shift overwrite each other. For a mass that changes per episode, use `link_mass_shift` on its own.
 
-## Built-in event functions
+`randomize.link_mass_shift` works well in `on_reset`. It adds mass instead of scaling it, for a load your robot carries in one episode and not the next, and `min_step_count_between_reset` keeps it from changing the mass on every single episode:
 
-You can find these in [`genesis_forge.mdp.events`](https://docs.genesisforge.io/en/latest/api/mdp/events.html):
+```
+on_reset = {
+    # Up to 1kg of cargo on the robot's back, changed at most once every 100 steps
+    "cargo": {
+        "fn": randomize.link_mass_shift(
+            entity=self.robot,
+            link_names="base",
+            mass_range=(0.0, 1.0),  # kg
+            min_step_count_between_reset=100,
+        ),
+    },
+}
+```
+
+Scene options
+
+`link_mass`, `link_mass_shift` and `link_com` write per-environment values, so your scene needs `batch_links_info=True`:
+
+```
+self.scene = gs.Scene(
+    rigid_options=gs.options.RigidOptions(
+        batch_links_info=True,
+    ),
+)
+```
+
+`link_names` takes a name or a regex pattern, or a list of either, and defaults to every link. `friction` gives all the matched links the same ratio by default, since a set of feet on one floor usually wants one coefficient. Pass `per_link=True` for one each.
+
+## Pushing the robot
+
+The functions in [`genesis_forge.mdp.events`](https://docs.genesisforge.io/en/latest/api/mdp/events.html) knock the robot around mid-episode, so the policy learns to recover:
 
 | Function        | What it does                                                                       | Duration           |
 | --------------- | ---------------------------------------------------------------------------------- | ------------------ |
@@ -5693,17 +5780,21 @@ self.event_manager["shove"].fn.force = (20.0, 60.0)
 self.event_manager["shove"].interval_range_s = (2.0, 5.0)
 ```
 
+Looking an event up by name searches all three modes, so every event needs its own name. Reusing one across two modes is an error.
+
 The axes of `push_velocity` are a dictionary, so set the whole thing instead of changing one of its values:
 
 ```
 self.event_manager["kick"].fn.linear = {"x": (-1.0, 1.0), "y": (-1.0, 1.0)}
 ```
 
-You can also turn all events off, for example in your evaluation script:
+You can also turn a manager off, for example in your evaluation script, so the robot is judged without random shoves:
 
 ```
 env.event_manager.enabled = False
 ```
+
+That turns the whole manager off, so put the events you want to switch off in a manager of their own.
 
 ## Debug visualization
 
@@ -5712,7 +5803,7 @@ See your events as they happen:
 ```
 EventManager(
     self,
-    cfg={...},
+    on_interval={...},
     debug_visualizer=True,
     debug_visualizer_cfg={
         "min_display_s": 0.5,  # Show every event for at least half a second
@@ -5735,7 +5826,7 @@ You can change how an event looks on the function itself:
 
 ```
 events.push_force(
-    entity_manager=self.robot_manager,
+    entity=self.robot,
     force=(10.0, 40.0),
     debug_style={
         "color": (0.0, 0.0, 1.0, 1.0),
@@ -5765,16 +5856,18 @@ To keep the viewer fast and uncluttered, render just a few environments with `re
 Fire an event on the next step, without waiting for its timer:
 
 ```
-self.event_manager.trigger("shove")          # all environments
+self.event_manager.trigger("shove")  # all environments
 self.event_manager.trigger("shove", [0, 1])  # only some environments
 ```
 
 Leave out `interval_range_s` for an event that only fires when you trigger it:
 
 ```
-"stop": {
-    "fn": stop_moving(entity_manager=self.robot_manager),  # <~ a custom event (see below)
-},
+on_interval = {
+    "stop": {
+        "fn": stop_moving(entity=self.robot),  # <~ a custom event (see below)
+    },
+}
 ```
 
 An event that lasts still needs `duration_range_s`, so it knows when to end.
@@ -5799,24 +5892,30 @@ ObservationManager(
 
 ## Custom event functions
 
-Let's create an event that suddenly stops the robot. An event that happens all at once extends `EventMdpFn`, and its `__call__` method runs when the event fires:
+Let's create an event that suddenly stops the robot. `reset.zero_all_dofs_velocity` already does this, but it makes the shortest example. An event that happens all at once extends `EventMdpFn`, and its `__call__` method runs when the event fires:
 
 ```
 from dataclasses import dataclass
 
 import torch
+from genesis.engine.entities import RigidEntity
 
 from genesis_forge import GenesisEnv
-from genesis_forge.managers import EntityManager, EventMdpFn
+from genesis_forge.managers import EventMdpFn
+
 
 @dataclass(kw_only=True, eq=False)
 class stop_moving(EventMdpFn):
     """Suddenly stop the robot."""
 
-    entity_manager: EntityManager
+    entity: RigidEntity | None = None
+
+    def build(self):
+        # Falls back to env.robot when entity is None
+        self._entity = self.resolve_entity(self.entity)
 
     def __call__(self, env: GenesisEnv, envs_idx: torch.Tensor):
-        self.entity_manager.entity.zero_all_dofs_velocity(envs_idx)
+        self._entity.zero_all_dofs_velocity(envs_idx)
 ```
 
 Then add it to the event manager, like any other event:
@@ -5824,14 +5923,16 @@ Then add it to the event manager, like any other event:
 ```
 self.event_manager = EventManager(
     self,
-    cfg={
+    on_interval={
         "stop": {
-            "fn": stop_moving(entity_manager=self.robot_manager),
+            "fn": stop_moving(entity=self.robot),
             "interval_range_s": (5.0, 10.0),
         },
     },
 )
 ```
+
+An event that happens all at once, like this one, works in any of the three modes. Only `on_interval` entries take `interval_range_s` and `duration_range_s`.
 
 An event that lasts for a length of time extends `DurationEventMdpFn`, with one or more of these methods:
 
@@ -5847,21 +5948,23 @@ import genesis as gs
 from genesis_forge.managers import DurationEventMdpFn
 from genesis_forge.utils import apply_external_wrench
 
+
 @dataclass(kw_only=True, eq=False)
 class lift(DurationEventMdpFn):
     """Lift the robot."""
 
-    entity_manager: EntityManager
+    entity: RigidEntity | None = None
     force: float = 10.0
 
     def build(self):
+        self._entity = self.resolve_entity(self.entity)
         self._force = torch.zeros((self.env.num_envs, 1, 3), device=gs.device)
         self._force[:, :, 2] = self.force
 
     def step(self, envs_idx: torch.Tensor):
         # Genesis clears external forces after every step
         apply_external_wrench(
-            self.entity_manager.entity,
+            self._entity,
             links_idx_local=[0],  # base link
             envs_idx=envs_idx,
             force=self._force[envs_idx],
@@ -5873,9 +5976,9 @@ An event that lasts also needs a duration:
 ```
 self.event_manager = EventManager(
     self,
-    cfg={
+    on_interval={
         "lift": {
-            "fn": lift(entity_manager=self.robot_manager, force=20.0),
+            "fn": lift(entity=self.robot, force=20.0),
             "interval_range_s": (5.0, 10.0),
             "duration_range_s": (0.5, 1.0),
         },
@@ -5892,7 +5995,7 @@ from genesis_forge.debug import SphereMarker
 class lift(DurationEventMdpFn):
     """Lift the robot, with a ball on it while it's lifted."""
 
-    entity_manager: EntityManager
+    entity: RigidEntity | None = None
     force: float = 10.0
 
     def build(self):
@@ -5905,15 +6008,21 @@ class lift(DurationEventMdpFn):
     def debug_draw(self, envs_idx: torch.Tensor):
         visible = torch.zeros(self.env.num_envs, dtype=torch.bool, device=gs.device)
         visible[envs_idx] = True
-        self._marker.update(self.entity_manager.entity.get_pos(), visible=visible)
+        self._marker.update(self._entity.get_pos(), visible=visible)
         return []
 ```
 
+Draw with a marker, not `scene.draw_debug_*`
+
+On Genesis 1.5 and later a raw draw call puts its object in every rendered environment, so your event looks like it is happening everywhere at once. A marker places one object per environment.
+
 ## Next steps
 
-- [Entity Manager](https://docs.genesisforge.io/en/latest/guide/managers/entity.html) - Set the robot's state on reset
+- [Actuator Manager](https://docs.genesisforge.io/en/latest/guide/managers/actuator.html) - Randomize joint gains, friction and encoder bias
 - [Observation Manager](https://docs.genesisforge.io/en/latest/guide/managers/observation.html) - Add privileged observations for the critic
-- [Built-in event functions](https://docs.genesisforge.io/en/latest/api/mdp/events.html)
+- [Built-in reset functions](https://docs.genesisforge.io/en/latest/api/mdp/reset.html)
+- [Built-in randomizers](https://docs.genesisforge.io/en/latest/api/mdp/randomize.html)
+- [Built-in push events](https://docs.genesisforge.io/en/latest/api/mdp/events.html)
 
 # Monitors
 
@@ -5933,6 +6042,7 @@ Each config item is a function that returns one value per environment, shape `(n
 
 ```
 from genesis_forge.managers import Monitor
+
 
 class MyEnv(ManagedEnvironment):
     def config(self):
@@ -5991,9 +6101,13 @@ Monitor(
     cfg={
         "velocity": {
             "fn": lambda env: self.robot.get_vel(),
-            "labels": ["x", "y", "z"],  # <~ Body / velocity_x, Body / velocity_y, Body / velocity_z
+            "labels": [
+                "x",
+                "y",
+                "z",
+            ],  # <~ Body / velocity_x, Body / velocity_y, Body / velocity_z
         },
-    }
+    },
 )
 ```
 
@@ -6031,9 +6145,10 @@ The power monitor estimates the electrical power your motors would draw. It adds
 from genesis_forge.managers import MotorSpec, PowerMonitor
 
 MY_MOTOR = MotorSpec(
-    torque_constant=0.43,   # N·m/A, at the joint (multiply by the gear ratio if needed)
-    phase_resistance=0.436, # ohms
+    torque_constant=0.43,  # N·m/A, at the joint (multiply by the gear ratio if needed)
+    phase_resistance=0.436,  # ohms
 )
+
 
 class MyEnv(ManagedEnvironment):
     def config(self):
@@ -6056,17 +6171,19 @@ It logs the robot's total power, its copper loss and mechanical power, the avera
 If your robot uses more than one kind of motor, map joint name patterns to their specs:
 
 ```
-motors={
-    ".*_Hip": BIG_MOTOR,
-    ".*_Knee": SMALL_MOTOR,
-},
+motors = (
+    {
+        ".*_Hip": BIG_MOTOR,
+        ".*_Knee": SMALL_MOTOR,
+    },
+)
 ```
 
 Note
 
 Energy put back into the battery while braking is assumed lost, so the estimate is a little high. It also assumes your motor drivers are perfectly efficient.
 
-### Training with power -- rewards and terminations
+### Training with power: rewards and terminations
 
 There are a couple of rewards built on the power monitor. `electrical_power` penalizes watts directly:
 
@@ -6095,7 +6212,7 @@ self.actuator_monitor = ActuatorMonitor(
         "hip": ".*_Hip",
         "knee": ".*_Knee",
     },
-    saturation_threshold=0.95, # <~ at 95% of max_force, a joint counts as saturated
+    saturation_threshold=0.95,  # <~ at 95% of max_force, a joint counts as saturated
 )
 ```
 
@@ -6112,7 +6229,7 @@ For each joint group, it logs:
 Both the power and actuator monitors take `dof_groups`: names for joint name patterns. A pattern can also be a list, and a joint can be in more than one group:
 
 ```
-dof_groups={
+dof_groups = {
     "hip": ".*_Hip",
     "legs": [".*_Femur", ".*_Tibia"],
     "front": "[RL][12]_.*",

@@ -3,7 +3,6 @@ import genesis as gs
 from genesis_forge import ManagedEnvironment
 from genesis_forge.managers import (
     ActuatorManager,
-    EntityManager,
     EventManager,
     ObservationManager,
     PositionActionManager,
@@ -12,7 +11,14 @@ from genesis_forge.managers import (
     VelocityCommandManager,
 )
 from genesis_forge.managers.actuator import NoisyValue
-from genesis_forge.mdp import events, observations, reset, rewards, terminations
+from genesis_forge.mdp import (
+    events,
+    observations,
+    randomize,
+    reset,
+    rewards,
+    terminations,
+)
 
 HEIGHT_OFFSET = 0.4
 INITIAL_BODY_POSITION = (0.0, 0.0, HEIGHT_OFFSET)
@@ -56,7 +62,7 @@ class Go2DomainRandomizationEnv(ManagedEnvironment):
                 ##
                 # Batch settings required for some domain randomization
                 # and can slow down the simulation and training.
-                batch_links_info=True,  # Required for randomize_link_mass_shift
+                batch_links_info=True,  # Required for randomize.link_mass_shift
                 batch_dofs_info=True,  # Required for armature randomization
             ),
         )
@@ -90,40 +96,67 @@ class Go2DomainRandomizationEnv(ManagedEnvironment):
         """
 
         ##
-        # Robot manager
-        # i.e. what to do with the robot when it is reset
-        self.robot_manager = EntityManager(
+        # Events: everything that happens *to* the robot, in all three modes
+        self.event_manager = EventManager(
             self,
-            entity=self.robot,
+            # Once, when the environment is built. Each environment keeps these for the
+            # whole run, so the policy trains across a range of robots, not one.
+            on_startup={
+                # Scale how much grip each environment's feet have. Genesis merges
+                # the Go2's foot links into the calf links, so the calf is what
+                # carries the foot's collision geometry.
+                "foot_friction": {
+                    "fn": randomize.friction(
+                        entity=self.robot,
+                        link_names=".*_calf",
+                        ratio_range=(0.7, 1.3),
+                    ),
+                },
+                # Scale the body's mass
+                "body_mass": {
+                    "fn": randomize.link_mass(
+                        entity=self.robot,
+                        link_names="base",
+                        scale_range=(0.9, 1.1),
+                    ),
+                },
+                # Move the body's center of mass by up to a centimetre on each axis
+                "body_com": {
+                    "fn": randomize.link_com(
+                        entity=self.robot,
+                        link_names="base",
+                        offset_range=0.01,  # metres
+                    ),
+                },
+            },
+            # Every time an episode starts
             on_reset={
                 # Reset the robot's initial position
                 "position": {
                     "fn": reset.position(
+                        entity=self.robot,
                         position=INITIAL_BODY_POSITION,
                         quat=INITIAL_QUAT,
                         zero_velocity=True,
                     ),
                 },
-                # Add/subtract a random amount of mass to the robot's body
+                # Add/subtract a random amount of mass to the robot's body. Unlike the
+                # startup randomizers above, this one is re-rolled per episode.
                 "mass_randomization": {
-                    "fn": reset.randomize_link_mass_shift(
-                        link_name="base",
+                    "fn": randomize.link_mass_shift(
+                        entity=self.robot,
+                        link_names="base",
                         mass_range=(-0.5, 1.0),  # kg
                         # Changing mass is slow, so change it at most once every 100 steps
                         min_step_count_between_reset=100,
                     ),
                 },
             },
-        )
-
-        ##
-        # Randomly push the robot
-        self.event_manager = EventManager(
-            self,
-            cfg={
+            # On each environment's own timer, during an episode
+            on_interval={
                 "push": {
                     "fn": events.push_force(
-                        entity_manager=self.robot_manager,
+                        entity=self.robot,
                         force=(80.0, 150.0),  # newtons
                         torque=(5.0, 10.0),  # newton-meters, around a random axis
                     ),
@@ -153,6 +186,8 @@ class Go2DomainRandomizationEnv(ManagedEnvironment):
             damping=NoisyValue(0.1, 0.025),  # +/- 0.025
             frictionloss=NoisyValue(0.1, 0.01),  # +/- 0.01
             armature=NoisyValue(0.01, 0.001),  # +/- 0.001
+            # Each joint's encoder reads up to 0.02 radians off its true position
+            encoder_bias_noise=0.02,
         )
         self.action_manager = PositionActionManager(
             self,
@@ -196,7 +231,7 @@ class Go2DomainRandomizationEnv(ManagedEnvironment):
                     "weight": 1.0,
                     "fn": rewards.command_tracking_lin_vel(
                         vel_cmd_manager=self.velocity_command,
-                        entity_manager=self.robot_manager,
+                        entity=self.robot,
                     ),
                 },
                 # Encourage the robot to follow the commanded angular velocity
@@ -204,18 +239,18 @@ class Go2DomainRandomizationEnv(ManagedEnvironment):
                     "weight": 0.5,
                     "fn": rewards.command_tracking_ang_vel(
                         vel_cmd_manager=self.velocity_command,
-                        entity_manager=self.robot_manager,
+                        entity=self.robot,
                     ),
                 },
                 # Discourage the robot from bounding up and down (z-axis linear velocity)
                 "linear_velocity_penalty": {
                     "weight": -1.0,
-                    "fn": rewards.lin_vel_z_l2(entity_manager=self.robot_manager),
+                    "fn": rewards.lin_vel_z_l2(entity=self.robot),
                 },
                 # Penalize excessive angular velocity in the x and y axes (roll and pitch)
                 "angular_velocity_penalty": {
                     "weight": -0.05,
-                    "fn": rewards.ang_vel_xy_l2(entity_manager=self.robot_manager),
+                    "fn": rewards.ang_vel_xy_l2(entity=self.robot),
                 },
                 # Penalizes actions that change back-and-forth a lot
                 # which discourages the robot from making jittery actuator movements
@@ -248,7 +283,7 @@ class Go2DomainRandomizationEnv(ManagedEnvironment):
                 "fall_over": {
                     "fn": terminations.bad_orientation(
                         limit_angle=30.0,
-                        entity_manager=self.robot_manager,
+                        entity=self.robot,
                     ),
                 },
             },
@@ -264,15 +299,15 @@ class Go2DomainRandomizationEnv(ManagedEnvironment):
                     "fn": self.velocity_command.observation,
                 },
                 "angle_velocity": {
-                    "fn": lambda env: self.robot_manager.get_angular_velocity(),
+                    "fn": observations.entity_angular_velocity(entity=self.robot),
                     "noise": 0.1,
                 },
                 "linear_velocity": {
-                    "fn": lambda env: self.robot_manager.get_linear_velocity(),
+                    "fn": observations.entity_linear_velocity(entity=self.robot),
                     "noise": 0.1,
                 },
                 "projected_gravity": {
-                    "fn": lambda env: self.robot_manager.get_projected_gravity(),
+                    "fn": observations.entity_projected_gravity(entity=self.robot),
                     "noise": 0.05,
                 },
                 "dof_position": {

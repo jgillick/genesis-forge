@@ -8,8 +8,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
-from genesis_forge.spec import upgrade
-
 ExperimentKind = Literal["code", "spec"]
 
 # Folders that are never experiments, and are slow to walk
@@ -170,7 +168,7 @@ class Workspace:
         path = self.root / "specs" / f"{slug}.json"
         if path.exists():
             raise FileExistsError(f"{self.label(path)} already exists")
-        data = upgrade(json.loads((source or BLANK_SPEC).read_text()))
+        data = json.loads((source or BLANK_SPEC).read_text())
         data["name"] = name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(spec_json(data))

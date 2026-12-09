@@ -10,7 +10,7 @@ from typing import Annotated, Any
 
 from fastapi import Depends, HTTPException, Request
 
-from genesis_forge.spec import Registry, Spec, SpecError, export, upgrade, validate
+from genesis_forge.spec import Registry, Spec, SpecError, export, validate
 
 from .code import CodeError, CodeFiles, error_report, forget_modules
 from .metrics import ScalarReader
@@ -184,13 +184,6 @@ class Studio:
         """
         forget_modules(folder)
         self.registries.clear()
-
-    def read_spec(self, experiment_id: str) -> dict:
-        """
-        A spec experiment's JSON, brought up to date if an older studio saved it. It's saved
-        in the new form the next time it's edited.
-        """
-        return upgrade(json.loads(self.spec_experiment(experiment_id).path.read_text()))
 
     def save_spec(self, experiment_id: str, data: Any) -> list[dict]:
         """

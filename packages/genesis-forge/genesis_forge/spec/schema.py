@@ -22,9 +22,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .upgrade import upgrade
-
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 1
 
 # Ids a manager can't take, because a $ref to them already means something else
 RESERVED_IDS = frozenset({"robot", "terrain", "terrain_layout", "sensors", "camera"})
@@ -448,8 +446,7 @@ class Spec:
 
     @classmethod
     def from_dict(cls, data: Any) -> Spec:
-        """Read a spec's JSON, upgrading one written for an older ``schema_version``."""
-        data = upgrade(_object(data, "spec"))
+        data = _object(data, "spec")
         version = _require(data, "schema_version", "spec")
         if version != SCHEMA_VERSION:
             raise SpecError(

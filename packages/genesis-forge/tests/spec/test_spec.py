@@ -48,7 +48,7 @@ def test_basic_spec_round_trips(basic):
 def test_defaults_fill_in_a_minimal_spec():
     spec = Spec.from_dict(
         {
-            "schema_version": 2,
+            "schema_version": 1,
             "name": "tiny",
             "scene": {"robot": {"file": "robot.urdf"}},
         }
@@ -62,7 +62,7 @@ def test_defaults_fill_in_a_minimal_spec():
 def test_null_turns_off_the_camera_and_video():
     spec = Spec.from_dict(
         {
-            "schema_version": 2,
+            "schema_version": 1,
             "name": "tiny",
             "scene": {"robot": {"file": "robot.urdf"}, "camera": None},
             "training": {"video": None},
@@ -111,7 +111,7 @@ def test_values_of_the_wrong_type_are_refused_where_they_are(basic, change, wher
 def test_a_flat_terrain_grid_is_one_row():
     spec = Spec.from_dict(
         {
-            "schema_version": 2,
+            "schema_version": 1,
             "name": "rough",
             "scene": {
                 "robot": {"file": "robot.urdf"},

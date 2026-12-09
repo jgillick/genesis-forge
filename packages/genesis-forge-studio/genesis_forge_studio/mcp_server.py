@@ -162,7 +162,7 @@ def create_mcp_server(studio: Studio) -> MCPServer:
     def read_spec(experiment: str) -> dict:
         """A spec experiment's JSON, as saved, and the problems found in it."""
         path = studio.spec_experiment(experiment).path
-        spec = studio.read_spec(experiment)
+        spec = json.loads(path.read_text())
         return {
             "path": str(path),
             "spec": spec,
@@ -335,7 +335,7 @@ def create_mcp_server(studio: Studio) -> MCPServer:
         which takes a few seconds.
         """
         spec_experiment = studio.spec_experiment(experiment)
-        spec = studio.read_spec(experiment)
+        spec = json.loads(spec_experiment.path.read_text())
         # A function is usually tried before the spec uses it, so its module may not be
         # imported yet. It is for the try, as the studio's own Try it does.
         module = str(fn.get("$fn", "")).rpartition(".")[0]

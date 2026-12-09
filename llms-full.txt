@@ -1306,8 +1306,6 @@ A spec is plain JSON, so you can read it, keep it in git, and see what changed b
 }
 ```
 
-A spec saved by an older version of the studio still opens. The studio brings it up to date, like moving its resets from the old entity manager to the event manager, and saves it that way the next time you edit it.
-
 You can also build an environment from a spec in your own Python, without the studio:
 
 ```

@@ -549,6 +549,7 @@ export function Builder({ experiment, onDirtyChange, onMissingChange, toolbar, o
             problems={problems}
             selection={selection}
             onSelect={select}
+            onAddSensor={(type) => addSensor({ link: preview?.links[0]?.name ?? null }, type)}
             onAddManager={(cls) => {
               const id = newManagerId(cls, spec.managers.map((m) => m.id));
               // A reference it needs is filled in when there's only one thing it could be, like

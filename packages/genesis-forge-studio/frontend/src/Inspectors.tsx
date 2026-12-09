@@ -235,18 +235,25 @@ function SensorInspector({ spec, registry, preview, edit, onSelect, name }: Insp
   const refs = spec.managers.reduce((n, m) => n + countRefs(m.args, `sensors.${name}`), 0);
   const sites = preview?.sites ?? [];
   const site = sites.find((s) => s.name === sensor.site);
-  // Moving off a site keeps the sensor where it was, as a link and offsets of its own
-  const setSite = (to: string) =>
+  // One picker for both, as "link:<name>" or "site:<name>", and "" for the first link
+  const mount = sensor.site ? `site:${sensor.site}` : sensor.link ? `link:${sensor.link}` : "";
+  const links = preview?.links ?? [];
+  const setMount = (to: string) =>
     set((s) => {
-      if (to) {
-        s.site = to;
+      const [kind, ...rest] = to.split(":");
+      const target = rest.join(":");
+      if (kind === "site") {
+        s.site = target;
         delete s.link;
         delete s.pos_offset;
         delete s.euler_offset;
-      } else {
-        delete s.site;
-        Object.assign(s, site ? { link: site.link, ...siteOffsets(site) } : { pos_offset: [0, 0, 0], euler_offset: [0, 0, 0] });
+        return;
       }
+      // Moving off a site onto its own link keeps the sensor where it was
+      const offsets =
+        site && site.link === (target || links[0]?.name) ? siteOffsets(site) : s.site ? { pos_offset: [0, 0, 0], euler_offset: [0, 0, 0] } : {};
+      delete s.site;
+      Object.assign(s, { link: target || null, ...offsets });
     });
   // Genesis applies an IMU's euler_offset in the world's frame, not the link's
   const turned = site && Math.abs(Math.abs(site.quat[0]) - 1) > 1e-6;
@@ -285,40 +292,41 @@ function SensorInspector({ spec, registry, preview, edit, onSelect, name }: Insp
         </select>
         {registry && !info && <p className="bad small">Genesis has no sensor '{sensor.type}' that attaches to a link.</p>}
       </Row>
-      {(sites.length > 0 || sensor.site) && (
-        <Row label="site" hint="A point the robot's model marks, which places the sensor in place of a link and offsets">
-          <select className="input" value={sensor.site ?? ""} onChange={(e) => setSite(e.target.value)}>
-            <option value="">none, on a link</option>
-            {sites.map((s) => (
-              <option key={s.name} value={s.name} disabled={!!s.problem} title={s.problem ?? undefined}>
-                {s.name}
+      <Row label="mounted on" hint="A link, at an offset you set, or a site the robot's model marks">
+        <select className="input" value={mount} onChange={(e) => setMount(e.target.value)}>
+          <optgroup label="Links">
+            {/* Only while it's unset, since the first link is listed by name too */}
+            {(!mount || !links.length) && <option value="">the first link{links[0] ? ` (${links[0].name})` : ""}</option>}
+            {links.map((l) => (
+              <option key={l.name} value={`link:${l.name}`}>
+                {l.name}
               </option>
             ))}
-            {sensor.site && !site && <option>{sensor.site}</option>}
-          </select>
-          {site && <p className="muted small">On {site.link ?? "an unnamed link"}.</p>}
-          {preview && sensor.site && !site && <p className="bad small">The robot has no site '{sensor.site}'.</p>}
-          {sensor.type === "IMU" && turned && (
-            <p className="bad small">
-              This site is turned on its link, and Genesis turns an IMU's readings in the world's frame rather than the link's,
-              so they're wrong once the robot turns. Give the IMU a body of its own in the model instead.
-            </p>
+            {sensor.link && !links.some((l) => l.name === sensor.link) && <option value={mount}>{sensor.link}</option>}
+          </optgroup>
+          {(sites.length > 0 || sensor.site) && (
+            <optgroup label="Sites">
+              {sites.map((s) => (
+                <option key={s.name} value={`site:${s.name}`} disabled={!!s.problem} title={s.problem ?? undefined}>
+                  {s.name} (on {s.link ?? "an unnamed link"})
+                </option>
+              ))}
+              {sensor.site && !site && <option value={mount}>{sensor.site}</option>}
+            </optgroup>
           )}
-          <Problems path={`${path}.site`} />
-        </Row>
-      )}
+        </select>
+        {preview && sensor.site && !site && <p className="bad small">The robot has no site '{sensor.site}'.</p>}
+        {sensor.type === "IMU" && turned && (
+          <p className="bad small">
+            This site is turned on its link, and Genesis turns an IMU's readings in the world's frame rather than the link's,
+            so they're wrong once the robot turns. Give the IMU a body of its own in the model instead.
+          </p>
+        )}
+        <Problems path={`${path}.link`} />
+        <Problems path={`${path}.site`} />
+      </Row>
       {!sensor.site && (
         <>
-          <Row label="link">
-            <select className="input" value={sensor.link ?? ""} onChange={(e) => set((s) => void (s.link = e.target.value || null))}>
-              <option value="">the first link</option>
-              {(preview?.links ?? []).map((l) => (
-                <option key={l.name}>{l.name}</option>
-              ))}
-              {sensor.link && !preview?.links.some((l) => l.name === sensor.link) && <option>{sensor.link}</option>}
-            </select>
-            <Problems path={`${path}.link`} />
-          </Row>
           <Row label="pos_offset" hint="Metres, in the link's frame">
             <ValueField schema={vector(3)} value={sensor.pos_offset ?? [0, 0, 0]} onChange={(v) => set((s) => void (s.pos_offset = v as number[]))} path={`${path}.pos_offset`} />
           </Row>

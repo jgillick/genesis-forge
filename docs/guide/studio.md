@@ -82,7 +82,7 @@ Choose **Robot** in the list on the left. You can start from one of Genesis's ow
 
 The 3D view shows your robot as Genesis loads it. To see its links and joints, choose **Show** at the bottom right. **X-ray** lets you see through the robot, which helps when you're picking out a link.
 
-To add a sensor, click a link and choose **IMU**, **Raycaster** or **Contact**, then drag it into place. If your MJCF model marks where a sensor goes with a `<site>`, the site shows as a small purple diamond, and under its link in **Show**. Click it to add a sensor exactly there (see [MJCF Sites](../api/other/mjcf.md)).
+To add a sensor, choose **+ Add a sensor…** under the robot in the list on the left, or click a link and choose **IMU**, **Raycaster** or **Contact**. Then drag it into place, or pick where it goes in **Mounted on**. If your MJCF model marks where a sensor goes with a `<site>`, the site shows as a small purple diamond, and under its link in **Show**. Pick it in **Mounted on**, or click it, to put a sensor exactly there (see [MJCF Sites](../api/other/mjcf.md)).
 
 ### Pose it
 

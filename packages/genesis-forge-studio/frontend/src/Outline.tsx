@@ -1,7 +1,7 @@
 // The builder's outline: the spec's managers, grouped by what they're for, and the scene
 import type { ManagerData, Registry, SpecData, SpecProblem } from "./api";
 import { type Choice, Picker } from "./FnPicker";
-import type { ScenePart, Selection } from "./RobotView";
+import { QUICK_SENSORS, type ScenePart, type Selection } from "./RobotView";
 import { aboutOf, groupBy, managerPath, managerType } from "./spec";
 import { selectionFor } from "./selection";
 
@@ -47,6 +47,7 @@ export function Outline({
   selection,
   onSelect,
   onAddManager,
+  onAddSensor,
 }: {
   spec: SpecData;
   registry: Registry | null;
@@ -54,6 +55,8 @@ export function Outline({
   selection: Selection;
   onSelect: (s: Selection) => void;
   onAddManager: (cls: string) => void;
+  /** Add a sensor of this type to the robot, on its base until it's moved */
+  onAddSensor: (type: string) => void;
 }) {
   // A manager is selected whichever of its items is
   const isSelected = (s: Selection) =>
@@ -123,6 +126,8 @@ export function Outline({
     })
     .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
 
+  const quickFirst = (type: string) => (QUICK_SENSORS.includes(type) ? QUICK_SENSORS.indexOf(type) : QUICK_SENSORS.length);
+
   return (
     <nav className="outline" aria-label="Spec">
       <div className="outline-group">
@@ -136,6 +141,24 @@ export function Outline({
             problems.some((p) => p.where.startsWith(`scene.sensors.${name}`)),
           ),
         )}
+        <Picker
+          className="add-manager"
+          choices={Object.entries(registry?.sensors ?? {})
+            // The ones a link offers as buttons first, as they're the ones most often wanted
+            .sort(([a], [b]) => quickFirst(a) - quickFirst(b) || a.localeCompare(b))
+            .map(([type, info]) => ({
+              name: type,
+              short: type,
+              group: QUICK_SENSORS.includes(type) ? "Most used" : "More sensors",
+              about: aboutOf(info.doc),
+              tags: [],
+              text: `${type} ${info.doc}`.toLowerCase(),
+            }))}
+          placeholder="+ Add a sensor…"
+          searchHint="Find a sensor, by name or by what it measures"
+          onPick={onAddSensor}
+          floating
+        />
         {scenePart("terrain", "Terrain", spec.scene.terrain.type === "plane" ? "flat" : "grid")}
         {managersFor(0)}
         {scenePart("camera", "Camera", spec.scene.camera === null ? "off" : undefined)}

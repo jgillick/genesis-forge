@@ -70,7 +70,8 @@ export type Selection =
   | null;
 
 /** Where a new sensor goes: on a link, at no offset, or on an MJCF site */
-export type Mount = { link: string } | { site: string };
+/** Where a sensor goes: a link, where null is the first one, or a site. */
+export type Mount = { link: string | null } | { site: string };
 
 export type ScenePart = "robot" | "terrain" | "camera" | "simulation" | "training" | "imports";
 

@@ -26,7 +26,7 @@ const UNSET_SHOWN = 8;
 const NOT_SHOWN = new Set(["logging_enabled", "logging_tag"]);
 // Arguments that are the alternative to a manager, which gives the same thing
 const REPLACED_BY: Record<string, string[]> = {
-  entity: ["entity_manager", "actuator_manager"],
+  entity: ["actuator_manager"],
   dofs_idx: ["actuator_manager"],
 };
 // An observation's description and units aren't read by anything yet
@@ -175,7 +175,8 @@ export function ParamsForm({
     !(name in args) &&
     (param.schema.anyOf ?? [param.schema]).every((s) => s["x-tensor"] || s.type === "null");
   const entries = Object.entries(params).filter(
-    ([name, param]) => !NOT_SHOWN.has(name) && !replaced(name) && !tensorOnly(name, param),
+    ([name, param]) =>
+      !NOT_SHOWN.has(name) && !replaced(name) && !tensorOnly(name, param) && !(param.deprecated && !(name in args)),
   );
   const shown = (name: string, param: ParamInfo) =>
     name in args || param.required || problems.some((p) => p.where.startsWith(`${path}.${name}`));
@@ -193,6 +194,7 @@ export function ParamsForm({
             <div className={`param-name${param.doc ? " documented" : ""}`} title={param.doc ? `${name}: ${param.doc.replace(/`/g, "")}` : name}>
               <span>{humanize(name)}</span>
               {param.required && <span className="required" title="Required">*</span>}
+              {param.deprecated && <span className="deprecated" title={param.doc ?? "On its way out"}>deprecated</span>}
             </div>
             <div className="param-value">
               {present ? (
@@ -556,7 +558,7 @@ function ObjectField({ schema, value, onChange, path }: FieldProps) {
   for (const [name, property] of Object.entries(schema.properties ?? {})) {
     // The old way of passing a function its params; a function is now constructed with them
     if (name === "params" && schema.properties?.fn) continue;
-    params[name] = { required: required.includes(name), schema: property };
+    params[name] = { required: required.includes(name), schema: property, deprecated: property.deprecated };
   }
   // Required keys first
   const ordered = Object.fromEntries(

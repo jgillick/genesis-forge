@@ -277,6 +277,7 @@ class randomize_annulus_position(EventMdpFn):
                   Set to None to not set a rotation.
         zero_velocity: Whether to zero the velocity of all the entity's dofs.
                        Defaults to True. This is a safety measure after a sudden change in entity pose.
+        entity: The entity to place. Defaults to ``env.robot``.
 
     Tags: randomization, navigation
     """
@@ -438,6 +439,9 @@ class randomize_link_mass_shift(_link_mass_shift):
     """
     Deprecated: moved to `genesis_forge.mdp.randomize.link_mass_shift`, where
     ``link_name`` is ``link_names``. This takes either.
+
+    Args:
+        link_name: Deprecated. The old name for ``link_names``.
 
     Tags: randomization
     """

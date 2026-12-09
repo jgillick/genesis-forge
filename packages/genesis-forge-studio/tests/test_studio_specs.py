@@ -27,9 +27,12 @@ def spec(client: TestClient) -> dict:
 def test_the_catalog_lists_managers_with_their_bases(client: TestClient):
     registry = client.get("/api/registry").json()
     assert {"managers", "functions", "values", "subterrains"} <= set(registry)
-    # What a $ref to an entity manager can stand in for
-    assert registry["managers"]["EntityManager"]["kinds"][0] == "EntityManager"
-    assert "BaseManager" in registry["managers"]["EntityManager"]["kinds"]
+    # What a $ref to an actuator manager can stand in for
+    assert registry["managers"]["ActuatorManager"]["kinds"][0] == "ActuatorManager"
+    assert "BaseManager" in registry["managers"]["ActuatorManager"]["kinds"]
+    # What's on its way out is still there, for specs that use it, but said to be
+    assert registry["managers"]["EntityManager"]["deprecated"]
+    assert "deprecated" not in registry["managers"]["EventManager"]
 
 
 def test_an_import_that_fails_is_reported(client: TestClient):

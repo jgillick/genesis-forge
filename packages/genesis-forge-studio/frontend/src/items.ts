@@ -11,22 +11,51 @@ const isFnMap = (schema: Schema) =>
 
 /**
  * The schema of one item, where a param is a dict of items that each hold a function, like a
- * reward manager's cfg or an entity manager's on_reset, which may also be None.
+ * reward manager's cfg or an event manager's on_reset, which may also be None.
  */
 export function fnMapItem(schema: Schema): Schema | null {
   const map = [schema, ...(schema.anyOf ?? [])].find(isFnMap);
   return map && typeof map.additionalProperties === "object" ? map.additionalProperties : null;
 }
 
-/** The argument of a manager that holds its items, like a reward manager's cfg, and one item's schema. */
-export function itemsOf(manager: ManagerData | undefined, registry: Registry | null): { param: string; item: Schema } | null {
-  const params = manager && registry?.managers[manager.class]?.params;
-  for (const [param, info] of Object.entries(params ?? {})) {
-    const item = fnMapItem(info.schema);
-    if (item) return { param, item };
-  }
-  return null;
+/** An argument of a manager that holds items, like a reward manager's cfg, and one item's schema. */
+export interface ItemGroup {
+  param: string;
+  item: Schema;
 }
+
+/**
+ * The arguments of a manager that hold its items. Most have one, like a reward manager's cfg;
+ * an event manager has one for each time its events run. A deprecated one, like the event
+ * manager's old cfg, is only there while it holds something.
+ */
+export function itemGroupsOf(manager: ManagerData | undefined, registry: Registry | null): ItemGroup[] {
+  const params = manager && registry?.managers[manager.class]?.params;
+  return Object.entries(params ?? {}).flatMap(([param, info]) => {
+    const item = fnMapItem(info.schema);
+    if (!item || (info.deprecated && !(param in (manager?.args ?? {})))) return [];
+    return [{ param, item }];
+  });
+}
+
+/** The group an item of a manager is in, by the item's name. */
+export function itemGroupOf(manager: ManagerData | undefined, registry: Registry | null, key: string): ItemGroup | undefined {
+  return itemGroupsOf(manager, registry).find(({ param }) => {
+    const items = manager?.args[param];
+    return isPlainObject(items) && key in items;
+  });
+}
+
+// What each of an event manager's groups is called on its page
+const GROUP_TITLES: Record<string, string> = {
+  on_startup: "At startup",
+  on_reset: "On reset",
+  on_interval: "During an episode",
+  cfg: "During an episode",
+};
+
+/** What a group of items is called where a manager has more than one, like "On reset". */
+export const groupTitle = (param: string) => GROUP_TITLES[param] ?? param;
 
 /**
  * A new item holding this function, named after it, with what the item's schema needs and any

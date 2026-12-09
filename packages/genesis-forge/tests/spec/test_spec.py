@@ -20,11 +20,6 @@ from genesis_forge.spec import (
 )
 
 
-@pytest.fixture(scope="module")
-def registry() -> Registry:
-    return Registry()
-
-
 def errors_for(data: dict, registry: Registry) -> list[str]:
     return [str(e) for e in validate(Spec.from_dict(data), registry)]
 
@@ -53,7 +48,7 @@ def test_basic_spec_round_trips(basic):
 def test_defaults_fill_in_a_minimal_spec():
     spec = Spec.from_dict(
         {
-            "schema_version": 1,
+            "schema_version": 2,
             "name": "tiny",
             "scene": {"robot": {"file": "robot.urdf"}},
         }
@@ -67,7 +62,7 @@ def test_defaults_fill_in_a_minimal_spec():
 def test_null_turns_off_the_camera_and_video():
     spec = Spec.from_dict(
         {
-            "schema_version": 1,
+            "schema_version": 2,
             "name": "tiny",
             "scene": {"robot": {"file": "robot.urdf"}, "camera": None},
             "training": {"video": None},
@@ -81,7 +76,7 @@ def test_null_turns_off_the_camera_and_video():
     "change, message",
     [
         (lambda d: d.update(schema_version=99), "schema_version 99"),
-        (lambda d: d["managers"][1].update(id="robot_manager"), "duplicate manager id"),
+        (lambda d: d["managers"][1].update(id="events"), "duplicate manager id"),
         (lambda d: d["managers"][0].update(id="robot"), "reserved"),
         (lambda d: d["managers"][0].update(id="not an id"), "Python identifier"),
         (lambda d: d["scene"]["robot"].update(morph="SDF"), "URDF or MJCF"),
@@ -116,7 +111,7 @@ def test_values_of_the_wrong_type_are_refused_where_they_are(basic, change, wher
 def test_a_flat_terrain_grid_is_one_row():
     spec = Spec.from_dict(
         {
-            "schema_version": 1,
+            "schema_version": 2,
             "name": "rough",
             "scene": {
                 "robot": {"file": "robot.urdf"},
@@ -145,7 +140,9 @@ def test_registry_lists_the_library(registry):
     assert registry.managers["PositionActionManager"].type == "action"
     assert registry.functions["rewards.base_height"].category == "reward"
     assert registry.functions["events.push_force"].category == "duration_event"
-    assert registry.functions["reset.position"].category == "reset"
+    # A reset is an event, which the EventManager runs on reset
+    assert registry.functions["reset.position"].category == "event"
+    assert registry.functions["randomize.friction"].category == "event"
     # Capitalized bases the modules share are not functions a spec can use
     assert "events.PushEvent" not in registry.functions
     assert "Flat" in registry.subterrains
@@ -286,10 +283,10 @@ def test_basic_spec_is_valid(basic, registry):
 def test_validation_lists_every_problem(basic, registry):
     managers = basic["managers"]
     managers[5]["class"] = "NopeManager"
-    managers[2]["args"]["actuator_manager"] = {"$ref": "robot_manager"}
+    managers[2]["args"]["actuator_manager"] = {"$ref": "events"}
     managers[3]["args"]["cfg"]["height_target"]["fn"]["args"]["bogus"] = 1
     managers[3]["args"]["cfg"]["action_rate"]["fn"]["$fn"] = "rewards.nope"
-    managers[4]["args"]["term_cfg"]["fall_over"]["fn"]["args"]["entity_manager"] = {
+    managers[4]["args"]["term_cfg"]["fall_over"]["fn"]["args"]["entity"] = {
         "$ref": "missing"
     }
     errors = errors_for(basic, registry)
@@ -352,29 +349,26 @@ def test_only_one_reward_manager(basic, registry):
 
 
 def test_duration_events_need_a_duration(basic, registry):
-    push = {
-        "$fn": "events.push_force",
-        "args": {"entity_manager": {"$ref": "robot_manager"}, "force": [10, 40]},
+    push = {"$fn": "events.push_force", "args": {"force": [10, 40]}}
+    kick = {"$fn": "events.push_velocity", "args": {}}
+    events = basic["managers"][0]["args"]
+    events["on_interval"] = {
+        "shove": {"fn": push, "interval_range_s": [4, 8]},
+        "kick": {"fn": kick, "duration_range_s": 0.2},
     }
-    kick = {
-        "$fn": "events.push_velocity",
-        "args": {"entity_manager": {"$ref": "robot_manager"}},
-    }
-    basic["managers"].append(
-        {
-            "id": "events",
-            "class": "EventManager",
-            "args": {
-                "cfg": {
-                    "shove": {"fn": push, "interval_range_s": [4, 8]},
-                    "kick": {"fn": kick, "duration_range_s": 0.2},
-                }
-            },
-        }
-    )
     errors = errors_for(basic, registry)
     assert any("needs a 'duration_range_s'" in e for e in errors)
     assert any("only for duration events" in e for e in errors)
+
+
+def test_only_interval_events_can_last(basic, registry):
+    push = {"$fn": "events.push_force", "args": {"force": [10, 40]}}
+    basic["managers"][0]["args"]["on_reset"]["shove"] = {
+        "fn": push,
+        "duration_range_s": 0.2,
+    }
+    errors = errors_for(basic, registry)
+    assert any("only runs on an interval" in e for e in errors)
 
 
 def test_terrain_cells_are_checked(basic, registry):
@@ -395,7 +389,6 @@ def test_managers_are_built_after_what_they_refer_to(basic):
     basic["managers"].insert(0, basic["managers"].pop(2))
     order = manager_order(Spec.from_dict(basic))
     assert order.index("action_manager") > order.index("actuator_manager")
-    assert order[0] == "robot_manager"
 
 
 def test_a_reference_cycle_is_an_error(basic, registry):
@@ -411,8 +404,8 @@ Decoding
 
 
 def test_resolver_builds_functions_and_values(registry):
-    robot_manager = object()
-    resolver = Resolver(registry, {"robot_manager": robot_manager}, num_envs=3)
+    robot = object()
+    resolver = Resolver(registry, {"robot": robot}, num_envs=3)
 
     fn = resolver.decode(
         {
@@ -435,14 +428,14 @@ def test_resolver_builds_functions_and_values(registry):
             "$fn": "rewards.command_tracking_lin_vel",
             "args": {
                 "command": {"$tensor": [0.5, 0.0], "per_env": True},
-                "entity_manager": {"$ref": "robot_manager"},
+                "entity": {"$ref": "robot"},
             },
         },
         None,
         "x",
     )
     assert isinstance(tracking, rewards.command_tracking_lin_vel)
-    assert tracking.entity_manager is robot_manager
+    assert tracking.entity is robot
     assert tracking.command.shape == (3, 2)
 
     noisy = resolver.decode(
@@ -463,15 +456,15 @@ def test_resolver_shapes_config_dicts(registry):
     resolver = Resolver(registry, {}, num_envs=1)
     args = resolver.args(
         {
-            "cfg": {
+            "on_interval": {
                 "shove": {"fn": {"$code": "builtins:print"}, "interval_range_s": [4, 8]}
             }
         },
         info.params,
         "x",
     )
-    assert args["cfg"]["shove"]["interval_range_s"] == (4, 8)
-    assert args["cfg"]["shove"]["fn"] is print
+    assert args["on_interval"]["shove"]["interval_range_s"] == (4, 8)
+    assert args["on_interval"]["shove"]["fn"] is print
 
 
 def test_code_must_import(registry):

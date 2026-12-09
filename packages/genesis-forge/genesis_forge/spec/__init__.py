@@ -18,6 +18,7 @@ from .environment import SpecEnvironment
 from .refs import Resolver, manager_order, validate
 from .registry import Registry
 from .schema import SCHEMA_VERSION, ManagerSpec, SceneSpec, SensorSpec, Spec, SpecError
+from .upgrade import upgrade
 
 __all__ = [
     "SCHEMA_VERSION",
@@ -32,5 +33,6 @@ __all__ = [
     "export",
     "manager_order",
     "project_files",
+    "upgrade",
     "validate",
 ]

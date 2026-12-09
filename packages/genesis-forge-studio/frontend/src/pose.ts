@@ -121,13 +121,22 @@ export function saveDefaultPose(draft: SpecData, actuators: Actuators, pose: Rec
   args.default_pos = actuators.single && entries.length === 1 && entries[0][0] === ".*" ? entries[0][1] : Object.fromEntries(entries);
 }
 
-/** Every reset.position function in the managers, which place the robot again on each reset. */
+/**
+ * Every reset.position function in the managers that places the robot again on each reset: one
+ * with no entity, which means the robot, or with the robot as its entity.
+ */
 function resetPositions(value: unknown, found: Record<string, unknown>[] = []): Record<string, unknown>[] {
   if (Array.isArray(value)) {
     value.forEach((v) => resetPositions(v, found));
   } else if (isPlainObject(value)) {
-    if (value.$fn === "reset.position" && isPlainObject(value.args) && Array.isArray(value.args.position)) {
-      found.push(value.args);
+    const args = value.args;
+    if (
+      value.$fn === "reset.position" &&
+      isPlainObject(args) &&
+      Array.isArray(args.position) &&
+      (args.entity === undefined || (isPlainObject(args.entity) && args.entity.$ref === "robot"))
+    ) {
+      found.push(args);
     }
     Object.values(value).forEach((v) => resetPositions(v, found));
   }

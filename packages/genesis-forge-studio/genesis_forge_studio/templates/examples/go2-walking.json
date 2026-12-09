@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "name": "Go2 walking",
   "imports": [],
   "env": {
@@ -37,12 +37,9 @@
   },
   "managers": [
     {
-      "id": "robot_manager",
-      "class": "EntityManager",
+      "id": "events",
+      "class": "EventManager",
       "args": {
-        "entity": {
-          "$ref": "robot"
-        },
         "on_reset": {
           "position": {
             "fn": {
@@ -97,9 +94,7 @@
         "stopped_probability": 0.02,
         "resample_time_sec": 5.0,
         "debug_visualizer": true,
-        "debug_visualizer_cfg": {
-          "envs_idx": [0]
-        }
+        "debug_visualizer_cfg": {}
       }
     },
     {
@@ -124,9 +119,6 @@
               "args": {
                 "vel_cmd_manager": {
                   "$ref": "velocity_command"
-                },
-                "entity_manager": {
-                  "$ref": "robot_manager"
                 }
               }
             }
@@ -138,9 +130,6 @@
               "args": {
                 "vel_cmd_manager": {
                   "$ref": "velocity_command"
-                },
-                "entity_manager": {
-                  "$ref": "robot_manager"
                 }
               }
             }
@@ -149,22 +138,14 @@
             "weight": -2.0,
             "fn": {
               "$fn": "rewards.lin_vel_z_l2",
-              "args": {
-                "entity_manager": {
-                  "$ref": "robot_manager"
-                }
-              }
+              "args": {}
             }
           },
           "angular_velocity_penalty": {
             "weight": -0.05,
             "fn": {
               "$fn": "rewards.ang_vel_xy_l2",
-              "args": {
-                "entity_manager": {
-                  "$ref": "robot_manager"
-                }
-              }
+              "args": {}
             }
           },
           "action_rate": {
@@ -191,10 +172,7 @@
             "fn": {
               "$fn": "terminations.bad_orientation",
               "args": {
-                "limit_angle": 30,
-                "entity_manager": {
-                  "$ref": "robot_manager"
-                }
+                "limit_angle": 30
               }
             }
           }
@@ -219,31 +197,19 @@
           "angle_velocity": {
             "fn": {
               "$fn": "observations.entity_angular_velocity",
-              "args": {
-                "entity_manager": {
-                  "$ref": "robot_manager"
-                }
-              }
+              "args": {}
             }
           },
           "linear_velocity": {
             "fn": {
               "$fn": "observations.entity_linear_velocity",
-              "args": {
-                "entity_manager": {
-                  "$ref": "robot_manager"
-                }
-              }
+              "args": {}
             }
           },
           "projected_gravity": {
             "fn": {
               "$fn": "observations.entity_projected_gravity",
-              "args": {
-                "entity_manager": {
-                  "$ref": "robot_manager"
-                }
-              }
+              "args": {}
             }
           },
           "dof_position": {

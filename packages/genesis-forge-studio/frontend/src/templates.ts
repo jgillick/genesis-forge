@@ -5,7 +5,7 @@ export interface FunctionKind {
   noun: string;
   /** The module it's written in, next to the spec */
   module: string;
-  base: "MdpFn" | "ResetMdpFn" | "EventMdpFn";
+  base: "MdpFn" | "EventMdpFn";
   /** The class name a new one gets, before you rename it */
   name: string;
   /** What it returns, said plainly, for the editor's help */
@@ -94,12 +94,35 @@ export const FUNCTION_KINDS: Record<string, FunctionKind> = {
         return env.robot.get_pos()[:, 2] < self.min_height
 `,
   },
+  startup: {
+    noun: "startup event",
+    module: "my_events",
+    base: "EventMdpFn",
+    name: "new_startup_event",
+    returns: "Nothing: it changes the environments in envs_idx, once, when they're built. Every environment is built at once.",
+    body: `    """
+    Gives each environment's robot its own amount of grip, for the whole run. This line is the help in the studio.
+
+    The last line tags it, to find it by in the studio.
+
+    Tags: randomization, contact
+    """
+
+    ratio_range: tuple[float, float] = (0.7, 1.3)
+
+    def __call__(self, env: GenesisEnv, envs_idx: torch.Tensor):
+        # One ratio per environment, for every link of the robot
+        links = list(range(env.robot.n_links))
+        ratio = torch.empty(len(envs_idx), len(links), device=gs.device).uniform_(*self.ratio_range)
+        env.robot.set_friction_ratio(ratio, links_idx_local=links, envs_idx=envs_idx)
+`,
+  },
   reset: {
     noun: "reset",
     module: "my_resets",
-    base: "ResetMdpFn",
+    base: "EventMdpFn",
     name: "new_reset",
-    returns: "Nothing: it changes the robot (the entity) in the environments that are resetting, envs_idx.",
+    returns: "Nothing: it changes the environments that are resetting, envs_idx, before their next episode starts.",
     body: `    """
     Puts the robot's base at a height when its environment resets. This line is the help in the studio.
 
@@ -110,10 +133,10 @@ export const FUNCTION_KINDS: Record<string, FunctionKind> = {
 
     height: float = 0.4
 
-    def __call__(self, env: GenesisEnv, entity, envs_idx: torch.Tensor):
-        pos = entity.get_pos(envs_idx=envs_idx)
+    def __call__(self, env: GenesisEnv, envs_idx: torch.Tensor):
+        pos = env.robot.get_pos(envs_idx=envs_idx)
         pos[:, 2] = self.height
-        entity.set_pos(pos, envs_idx=envs_idx)
+        env.robot.set_pos(pos, envs_idx=envs_idx)
 `,
   },
   event: {
@@ -148,7 +171,7 @@ import genesis as gs
 import torch
 
 from genesis_forge.genesis_env import GenesisEnv
-from genesis_forge.managers.config import EventMdpFn, MdpFn, ResetMdpFn
+from genesis_forge.managers.config import EventMdpFn, MdpFn
 `;
 
 /** The classes a module defines, by name, in the order they're written. */

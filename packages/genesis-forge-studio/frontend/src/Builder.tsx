@@ -16,7 +16,7 @@ import { ExportCode } from "./ExportCode";
 import { exactPattern, fitsRef, fullMatch, isPlainObject, managerPath, managerType, nameMatches, newManagerId, refTargets } from "./spec";
 import { managerTitle, NEEDED_TO_TRAIN, Outline, PageSwitcher } from "./Outline";
 import { hasJointPage, Inspector } from "./Inspectors";
-import { itemsOf } from "./items";
+import { groupTitle, itemGroupsOf } from "./items";
 import { DEFAULT_EPISODE_SEC } from "./SceneInspector";
 import { onTheRobot, selectionFor, selectionFromHash, selectionHashItem } from "./selection";
 import { useSpecHistory } from "./useSpecHistory";
@@ -365,13 +365,13 @@ export function Builder({ experiment, onDirtyChange, onMissingChange, toolbar, o
   // the one selected, or else the manager's own settings, in the inspector
   const selectedIndex = selection?.kind === "manager" ? spec.managers.findIndex((m) => m.id === selection.id) : -1;
   const selectedManager = spec.managers[selectedIndex];
-  const items = itemsOf(selectedManager, registry);
+  const groups = itemGroupsOf(selectedManager, registry);
   const jointPage = hasJointPage(selectedManager, registry);
   const selectedInfo = selectedManager && registry?.managers[selectedManager.class];
   // A command manager's ranges are drawn, and a contact manager's links shown on the robot
   const commandRange = selectedInfo?.type === "command" ? selectedInfo.params.range?.schema : undefined;
   const contactPage = selectedInfo?.type === "contact";
-  const itemLayout = (Boolean(items) || jointPage || Boolean(commandRange)) && !pinned;
+  const itemLayout = (groups.length > 0 || jointPage || Boolean(commandRange)) && !pinned;
   // Otherwise the robot gets the room only while what's edited is on it, and the settings do
   const sceneLayout = !itemLayout && (pinned || !inspectorOpen || contactPage || onTheRobot(selection));
   const layout = itemLayout ? "items" : sceneLayout ? "scene" : "editor";
@@ -550,7 +550,7 @@ export function Builder({ experiment, onDirtyChange, onMissingChange, toolbar, o
             onAddManager={(cls) => {
               const id = newManagerId(cls, spec.managers.map((m) => m.id));
               // A reference it needs is filled in when there's only one thing it could be, like
-              // the robot for an EntityManager, so a new manager doesn't start out with a problem.
+              // the actuators for a PowerMonitor, so a new manager doesn't start out with a problem.
               // The ground fits wherever the robot does, but is rarely what's meant.
               const targets = refTargets(spec, registry).filter((t) => t.id !== "terrain");
               const args: Record<string, unknown> = {};
@@ -600,35 +600,48 @@ export function Builder({ experiment, onDirtyChange, onMissingChange, toolbar, o
               />
             </main>
           )}
-          {itemLayout && !jointPage && items && selection?.kind === "manager" && (
+          {itemLayout && !jointPage && groups.length > 0 && selection?.kind === "manager" && (
             <main className="item-host">
-              <ItemTable
-                title={managerTitle(spec, registry, selectedManager).title}
-                managerId={selectedManager.id}
-                managerClass={selectedManager.class}
-                item={items.item}
-                value={selectedManager.args[items.param]}
-                path={`${managerPath(selectedIndex, selectedManager.id)}.${items.param}`}
-                switcher={switcher}
-                {...(selectedInfo?.type === "observation" && {
-                  sizes: observationSizes(selectedManager, items.param, built),
-                  history: typeof selectedManager.args.history_len === "number" ? selectedManager.args.history_len : 1,
-                  onCheck: runCheck,
-                  checking: check === "running",
-                })}
-                episodeSec={
-                  spec.env && "max_episode_length_sec" in spec.env
-                    ? (spec.env.max_episode_length_sec as number | null)
-                    : DEFAULT_EPISODE_SEC
-                }
-                selected={selection.item ?? null}
-                onSelect={(item) => (item ? select({ kind: "manager", id: selectedManager.id, item }) : showSettings())}
-                onChange={(next) =>
-                  edit((d) => {
-                    d.managers[selectedIndex].args[items.param] = next;
-                  })
-                }
-              />
+              {groups.map(({ param, item }, i) => (
+                <ItemTable
+                  key={param}
+                  title={managerTitle(spec, registry, selectedManager).title}
+                  // An event manager's groups each get a section of the page, under one title
+                  section={
+                    groups.length > 1
+                      ? {
+                          title: groupTitle(param),
+                          first: i === 0,
+                          total: groups.reduce((n, g) => n + Object.keys(Object(selectedManager.args[g.param] ?? {})).length, 0),
+                        }
+                      : undefined
+                  }
+                  managerId={selectedManager.id}
+                  managerClass={selectedManager.class}
+                  item={item}
+                  value={selectedManager.args[param]}
+                  path={`${managerPath(selectedIndex, selectedManager.id)}.${param}`}
+                  switcher={switcher}
+                  {...(selectedInfo?.type === "observation" && {
+                    sizes: observationSizes(selectedManager, param, built),
+                    history: typeof selectedManager.args.history_len === "number" ? selectedManager.args.history_len : 1,
+                    onCheck: runCheck,
+                    checking: check === "running",
+                  })}
+                  episodeSec={
+                    spec.env && "max_episode_length_sec" in spec.env
+                      ? (spec.env.max_episode_length_sec as number | null)
+                      : DEFAULT_EPISODE_SEC
+                  }
+                  selected={selection.item ?? null}
+                  onSelect={(item) => (item ? select({ kind: "manager", id: selectedManager.id, item }) : showSettings())}
+                  onChange={(next) =>
+                    edit((d) => {
+                      d.managers[selectedIndex].args[param] = next;
+                    })
+                  }
+                />
+              ))}
             </main>
           )}
           <div className="viewer-host">

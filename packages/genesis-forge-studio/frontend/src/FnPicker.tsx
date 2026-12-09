@@ -278,7 +278,7 @@ export function FnPicker({ category, ...props }: FnPickerProps) {
   const { registry, code } = useContext(FormContext);
   const choices = useMemo(() => {
     const all: Choice[] = Object.entries(registry?.functions ?? {})
-      .filter(([, f]) => fitsCategory(f.category, category))
+      .filter(([, f]) => !f.deprecated && fitsCategory(f.category, category))
       .map(([name, f]) => {
         const module = name.includes(".")
           ? name.slice(0, name.lastIndexOf("."))

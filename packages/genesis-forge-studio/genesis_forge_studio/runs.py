@@ -17,6 +17,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
+from genesis_forge.spec import upgrade
+
 from .workspace import Experiment, Workspace
 
 logger = logging.getLogger(__name__)
@@ -102,7 +104,10 @@ class Run:
         """
         log_dir = Path(self.log_dir)
         spec_file = log_dir / "spec.json"
-        spec = json.loads(spec_file.read_text()) if spec_file.is_file() else None
+        # Brought up to date, so it compares with the spec as the studio shows it now
+        spec = (
+            upgrade(json.loads(spec_file.read_text())) if spec_file.is_file() else None
+        )
         seed = ((spec or {}).get("training") or {}).get("cfg", {}).get("seed")
 
         # rsl_rl writes one file per repository: its commit, `git status`, then `git diff`

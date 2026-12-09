@@ -153,7 +153,8 @@ class _Checker:
                 seen_types[info.type] = manager.id
             self.check_args(manager.args, info.params, info.accepts_extra, where)
             if info.type == "event":
-                self.check_events(manager.args.get("cfg"), f"{where}.cfg")
+                for mode in ("on_startup", "on_reset", "on_interval", "cfg"):
+                    self.check_events(manager.args.get(mode), mode, f"{where}.{mode}")
 
         for x, row in enumerate(self.spec.scene.terrain.grid):
             for y, cell in enumerate(row):
@@ -238,8 +239,11 @@ class _Checker:
                 where,
             )
 
-    def check_events(self, cfg: Any, where: str) -> None:
-        """A duration event needs a duration, and nothing else may have one."""
+    def check_events(self, cfg: Any, mode: str, where: str) -> None:
+        """
+        A duration event needs a duration, and nothing else may have one. Only an interval
+        event, in ``on_interval`` or the deprecated ``cfg``, can last.
+        """
         if not isinstance(cfg, dict):
             return
         for name, item in cfg.items():
@@ -250,7 +254,13 @@ class _Checker:
                 self.registry.functions[fn["$fn"]].category == "duration_event"
             )
             has_duration = "duration_range_s" in item
-            if is_duration and not has_duration:
+            if is_duration and mode in ("on_startup", "on_reset"):
+                self.error(
+                    f"'{fn['$fn']}' is a duration event, which only runs on an interval: "
+                    "move it to 'on_interval'",
+                    f"{where}.{name}",
+                )
+            elif is_duration and not has_duration:
                 self.error(
                     f"'{fn['$fn']}' is a duration event, so it needs a 'duration_range_s'",
                     f"{where}.{name}",

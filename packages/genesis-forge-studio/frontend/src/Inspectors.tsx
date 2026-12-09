@@ -10,7 +10,7 @@ import { JointInspector, jointsOf, perJointParams } from "./JointTable";
 import { aboutOf, countRefs, isPlainObject, managerPath, renameRefs, vector } from "./spec";
 import { managerTitle } from "./Outline";
 import { SceneInspector } from "./SceneInspector";
-import { itemNoun, itemsOf } from "./items";
+import { itemGroupOf, itemGroupsOf, itemNoun } from "./items";
 import type { SpecEdit } from "./useSpecHistory";
 
 /**
@@ -80,11 +80,10 @@ function ManagerInspector({ spec, registry, edit, onSelect, id, drawn }: Inspect
   if (!manager) return <p className="muted inspector-empty">There's no manager '{id}' any more.</p>;
   const info = registry?.managers[manager.class];
   const path = managerPath(index, manager.id);
-  // Its items are the table in the middle of the page
-  const items = itemsOf(manager, registry);
-  const onPage = items?.param ?? drawn;
-  const params = Object.fromEntries(Object.entries(info?.params ?? {}).filter(([name]) => name !== onPage));
-  const rest = Object.fromEntries(Object.entries(manager.args).filter(([name]) => name !== onPage));
+  // Its items are the tables in the middle of the page
+  const onPage = new Set([...itemGroupsOf(manager, registry).map((g) => g.param), ...(drawn ? [drawn] : [])]);
+  const params = Object.fromEntries(Object.entries(info?.params ?? {}).filter(([name]) => !onPage.has(name)));
+  const rest = Object.fromEntries(Object.entries(manager.args).filter(([name]) => !onPage.has(name)));
   const references = spec.managers.reduce((n, m) => n + (m.id === id ? 0 : countRefs(m.args, id)), 0);
   const referrers = spec.managers.filter((m) => m.id !== id && countRefs(m.args, id) > 0);
 
@@ -137,7 +136,9 @@ function ManagerInspector({ spec, registry, edit, onSelect, id, drawn }: Inspect
           path={path}
           onChange={(args) =>
             edit((d) => {
-              d.managers[index].args = onPage && onPage in manager.args ? { ...args, [onPage]: manager.args[onPage] } : args;
+              // What's on the page is edited there, so it's kept as it is
+              const kept = Object.entries(manager.args).filter(([name]) => onPage.has(name));
+              d.managers[index].args = { ...args, ...Object.fromEntries(kept) };
             })
           }
         />
@@ -159,7 +160,7 @@ function ManagerInspector({ spec, registry, edit, onSelect, id, drawn }: Inspect
 function ItemInspector({ spec, registry, edit, onSelect, id, item: key }: InspectorProps & { id: string; item: string }) {
   const index = spec.managers.findIndex((m) => m.id === id);
   const manager = spec.managers[index];
-  const items = itemsOf(manager, registry);
+  const items = itemGroupOf(manager, registry, key);
   const held = items ? manager?.args[items.param] : undefined;
   const all = isPlainObject(held) ? held : null;
   if (!manager || !items || !all || !(key in all)) {

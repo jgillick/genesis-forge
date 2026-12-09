@@ -100,6 +100,8 @@ export interface Schema {
   required?: string[];
   additionalProperties?: Schema | boolean;
   description?: string;
+  /** A TypedDict key on its way out, offered only where a spec already sets it */
+  deprecated?: boolean;
   "x-ref"?: string[];
   "x-fn"?: string;
   "x-obj"?: string;
@@ -116,10 +118,14 @@ export interface ParamInfo {
   default?: unknown;
   /** What it's for, where the code says */
   doc?: string;
+  /** On its way out: offered only where a spec already sets it */
+  deprecated?: boolean;
 }
 
 export interface ClassInfo {
   doc: string;
+  /** On its way out: not offered for new specs, though one that has it still works */
+  deprecated?: boolean;
   params: Record<string, ParamInfo>;
 }
 

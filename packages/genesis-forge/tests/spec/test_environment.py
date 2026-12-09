@@ -190,8 +190,8 @@ def test_the_exported_code_builds_what_the_spec_does(
         "entity", "entity", "sensor", "sensor", "camera", "follow",
     ]  # fmt: skip
     assert len(spec_managers) == len(everything["managers"])
-    events = spec_managers[-1][1]["cfg"]
-    assert events["shove"]["interval_range_s"] == (4.0, 8.0)
+    events = next(args for _, args in spec_managers if "on_interval" in args)
+    assert events["on_interval"]["shove"]["interval_range_s"] == (4.0, 8.0)
 
 
 def test_genesis_enums_are_named_by_member(basic, built, monkeypatch):

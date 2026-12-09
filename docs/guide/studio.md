@@ -68,7 +68,7 @@ The **Build** view has three parts:
 | What it senses | The [observations](managers/observation.md) and [contacts](managers/contact.md) |
 | What it's asked to do | The [commands](managers/command.md), like a target velocity |
 | What it learns from | The [rewards](managers/reward.md) and [terminations](managers/termination.md) |
-| During episodes | [Resets](managers/entity.md), and [events](managers/event.md) like random pushes |
+| During episodes | [Events](managers/event.md): randomizing each robot at startup, placing it at the start of each episode, and pushes during one |
 | Watching | [Monitors](managers/monitor.md), which log values like the power your motors draw |
 | Training | The training settings, and your own Python modules |
 
@@ -152,6 +152,8 @@ A spec is plain JSON, so you can read it, keep it in git, and see what changed b
   }
 }
 ```
+
+A spec saved by an older version of the studio still opens. The studio brings it up to date, like moving its resets from the old entity manager to the event manager, and saves it that way the next time you edit it.
 
 You can also build an environment from a spec in your own Python, without the studio:
 

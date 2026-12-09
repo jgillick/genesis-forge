@@ -69,7 +69,7 @@ def test_a_blank_spec_has_empty_managers_and_no_actions(workspace: Workspace):
     registry = Registry()
     types = {registry.manager(m.cls).type for m in spec.managers}
     # The actions are left for the studio to ask for
-    assert types == {"entity", "actuator", "observation", "reward", "termination"}
+    assert types == {"actuator", "observation", "reward", "termination"}
     assert validate(spec, registry) == []
     assert spec.training.cfg["algorithm"]["class_name"] == "PPO"
 

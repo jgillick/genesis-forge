@@ -10,12 +10,14 @@ library adds it to the catalog with no extra registration.
 
 from __future__ import annotations
 
+import ast
 import dataclasses
 import enum
 import importlib
 import inspect
 import json
 import re
+import textwrap
 import types
 import typing
 from collections.abc import Callable, Mapping, Sequence
@@ -31,15 +33,23 @@ from genesis_forge.managers.config.mdp_fn import (
     DurationEventMdpFn,
     EventMdpFn,
     MdpFn,
-    ResetMdpFn,
 )
 from genesis_forge.managers.monitor import MotorSpec
 from genesis_forge.terrain.subterrains import Subterrain
 
 from .schema import ROBOT_MORPHS, SpecError
 
+# What a function is, and also what a config item asks for: "startup" and "reset" items take
+# an "event", and "event" items, which run on an interval, an "event" or a "duration_event"
 FunctionCategory = Literal[
-    "reward", "termination", "observation", "reset", "event", "duration_event", "any"
+    "reward",
+    "termination",
+    "observation",
+    "startup",
+    "reset",
+    "event",
+    "duration_event",
+    "any",
 ]
 
 # The built-in MDP modules, and what their functions are for. A spec names a built-in
@@ -48,7 +58,8 @@ BUILTIN_FUNCTION_MODULES: dict[str, FunctionCategory] = {
     "rewards": "reward",
     "terminations": "termination",
     "observations": "observation",
-    "reset": "reset",
+    "reset": "event",
+    "randomize": "event",
     "events": "event",
 }
 
@@ -73,8 +84,11 @@ CONFIG_FN_CATEGORIES: dict[str, FunctionCategory] = {
     "RewardConfig": "reward",
     "TerminationConfig": "termination",
     "ObservationConfig": "observation",
+    "StartupEventConfig": "startup",
+    "ResetEventConfig": "reset",
+    "IntervalEventConfig": "event",
+    # The deprecated EntityManager's, which a spec still using one is edited with
     "EntityResetConfig": "reset",
-    "EventConfig": "event",
     "MonitorConfig": "any",
 }
 
@@ -156,6 +170,10 @@ class ParamInfo:
     #: What it's for, where the code says
     doc: str = ""
 
+    @property
+    def deprecated(self) -> bool:
+        return _is_deprecated(self.doc)
+
     def to_dict(self) -> dict[str, Any]:
         data: dict[str, Any] = {"required": self.required, "schema": self.schema}
         if self.has_default:
@@ -168,6 +186,8 @@ class ParamInfo:
                 pass
         if self.doc:
             data["doc"] = self.doc
+        if self.deprecated:
+            data["deprecated"] = True
         return data
 
 
@@ -179,15 +199,20 @@ class ManagerInfo:
     doc: str
     params: dict[str, ParamInfo]
     accepts_extra: bool = False
+    #: On its way out, as its docstring says
+    deprecated: bool = False
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        data = {
             "type": self.type,
             "doc": self.doc,
             # A $ref to it satisfies an argument typed as any of these
             "kinds": [c.__name__ for c in self.cls.__mro__ if c is not object],
             "params": {name: p.to_dict() for name, p in self.params.items()},
         }
+        if self.deprecated:
+            data["deprecated"] = True
+        return data
 
 
 @dataclass
@@ -211,6 +236,8 @@ class FunctionInfo:
     params: dict[str, ParamInfo]
     #: What it's about, like "posture" or "contact", from the last line of its docstring
     tags: list[str] = field(default_factory=list)
+    #: On its way out, as its docstring says
+    deprecated: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         data = {
@@ -220,6 +247,8 @@ class FunctionInfo:
         }
         if self.tags:
             data["tags"] = self.tags
+        if self.deprecated:
+            data["deprecated"] = True
         return data
 
 
@@ -378,6 +407,7 @@ class Registry:
                 doc=self._first_paragraph(cls.__doc__),
                 params=self._dataclass_params(cls),
                 tags=self._tags(cls.__doc__),
+                deprecated=_is_deprecated(cls.__doc__),
             )
 
     def _manager_info(self, name: str, cls: type) -> ManagerInfo:
@@ -404,6 +434,7 @@ class Registry:
                 type=type,
                 doc=self._first_paragraph(cls.__doc__),
                 params=self._dataclass_params(cls),
+                deprecated=_is_deprecated(cls.__doc__),
             )
         signature = inspect.signature(cls.__init__)
         hints = self._hints(cls.__init__)
@@ -425,6 +456,7 @@ class Registry:
             doc=self._first_paragraph(cls.__doc__),
             params=params,
             accepts_extra=accepts_extra,
+            deprecated=_is_deprecated(cls.__doc__),
         )
 
     def _add_sensors(self) -> None:
@@ -647,9 +679,42 @@ def _function_category(cls: type, default: FunctionCategory | None) -> FunctionC
         return "duration_event"
     if issubclass(cls, EventMdpFn):
         return "event"
-    if issubclass(cls, ResetMdpFn):
-        return "reset"
     return default or "any"
+
+
+def _is_deprecated(doc: str | None) -> bool:
+    """
+    Whether a class, parameter or config key is on its way out. Genesis Forge says so at the
+    start of a paragraph of its docs: "Deprecated. Pass ``entity`` instead.", "Deprecated alias
+    of ...", "(deprecated) The probability ...".
+    """
+    return bool(
+        re.search(r"(?:\A|\n\s*\n)\s*\(?deprecated\b", doc or "", re.IGNORECASE)
+    )
+
+
+def _key_docs(tp: type) -> dict[str, str]:
+    """
+    The docstrings of a TypedDict's keys: the string written on the line after each one.
+    Python keeps no record of them, so they're read from the source.
+    """
+    try:
+        tree = ast.parse(textwrap.dedent(inspect.getsource(tp)))
+    except (OSError, TypeError, SyntaxError):
+        return {}
+    first = tree.body[0] if tree.body else None
+    body = first.body if isinstance(first, ast.ClassDef) else []
+    docs = {}
+    for key, doc in zip(body, body[1:], strict=False):
+        if (
+            isinstance(key, ast.AnnAssign)
+            and isinstance(key.target, ast.Name)
+            and isinstance(doc, ast.Expr)
+            and isinstance(doc.value, ast.Constant)
+            and isinstance(doc.value.value, str)
+        ):
+            docs[key.target.id] = inspect.cleandoc(doc.value.value)
+    return docs
 
 
 def _parameter_docs(doc: str | None) -> dict[str, str]:
@@ -879,6 +944,9 @@ def type_schema(
             ):
                 required.append(name)
             properties[name] = type_schema(hint, namespace, _seen | {tp})
+        for name, doc in _key_docs(tp).items():
+            if name in properties and _is_deprecated(doc):
+                properties[name] = {**properties[name], "deprecated": True}
         category = CONFIG_FN_CATEGORIES.get(tp.__name__)
         if category and "fn" in properties:
             properties["fn"] = {"x-fn": category}

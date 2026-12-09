@@ -41,6 +41,16 @@ interface ItemTableProps {
   /** For events: how long an episode lasts, for the example timeline */
   episodeSec?: number | null;
   switcher?: ReactNode;
+  /**
+   * Where a manager's items are in more than one argument, like an event manager's on_reset
+   * and on_interval: this table's section of the page, which only the first under the title
+   */
+  section?: {
+    title: string;
+    first: boolean;
+    /** How many items the manager has in all its sections */
+    total: number;
+  };
 }
 
 export function ItemTable({
@@ -59,6 +69,7 @@ export function ItemTable({
   checking,
   episodeSec,
   switcher,
+  section,
 }: ItemTableProps) {
   const { registry, targets, problems, code } = useContext(FormContext);
   const items = isPlainObject(value) ? value : {};
@@ -178,25 +189,39 @@ export function ItemTable({
     );
   };
 
+  const adders = (
+    <div className="item-adds">
+      {groups.map((g) => (
+        <FnPicker key={g.add} className="add-item" category={category} placeholder={`+ Add ${g.add}…`} onPick={(fn) => pickToAdd(fn, g.extra)} />
+      ))}
+    </div>
+  );
+
   const width = 3 + columns.length + (weighted ? 1 : 0) + (sizes ? 1 : 0) + (timed ? 1 : 0);
   return (
     <div className="item-page" onKeyDown={onKeyDown}>
-      <header className="item-page-head">
-        <PageTitle
-          title={title}
-          count={sizes && total != null ? `${total * history} values` : String(keys.length)}
-          managerId={managerId}
-          managerClass={managerClass}
-          selected={!selected}
-          onSettings={() => onSelect(null)}
-          switcher={switcher}
-        />
-        <div className="item-adds">
-          {groups.map((g) => (
-            <FnPicker key={g.add} className="add-item" category={category} placeholder={`+ Add ${g.add}…`} onPick={(fn) => pickToAdd(fn, g.extra)} />
-          ))}
-        </div>
-      </header>
+      {(!section || section.first) && (
+        <header className="item-page-head">
+          <PageTitle
+            title={title}
+            count={section ? String(section.total) : sizes && total != null ? `${total * history} values` : String(keys.length)}
+            managerId={managerId}
+            managerClass={managerClass}
+            selected={!selected}
+            onSettings={() => onSelect(null)}
+            switcher={switcher}
+          />
+          {!section && adders}
+        </header>
+      )}
+      {section && (
+        <header className="item-section-head">
+          <h3 className="item-section-title">
+            {section.title} <span className="faint">{keys.length}</span>
+          </h3>
+          {adders}
+        </header>
+      )}
       {sizes && keys.length > 0 && (
         <SizeBar keys={keys} sizes={sizes} history={history} selected={selected} onSelect={onSelect} onCheck={onCheck} checking={checking} />
       )}

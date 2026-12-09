@@ -58,10 +58,11 @@ export function aboutOf(doc: string | null | undefined): string {
 /** Whether an MDP function of ``category`` can go where ``wanted`` is asked for. */
 export function fitsCategory(category: string, wanted: string): boolean {
   if (wanted === "any") return true;
-  // An event can last or not
+  // An interval event can last or not; a startup or reset event happens all at once
   if (wanted === "event") return category === "event" || category === "duration_event";
+  if (wanted === "startup" || wanted === "reset") return category === "event";
   // Your own functions can't be told apart as rewards, observations or terminations (they share
-  // MdpFn), so they're offered for all three; resets and events have bases of their own
+  // MdpFn), so they're offered for all three; events have bases of their own
   if (category === "any") return wanted === "reward" || wanted === "observation" || wanted === "termination";
   return category === wanted;
 }

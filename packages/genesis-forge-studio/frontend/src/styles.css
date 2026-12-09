@@ -1738,6 +1738,11 @@ select.input {
   color: var(--bad);
   margin-left: 2px;
 }
+.param-name .deprecated {
+  color: var(--warn);
+  font-size: 0.85em;
+  margin-left: 6px;
+}
 /* A time step's rate, after the field */
 .number-with-unit {
   display: flex;
@@ -2887,6 +2892,19 @@ select.input {
 .item-adds {
   display: flex;
   gap: 8px;
+}
+/* One of a manager's sections, like an event manager's "On reset" */
+.item-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  margin: 22px 0 8px;
+}
+.item-section-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
 }
 .add-item .fn-picker-button {
   width: auto;

@@ -17,7 +17,7 @@ const PURPOSES: { title: string; icon: string; types: Record<string, string> }[]
   { title: "What it senses", icon: "◉", types: { observation: "Observations", contact: "Contacts" } },
   { title: "What it's asked to do", icon: "→", types: { command: "Commands" } },
   { title: "What it learns from", icon: "★\uFE0E", types: { reward: "Rewards", termination: "Terminations" } },
-  { title: "During episodes", icon: "↻", types: { entity: "Resets", event: "Events" } },
+  { title: "During episodes", icon: "↻", types: { event: "Events" } },
   { title: "Watching", icon: "◔", types: { monitor: "Monitors" } },
 ];
 /** The managers an environment can't train without, as Train's warning words them. */
@@ -107,6 +107,7 @@ export function Outline({
   // Every manager there is, under the group the outline would put it in, found by its name,
   // by what the outline calls it (like "Resets"), or by what it does
   const addable: Choice[] = Object.entries(registry?.managers ?? {})
+    .filter(([, info]) => !info.deprecated)
     .map(([name, info]) => {
       const purpose = PURPOSES[purposeOf(info.type)];
       const plain = purpose?.types[info.type] ?? "";

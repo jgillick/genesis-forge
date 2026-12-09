@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "name": "",
   "imports": [],
   "env": {
@@ -31,15 +31,6 @@
     }
   },
   "managers": [
-    {
-      "id": "robot_manager",
-      "class": "EntityManager",
-      "args": {
-        "entity": {
-          "$ref": "robot"
-        }
-      }
-    },
     {
       "id": "actuator_manager",
       "class": "ActuatorManager",

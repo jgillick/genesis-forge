@@ -460,7 +460,7 @@ def try_function(spec: dict, cwd: str, fn: dict, joints: dict[str, float]) -> di
 
     import torch
 
-    from genesis_forge.managers.config import DurationEventMdpFn, EventMdpFn, ResetMdpFn
+    from genesis_forge.managers.config import DurationEventMdpFn, EventMdpFn
     from genesis_forge.spec import Registry, SpecEnvironment
     from genesis_forge.spec.refs import Resolver
 
@@ -515,18 +515,12 @@ def try_function(spec: dict, cwd: str, fn: dict, joints: dict[str, float]) -> di
                 objects["terrain_layout"] = env.terrain_layout
             function = Resolver(registry, objects, env.num_envs).decode(fn, None, "fn")
             envs_idx = torch.arange(env.num_envs, device=robot.get_pos().device)
-            if isinstance(function, ResetMdpFn):
-                function.context(env, robot)
-            else:
-                function.context(env)
+            function.context(env)
             function.safe_build()
             function.reset(envs_idx)
-            # Resets and events act rather than return a value: what they did shows in the
-            # robot afterwards
-            if isinstance(function, ResetMdpFn):
-                function(env, robot, envs_idx)
-                value = None
-            elif isinstance(function, DurationEventMdpFn):
+            # Events, resets among them, act rather than return a value: what they did shows
+            # in the robot afterwards
+            if isinstance(function, DurationEventMdpFn):
                 function.start(envs_idx)
                 function.step(envs_idx)
                 value = None

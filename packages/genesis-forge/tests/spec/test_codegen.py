@@ -88,7 +88,7 @@ def test_arguments_take_the_shape_of_their_params(everything):
 
 def test_references_are_attributes(everything):
     source = environment_of(everything)
-    assert "entity_manager=self.robot_manager" in source
+    assert "entity=self.robot" in source
     assert "imu=self.imu" in source
     # `actions` is already the env's, so the manager gets another name
     assert "self.actions_manager = ObservationManager(" in source

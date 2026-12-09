@@ -35,7 +35,9 @@ the `training` settings. Each manager is {"id", "class", "args"}. In args:
 - {"$ref": "<manager id>"}, {"$ref": "robot"} or {"$ref": "sensors.<name>"} points at
   another part of the environment.
 - {"$fn": "<function>", "args": {...}} is an MDP function: a reward, termination,
-  observation, reset or event. Built-in ones are named like "rewards.base_height"; your
+  observation or event. The EventManager runs events on_startup, on_reset (where the
+  robot is placed for each episode) and on_interval. A function acts on the robot
+  unless its "entity" says otherwise. Built-in ones are named like "rewards.base_height"; your
   own like "my_rewards.stay_upright", for a module next to the spec, which the spec
   lists in its "imports".
 
@@ -142,7 +144,7 @@ def create_mcp_server(studio: Studio) -> MCPServer:
         """
         Start a new spec in the workspace's specs/ folder. start_from is one of:
         - "blank" (the default): Genesis's Go2 robot on a plane, with empty actuators,
-          observations, rewards, terminations and resets, and no actions yet.
+          observations, rewards and terminations, and no actions yet.
         - an example's id, from list_experiments' "examples", which trains as it is.
         - a spec experiment's id, to copy it.
         """
@@ -160,7 +162,7 @@ def create_mcp_server(studio: Studio) -> MCPServer:
     def read_spec(experiment: str) -> dict:
         """A spec experiment's JSON, as saved, and the problems found in it."""
         path = studio.spec_experiment(experiment).path
-        spec = json.loads(path.read_text())
+        spec = studio.read_spec(experiment)
         return {
             "path": str(path),
             "spec": spec,
@@ -215,7 +217,6 @@ def create_mcp_server(studio: Studio) -> MCPServer:
             "reward",
             "termination",
             "observation",
-            "reset",
             "event",
             "duration_event",
         ]
@@ -226,13 +227,14 @@ def create_mcp_server(studio: Studio) -> MCPServer:
         Search the managers and MDP functions a spec can use, by words in their name,
         documentation or tags (like "posture", "contact" or "gait"). An empty query lists
         everything in the category. Give a spec experiment to include its own functions and
-        imports. Use describe for an entry's settings.
+        imports. Use describe for an entry's settings. What's deprecated is left out.
         """
         catalog = catalog_for(experiment)
         words = query.lower().split()
         entries = [
             {"name": name, "category": "manager", "doc": info.doc}
             for name, info in catalog.managers.items()
+            if not info.deprecated
         ] + [
             {
                 "name": name,
@@ -241,6 +243,7 @@ def create_mcp_server(studio: Studio) -> MCPServer:
                 "tags": info.tags,
             }
             for name, info in catalog.functions.items()
+            if not info.deprecated
         ]
         # A function of yours that isn't in a module named for its kind, like rewards, can
         # be used as any kind, so it's found in each
@@ -332,7 +335,7 @@ def create_mcp_server(studio: Studio) -> MCPServer:
         which takes a few seconds.
         """
         spec_experiment = studio.spec_experiment(experiment)
-        spec = json.loads(spec_experiment.path.read_text())
+        spec = studio.read_spec(experiment)
         # A function is usually tried before the spec uses it, so its module may not be
         # imported yet. It is for the try, as the studio's own Try it does.
         module = str(fn.get("$fn", "")).rpartition(".")[0]

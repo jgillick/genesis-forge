@@ -39,6 +39,20 @@
       }
     },
     {
+      "id": "event_manager",
+      "class": "EventManager",
+      "args": {
+        "on_reset": {
+          "position": {
+            "fn": {
+              "$fn": "reset.position",
+              "args": {}
+            }
+          }
+        }
+      }
+    },
+    {
       "id": "observation_manager",
       "class": "ObservationManager",
       "args": {

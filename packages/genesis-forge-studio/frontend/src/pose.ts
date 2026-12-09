@@ -121,39 +121,10 @@ export function saveDefaultPose(draft: SpecData, actuators: Actuators, pose: Rec
   args.default_pos = actuators.single && entries.length === 1 && entries[0][0] === ".*" ? entries[0][1] : Object.fromEntries(entries);
 }
 
-/**
- * Every reset.position function in the managers that places the robot again on each reset: one
- * with no entity, which means the robot, or with the robot as its entity.
- */
-function resetPositions(value: unknown, found: Record<string, unknown>[] = []): Record<string, unknown>[] {
-  if (Array.isArray(value)) {
-    value.forEach((v) => resetPositions(v, found));
-  } else if (isPlainObject(value)) {
-    const args = value.args;
-    if (
-      value.$fn === "reset.position" &&
-      isPlainObject(args) &&
-      Array.isArray(args.position) &&
-      (args.entity === undefined || (isPlainObject(args.entity) && args.entity.$ref === "robot"))
-    ) {
-      found.push(args);
-    }
-    Object.values(value).forEach((v) => resetPositions(v, found));
-  }
-  return found;
-}
-
-/** How many reset.position functions place the robot, besides scene.robot.pos. */
-export const countResetPositions = (spec: SpecData) => resetPositions(spec.managers).length;
-
-/** Put the robot at height z, where the scene builds it and wherever a reset puts it back. */
+/** Put the robot at height z, where the scene builds it, and where a reset puts it back. */
 export function setHeight(draft: SpecData, z: number): void {
   const [x, y] = draft.scene.robot.pos ?? [0, 0, 0];
   draft.scene.robot.pos = [x, y, z];
-  for (const args of resetPositions(draft.managers)) {
-    const position = args.position as number[];
-    args.position = [position[0], position[1], z];
-  }
 }
 
 /**

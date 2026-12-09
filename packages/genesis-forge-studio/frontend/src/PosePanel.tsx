@@ -4,7 +4,6 @@ import { api, errorMessage } from "./api";
 import type { RobotJoint, RobotPose, RobotPreview, SpecData } from "./api";
 import {
   actuatorManagers,
-  countResetPositions,
   defaultPose,
   groundHeight,
   jointRange,
@@ -68,7 +67,6 @@ export function PosePanel({ spec, preview, posing, edit }: PosePanelProps) {
   const currentZ = spec.scene.robot.pos?.[2] ?? 0;
   const lowest = posing.pose?.lowest ?? null;
   const height = lowest === null ? null : groundHeight(currentZ, lowest);
-  const resets = countResetPositions(spec);
   const off = height === null ? null : currentZ - height;
 
   return (
@@ -132,15 +130,7 @@ export function PosePanel({ spec, preview, posing, edit }: PosePanelProps) {
             </button>
           </div>
           <p className="muted small">
-            Sets <span className="mono">scene.robot.pos</span>
-            {resets > 0 && (
-              <>
-                {" "}
-                and {resets === 1 ? "the" : `all ${resets}`} <span className="mono">reset.position</span> function
-                {resets === 1 ? "" : "s"}, which put{resets === 1 ? "s" : ""} it back there on reset
-              </>
-            )}
-            .
+            Sets <span className="mono">scene.robot.pos</span>, which a reset puts it back to.
           </p>
         </>
       )}

@@ -44,11 +44,7 @@
           "position": {
             "fn": {
               "$fn": "reset.position",
-              "args": {
-                "position": [0.0, 0.0, 0.4],
-                "quat": [1.0, 0.0, 0.0, 0.0],
-                "zero_velocity": true
-              }
+              "args": {}
             }
           }
         }

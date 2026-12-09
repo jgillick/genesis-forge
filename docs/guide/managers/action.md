@@ -3,7 +3,7 @@
 The Action Manager is responsible for mapping actions from your RL policy to robot actuator inputs, or other behaviors. The action manager uses the actuator
 manager to send the action positions to the actuators.
 
-You can see a full example using the action manager in [examples/simple](https://github.com/jgillick/genesis-forge/tree/main/examples/simple).
+You can see a full example using the action manager in [examples/basic](https://github.com/jgillick/genesis-forge/tree/main/examples/basic).
 
 ## PositionActionManager
 
@@ -18,28 +18,29 @@ By setting the offset to the default stable position (via `default_pos` and `use
 ```python
 from genesis_forge.managers import PositionActionManager, ActuatorManager
 
+
 class MyEnv(ManagedEnvironment):
     def config(self):
         self.actuator_manager = ActuatorManager(
             self,
-            joint_names=[".*"],      # Control all joints
-            default_pos={            # Set a default stable position
+            joint_names=[".*"],  # Control all joints
+            default_pos={  # Set a default stable position
                 ".*_hip_joint": 0.0,
                 ".*_thigh_joint": 0.8,
                 ".*_calf_joint": -1.5,
             },
-            kp=20, # PD controller positional gains
-            kv=0.5, # PD controller velocity gains
+            kp=20,  # PD controller positional gains
+            kv=0.5,  # PD controller velocity gains
         )
         self.action_manager = PositionActionManager(
             self,
-            scale=0.25,              # Scale actions by 0.25
-            use_default_offset=True, # Add default positions as offset
+            scale=0.25,  # Scale actions by 0.25
+            use_default_offset=True,  # Add default positions as offset
             actuator_manager=self.actuator_manager,
         )
 ```
 
-### Scaling and Offsets
+### Scaling and offsets
 
 Scale actions to appropriate ranges:
 
@@ -54,9 +55,9 @@ self.action_manager = PositionActionManager(
 self.action_manager = PositionActionManager(
     self,
     scale={
-        ".*_hip_joint": 0.3,    # Hip joints have smaller range
+        ".*_hip_joint": 0.3,  # Hip joints have smaller range
         ".*_thigh_joint": 0.5,  # Thigh joints have medium range
-        ".*_calf_joint": 0.7,   # Calf joints have larger range
+        ".*_calf_joint": 0.7,  # Calf joints have larger range
     },
 )
 ```
@@ -67,7 +68,7 @@ Control how actions are offset:
 # Option 1: Use default positions as offset
 self.actuator_manager = ActuatorManager(
     self,
-    default_pos={ # Set a default stable position
+    default_pos={  # Set a default stable position
         ".*_hip_joint": 0.0,
         ".*_thigh_joint": 0.8,
         ".*_calf_joint": -1.5,
@@ -83,7 +84,7 @@ self.action_manager = PositionActionManager(
 # Option 2: Use custom offset
 self.action_manager = PositionActionManager(
     self,
-    offset=0.2, # Apply this offset to all joints
+    offset=0.2,  # Apply this offset to all joints
     use_default_offset=False,
     # ...
 )
@@ -113,10 +114,11 @@ For continuously-rotating joints, like wheels, use `VelocityActionManager` to se
 velocity = offset + scaling * action
 ```
 
-Unlike `PositionActionManager`, there is no default-offset and no limits-based fallback for clipping -- continuously-rotating joints typically report unbounded position limits. You can limit the max velocity with the `clip` parameter
+Unlike `PositionActionManager`, there is no default-offset and no limits-based fallback for clipping, since continuously-rotating joints typically report unbounded position limits. You can limit the max velocity with the `clip` parameter
 
 ```python
 from genesis_forge.managers import VelocityActionManager, ActuatorManager
+
 
 class MyEnv(ManagedEnvironment):
     def config(self):
@@ -127,7 +129,7 @@ class MyEnv(ManagedEnvironment):
         )
         self.action_manager = VelocityActionManager(
             self,
-            clip=(-16.0, 16.0), # The actuator's physical velocity range
+            clip=(-16.0, 16.0),  # The actuator's physical velocity range
             actuator_manager=self.actuator_manager,
         )
 ```
@@ -141,7 +143,7 @@ self.action_manager = VelocityActionManager(
         "wheel1": (-16.0, 16.0),
         "wheel2": (-16.0, 16.0),
     },
-    scale=5.0,   # All actions multiplied by 5.0
+    scale=5.0,  # All actions multiplied by 5.0
     offset=0.0,  # No offset by default
     actuator_manager=self.actuator_manager,
 )
@@ -160,6 +162,7 @@ Without a `clip`, each joint's torque is clipped to the actuator manager's `max_
 ```python
 from genesis_forge.managers import TorqueActionManager, ActuatorManager
 
+
 class MyEnv(ManagedEnvironment):
     def config(self):
         self.actuator_manager = ActuatorManager(
@@ -169,13 +172,13 @@ class MyEnv(ManagedEnvironment):
         )
         self.action_manager = TorqueActionManager(
             self,
-            clip=(-8.0, 8.0), # The absolute torque limit
+            clip=(-8.0, 8.0),  # The absolute torque limit
             scale=4.0,
             actuator_manager=self.actuator_manager,
         )
 ```
 
-## Sim2Real - Action latency
+## Sim2Real - action latency
 
 In most robots, there is some latency between when the action is received, and when it is acted upon by the actuator: sending the command, and waiting for the motor controller all take time. A policy trained with no latency expects an instant response, and on hardware that shows up as overshoot and oscillation. To roughly emulate this, you can set the `delay_step` parameter.
 
@@ -207,7 +210,7 @@ self.action_manager = PositionActionManager(
 
 This delay never formally enters the [deployment bundle](../deployment.md), since the real robot supplies its own latency.
 
-## Get Action Information
+## Get action information
 
 ```python
 # Get the last actions sent to the robot

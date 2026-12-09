@@ -15,7 +15,7 @@ Available managers:
 - :class:`VelocityActionManager` — joint velocity actions (e.g. continuously-rotating wheels)
 - :class:`TorqueActionManager` — joint torque actions, bypassing the PD controller
 - :class:`ActuatorManager` — PD controller gains and default joint positions
-- :class:`EntityManager` — entity spawning and per-episode resets
+- :class:`EntityManager` — deprecated: pass ``entity`` to an MDP function instead
 - :class:`EventManager` — events during an episode, such as random pushes
 - :class:`ContactManager` — per-link contact force tracking
 - :class:`TerrainManager` — terrain height queries and bounds

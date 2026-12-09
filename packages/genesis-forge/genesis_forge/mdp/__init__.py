@@ -10,9 +10,17 @@ Submodules:
 - :mod:`terminations` — termination conditions (e.g. ``bad_orientation``, ``timeout``)
 - :mod:`observations` — observation functions (e.g. ``entity_linear_velocity``)
 - :mod:`events` — events during an episode (e.g. ``push_force``)
-- :mod:`reset` — entity reset functions (e.g. ``randomize_terrain_position``)
+- :mod:`reset` — reset events that set an entity's starting state (e.g. ``position``)
+- :mod:`randomize` — domain randomization events (e.g. ``friction``)
 """
 
-from . import events, observations, reset, rewards, terminations
+from . import events, observations, randomize, reset, rewards, terminations
 
-__all__ = ["events", "observations", "reset", "rewards", "terminations"]
+__all__ = [
+    "events",
+    "observations",
+    "randomize",
+    "reset",
+    "rewards",
+    "terminations",
+]

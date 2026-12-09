@@ -4,7 +4,7 @@ import torch
 from genesis_forge import ManagedEnvironment
 from genesis_forge.managers import (
     ActuatorManager,
-    EntityManager,
+    EventManager,
     ObservationManager,
     RewardManager,
     TerminationManager,
@@ -86,17 +86,16 @@ class WheeledRobotCommandDirectionEnv(ManagedEnvironment):
         Configure the environment managers
         """
         self.terrain_manager = TerrainManager(self, terrain=self.terrain)
-
         ##
-        # Robot manager
-        # i.e. what to do with the robot when it is reset
-        self.robot_manager = EntityManager(
+        # Events
+        # i.e. what happens to the robot at the start of an episode
+        self.event_manager = EventManager(
             self,
-            entity=self.robot,
             on_reset={
                 # Reset the robot's initial position
                 "position": {
                     "fn": reset.position(
+                        entity=self.robot,
                         position=INITIAL_BODY_POSITION,
                         quat=INITIAL_QUAT,
                         zero_velocity=True,
@@ -178,14 +177,14 @@ class WheeledRobotCommandDirectionEnv(ManagedEnvironment):
                     "weight": 1.0,
                     "fn": rewards.command_tracking_lin_vel(
                         vel_cmd_manager=self.velocity_command,
-                        entity_manager=self.robot_manager,
+                        entity=self.robot,
                     ),
                 },
                 "tracking_ang_vel": {
                     "weight": 0.8,
                     "fn": rewards.command_tracking_ang_vel(
                         vel_cmd_manager=self.velocity_command,
-                        entity_manager=self.robot_manager,
+                        entity=self.robot,
                     ),
                 },
                 "action_rate": {
@@ -195,7 +194,7 @@ class WheeledRobotCommandDirectionEnv(ManagedEnvironment):
                 "body_acceleration_exp": {
                     "weight": -0.1,
                     "fn": rewards.body_acceleration_exp(
-                        entity_manager=self.robot_manager,
+                        entity=self.robot,
                     ),
                 },
                 # When the command is stopped, the wheels should not be moving
@@ -250,13 +249,13 @@ class WheeledRobotCommandDirectionEnv(ManagedEnvironment):
             name="privileged",
             cfg={
                 "angle_velocity": {
-                    "fn": lambda env: self.robot_manager.get_angular_velocity(),
+                    "fn": observations.entity_angular_velocity(entity=self.robot),
                 },
                 "linear_velocity": {
-                    "fn": lambda env: self.robot_manager.get_linear_velocity(),
+                    "fn": observations.entity_linear_velocity(entity=self.robot),
                 },
                 "projected_gravity": {
-                    "fn": lambda env: self.robot_manager.get_projected_gravity(),
+                    "fn": observations.entity_projected_gravity(entity=self.robot),
                 },
                 "dof_velocity": {
                     "fn": lambda env: self.action_manager.get_dofs_velocity(),

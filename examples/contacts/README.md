@@ -12,7 +12,7 @@ def config(self):
         self,
         link_names=[".*_foot"],
         track_air_time=True,
-        air_time_contact_threshold=1.0, # How much contact force is considered a step
+        air_time_contact_threshold=1.0,  # How much contact force is considered a step
     )
 
     # Add command tracking to the reward manager
@@ -23,9 +23,8 @@ def config(self):
             "foot_air_time": {
                 "weight": 1.25,
                 "fn": rewards.feet_air_time(
-                    time_threshold=0.5, # Target air-time, in seconds
+                    time_threshold=0.5,  # Target air-time, in seconds
                     contact_manager=self.foot_contact_manager,
-
                     # reduces the penalty if the velocity command is close to zero
                     vel_cmd_manager=self.velocity_command,
                 ),

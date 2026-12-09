@@ -41,7 +41,7 @@ env.build()
 
 # Export
 bundle = export(env, "./go2_walk.gfb", policy_path="policy.onnx")
-print(bundle.describe())   # bundle summary
+print(bundle.describe())  # bundle summary
 ```
 
 After running the python script, copy the single file it wrote to your robot:
@@ -60,8 +60,8 @@ observation_assembler = bundle.create_observation_assembler()
 action_processor = bundle.create_action_processor()
 
 while True:
-    observation = observation_assembler.assemble({...})   # your sensor readings
-    actions = policy(observation) # get actions from your policy
+    observation = observation_assembler.assemble({...})  # your sensor readings
+    actions = policy(observation)  # get actions from your policy
     targets = action_processor.process(actions)  # actions -> DOF targets
     send_to_motors(targets.by_joint)
 ```
@@ -88,11 +88,13 @@ companion `.onnx.data`, and the graph is useless without it. Give all policy fil
 to the export function:
 
 ```python
-export(env, "./go2_walk",
-  policy_path=[
-    "./policy.onnx",
-    "./policy.onnx.data",
-  ]
+export(
+    env,
+    "./go2_walk",
+    policy_path=[
+        "./policy.onnx",
+        "./policy.onnx.data",
+    ],
 )
 ```
 
@@ -209,11 +211,13 @@ action_processor = bundle.create_action_processor()
 policy = ...  # see "Running the policy" below
 
 while True:
-    observation = observation_assembler.assemble({
-        "robot_ang_vel": my_imu.read(),
-        "dof_pos": my_actuators.positions(),
-        "actions": action_processor.last_raw_actions,
-    })
+    observation = observation_assembler.assemble(
+        {
+            "robot_ang_vel": my_imu.read(),
+            "dof_pos": my_actuators.positions(),
+            "actions": action_processor.last_raw_actions,
+        }
+    )
 
     actions = policy(observation)
     targets = action_processor.process(actions)
@@ -262,9 +266,9 @@ and the actuator gains from training:
 ```python
 for actuator in bundle.manifest.actuators:
     print(
-      actuator.joint_names,
-      actuator.values["kp"],
-      actuator.values["kv"],
+        actuator.joint_names,
+        actuator.values["kp"],
+        actuator.values["kv"],
     )
 ```
 
@@ -332,10 +336,7 @@ import onnxruntime
 policy_file = str(directory / bundle.policy_path)
 session = onnxruntime.InferenceSession(policy_file)
 
-actions = session.run(
-    None,
-    {"obs": observation[None, :].astype("float32")}
-)[0].ravel()
+actions = session.run(None, {"obs": observation[None, :].astype("float32")})[0].ravel()
 ```
 
 TorchScript works too:
@@ -343,14 +344,10 @@ TorchScript works too:
 ```python
 import torch
 
-module = torch.jit.load(
-    bundle.path / bundle.policy_path
-).eval()
+module = torch.jit.load(bundle.path / bundle.policy_path).eval()
 
 with torch.no_grad():
-    actions = module(
-        torch.from_numpy(observation)[None, :]
-    ).numpy().ravel()
+    actions = module(torch.from_numpy(observation)[None, :]).numpy().ravel()
 ```
 
 ### Exporting the policy
@@ -416,6 +413,7 @@ processor that reproduces it. On the training side:
 ```python
 from genesis_forge.managers.action.base import BaseActionManager, DeploymentActionConfig
 
+
 class CartesianImpedanceActionManager(BaseActionManager):
     deploy_type = "cartesian_impedance"
 
@@ -425,7 +423,9 @@ class CartesianImpedanceActionManager(BaseActionManager):
             config={
                 # One float per joint. Raises if the environments disagree, so
                 # a value randomized per environment never sneaks into the bundle.
-                "stiffness": self.per_joint_deployment_values(self._stiffness, "stiffness"),
+                "stiffness": self.per_joint_deployment_values(
+                    self._stiffness, "stiffness"
+                ),
             },
             processor_import_path="my_robot.processors:CartesianImpedanceProcessor",
         )
@@ -436,6 +436,7 @@ And on the robot, in a module that uses numpy instead of pytorch:
 ```python
 import numpy as np
 from genesis_forge_runtime import ActionManagerProcessor
+
 
 class CartesianImpedanceProcessor(ActionManagerProcessor):
     def reset(self):

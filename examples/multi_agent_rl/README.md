@@ -44,7 +44,7 @@ ObservationManager(
     cfg={
         "velocity_cmd": {"fn": self.velocity_command.observation},
         "angle_velocity": {
-            "fn": lambda env: self.robot_manager.get_angular_velocity(),
+            "fn": observations.entity_angular_velocity(entity=self.robot),
         },
         ...
     },

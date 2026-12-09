@@ -4,10 +4,11 @@ The Observation Manager defines what your RL agent observes from the environment
 
 You can see a full example using the observation manager in [examples/basic](https://github.com/jgillick/genesis-forge/tree/main/examples/basic).
 
-## Basic Usage
+## Basic usage
 
 ```python
 from genesis_forge.managers import ObservationManager
+
 
 class MyEnv(ManagedEnvironment):
     def config(self):
@@ -33,7 +34,7 @@ class MyEnv(ManagedEnvironment):
         )
 ```
 
-## Observation Configuration
+## Observation configuration
 
 Each observation configuration dict can have:
 
@@ -52,7 +53,7 @@ ObservationManager(
         "robot_velocity": {
             "fn": observations.entity_linear_velocity(),
             "noise": 0.025,  # ±0.025 m/s of raw sensor noise
-            "scale": 2.0,    # then scale up small values for the policy
+            "scale": 2.0,  # then scale up small values for the policy
         },
         "contact_forces": {
             "fn": observations.entity_dofs_force(
@@ -60,16 +61,16 @@ ObservationManager(
                 clip_to_max_force=True,
             ),
         },
-        "actions": { # Use lambda for simple data returns
+        "actions": {  # Use lambda for simple data returns
             "fn": lambda env: self.action_manager.get_dofs_position(),
         },
     },
 )
 ```
 
-## Scaling and Normalization
+## Scaling and normalization
 
-### Why Scale?
+### Why scale?
 
 Neural networks work best with inputs roughly in [-1, 1] range:
 
@@ -86,7 +87,7 @@ Neural networks work best with inputs roughly in [-1, 1] range:
 }
 ```
 
-### Common Scaling Values
+### Common scaling values
 
 - positions: `1.0` - Often already in radians
 - velocities: `0.05`
@@ -110,7 +111,7 @@ and sent absurd/infinite values.
 
 Why it matters: when one of thousands of parallel environments explodes numerically, its velocities come back as huge or infinite numbers, which corrupts your policy's observations. A step later, every environment's actions are NaN and training dies with an error that points nowhere near the cause.
 
-## Adding Noise
+## Adding noise
 
 Add noise to observations for better Sim2Real robustness.
 
@@ -139,24 +140,22 @@ ObservationManager(
 )
 ```
 
-### Different Noise Levels
+### Different noise levels
 
 Some observations are noisier in reality:
 
 ```python
-cfg={
+cfg = {
     # Encoders are precise
     "joint_pos": {
         "fn": get_joint_pos,
         "noise": 0.001,  # Very little noise
     },
-
     # IMU is moderately noisy
     "orientation": {
         "fn": get_orientation,
         "noise": 0.05,
     },
-
     # Force sensors are very noisy
     "contact_forces": {
         "fn": get_forces,
@@ -211,7 +210,7 @@ ObservationManager(
 
 On your robot, the [deployment runtime](../deployment.md) fills padding with zeros for you, so you don't need to send anything for it.
 
-## Custom Observation Functions
+## Custom observation functions
 
 A custom observation function is defined as a simple dataclass with a `__call__` method which executes the observation.
 
@@ -221,11 +220,14 @@ class feet_in_contact(MdpFn):
     """
     Return the number of feet in contact with the ground with at least `threshold` force.
     """
+
     threshold: float = 1.0
     contact_manager: ContactManager = None
+
     def __call__(self, env: GenesisEnv) -> torch.Tensor:
         has_contact = self.contact_manager.contacts[:, :].norm(dim=-1) > self.threshold
         return has_contact.sum(dim=1)
+
 
 ...
 
@@ -242,7 +244,7 @@ ObservationManager(
 )
 ```
 
-## Asymmetrical observations (policy v.s. critic)
+## Asymmetrical observations (policy vs critic)
 
 In some cases, you might want to have different observation sets for specific components of your algorithm. For example, in an actor-critic model, you might want to have a set of "privileged" observations specifically for the critic that the policy doesn't have access to.
 
@@ -260,16 +262,18 @@ ObservationManager(
     name="policy",
     noise=0.1,  # Add noise to simulate real sensor noise
     cfg={
-        "velocity_cmd": { "fn": self.velocity_command.observation },
-        "angle_velocity": { "fn": lambda env: self.robot_manager.get_angular_velocity() },
-        "linear_velocity": { "fn": lambda env: self.robot_manager.get_linear_velocity() },
-        "projected_gravity": { "fn": lambda env: self.robot_manager.get_projected_gravity() },
-        "dof_position": { "fn": lambda env: self.action_manager.get_dofs_position() },
+        "velocity_cmd": {"fn": self.velocity_command.observation},
+        "angle_velocity": {"fn": lambda env: self.robot_manager.get_angular_velocity()},
+        "linear_velocity": {"fn": lambda env: self.robot_manager.get_linear_velocity()},
+        "projected_gravity": {
+            "fn": lambda env: self.robot_manager.get_projected_gravity()
+        },
+        "dof_position": {"fn": lambda env: self.action_manager.get_dofs_position()},
         "dof_velocity": {
             "fn": lambda env: self.action_manager.get_dofs_velocity(),
             "scale": 0.05,
         },
-        "actions": { "fn": lambda env: self.action_manager.get_actions() },
+        "actions": {"fn": lambda env: self.action_manager.get_actions()},
     },
 )
 
@@ -290,16 +294,18 @@ ObservationManager(
             "scale": 0.1,
         },
         # Same observations as policy (for consistency)
-        "velocity_cmd": { "fn": self.velocity_command.observation },
-        "angle_velocity": { "fn": lambda env: self.robot_manager.get_angular_velocity() },
-        "linear_velocity": { "fn": lambda env: self.robot_manager.get_linear_velocity() },
-        "projected_gravity": { "fn": lambda env: self.robot_manager.get_projected_gravity() },
-        "dof_position": { "fn": lambda env: self.action_manager.get_dofs_position() },
+        "velocity_cmd": {"fn": self.velocity_command.observation},
+        "angle_velocity": {"fn": lambda env: self.robot_manager.get_angular_velocity()},
+        "linear_velocity": {"fn": lambda env: self.robot_manager.get_linear_velocity()},
+        "projected_gravity": {
+            "fn": lambda env: self.robot_manager.get_projected_gravity()
+        },
+        "dof_position": {"fn": lambda env: self.action_manager.get_dofs_position()},
         "dof_velocity": {
             "fn": lambda env: self.action_manager.get_dofs_velocity(),
             "scale": 0.05,
         },
-        "actions": { "fn": lambda env: self.action_manager.get_actions() },
+        "actions": {"fn": lambda env: self.action_manager.get_actions()},
     },
 )
 ```

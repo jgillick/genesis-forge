@@ -6,15 +6,12 @@ from typing import NotRequired, TypedDict, cast
 import genesis as gs
 import torch
 from deprecated import deprecated, deprecated_params
-from genesis.utils.geom import quat_to_xyz
+from genesis.utils.geom import quat_to_xyz, transform_by_quat
 
 from genesis_forge.debug import ArcMarker, DebugVisualizer
 from genesis_forge.gamepads import Gamepad
 from genesis_forge.genesis_env import GenesisEnv
-from genesis_forge.utils import (
-    debug_envs_idx,
-    transform_by_quat,
-)
+from genesis_forge.utils import debug_envs_idx
 
 from .command_manager import CommandManager, CommandRangeValue
 

@@ -18,6 +18,7 @@ The most common command manager is `VelocityCommandManager` for locomotion tasks
 ```python
 from genesis_forge.managers.command import VelocityCommandManager
 
+
 class MyEnv(ManagedEnvironment):
     def config(self):
         self.velocity_command = VelocityCommandManager(
@@ -28,7 +29,7 @@ class MyEnv(ManagedEnvironment):
                 "ang_vel_z": [-1.0, 1.0],  # Rotation
             },
             resample_time_sec=10,  # Resample new commands every 10 seconds
-            debug_visualizer=True, # Show command arrows
+            debug_visualizer=True,  # Show command arrows
         )
 ```
 
@@ -68,7 +69,7 @@ When `debug_visualizer` is `True`, arrows will be displayed above your robot sho
 
     The arrows are drawn in every environment the scene renders. To keep the viewer fast and uncluttered, render just a few environments with `rendered_envs_idx` in the scene's `VisOptions`.
 
-### Standing Probability
+### Standing probability
 
 Include periods where the robot should stand still:
 
@@ -80,7 +81,7 @@ VelocityCommandManager(
 )
 ```
 
-### Using Velocity Commands in Rewards
+### Using velocity commands in rewards
 
 Track how well the robot follows commands:
 
@@ -118,7 +119,7 @@ gate it with `when_moving()` or `when_stopped()`. See
 },
 ```
 
-### Using Commands in Observations
+### Using commands in observations
 
 Include commands in the observation space:
 
@@ -133,15 +134,14 @@ ObservationManager(
 )
 ```
 
-### Gamepad Control
+### Gamepad control
 
 After your policy is trained, you can control the commanded values with a physical game controller:
 
 ```python title="train.py"
-
 from genesis_forge.gamepads import Gamepad
 
-#...
+# ...
 
 # Setup your environment
 env = MyEnv(num_envs=1, headless=False)
@@ -166,6 +166,7 @@ You can see a full example in [examples/wheeled_robot_navigation](https://github
 import math
 from genesis_forge.managers.command import Pose2dCommand
 
+
 class MyEnv(ManagedEnvironment):
     def config(self):
         self.pose_command = Pose2dCommand(
@@ -175,11 +176,11 @@ class MyEnv(ManagedEnvironment):
                 "y": (-2.5, 2.5),
                 "heading": (-math.pi, math.pi),
             },
-            goal_reached_threshold=0.15,                # how close counts as arrived
+            goal_reached_threshold=0.15,  # how close counts as arrived
             heading_reached_threshold=math.radians(30),  # and how well lined up
-            resample_on_reached=True,                    # reaching a goal earns a new one
-            entity_manager=self.robot_manager,           # faster than reading the solver
-            debug_visualizer=True,                       # draw the goal in the scene
+            resample_on_reached=True,  # reaching a goal earns a new one
+            entity=self.robot,
+            debug_visualizer=True,  # draw the goal in the scene
         )
 ```
 
@@ -207,14 +208,14 @@ self.pose_command = Pose2dCommand(
     terrain_manager=self.terrain_manager,
     debug_visualizer=True,
     debug_visualizer_cfg={
-        "marker_height": 0.05, # how far above the ground the marker floats
+        "marker_height": 0.05,  # how far above the ground the marker floats
     },
 )
 ```
 
 As with the velocity arrows, a camera only renders the marker if it was created with `debug=True` (see [Debug visualization](#debug-visualization)).
 
-### Using Pose Commands in Observations
+### Using pose commands in observations
 
 The observation is the goal from the robot's own point of view, in seven numbers: the goal vector (ahead, left), the distance, the cosine/sine of the bearing (which way to drive), and the cosine/sine of the heading error (which way to turn to face the goal heading). A position-only goal has no heading error, so its observation is the first five.
 
@@ -227,7 +228,7 @@ ObservationManager(
 )
 ```
 
-### Using Pose Commands in Rewards
+### Using pose commands in rewards
 
 Arriving is a rare event, so the bonus for it is far too sparse to learn from on its own. Pair it with a reward for _getting closer_, and — if you care which way the robot ends up facing — one for turning the right way:
 
@@ -282,6 +283,7 @@ See [examples/wheeled_robot_navigation](https://github.com/jgillick/genesis-forg
 ```python
 from genesis_forge.managers.command import AttitudeCommandManager
 
+
 class MyEnv(ManagedEnvironment):
     def config(self):
         self.attitude_command = AttitudeCommandManager(
@@ -312,7 +314,7 @@ AttitudeCommandManager(
 )
 ```
 
-### Using Attitude Commands in Rewards
+### Using attitude commands in rewards
 
 Reward the robot for holding the commanded pitch and roll:
 
@@ -326,14 +328,14 @@ RewardManager(
             "weight": 1.0,
             "fn": rewards.command_tracking_attitude(
                 attitude_command=self.attitude_command,
-                entity_manager=self.robot_manager,
+                entity=self.robot,
             ),
         },
         # Penalize the base moving up and down, so the robot doesn't bounce
         "lin_vel_z": {
             "weight": -1.0,
             "fn": rewards.lin_vel_z_l2(
-                entity_manager=self.robot_manager,
+                entity=self.robot,
                 frame="heading",  # <~ don't count the lean as vertical motion
             ),
         },
@@ -347,7 +349,7 @@ RewardManager(
 
 `command_tracking_attitude` gives little signal when the robot is far from the command, like when it's lying on the ground. If your robot starts there, add `flat_orientation_l2` with the same `attitude_command` and a negative weight. It keeps pulling the robot toward the command from any distance.
 
-### Using Attitude Commands in Observations
+### Using attitude commands in observations
 
 ```python
 ObservationManager(
@@ -360,7 +362,7 @@ ObservationManager(
 )
 ```
 
-### Gamepad Control
+### Gamepad control
 
 Map a gamepad axis to the pitch, the roll, or both. An angle without an axis stays level. Pushing the pitch stick forward tips the nose down:
 
@@ -368,7 +370,7 @@ Map a gamepad axis to the pitch, the roll, or both. An angle without an axis sta
 env.attitude_command.use_gamepad(gamepad, pitch_axis=3, roll_axis=2)
 ```
 
-## Custom Command Manager
+## Custom command manager
 
 You can also create arbitrary commands with the basic `CommandManager`.
 
@@ -380,17 +382,20 @@ self.height_command = CommandManager(self, range=(0.1, 0.2))
 
 ```python
 # Arbitrary number of ranges to support your command
-self.target_command = CommandManager(self, range={
-  "target_x": (-1.0, 1.0),
-  "target_y": (-1.0, 1.0),
-  "gait": (0.0, 5.0),
-})
+self.target_command = CommandManager(
+    self,
+    range={
+        "target_x": (-1.0, 1.0),
+        "target_y": (-1.0, 1.0),
+        "gait": (0.0, 5.0),
+    },
+)
 ```
 
 ```python title="train.py"
-
 # Connect gamepad axis 3 to the height command value
 from genesis_forge.gamepads import Gamepad
+
 gamepad = Gamepad()
 env.command_manager.use_gamepad(gamepad, range_axis=3)
 

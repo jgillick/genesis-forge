@@ -46,7 +46,7 @@ self.reward_manager.cfg["base_height_target"].weight = -25.0
 self.reward_manager.cfg["similar_to_default"].weight = -0.05
 ```
 
-## Available Managers
+## Available managers
 
 Genesis Forge provides a collection of managers to handle different aspects of your RL environment:
 
@@ -55,8 +55,7 @@ Genesis Forge provides a collection of managers to handle different aspects of y
 - **RewardManager**: Computes and tracks individual reward components
 - **TerminationManager**: Handles episode termination conditions
 - **CommandManager**: Manages high-level commands for goal-conditioned tasks
-- **EntityManager**: Handles robot spawning, resets, and state management
-- **EventManager**: Makes things happen during an episode, such as random pushes
+- **EventManager**: Everything that happens *to* your entities: domain randomization at startup, reset poses, and random pushes during an episode
 - **ContactManager**: Tracks contacts and collisions between robots and the environment
 - **TerrainManager**: Provides useful functions for working with various terrains.
 
@@ -103,7 +102,7 @@ class MyFirstEnv(ManagedEnvironment):
         # ... curriculum logic here ...
 ```
 
-## Next Steps
+## Next steps
 
 - Check out the [Quick Start Guide](quick_start.md) to build your first environment
 - Browse the [Examples](https://github.com/jgillick/genesis-forge/tree/main/examples) to see complete implementations

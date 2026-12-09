@@ -7,10 +7,6 @@ from typing import TYPE_CHECKING, Literal, TypeVar
 
 import genesis as gs
 import torch
-from genesis.utils.geom import (
-    inv_quat,
-    transform_by_quat,
-)
 
 try:
     from genesis.utils.misc import no_read_guard
@@ -20,7 +16,7 @@ except ImportError:  # Genesis < 1.5 has no read guard
 if TYPE_CHECKING:
     from genesis.engine.entities import RigidEntity
     from genesis.engine.entities.rigid_entity.rigid_link import RigidLink
-    
+
     from genesis_forge.genesis_env import GenesisEnv
 
 T = TypeVar("T")
@@ -139,8 +135,7 @@ def entity_lin_vel(entity: RigidEntity, frame: VelocityFrame = "base") -> torch.
         return to_heading_frame(entity.get_vel(), entity.get_quat())
     if frame != "base":
         raise ValueError(f"Unknown velocity frame: {frame!r}")
-    inv_base_quat = inv_quat(entity.get_quat())
-    return transform_by_quat(entity.get_vel(), inv_base_quat)
+    return to_base_frame(entity.get_vel(), entity.get_quat())
 
 
 def entity_ang_vel(entity: RigidEntity, frame: VelocityFrame = "base") -> torch.Tensor:
@@ -158,8 +153,7 @@ def entity_ang_vel(entity: RigidEntity, frame: VelocityFrame = "base") -> torch.
         return to_heading_frame(entity.get_ang(), entity.get_quat())
     if frame != "base":
         raise ValueError(f"Unknown velocity frame: {frame!r}")
-    inv_base_quat = inv_quat(entity.get_quat())
-    return transform_by_quat(entity.get_ang(), inv_base_quat)
+    return to_base_frame(entity.get_ang(), entity.get_quat())
 
 
 def entity_projected_gravity(entity: RigidEntity) -> torch.Tensor:
@@ -172,11 +166,18 @@ def entity_projected_gravity(entity: RigidEntity) -> torch.Tensor:
     Returns:
         torch.Tensor: Projected gravity in the local frame
     """
-    inv_base_quat = inv_quat(entity.get_quat())
-    gravity = torch.tensor(
-        [0.0, 0.0, -1.0], device=gs.device, dtype=gs.tc_float
-    ).expand(inv_base_quat.shape[0], 3)
-    return transform_by_quat(gravity, inv_base_quat)
+    quat = entity.get_quat()
+    w, x, y, z = quat[:, 0], quat[:, 1], quat[:, 2], quat[:, 3]
+    # The negated third row of the rotation matrix, written out so there is no
+    # gravity vector to allocate on the device every call.
+    return torch.stack(
+        (
+            2.0 * (w * y - x * z),
+            -2.0 * (y * z + w * x),
+            2.0 * (x * x + y * y) - 1.0,
+        ),
+        dim=1,
+    )
 
 
 def heading_from_quat(quat: torch.Tensor) -> torch.Tensor:
@@ -195,6 +196,30 @@ def heading_from_quat(quat: torch.Tensor) -> torch.Tensor:
     w, x, y, z = quat[:, 0], quat[:, 1], quat[:, 2], quat[:, 3]
     # The arctangent of the rotated +X axis: (1 - 2(y^2 + z^2), 2(xy + wz))
     return torch.atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y * y + z * z))
+
+
+def to_base_frame(vec: torch.Tensor, quat: torch.Tensor) -> torch.Tensor:
+    """
+    Rotate world-frame vectors into the base frame: the entity's own frame, which tilts
+    with it.
+
+    The quaternion has to be a unit quaternion, which is what the solver returns: the
+    cross-product form below never divides by the norm.
+
+    Args:
+        vec: World-frame vectors, shape (num_envs, 3)
+        quat: Unit orientation quaternions in (w, x, y, z) order, shape (num_envs, 4)
+
+    Returns:
+        torch.Tensor: The vectors in the base frame, shape (num_envs, 3)
+    """
+    # w keeps its trailing dim, as (num_envs, 1), so it broadcasts against the
+    # (num_envs, 3) cross product below. Indexing it with 0 would give (num_envs,),
+    # which broadcasts the wrong way round and silently returns garbage.
+    w, axis = quat[:, :1], quat[:, 1:]
+    # Rotating by the conjugate, so the axis is negated, which the -2.0 folds in
+    t = -2.0 * torch.linalg.cross(axis, vec, dim=-1)
+    return vec + w * t - torch.linalg.cross(axis, t, dim=-1)
 
 
 def to_heading_frame(vec: torch.Tensor, quat: torch.Tensor) -> torch.Tensor:
@@ -352,3 +377,127 @@ def apply_external_wrench(
         solver.apply_links_external_torque(
             torque, links_idx=links_idx, envs_idx=envs_idx
         )
+
+
+def get_links_mass(
+    entity: RigidEntity,
+    links_idx_local: list[int] | None = None,
+) -> torch.Tensor:
+    """
+    The mass of each of an entity's links, in kg.
+
+    Works with all the versions of Genesis that Genesis Forge supports. The accessor
+    was renamed from ``get_links_inertial_mass`` in Genesis 1.4.
+
+    Args:
+        entity: The entity to read from.
+        links_idx_local: The local indices of the links. Defaults to every link.
+
+    Returns:
+        Shape ``(n_links,)``, or ``(n_envs, n_links)`` when the scene batches link info.
+    """
+    # Genesis >= 1.4
+    if hasattr(entity, "get_links_mass"):
+        mass = entity.get_links_mass(links_idx_local=links_idx_local)
+    else:
+        mass = entity.get_links_inertial_mass(
+            links_idx_local=links_idx_local
+        )  # pyright: ignore[reportAttributeAccessIssue]
+    return torch.as_tensor(mass, device=gs.device, dtype=gs.tc_float)
+
+
+def set_links_mass(
+    entity: RigidEntity,
+    mass: torch.Tensor,
+    links_idx_local: list[int] | None = None,
+    envs_idx: torch.Tensor | None = None,
+) -> None:
+    """
+    Set the mass of an entity's links, in kg.
+
+    Works with all the versions of Genesis that Genesis Forge supports. The setter was
+    renamed from ``set_links_inertial_mass`` in Genesis 1.4.
+
+    Args:
+        entity: The entity to write to.
+        mass: The mass of each link. Shape ``(n_links,)`` or ``(len(envs_idx), n_links)``;
+              per-environment values need ``RigidOptions(batch_links_info=True)``.
+        links_idx_local: The local indices of the links. Defaults to every link.
+        envs_idx: The environments to write to. Defaults to all of them.
+    """
+    # Genesis >= 1.4
+    if hasattr(entity, "set_links_mass"):
+        entity.set_links_mass(mass, links_idx_local=links_idx_local, envs_idx=envs_idx)
+        return
+    entity.set_links_inertial_mass(  # pyright: ignore[reportAttributeAccessIssue]
+        mass, links_idx_local=links_idx_local, envs_idx=envs_idx
+    )
+
+
+def get_links_com(
+    entity: RigidEntity,
+    links_idx_local: list[int] | None = None,
+) -> torch.Tensor | None:
+    """
+    The center of mass of each of an entity's links, as an offset in its local frame.
+
+    Returns None on a version of Genesis that has no accessor for it, and instead takes
+    a *shift* from the model's center of mass (< 1.4). Pass whatever this returns
+    straight to :func:`set_links_com_offset`, which handles both.
+
+    Args:
+        entity: The entity to read from.
+        links_idx_local: The local indices of the links. Defaults to every link.
+
+    Returns:
+        Shape ``(n_links, 3)``, or ``(n_envs, n_links, 3)`` when the scene batches link
+        info, or None.
+    """
+    # Genesis >= 1.4
+    if not hasattr(entity, "get_links_COM"):
+        return None
+    com = entity.get_links_COM(links_idx_local=links_idx_local)
+    return torch.as_tensor(com, device=gs.device, dtype=gs.tc_float)
+
+
+def set_links_com_offset(
+    entity: RigidEntity,
+    offset: torch.Tensor,
+    model_com: torch.Tensor | None,
+    links_idx_local: list[int] | None = None,
+    envs_idx: torch.Tensor | None = None,
+) -> None:
+    """
+    Move each link's center of mass this far from where the robot model puts it.
+
+    Genesis 1.4 sets the center of mass outright, while earlier versions set a shift
+    from the model's, so this takes the offset and the model's own value and writes
+    whichever the installed version wants.
+
+    Args:
+        entity: The entity to write to.
+        offset: How far to move each link's center of mass, in metres, along each axis.
+                Shape ``(len(envs_idx), n_links, 3)``.
+        model_com: The center of mass the robot model gives for those links, from
+                     :func:`get_links_com`. Ignored, and may be None, on a version that
+                     takes a shift.
+        links_idx_local: The local indices of the links. Defaults to every link.
+        envs_idx: The environments to write to. Defaults to all of them.
+    """
+    # Genesis >= 1.4
+    if hasattr(entity, "set_links_COM"):
+        if model_com is None:
+            raise ValueError(
+                "model_com is required on this version of Genesis, which sets the "
+                "center of mass outright rather than as a shift. Read it with "
+                "get_links_com()."
+            )
+        entity.set_links_COM(
+            model_com + offset,
+            links_idx_local=links_idx_local,
+            envs_idx=envs_idx,
+        )
+        return
+    entity.set_COM_shift(  # pyright: ignore[reportAttributeAccessIssue]
+        offset, links_idx_local=links_idx_local, envs_idx=envs_idx
+    )

@@ -48,7 +48,7 @@ In this case, we concatenate the policy observations with the critic observation
 
 ```python
 {
-    #...
+    # ...
     "obs_groups": {
         "policy": ["policy"],
         "critic": ["critic", "policy"],

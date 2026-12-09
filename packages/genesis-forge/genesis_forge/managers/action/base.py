@@ -209,15 +209,22 @@ class BaseActionManager(BaseManager):
     DOF convenience wrappers
     """
 
-    def get_dofs_position(self) -> torch.Tensor:
+    def get_dofs_position(self, biased: bool = True) -> torch.Tensor:
         """
         A wrapper for `RigidEntity.get_dofs_limits` that returns the position limits of the controlled DOFs.
+
+        Args:
+            biased: Include the actuator manager's :attr:`~genesis_forge.managers.ActuatorManager.encoder_bias`,
+                    so this is what the robot's encoders would report. Pass False for the
+                    simulator's truth, for a reward or a privileged critic observation.
 
         Returns:
             position: torch.Tensor, shape (n_envs, n_dofs)
                       The position of the DOFs managed by this action manager.
         """
-        return self.actuator_manager.get_dofs_position(dofs_idx=self._dofs_idx_tensor)
+        return self.actuator_manager.get_dofs_position(
+            dofs_idx=self._dofs_idx_tensor, biased=biased
+        )
 
     def get_dofs_limits(self) -> tuple[torch.Tensor, torch.Tensor]:
         """

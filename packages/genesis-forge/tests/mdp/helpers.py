@@ -3,9 +3,17 @@
 import torch
 
 
-def built(fn, env, **context):
-    """Bind an MDP function to the environment and build it, as its manager would."""
-    fn.context(env, **context)
+def built(fn, env, **params):
+    """
+    Bind an MDP function to the environment and build it, as its manager would.
+
+    Any params given are set before the build, the way a config would have passed them
+    to the constructor, so `built(fn, env, entity=robot)` stands in for
+    `fn = my_fn(entity=robot)`.
+    """
+    for name, value in params.items():
+        object.__setattr__(fn, name, value)
+    fn.context(env)
     fn.safe_build()
     return fn
 

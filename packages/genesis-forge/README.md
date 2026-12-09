@@ -80,13 +80,13 @@ class Go2CEnv(ManagedEnvironment):
         )
 
     def config(self):
-        # Robot manager - Reset the robot's initial position on reset
-        self.robot_manager = EntityManager(
+        # Event manager - Reset the robot's initial position on reset
+        self.event_manager = EventManager(
             self,
-            entity=self.robot,
             on_reset={
                 "position": {
                     "fn": reset.position(
+                        entity=self.robot,
                         position=[0.0, 0.0, 0.35],
                         quat=[1.0, 0.0, 0.0, 0.0],
                     ),
@@ -173,13 +173,13 @@ class Go2CEnv(ManagedEnvironment):
             cfg={
                 "velocity_cmd": {"fn": self.velocity_command.observation},
                 "angle_velocity": {
-                    "fn": lambda env: self.robot_manager.get_angular_velocity(),
+                    "fn": observations.entity_angular_velocity(entity=self.robot),
                 },
                 "linear_velocity": {
-                    "fn": lambda env: self.robot_manager.get_linear_velocity(),
+                    "fn": observations.entity_linear_velocity(entity=self.robot),
                 },
                 "projected_gravity": {
-                    "fn": lambda env: self.robot_manager.get_projected_gravity(),
+                    "fn": observations.entity_projected_gravity(entity=self.robot),
                 },
                 "dof_position": {
                     "fn": lambda env: self.action_manager.get_dofs_position(),

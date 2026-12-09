@@ -1,18 +1,20 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
-import genesis as gs
 import torch
-from genesis.utils.geom import (
-    inv_quat,
-    transform_by_quat,
-)
+from deprecated import deprecated, deprecated_params
+from genesis.utils.geom import inv_quat
 
 from genesis_forge.genesis_env import GenesisEnv
 from genesis_forge.managers.base import BaseManager
-from genesis_forge.managers.config import ConfigItem, ConfigItemDict, ResetMdpFn
-from genesis_forge.utils import VelocityFrame, to_heading_frame
+from genesis_forge.managers.config import ConfigItem, ConfigItemDict, MdpFn
+from genesis_forge.utils import (
+    VelocityFrame,
+    entity_ang_vel,
+    entity_lin_vel,
+    entity_projected_gravity,
+)
 
 if TYPE_CHECKING:
     from genesis.engine.entities import RigidEntity
@@ -45,7 +47,7 @@ class ResetConfigFn(Protocol):
 class EntityResetConfig(ConfigItemDict):
     """Defines an entity reset item."""
 
-    fn: ResetConfigFn | ResetMdpFn
+    fn: ResetConfigFn | MdpFn
     """
     Function, or class function, that will be called on reset.
 
@@ -57,37 +59,44 @@ class EntityResetConfig(ConfigItemDict):
     """
 
 
+@deprecated(
+    reason="Pass the entity to your MDP functions as 'entity', and move an 'on_reset' "
+    "config to the EventManager"
+)
 class EntityManager(BaseManager):
     """
-    Provides options for resetting an entity and adding noise and randomization to its state.
+    Deprecated. Pass the entity itself to an MDP function, as ``entity``, and move an
+    ``on_reset`` config to the :class:`EventManager`.
 
-    Args:
-        env: The environment instance.
-        entity: The entity to manage.
-        on_reset: The reset configuration for the entity.
-
-    Example::
+    This manager cached an entity's base-frame values for the MDP functions that read
+    them. Those values are cheap enough to compute on demand that the cache was not worth
+    maintaining, so the functions read the entity directly::
 
         class MyEnv(ManagedEnvironment):
-            def __init__(self, *args, **kwargs):
-                super().__init__(*args, **kwargs)
-
             def config(self):
-                self.entity_manager = EntityManager(
+                self.reward_manager = RewardManager(
                     self,
-                    entity=self.robot,
-                    on_reset={
-                        "position": {
-                            "fn": reset.randomize_terrain_position(
-                                terrain_manager=self.terrain_manager,
-                                subterrain=self._target_terrain,
-                                height_offset=0.15,
+                    cfg={
+                        "velocity": {
+                            "weight": 1.0,
+                            "fn": rewards.command_tracking_lin_vel(
+                                entity=self.robot,
+                                command_manager=self.velocity_command,
                             ),
                         },
                     },
                 )
+
+    Args:
+        env: The environment instance.
+        entity: The entity to manage.
+        on_reset: Deprecated. Reset configuration for the entity. Use the
+                  :class:`EventManager` ``on_reset`` config instead.
     """
 
+    @deprecated_params(
+        "on_reset", reason="Use the EventManager's 'on_reset' config instead"
+    )
     def __init__(
         self,
         env: GenesisEnv,
@@ -106,25 +115,6 @@ class EntityManager(BaseManager):
         for name, cfg in on_reset.items():
             self.on_reset[name] = ConfigItem(cfg, env)
 
-        # Buffers
-        self._global_gravity = torch.tensor(
-            [0.0, 0.0, -1.0], device=gs.device, dtype=gs.tc_float
-        ).repeat(env.num_envs, 1)
-        self._base_pos = torch.zeros(
-            (env.num_envs, 3), device=gs.device, dtype=gs.tc_float
-        )
-        self._base_quat = torch.zeros(
-            (env.num_envs, 4), device=gs.device, dtype=gs.tc_float
-        )
-        self._inv_base_quat = torch.zeros_like(self._base_quat)
-        self._linear_velocity = torch.zeros(
-            (env.num_envs, 3), device=gs.device, dtype=gs.tc_float
-        )
-        self._angular_velocity = torch.zeros_like(self._linear_velocity)
-        self._heading_linear_velocity = torch.zeros_like(self._linear_velocity)
-        self._heading_angular_velocity = torch.zeros_like(self._linear_velocity)
-        self._projected_gravity = torch.zeros_like(self._linear_velocity)
-
     """
     Properties
     """
@@ -134,21 +124,21 @@ class EntityManager(BaseManager):
         """
         The position of the entities base link.
         """
-        return self._base_pos
+        return cast(torch.Tensor, self.entity.get_pos())
 
     @property
     def base_quat(self) -> torch.Tensor:
         """
         The quaternion of the entity's base link.
         """
-        return self._base_quat
+        return cast(torch.Tensor, self.entity.get_quat())
 
     @property
     def inv_base_quat(self) -> torch.Tensor:
         """
         The inverse of the entity's base link quaternion.
         """
-        return self._inv_base_quat
+        return inv_quat(self.base_quat)
 
     """
     Helpers
@@ -157,39 +147,28 @@ class EntityManager(BaseManager):
     def get_projected_gravity(self) -> torch.Tensor:
         """
         The projected gravity of the entity's base link, in the entity's local frame.
-        Cached once per step -- see `_cached_calcs()`.
         """
-        return self._projected_gravity
+        return entity_projected_gravity(self.entity)
 
     def get_linear_velocity(self, frame: VelocityFrame = "base") -> torch.Tensor:
         """
         The linear velocity of the entity's base link, in the frame `frame` names.
-        Cached once per step -- see `_cached_calcs()`.
 
         Args:
             frame: `"base"` for the base link's own frame, or `"heading"` for one that
                    turns with the entity's heading but stays level with the ground.
         """
-        if frame == "heading":
-            return self._heading_linear_velocity
-        if frame != "base":
-            raise ValueError(f"Unknown velocity frame: {frame!r}")
-        return self._linear_velocity
+        return entity_lin_vel(self.entity, frame)
 
     def get_angular_velocity(self, frame: VelocityFrame = "base") -> torch.Tensor:
         """
         The angular velocity of the entity's base link, in the frame `frame` names.
-        Cached once per step -- see `_cached_calcs()`.
 
         Args:
             frame: `"base"` for the base link's own frame, or `"heading"` for one that
                    turns with the entity's heading but stays level with the ground.
         """
-        if frame == "heading":
-            return self._heading_angular_velocity
-        if frame != "base":
-            raise ValueError(f"Unknown velocity frame: {frame!r}")
-        return self._angular_velocity
+        return entity_ang_vel(self.entity, frame)
 
     """
     Operations.
@@ -199,23 +178,15 @@ class EntityManager(BaseManager):
         """
         Build the entity manager.
         """
-        self._cached_calcs()
-
         # Build reset function classes
         for cfg in self.on_reset.values():
-            cfg.build(entity=self.entity)
-
-    def step(self):
-        """
-        Run some common shared calculations at each step.
-        """
-        self._cached_calcs()
+            self._build_reset_item(cfg)
 
     def reset(self, envs_idx: torch.Tensor | None = None):
         """
-        Call all reset functions
+        Call all deprecated ``on_reset`` functions.
         """
-        if not self.enabled:
+        if not self.enabled or not self.on_reset:
             return
         if envs_idx is None:
             envs_idx = self.env.all_envs_idx
@@ -227,25 +198,24 @@ class EntityManager(BaseManager):
                 print(f"Error resetting entity with config: '{name}'")
                 raise e  # noqa
 
-        self._cached_calcs()
-
     """
     Implementation
     """
 
-    def _cached_calcs(self):
+    def _build_reset_item(self, cfg: ConfigItem):
         """
-        Calculate and cache some common values
+        Build a deprecated ``on_reset`` item.
+
+        An event function takes the entity as a param, so this manager's entity fills it
+        in when the config left it out, rather than being passed at every call. A plain
+        function still receives ``entity`` as a keyword argument, the way it always has.
         """
-        self._base_pos[:] = self.entity.get_pos()
-        self._base_quat[:] = self.entity.get_quat()
-        self._inv_base_quat = inv_quat(self._base_quat)
-        world_vel = self.entity.get_vel()
-        world_ang = self.entity.get_ang()
-        self._linear_velocity[:] = transform_by_quat(world_vel, self._inv_base_quat)
-        self._angular_velocity[:] = transform_by_quat(world_ang, self._inv_base_quat)
-        self._heading_linear_velocity[:] = to_heading_frame(world_vel, self._base_quat)
-        self._heading_angular_velocity[:] = to_heading_frame(world_ang, self._base_quat)
-        self._projected_gravity[:] = transform_by_quat(
-            self._global_gravity, self._inv_base_quat
-        )
+        fn = cfg.fn
+        if not isinstance(fn, MdpFn):
+            cfg.build(entity=self.entity)
+            return
+
+        if "entity" in fn._param_names() and getattr(fn, "entity", None) is None:
+            # Set before the first build, so this does not trigger a rebuild
+            object.__setattr__(fn, "entity", self.entity)
+        cfg.build()

@@ -6,13 +6,14 @@ You can see a full example in [examples/rough_terrain](https://github.com/jgilli
 
 <video autoplay="" muted="" loop="" playsinline="" controls="" src="../../media/terrain.webm"></video>
 
-## Basic Usage
+## Basic usage
 
 Define your terrain as a `TerrainLayout`, a grid of subterrains. Then pass it to the terrain manager.
 
 ```python
 from genesis_forge import terrain
-from genesis_forge.managers import TerrainManager
+from genesis_forge.managers import EventManager, TerrainManager
+
 
 class MyEnv(ManagedEnvironment):
     def __init__(self, *args, **kwargs):
@@ -35,12 +36,12 @@ class MyEnv(ManagedEnvironment):
         self.terrain_manager = TerrainManager(self, layout=self.terrain_layout)
 
         # Place the robot at random places on the flat subterrain
-        self.robot_manager = EntityManager(
+        self.event_manager = EventManager(
             self,
-            entity=self.robot,
             on_reset={
                 "position": {
                     "fn": reset.randomize_terrain_position(
+                        entity=self.robot,
                         terrain_manager=self.terrain_manager,
                         subterrain="flat",  # <~ the subterrain name from your grid
                         height_offset=0.3,  # place the robot this high above the terrain
@@ -61,7 +62,7 @@ class MyEnv(ManagedEnvironment):
                         terrain_manager=self.terrain_manager,
                     ),
                 },
-            }
+            },
         )
 ```
 
@@ -72,13 +73,12 @@ The entire terrain is built of a 2-dimensional grid of subterrains, stiched toge
 For example, your terrain grid might contain a flat subterrain, one that's wavy, a rough subterrain, and a terrain that looks like a stepped pyramid.
 
 ```python
-
 self.terrain_layout = terrain.TerrainLayout(
     self.scene,
     subterrain_size=(12, 12),
     grid=[  # <~ grid[x][y]
         [
-            terrain.Flat(name="flat"), 
+            terrain.Flat(name="flat"),
             terrain.Wave(name="wavey"),
         ],
         [
@@ -114,7 +114,8 @@ Without a `surface` arg, the terrain gets a blue checkerboard of half-meter squa
 If a subterrain's edges don't line up with its neighbors, set `border_width` to ease its heights down to 0 near the edges. `Fractal` does this by default, since it drifts up or down at random. It works best on ground that varies around 0. On a `Sloped` or `Stairs` that ends well above or below 0, it just puts a steep wall at the edge.
 
 ```python
-terrain.RandomUniform(name="rough", border_width=1.0)  # <~ flat at the edges, bumpy 1m in
+# Flat at the edges, bumpy 1m in
+terrain.RandomUniform(name="rough", border_width=1.0)
 ```
 
 ### Your own subterrain
@@ -151,10 +152,16 @@ class ChoppyWaves(terrain.Subterrain):
     type: ClassVar[str] = "choppy_waves"
 
     def generate(self, shape, horizontal_scale, vertical_scale):
-        genesis_terrain = self.empty_genesis_terrain(shape, horizontal_scale, vertical_scale)
+        genesis_terrain = self.empty_genesis_terrain(
+            shape, horizontal_scale, vertical_scale
+        )
         terrain_utils.wave_terrain(genesis_terrain, num_waves=4, amplitude=0.1)
         terrain_utils.random_uniform_terrain(  # <~ add bumps on top of the waves
-            genesis_terrain, min_height=-0.02, max_height=0.02, step=0.01, downsampled_scale=0.5
+            genesis_terrain,
+            min_height=-0.02,
+            max_height=0.02,
+            step=0.01,
+            downsampled_scale=0.5,
         )
         return self.genesis_heights(genesis_terrain)  # <~ the heights, in meters
 ```
@@ -175,7 +182,7 @@ It can also be a lambda:
 ```python
 reset.randomize_terrain_position(
     terrain_manager=self.terrain_manager,
-    subterrain=lambda: "rough" if is_advanced else "flat"
+    subterrain=lambda: "rough" if is_advanced else "flat",
 )
 ```
 
@@ -188,8 +195,7 @@ self.env_terrain = torch.full((self.num_envs,), flat_idx)
 ...
 
 reset.randomize_terrain_position(
-    terrain_manager=self.terrain_manager,
-    subterrain=self.env_terrain
+    terrain_manager=self.terrain_manager, subterrain=self.env_terrain
 )
 ```
 
@@ -203,12 +209,12 @@ def config(self):
     flat_idx = self.terrain_manager.index("flat")
     self.env_terrain = torch.full((self.num_envs,), flat_idx)
 
-    self.robot_manager = EntityManager(
+    self.event_manager = EventManager(
         self,
-        entity=self.robot,
         on_reset={
             "position": {
                 "fn": reset.randomize_terrain_position(
+                    entity=self.robot,
                     terrain_manager=self.terrain_manager,
                     subterrain=self.env_terrain,
                     height_offset=HEIGHT_OFFSET,
@@ -217,9 +223,10 @@ def config(self):
         },
     )
 
+
 def promote(self, envs_idx):
     # Based on the curriculum conditions,
-    # promote an environment to the rough subterrain 
+    # promote an environment to the rough subterrain
     self.env_terrain[envs_idx] = self.terrain_manager.index("rough")
 ```
 
@@ -237,7 +244,7 @@ ObservationManager(
         "height_scan": {
             "fn": observations.height_scan(
                 terrain_manager=self.terrain_manager,
-                entity_manager=self.robot_manager,
+                entity=self.robot,
                 offset=0.3,  # <~ your robot's standing height
             ),
             "noise": 0.1,
@@ -276,14 +283,16 @@ Here, subterrains are named after their type. When a type shows up more than onc
 
 That's the same naming a `TerrainLayout` uses for repeated names. But Genesis gives every subterrain of a type the same settings, so use a `TerrainLayout` when you want them to differ.
 
-## Terrain Utilities
+## Terrain utilities
 
 ### Get height at X/Y position
 
 ```python
 # Get height at robot position
 robot_pos = self.robot.get_pos()
-terrain_height = self.terrain_manager.get_terrain_height(robot_pos[:, 0], robot_pos[:, 1])
+terrain_height = self.terrain_manager.get_terrain_height(
+    robot_pos[:, 0], robot_pos[:, 1]
+)
 ```
 
 On a terrain, this asks Genesis for the exact surface your robot is standing on. On a flat `gs.morphs.Plane`, it's just the plane's height.
@@ -313,8 +322,8 @@ def reset(envs_idx: torch.Tensor | Sequence[int]):
 ### Look up subterrains
 
 ```python
-self.terrain_manager.subterrain_names    # ["flat", "rolling"]
-self.terrain_manager.index("rolling")    # 1
+self.terrain_manager.subterrain_names  # ["flat", "rolling"]
+self.terrain_manager.index("rolling")  # 1
 self.terrain_manager.get_bounds("flat")  # (x_min, x_max, y_min, y_max)
 ```
 

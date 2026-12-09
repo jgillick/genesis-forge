@@ -20,13 +20,12 @@ pip install tensorboard rsl-rl-lib
 
 This framework is built around the [Genesis Simulator](https://genesis-world.readthedocs.io/en/latest/user_guide/overview/what_is_genesis.html). If you're new to Genesis, we recommend starting with the [Hello, Genesis](https://genesis-world.readthedocs.io/en/latest/user_guide/getting_started/hello_genesis.html) guide to get familiar with the fundamentals.
 
-## Your First Environment
+## Your first environment
 
 Let's create a simple locomotion environment where a quadruped robot learns to walk forward. Here's a complete environment:
 
 ```python title="environment.py"
-
-""" A simple Go2 robot locomotion environment"""
+"""A simple Go2 robot locomotion environment"""
 
 import torch
 import genesis as gs
@@ -34,7 +33,7 @@ from genesis_forge import ManagedEnvironment
 from genesis_forge.managers import (
     RewardManager,
     TerminationManager,
-    EntityManager,
+    EventManager,
     ObservationManager,
     ActuatorManager,
     PositionActionManager,
@@ -46,7 +45,7 @@ class MyFirstEnv(ManagedEnvironment):
     def __init__(
         self,
         num_envs: int = 1,
-        dt: float = 1/50,  # 50Hz control frequency
+        dt: float = 1 / 50,  # 50Hz control frequency
         max_episode_length_s: int = 20,
         headless: bool = True,
     ):
@@ -64,7 +63,7 @@ class MyFirstEnv(ManagedEnvironment):
         self.scene.add_entity(gs.morphs.Plane())
         self.robot = self.scene.add_entity(
             gs.morphs.URDF(
-                file="urdf/go2/urdf/go2.urdf", # this is loaded from the genesis lib
+                file="urdf/go2/urdf/go2.urdf",  # this is loaded from the genesis lib
                 pos=[0.0, 0.0, 0.4],
                 quat=[1.0, 0.0, 0.0, 0.0],
             ),
@@ -77,13 +76,13 @@ class MyFirstEnv(ManagedEnvironment):
         self.target_vel = torch.zeros((self.num_envs, 3), device=gs.device)
         self.target_vel[:, 0] = 0.5  # X-axis velocity
 
-        # Entity Manager - Handles robot resets
-        self.robot_manager = EntityManager(
+        # Event Manager - Handles robot resets
+        self.event_manager = EventManager(
             self,
-            entity=self.robot,
             on_reset={
                 "position": {
                     "fn": reset.position(
+                        entity=self.robot,
                         position=[0.0, 0.0, 0.4],
                         quat=[1.0, 0.0, 0.0, 0.0],
                     ),
@@ -103,13 +102,13 @@ class MyFirstEnv(ManagedEnvironment):
                 "RR_thigh_joint": 1.0,
                 ".*_calf_joint": -1.5,
             },
-            kp=20, # PD controller positional gains
-            kv=0.5, # PD controller velocity gains
+            kp=20,  # PD controller positional gains
+            kv=0.5,  # PD controller velocity gains
         )
         self.action_manager = PositionActionManager(
             self,
             scale=0.25,  # Scale actions
-            use_default_offset=True, # DOF actions are relative to the default_pos positions
+            use_default_offset=True,  # DOF actions are relative to the default_pos positions
             actuator_manager=self.actuator_manager,
         )
 
@@ -164,15 +163,15 @@ class MyFirstEnv(ManagedEnvironment):
             self,
             cfg={
                 "angular_velocity": {
-                    "fn": lambda env: self.robot_manager.get_angular_velocity(),
+                    "fn": observations.entity_angular_velocity(entity=self.robot),
                     "scale": 0.25,
                 },
                 "linear_velocity": {
-                    "fn": lambda env: self.robot_manager.get_linear_velocity(),
+                    "fn": observations.entity_linear_velocity(entity=self.robot),
                     "scale": 2.0,
                 },
                 "projected_gravity": {
-                    "fn": lambda env: self.robot_manager.get_projected_gravity(),
+                    "fn": observations.entity_projected_gravity(entity=self.robot),
                 },
                 "joint_positions": {
                     "fn": lambda env: self.action_manager.get_dofs_position(),
@@ -188,12 +187,11 @@ class MyFirstEnv(ManagedEnvironment):
         )
 ```
 
-## Training Your Agent
+## Training your agent
 
 Now let's train a policy using RSL-RL:
 
 ```python title="train.py"
-
 import genesis as gs
 from genesis_forge.wrappers import RslRlWrapper, VideoWrapper
 from rsl_rl.runners import OnPolicyRunner
@@ -231,8 +229,8 @@ train_cfg = {
     "policy": {
         "class_name": "ActorCritic",
         "activation": "elu",
-          "actor_hidden_dims": [512, 256, 128],
-          "critic_hidden_dims": [512, 256, 128],
+        "actor_hidden_dims": [512, 256, 128],
+        "critic_hidden_dims": [512, 256, 128],
     },
     "runner": {
         "max_iterations": 300,
@@ -256,7 +254,7 @@ Run the training with:
 python train.py
 ```
 
-## Evaluating Your Trained Policy
+## Evaluating your trained policy
 
 After training, you can visualize your trained policy:
 
@@ -300,7 +298,7 @@ Explore the complete examples in the repository:
 
 ## Troubleshooting
 
-### GPU Memory Issues
+### GPU memory issues
 
 If you run out of GPU memory, reduce the number of parallel environments:
 
@@ -308,14 +306,14 @@ If you run out of GPU memory, reduce the number of parallel environments:
 env = MyFirstEnv(num_envs=1024)  # Instead of 4096
 ```
 
-### Poor Policy Performance
+### Poor policy performance
 
 - Increase training iterations
 - Tune reward weights
 - Add curriculum learning for complex tasks
 - Check that observations are properly scaled
 
-## Next Steps
+## Next steps
 
 - Learn about the [Gamepad controller integration](gamepad.md) for detailed reference
 - Browse the [API Documentation](../api/index.md) for detailed reference

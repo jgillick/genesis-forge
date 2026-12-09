@@ -20,12 +20,13 @@ You can see the velocity command's markers in [examples/command_direction](https
 
     Markers are drawn in every environment the scene renders (`rendered_envs_idx` in the scene's `VisOptions`). To keep the viewer fast and uncluttered, render just a few environments.
 
-## Basic Usage
+## Basic usage
 
 Create a `DebugVisualizer`, add markers to it, and update them each step:
 
 ```python
 from genesis_forge.debug import DebugVisualizer
+
 
 class MyEnv(ManagedEnvironment):
     def config(self):
@@ -127,7 +128,7 @@ if self.debug.should_draw():
     self.lean_marker.update(pos, self.compute_lean())
 ```
 
-## Next Steps
+## Next steps
 
 - [Command Manager](managers/command.md) - The built-in command arrows
 - [Event Manager](managers/event.md) - Draw your own events

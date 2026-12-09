@@ -12,7 +12,7 @@ import torch
 from genesis.utils.geom import xyz_to_quat
 from helpers import FakeVelCmd, built
 
-from genesis_forge.managers import AttitudeCommandManager, EntityManager
+from genesis_forge.managers import AttitudeCommandManager
 from genesis_forge.managers.config import ConfigItem
 from genesis_forge.mdp import rewards
 
@@ -23,31 +23,6 @@ class FakeBody:
 
     def get_pos(self):
         return self._pos
-
-
-class FakeEntityManager:
-    def __init__(
-        self,
-        lin_vel=None,
-        ang_vel=None,
-        projected_gravity=None,
-        heading_lin_vel=None,
-        heading_ang_vel=None,
-    ):
-        self._lin = lin_vel
-        self._ang = ang_vel
-        self._gravity = projected_gravity
-        self._heading_lin = heading_lin_vel
-        self._heading_ang = heading_ang_vel
-
-    def get_linear_velocity(self, frame="base"):
-        return self._heading_lin if frame == "heading" else self._lin
-
-    def get_angular_velocity(self, frame="base"):
-        return self._heading_ang if frame == "heading" else self._ang
-
-    def get_projected_gravity(self):
-        return self._gravity
 
 
 class FakeContactManager:
@@ -81,14 +56,14 @@ base_height
 
 def test_base_height_squares_the_offset(env):
     env.robot = FakeBody(torch.tensor([[0.0, 0.0, 0.35], [0.0, 0.0, 0.25]]))
-    fn = built(rewards.base_height(target_height=0.3), env)
+    fn = built(rewards.base_height(target_height=0.3, entity=env.robot), env)
 
     assert torch.allclose(fn(env), torch.tensor([0.0025, 0.0025]), atol=1e-6)
 
 
 def test_base_height_responds_to_a_param_change(env):
     env.robot = FakeBody(torch.tensor([[0.0, 0.0, 0.35], [0.0, 0.0, 0.25]]))
-    fn = built(rewards.base_height(target_height=0.3), env)
+    fn = built(rewards.base_height(target_height=0.3, entity=env.robot), env)
 
     fn.target_height = 0.25
 
@@ -110,7 +85,10 @@ base_height_exp
 
 def test_base_height_exp_is_one_at_the_target_and_decays_with_the_error(env):
     env.robot = FakeBody(torch.tensor([[0.0, 0.0, 0.3], [0.0, 0.0, 0.4]]))
-    fn = built(rewards.base_height_exp(target_height=0.3, sensitivity=0.01), env)
+    fn = built(
+        rewards.base_height_exp(target_height=0.3, sensitivity=0.01, entity=env.robot),
+        env,
+    )
 
     assert torch.allclose(fn(env), torch.tensor([1.0, math.exp(-1.0)]), atol=1e-6)
 
@@ -121,7 +99,10 @@ def test_base_height_exp_follows_the_height_command(env):
 
     env.robot = FakeBody(torch.tensor([[0.0, 0.0, 0.3], [0.0, 0.0, 0.3]]))
     fn = built(
-        rewards.base_height_exp(height_command=HeightCmd(), sensitivity=0.01), env
+        rewards.base_height_exp(
+            height_command=HeightCmd(), sensitivity=0.01, entity=env.robot
+        ),
+        env,
     )
 
     assert torch.allclose(fn(env), torch.full((2,), math.exp(-1.0)), atol=1e-6)
@@ -135,11 +116,15 @@ dof_similar_to_default
 class FakeActuatorManager:
     """One fake for every DOF accessor the reward functions read."""
 
-    def __init__(self, pos=None, default_pos=None, vel=None, control_force=None):
+    def __init__(
+        self, pos=None, default_pos=None, vel=None, control_force=None, bias=None
+    ):
         self._pos = pos
         self.default_dofs_pos = default_pos
         self.vel = vel
         self._control_force = control_force
+        # `pos` is the simulator's truth; the encoders read it plus this
+        self._bias = bias
 
     @property
     def num_dofs(self):
@@ -148,7 +133,9 @@ class FakeActuatorManager:
                 return tensor.shape[-1]
         raise AssertionError("FakeActuatorManager was constructed with no tensors")
 
-    def get_dofs_position(self):
+    def get_dofs_position(self, biased=True):
+        if biased and self._bias is not None:
+            return self._pos + self._bias
         return self._pos
 
     def get_dofs_velocity(self):
@@ -167,6 +154,20 @@ def test_dof_similar_to_default_sums_abs_offset_from_default(env):
     assert torch.allclose(fn(env), torch.tensor([0.7]))
 
 
+def test_dof_similar_to_default_ignores_the_encoder_bias(env):
+    """The joints are exactly at the default pose; only the encoders disagree. A reward
+    that read the measurement would charge a constant penalty the policy cannot steer
+    out of, because the bias is fixed for the whole run."""
+    actuator = FakeActuatorManager(
+        pos=torch.tensor([[0.0, 0.0]]),
+        default_pos=torch.tensor([0.0, 0.0]),
+        bias=torch.tensor([[0.1, -0.3]]),
+    )
+    fn = built(rewards.dof_similar_to_default(actuator_manager=actuator), env)
+
+    assert torch.allclose(fn(env), torch.zeros(1))
+
+
 def test_dof_similar_to_default_requires_a_manager(env):
     with pytest.raises(TypeError, match="actuator_manager"):
         rewards.dof_similar_to_default()
@@ -178,53 +179,56 @@ lin_vel_z_l2 / lin_vel_xy_l2 / ang_vel_xy_l2 / flat_orientation_l2
 
 
 def test_lin_vel_z_l2_squares_the_z_component(env):
-    mgr = FakeEntityManager(lin_vel=torch.tensor([[0.0, 0.0, 0.4]]))
-    fn = built(rewards.lin_vel_z_l2(entity_manager=mgr), env)
+    fn = built(
+        rewards.lin_vel_z_l2(entity=tilted_entity(env, vel=(0.0, 0.0, 0.4))), env
+    )
 
     assert torch.allclose(fn(env), torch.tensor([0.16]))
 
 
 def test_lin_vel_xy_l2_sums_the_squared_xy_components(env):
-    mgr = FakeEntityManager(lin_vel=torch.tensor([[0.3, 0.4, 9.0]]))
-    fn = built(rewards.lin_vel_xy_l2(entity_manager=mgr), env)
+    fn = built(
+        rewards.lin_vel_xy_l2(entity=tilted_entity(env, vel=(0.3, 0.4, 9.0))), env
+    )
 
     assert torch.allclose(fn(env), torch.tensor([0.25]))
 
 
 def test_ang_vel_xy_l2_sums_the_squared_xy_components(env):
-    mgr = FakeEntityManager(ang_vel=torch.tensor([[0.3, 0.4, 9.0]]))
-    fn = built(rewards.ang_vel_xy_l2(entity_manager=mgr), env)
+    fn = built(
+        rewards.ang_vel_xy_l2(entity=tilted_entity(env, ang=(0.3, 0.4, 9.0))), env
+    )
 
     assert torch.allclose(fn(env), torch.tensor([0.25]))
 
 
 def test_flat_orientation_l2_sums_the_squared_distance_from_level_gravity(env):
-    mgr = FakeEntityManager(projected_gravity=torch.tensor([[0.3, 0.4, -0.9]]))
-    fn = built(rewards.flat_orientation_l2(entity_manager=mgr), env)
+    """Pitched 30 degrees, gravity reads (sin 30, 0, -cos 30) instead of (0, 0, -1)."""
+    pitch = math.radians(30)
+    fn = built(rewards.flat_orientation_l2(entity=tilted_entity(env, pitch=pitch)), env)
 
-    # Level gravity is (0, 0, -1): 0.3² + 0.4² + 0.1²
-    assert torch.allclose(fn(env), torch.tensor([0.26]))
+    expected = math.sin(pitch) ** 2 + (1.0 - math.cos(pitch)) ** 2
+    assert torch.allclose(fn(env), torch.tensor([expected]), atol=1e-6)
 
 
 def test_flat_orientation_l2_penalizes_a_flipped_robot_the_most(env):
     """On its back, gravity is (0, 0, 1). Its x and y match level, but it's the worst tilt."""
-    mgr = FakeEntityManager(
-        projected_gravity=torch.tensor([[0.0, 0.0, 1.0], [1.0, 0.0, 0.0]])
-    )
-    fn = built(rewards.flat_orientation_l2(entity_manager=mgr), env)
+    # Upside down in the first two envs, then on its nose in the rest
+    roll = [math.pi, math.pi] + [0.0] * (env.num_envs - 2)
+    pitch = [0.0, 0.0] + [math.pi / 2] * (env.num_envs - 2)
+    entity = tilted_entity(env, roll=roll, pitch=pitch)
 
-    # Upside down, then on its nose
-    assert torch.allclose(fn(env), torch.tensor([4.0, 2.0]))
+    fn = built(rewards.flat_orientation_l2(entity=entity), env)
+
+    expected = torch.tensor([4.0, 4.0] + [2.0] * (env.num_envs - 2))
+    assert torch.allclose(fn(env), expected, atol=1e-6)
 
 
 def test_flat_orientation_l2_grows_steadily_with_the_angle_from_the_target(env):
-    angles = [0.2, 0.8, 1.6, 2.4, 3.0]
-    mgr = FakeEntityManager(
-        projected_gravity=torch.tensor(
-            [[math.sin(a), 0.0, -math.cos(a)] for a in angles]
-        )
+    angles = [0.2 + 0.7 * i for i in range(env.num_envs)]
+    fn = built(
+        rewards.flat_orientation_l2(entity=tilted_entity(env, pitch=angles)), env
     )
-    fn = built(rewards.flat_orientation_l2(entity_manager=mgr), env)
 
     expected = torch.tensor([2.0 * (1.0 - math.cos(a)) for a in angles])
     assert torch.allclose(fn(env), expected, atol=1e-6)
@@ -236,7 +240,14 @@ class FakeTiltedEntity:
     def __init__(
         self, num_envs, roll=0.0, pitch=0.0, yaw=0.0, vel=(0, 0, 0), ang=(0, 0, 0)
     ):
-        rpy = torch.tensor([[roll, pitch, yaw]] * num_envs)
+        # Each angle is either one value for every env, or one per env
+        rpy = torch.stack(
+            [
+                torch.as_tensor(angle, dtype=torch.float32).expand(num_envs)
+                for angle in (roll, pitch, yaw)
+            ],
+            dim=1,
+        )
         self._quat = xyz_to_quat(rpy, rpy=True)
         self._vel = torch.tensor([vel] * num_envs, dtype=torch.float32)
         self._ang = torch.tensor([ang] * num_envs, dtype=torch.float32)
@@ -254,26 +265,30 @@ class FakeTiltedEntity:
         return self._ang
 
 
-def tilted_entity_manager(env, **kwargs):
-    mgr = EntityManager(env, entity=FakeTiltedEntity(env.num_envs, **kwargs))
-    mgr.build()
-    return mgr
+def tilted_entity(env, **kwargs):
+    """A fake entity at the given orientation and world velocity, for every env."""
+    return FakeTiltedEntity(env.num_envs, **kwargs)
 
 
 def test_velocity_rewards_read_the_heading_frame_when_asked(env):
-    mgr = FakeEntityManager(
-        lin_vel=torch.tensor([[1.0, 1.0, 1.0]]),
-        ang_vel=torch.tensor([[1.0, 1.0, 1.0]]),
-        heading_lin_vel=torch.tensor([[0.3, 0.4, 0.5]]),
-        heading_ang_vel=torch.tensor([[0.3, 0.4, 0.5]]),
+    """
+    Rolled and pitched while moving and turning, the two frames disagree, so each
+    reward reading a different value is what shows the frame param reached the rotation.
+    """
+    entity = tilted_entity(
+        env, roll=0.3, pitch=-0.4, yaw=0.9, vel=(1.0, 0.5, 0.0), ang=(0.0, 0.0, 1.0)
     )
 
-    def heading(fn_class):
-        return built(fn_class(entity_manager=mgr, frame="heading"), env)(env)
+    def reward(fn_class, frame):
+        return built(fn_class(entity=entity, frame=frame), env)(env)
 
-    assert torch.allclose(heading(rewards.lin_vel_z_l2), torch.tensor([0.25]))
-    assert torch.allclose(heading(rewards.lin_vel_xy_l2), torch.tensor([0.25]))
-    assert torch.allclose(heading(rewards.ang_vel_xy_l2), torch.tensor([0.25]))
+    for fn_class in (
+        rewards.lin_vel_z_l2,
+        rewards.lin_vel_xy_l2,
+        rewards.ang_vel_xy_l2,
+    ):
+        base, heading = reward(fn_class, "base"), reward(fn_class, "heading")
+        assert not torch.allclose(base, heading), fn_class.__name__
 
 
 def test_lin_vel_z_l2_in_the_heading_frame_ignores_a_pitched_robot_walking_forward(env):
@@ -283,10 +298,10 @@ def test_lin_vel_z_l2_in_the_heading_frame_ignores_a_pitched_robot_walking_forwa
     """
     yaw = math.radians(30)
     walk = (math.cos(yaw), math.sin(yaw), 0.0)
-    mgr = tilted_entity_manager(env, pitch=math.radians(20), yaw=yaw, vel=walk)
+    entity = tilted_entity(env, pitch=math.radians(20), yaw=yaw, vel=walk)
 
-    base = built(rewards.lin_vel_z_l2(entity_manager=mgr), env)(env)
-    level = built(rewards.lin_vel_z_l2(entity_manager=mgr, frame="heading"), env)(env)
+    base = built(rewards.lin_vel_z_l2(entity=entity), env)(env)
+    level = built(rewards.lin_vel_z_l2(entity=entity, frame="heading"), env)(env)
 
     assert torch.allclose(
         base, torch.full((env.num_envs,), math.sin(math.radians(20)) ** 2)
@@ -297,12 +312,12 @@ def test_lin_vel_z_l2_in_the_heading_frame_ignores_a_pitched_robot_walking_forwa
 def test_lin_vel_tracking_in_the_heading_frame_meets_the_command_while_pitched(env):
     yaw = math.radians(-50)
     walk = (math.cos(yaw), math.sin(yaw), 0.0)
-    mgr = tilted_entity_manager(env, pitch=math.radians(25), yaw=yaw, vel=walk)
+    entity = tilted_entity(env, pitch=math.radians(25), yaw=yaw, vel=walk)
     command = torch.tensor([[1.0, 0.0]] * env.num_envs)
 
     def tracking(frame):
         fn = rewards.command_tracking_lin_vel(
-            command=command, sensitivity=0.25, entity_manager=mgr, frame=frame
+            command=command, sensitivity=0.25, entity=entity, frame=frame
         )
         return built(fn, env)(env)
 
@@ -316,14 +331,14 @@ def test_lin_vel_tracking_in_the_heading_frame_meets_the_command_while_pitched(e
 
 def test_ang_vel_rewards_in_the_heading_frame_see_a_pitched_turn_as_yaw(env):
     """Turning in place while pitched: the base frame splits it across x and z."""
-    mgr = tilted_entity_manager(env, pitch=math.radians(30), ang=(0.0, 0.0, 1.0))
+    entity = tilted_entity(env, pitch=math.radians(30), ang=(0.0, 0.0, 1.0))
 
-    wobble = built(rewards.ang_vel_xy_l2(entity_manager=mgr, frame="heading"), env)
+    wobble = built(rewards.ang_vel_xy_l2(entity=entity, frame="heading"), env)
     yaw = built(
         rewards.command_tracking_ang_vel(
             commanded_ang_vel=torch.ones(env.num_envs),
             sensitivity=0.25,
-            entity_manager=mgr,
+            entity=entity,
             frame="heading",
         ),
         env,
@@ -331,7 +346,7 @@ def test_ang_vel_rewards_in_the_heading_frame_see_a_pitched_turn_as_yaw(env):
 
     assert torch.allclose(wobble(env), torch.zeros(env.num_envs), atol=1e-6)
     assert torch.allclose(yaw(env), torch.ones(env.num_envs), atol=1e-5)
-    base_wobble = built(rewards.ang_vel_xy_l2(entity_manager=mgr), env)(env)
+    base_wobble = built(rewards.ang_vel_xy_l2(entity=entity), env)(env)
     assert (base_wobble > 0.2).all()
 
 
@@ -354,26 +369,24 @@ def test_velocity_rewards_accept_the_heading_frame_with_a_bare_entity(env):
 def test_flat_orientation_l2_is_zero_at_the_target_tilt_whatever_the_yaw(
     env, roll, pitch
 ):
-    mgr = tilted_entity_manager(env, roll=roll, pitch=pitch, yaw=1.2)
+    entity = tilted_entity(env, roll=roll, pitch=pitch, yaw=1.2)
 
     on_target = built(
         rewards.flat_orientation_l2(
-            entity_manager=mgr, attitude_command=attitude_command(env, pitch, roll)
+            entity=entity, attitude_command=attitude_command(env, pitch, roll)
         ),
         env,
     )
-    flat = built(rewards.flat_orientation_l2(entity_manager=mgr), env)
+    flat = built(rewards.flat_orientation_l2(entity=entity), env)
 
     assert torch.allclose(on_target(env), torch.zeros(env.num_envs), atol=1e-6)
     assert (flat(env) > 0.05).all()
 
 
 def test_flat_orientation_l2_follows_each_envs_command(env):
-    mgr = tilted_entity_manager(env, pitch=0.4)
+    entity = tilted_entity(env, pitch=0.4)
     cmd = attitude_command(env, 0.0, 0.0)
-    fn = built(
-        rewards.flat_orientation_l2(entity_manager=mgr, attitude_command=cmd), env
-    )
+    fn = built(rewards.flat_orientation_l2(entity=entity, attitude_command=cmd), env)
     assert (fn(env) > 0.1).all()
 
     cmd._command[:2, 0] = 0.4
@@ -392,10 +405,10 @@ def attitude_command(env, pitch, roll):
 
 
 def test_flat_orientation_l2_reads_its_targets_from_an_attitude_command(env):
-    mgr = tilted_entity_manager(env, roll=0.2, pitch=-0.3, yaw=0.5)
+    entity = tilted_entity(env, roll=0.2, pitch=-0.3, yaw=0.5)
     on_target = built(
         rewards.flat_orientation_l2(
-            entity_manager=mgr, attitude_command=attitude_command(env, -0.3, 0.2)
+            entity=entity, attitude_command=attitude_command(env, -0.3, 0.2)
         ),
         env,
     )
@@ -404,10 +417,10 @@ def test_flat_orientation_l2_reads_its_targets_from_an_attitude_command(env):
 
 
 def test_command_tracking_attitude_is_one_on_target_and_decays_away_from_it(env):
-    mgr = tilted_entity_manager(env, pitch=0.3)
+    entity = tilted_entity(env, pitch=0.3)
     fn = built(
         rewards.command_tracking_attitude(
-            entity_manager=mgr,
+            entity=entity,
             attitude_command=attitude_command(env, 0.3, 0.0),
             sensitivity=0.05,
         ),
@@ -423,10 +436,10 @@ def test_command_tracking_attitude_is_one_on_target_and_decays_away_from_it(env)
 
 
 def test_command_tracking_attitude_does_not_reward_a_flipped_robot(env):
-    mgr = tilted_entity_manager(env, roll=math.pi)
+    entity = tilted_entity(env, roll=math.pi)
     fn = built(
         rewards.command_tracking_attitude(
-            entity_manager=mgr, attitude_command=attitude_command(env, 0.0, 0.0)
+            entity=entity, attitude_command=attitude_command(env, 0.0, 0.0)
         ),
         env,
     )
@@ -435,8 +448,11 @@ def test_command_tracking_attitude_does_not_reward_a_flipped_robot(env):
 
 
 def test_command_tracking_attitude_derives_its_sensitivity_from_the_command_range(env):
+    env.robot = tilted_entity(env)
     cmd = AttitudeCommandManager(env, range={"pitch": (-0.3, 0.3), "roll": (0.0, 0.4)})
-    fn = built(rewards.command_tracking_attitude(attitude_command=cmd), env)
+    fn = built(
+        rewards.command_tracking_attitude(attitude_command=cmd, entity=env.robot), env
+    )
 
     # The largest tilt the range allows is the norm of 0.3 and 0.4
     assert math.isclose(fn._get_sensitivity(), (0.5 * 0.5) ** 2)
@@ -457,15 +473,18 @@ def test_command_tracking_attitude_sensitivity_has_a_floor_for_narrow_ranges(
     A curriculum that starts level and widens the range a little at a time shouldn't
     make the reward drop sharply at the first step.
     """
+    env.robot = tilted_entity(env)
     cmd = AttitudeCommandManager(env, range=attitude_range)
-    fn = built(rewards.command_tracking_attitude(attitude_command=cmd), env)
+    fn = built(
+        rewards.command_tracking_attitude(attitude_command=cmd, entity=env.robot), env
+    )
 
     assert math.isclose(fn._get_sensitivity(), (0.5 * 0.2) ** 2)
 
 
 def test_command_tracking_attitude_tracks_level_without_a_command(env):
-    mgr = tilted_entity_manager(env, pitch=0.1)
-    fn = built(rewards.command_tracking_attitude(entity_manager=mgr), env)
+    entity = tilted_entity(env, pitch=0.1)
+    fn = built(rewards.command_tracking_attitude(entity=entity), env)
 
     # 0.1 radians from level, against the floor sensitivity of 0.01
     error = 2.0 * (1.0 - math.cos(0.1))
@@ -473,10 +492,10 @@ def test_command_tracking_attitude_tracks_level_without_a_command(env):
 
 
 def test_command_tracking_attitude_uses_an_explicit_sensitivity_as_is(env):
-    mgr = tilted_entity_manager(env, pitch=0.1)
+    entity = tilted_entity(env, pitch=0.1)
     fn = built(
         rewards.command_tracking_attitude(
-            entity_manager=mgr,
+            entity=entity,
             attitude_command=attitude_command(env, 0.0, 0.0),
             sensitivity=0.5,
         ),
@@ -493,22 +512,18 @@ body_acceleration_exp
 
 
 def test_body_acceleration_exp_is_zero_penalty_on_the_first_call(env):
-    mgr = FakeEntityManager(
-        lin_vel=torch.tensor([[1.0, 0.0, 0.0]]), ang_vel=torch.tensor([[0.0, 0.0, 0.0]])
-    )
-    fn = built(rewards.body_acceleration_exp(entity_manager=mgr), env)
+    entity = tilted_entity(env, vel=(1.0, 0.0, 0.0))
+    fn = built(rewards.body_acceleration_exp(entity=entity), env)
 
     assert torch.allclose(fn(env), torch.tensor([0.0]))
 
 
 def test_body_acceleration_exp_penalizes_the_change_since_the_last_call(env):
-    mgr = FakeEntityManager(
-        lin_vel=torch.tensor([[0.0, 0.0, 0.0]]), ang_vel=torch.tensor([[0.0, 0.0, 0.0]])
-    )
-    fn = built(rewards.body_acceleration_exp(entity_manager=mgr, sensitivity=0.1), env)
+    entity = tilted_entity(env)
+    fn = built(rewards.body_acceleration_exp(entity=entity, sensitivity=0.1), env)
     fn(env)  # first call establishes the zero-velocity baseline
 
-    mgr._lin = torch.tensor([[env.dt, 0.0, 0.0]])  # 1 m/s^2 over one step
+    entity._vel = torch.tensor([[env.dt, 0.0, 0.0]])  # 1 m/s^2 over one step
     value = fn(env)
 
     # lin_acc norm = 1.0, ang_acc norm = 0.0 -> motion = 1.0
@@ -517,14 +532,12 @@ def test_body_acceleration_exp_penalizes_the_change_since_the_last_call(env):
 
 def test_body_acceleration_exp_reset_clears_history(env):
     """A reset teleports the robot, and the velocity jump must not read as a jerk."""
-    mgr = FakeEntityManager(
-        lin_vel=torch.zeros((env.num_envs, 3)), ang_vel=torch.zeros((env.num_envs, 3))
-    )
-    fn = built(rewards.body_acceleration_exp(entity_manager=mgr, sensitivity=0.1), env)
+    entity = tilted_entity(env)
+    fn = built(rewards.body_acceleration_exp(entity=entity, sensitivity=0.1), env)
     fn(env)
 
     fn.reset(torch.tensor([0]))
-    mgr._lin = torch.full((env.num_envs, 3), 1.0)
+    entity._vel = torch.full((env.num_envs, 3), 1.0)
 
     value = fn(env)
     assert torch.equal(value[:1], torch.zeros(1)), "reset env is masked again"
@@ -725,11 +738,11 @@ Velocity Command Rewards
 
 
 def test_lin_vel_tracking_is_one_when_command_is_met(env):
-    mgr = FakeEntityManager(lin_vel=torch.tensor([[1.0, 0.0, 0.0]]))
+    entity = tilted_entity(env, vel=(1.0, 0.0, 0.0))
     fn = built(
         rewards.command_tracking_lin_vel(
             vel_cmd_manager=FakeVelCmd(torch.tensor([[1.0, 0.0, 0.0]])),
-            entity_manager=mgr,
+            entity=entity,
         ),
         env,
     )
@@ -738,11 +751,11 @@ def test_lin_vel_tracking_is_one_when_command_is_met(env):
 
 
 def test_lin_vel_tracking_decays_with_error(env):
-    mgr = FakeEntityManager(lin_vel=torch.tensor([[0.5, 0.0, 0.0]]))
+    entity = tilted_entity(env, vel=(0.5, 0.0, 0.0))
     fn = built(
         rewards.command_tracking_lin_vel(
             vel_cmd_manager=FakeVelCmd(torch.tensor([[1.0, 0.0, 0.0]])),
-            entity_manager=mgr,
+            entity=entity,
             sensitivity=0.25,
         ),
         env,
@@ -753,11 +766,11 @@ def test_lin_vel_tracking_decays_with_error(env):
 
 
 def test_lin_vel_sensitivity_is_param_adjustable(env):
-    mgr = FakeEntityManager(lin_vel=torch.tensor([[0.5, 0.0, 0.0]]))
+    entity = tilted_entity(env, vel=(0.5, 0.0, 0.0))
     fn = built(
         rewards.command_tracking_lin_vel(
             vel_cmd_manager=FakeVelCmd(torch.tensor([[1.0, 0.0, 0.0]])),
-            entity_manager=mgr,
+            entity=entity,
             sensitivity=0.25,
         ),
         env,
@@ -769,11 +782,11 @@ def test_lin_vel_sensitivity_is_param_adjustable(env):
 
 
 def test_ang_vel_tracking_decays_with_error(env):
-    mgr = FakeEntityManager(ang_vel=torch.tensor([[0.0, 0.0, 0.5]]))
+    entity = tilted_entity(env, ang=(0.0, 0.0, 0.5))
     fn = built(
         rewards.command_tracking_ang_vel(
             vel_cmd_manager=FakeVelCmd(torch.tensor([[0.0, 0.0, 1.0]])),
-            entity_manager=mgr,
+            entity=entity,
             sensitivity=0.25,
         ),
         env,
@@ -785,7 +798,7 @@ def test_ang_vel_tracking_decays_with_error(env):
 
 def test_lin_vel_sensitivity_is_derived_from_the_command_range(env):
     """Without `sensitivity`, half the max commanded speed is the 1/e error."""
-    mgr = FakeEntityManager(lin_vel=torch.tensor([[0.05, 0.0, 0.0]]))
+    entity = tilted_entity(env, vel=(0.05, 0.0, 0.0))
     vel_cmd = FakeVelCmd(
         torch.tensor([[0.1, 0.0, 0.0]]),
         range={
@@ -795,7 +808,7 @@ def test_lin_vel_sensitivity_is_derived_from_the_command_range(env):
         },
     )
     fn = built(
-        rewards.command_tracking_lin_vel(vel_cmd_manager=vel_cmd, entity_manager=mgr),
+        rewards.command_tracking_lin_vel(vel_cmd_manager=vel_cmd, entity=entity),
         env,
     )
 
@@ -805,7 +818,7 @@ def test_lin_vel_sensitivity_is_derived_from_the_command_range(env):
 
 def test_lin_vel_derived_sensitivity_uses_the_diagonal_max_speed(env):
     """The 1/e error is half the fastest commanded speed, including diagonal commands."""
-    mgr = FakeEntityManager(lin_vel=torch.tensor([[0.15, 0.2, 0.0]]))
+    entity = tilted_entity(env, vel=(0.15, 0.2, 0.0))
     vel_cmd = FakeVelCmd(
         torch.tensor([[0.3, 0.4, 0.0]]),
         range={
@@ -815,7 +828,7 @@ def test_lin_vel_derived_sensitivity_uses_the_diagonal_max_speed(env):
         },
     )
     fn = built(
-        rewards.command_tracking_lin_vel(vel_cmd_manager=vel_cmd, entity_manager=mgr),
+        rewards.command_tracking_lin_vel(vel_cmd_manager=vel_cmd, entity=entity),
         env,
     )
 
@@ -826,7 +839,7 @@ def test_lin_vel_derived_sensitivity_uses_the_diagonal_max_speed(env):
 
 def test_derived_sensitivity_follows_a_range_change(env):
     """A curriculum widening the command range loosens the reward on the next call."""
-    mgr = FakeEntityManager(lin_vel=torch.tensor([[0.05, 0.0, 0.0]]))
+    entity = tilted_entity(env, vel=(0.05, 0.0, 0.0))
     vel_cmd = FakeVelCmd(
         torch.tensor([[0.1, 0.0, 0.0]]),
         range={
@@ -836,7 +849,7 @@ def test_derived_sensitivity_follows_a_range_change(env):
         },
     )
     fn = built(
-        rewards.command_tracking_lin_vel(vel_cmd_manager=vel_cmd, entity_manager=mgr),
+        rewards.command_tracking_lin_vel(vel_cmd_manager=vel_cmd, entity=entity),
         env,
     )
     assert torch.allclose(fn(env), torch.tensor([0.36787944]), atol=1e-6)
@@ -847,7 +860,7 @@ def test_derived_sensitivity_follows_a_range_change(env):
 
 
 def test_ang_vel_sensitivity_is_derived_from_the_command_range(env):
-    mgr = FakeEntityManager(ang_vel=torch.tensor([[0.0, 0.0, 0.25]]))
+    entity = tilted_entity(env, ang=(0.0, 0.0, 0.25))
     vel_cmd = FakeVelCmd(
         torch.tensor([[0.0, 0.0, 0.5]]),
         range={
@@ -857,7 +870,7 @@ def test_ang_vel_sensitivity_is_derived_from_the_command_range(env):
         },
     )
     fn = built(
-        rewards.command_tracking_ang_vel(vel_cmd_manager=vel_cmd, entity_manager=mgr),
+        rewards.command_tracking_ang_vel(vel_cmd_manager=vel_cmd, entity=entity),
         env,
     )
 
@@ -866,10 +879,10 @@ def test_ang_vel_sensitivity_is_derived_from_the_command_range(env):
 
 
 def test_sensitivity_falls_back_to_default_without_a_command_manager(env):
-    mgr = FakeEntityManager(lin_vel=torch.tensor([[0.5, 0.0, 0.0]]))
+    entity = tilted_entity(env, vel=(0.5, 0.0, 0.0))
     fn = built(
         rewards.command_tracking_lin_vel(
-            command=torch.tensor([[1.0, 0.0]]), entity_manager=mgr
+            command=torch.tensor([[1.0, 0.0]]), entity=entity
         ),
         env,
     )
@@ -879,7 +892,7 @@ def test_sensitivity_falls_back_to_default_without_a_command_manager(env):
 
 
 def test_sensitivity_falls_back_to_default_for_a_zero_range(env):
-    mgr = FakeEntityManager(ang_vel=torch.tensor([[0.0, 0.0, 0.5]]))
+    entity = tilted_entity(env, ang=(0.0, 0.0, 0.5))
     vel_cmd = FakeVelCmd(
         torch.tensor([[0.0, 0.0, 0.0]]),
         range={
@@ -889,7 +902,7 @@ def test_sensitivity_falls_back_to_default_for_a_zero_range(env):
         },
     )
     fn = built(
-        rewards.command_tracking_ang_vel(vel_cmd_manager=vel_cmd, entity_manager=mgr),
+        rewards.command_tracking_ang_vel(vel_cmd_manager=vel_cmd, entity=entity),
         env,
     )
 
@@ -1430,7 +1443,7 @@ def test_feet_slide_penalizes_moving_feet_that_are_in_contact(env):
             return torch.tensor([[[0.3, 0.4, 0.0], [9.0, 9.0, 0.0]]])
 
     env.robot = FakeRobotLinks()
-    fn = built(rewards.feet_slide(contact_manager=mgr), env)
+    fn = built(rewards.feet_slide(contact_manager=mgr, entity=env.robot), env)
 
     # only foot0 is in contact: norm([0.3, 0.4, 0.0]) = 0.5
     assert torch.allclose(fn(env), torch.tensor([0.5]))
@@ -1458,7 +1471,9 @@ def test_keep_clear_is_zero_beyond_the_clearance(env):
     env.robot = FakeBody(torch.tensor([[0.0, 0.0, 0.0]]))
     fn = built(
         rewards.keep_clear(
-            entities=[FakeBody(torch.tensor([[5.0, 0.0, 0.0]]))], clearance=0.5
+            entities=[FakeBody(torch.tensor([[5.0, 0.0, 0.0]]))],
+            clearance=0.5,
+            entity=env.robot,
         ),
         env,
     )
@@ -1470,7 +1485,9 @@ def test_keep_clear_grows_as_the_obstacle_is_approached(env):
     env.num_envs = 1
     env.robot = FakeBody(torch.tensor([[0.0, 0.0, 0.0]]))
     obstacle = FakeBody(torch.tensor([[0.25, 0.0, 0.0]]))
-    fn = built(rewards.keep_clear(entities=[obstacle], clearance=0.5), env)
+    fn = built(
+        rewards.keep_clear(entities=[obstacle], clearance=0.5, entity=env.robot), env
+    )
 
     # Half way in from the clearance distance
     assert torch.allclose(fn(env), torch.tensor([0.5]), atol=1e-6)
@@ -1485,11 +1502,15 @@ def test_keep_clear_only_counts_the_nearest_obstacle(env):
     env.robot = FakeBody(torch.tensor([[0.0, 0.0, 0.0]]))
     near = FakeBody(torch.tensor([[0.25, 0.0, 0.0]]))
 
-    alone = built(rewards.keep_clear(entities=[near], clearance=0.5), env)
+    alone = built(
+        rewards.keep_clear(entities=[near], clearance=0.5, entity=env.robot), env
+    )
 
     crowded = built(
         rewards.keep_clear(
-            entities=[near, FakeBody(torch.tensor([[-0.3, 0.0, 0.0]]))], clearance=0.5
+            entities=[near, FakeBody(torch.tensor([[-0.3, 0.0, 0.0]]))],
+            clearance=0.5,
+            entity=env.robot,
         ),
         env,
     )
@@ -1503,7 +1524,9 @@ def test_keep_clear_ignores_height(env):
     env.robot = FakeBody(torch.tensor([[0.0, 0.0, 0.0]]))
     fn = built(
         rewards.keep_clear(
-            entities=[FakeBody(torch.tensor([[0.25, 0.0, 9.0]]))], clearance=0.5
+            entities=[FakeBody(torch.tensor([[0.25, 0.0, 9.0]]))],
+            clearance=0.5,
+            entity=env.robot,
         ),
         env,
     )

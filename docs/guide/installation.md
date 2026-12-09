@@ -21,7 +21,7 @@ The easiest way to install Genesis Forge is via pip:
 pip install genesis-forge
 ```
 
-### From Source
+### From source
 
 To install the latest development version from source:
 

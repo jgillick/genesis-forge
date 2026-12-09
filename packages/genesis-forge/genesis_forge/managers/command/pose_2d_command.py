@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING, NotRequired, TypedDict, cast
 
 import genesis as gs
 import torch
+from deprecated import deprecated_params
 
 from genesis_forge.debug import DebugVisualizer
 from genesis_forge.genesis_env import GenesisEnv
@@ -148,10 +149,7 @@ class Pose2dCommand(CommandManager):
                            given up on and replaced. The clock restarts with each new goal.
                            Defaults to None: the goal only changes on reset or when reached.
         entity: The entity that is navigating to the goal. Defaults to `env.robot`.
-                This isn't necessary if `entity_manager` is provided.
-        entity_manager: The entity manager for the entity that is navigating to the goal.
-                        This is more performant than the `entity` parameter: the pose comes
-                        from the manager's per-step cache instead of the solver.
+        entity_manager: Deprecated. Pass `entity` instead.
         terrain_manager: The terrain manager, so the debug marker sits above the terrain.
                          Defaults to None: the ground is assumed to be flat at z=0.
         debug_visualizer: Enable the debug visualization. To see it in camera renders or recorded
@@ -208,6 +206,7 @@ class Pose2dCommand(CommandManager):
                 )
     """
 
+    @deprecated_params("entity_manager", reason="Pass 'entity' instead")
     def __init__(
         self,
         env: GenesisEnv,
@@ -371,24 +370,22 @@ class Pose2dCommand(CommandManager):
     @property
     def _navigating_entity(self) -> "RigidEntity":
         """The entity that is navigating to the goal: the one given, or the env's robot."""
+        if self._entity is not None:
+            return self._entity
         if self._entity_manager is not None:
             return self._entity_manager.entity
-        return self._entity if self._entity is not None else self.env.robot
+        return self.env.robot
 
     @property
     def _entity_pos(self) -> torch.Tensor:
         """
         Where the navigating entity is, shape (num_envs, 3).
         """
-        if self._entity_manager is not None:
-            return self._entity_manager.base_pos
         return cast(torch.Tensor, self._navigating_entity.get_pos())
 
     @property
     def _entity_quat(self) -> torch.Tensor:
         """Which way the navigating entity is turned, shape (num_envs, 4)."""
-        if self._entity_manager is not None:
-            return self._entity_manager.base_quat
         return cast(torch.Tensor, self._navigating_entity.get_quat())
 
     """

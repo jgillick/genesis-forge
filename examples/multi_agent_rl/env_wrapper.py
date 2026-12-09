@@ -85,7 +85,7 @@ class SkrlMasqWrapper(MultiAgentEnvWrapper):
     ]:
         combined_actions = torch.cat([actions[k] for k in self.possible_agents], dim=-1)
         observations, rew, term, trunc, extras = self._env.step(combined_actions)
-        
+
         self._handle_observations(observations)
 
         # Convert rewards, terminations, and truncations to dicts keyed by agent

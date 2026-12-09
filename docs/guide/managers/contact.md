@@ -2,10 +2,11 @@
 
 The Contact Manager tracks collisions and contacts between your robot and the environment. It's essential for detecting foot contacts, illegal collisions, and computing contact-based rewards or terminations.
 
-## Basic Usage
+## Basic usage
 
 ```python
 from genesis_forge.managers import ContactManager
+
 
 class MyEnv(ManagedEnvironment):
     def config(self):
@@ -40,8 +41,8 @@ To encourage your robot to take longer steps, use air time tracking and rewards:
 self.foot_contact_manager = ContactManager(
     self,
     link_names=[".*_foot"],
-    track_air_time=True, # Whether to track the air/contact time of the links
-    air_time_contact_threshold=5.0, # How much contact force is considered a step
+    track_air_time=True,  # Whether to track the air/contact time of the links
+    air_time_contact_threshold=5.0,  # How much contact force is considered a step
 )
 
 RewardManager(
@@ -51,13 +52,13 @@ RewardManager(
         "foot_air_time": {
             "weight": 1.0,
             "fn": rewards.feet_air_time(
-                time_threshold=0.5, # Target air-time, in seconds
+                time_threshold=0.5,  # Target air-time, in seconds
                 contact_manager=self.foot_contact_manager,
             ),
             # Only reward steps while the robot is commanded to move
             "when": self.velocity_command.when_moving(),
         },
-    }
+    },
 )
 ```
 
@@ -67,7 +68,6 @@ Penalize or terminate on the robot hitting itself.
 
 ```python
 class MyEnv(ManagedEnvironment):
-
     def config(self):
         # Detect the body links colliding with other body liks
         self.contact_manager = ContactManager(
@@ -82,7 +82,7 @@ class MyEnv(ManagedEnvironment):
                 "self_contact": {
                     "weight": -1.0,
                     "fn": rewards.contact_force(
-                        threshold=1.0, # Only collisions that are above 1.0N
+                        threshold=1.0,  # Only collisions that are above 1.0N
                         contact_manager=self.self_contact,
                     ),
                 },
@@ -98,7 +98,6 @@ A robot driving around is always touching the ground, so "is anything touching t
 
 ```python
 class MyEnv(ManagedEnvironment):
-
     def config(self):
         self.collision_manager = ContactManager(
             self,
@@ -122,7 +121,7 @@ Leaving `link_names` unset tracks all of the entity's links.
 
 See [examples/wheeled_robot_navigation](https://github.com/jgillick/genesis-forge/tree/main/examples/wheeled_robot_navigation) for this in a full environment.
 
-## Contact Visualization
+## Contact visualization
 
 <video autoplay="" muted="" loop="" playsinline="" controls="" src="../../media/contacts_debug.webm" width="100%"></video>
 

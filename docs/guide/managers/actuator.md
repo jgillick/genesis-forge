@@ -2,9 +2,9 @@
 
 The Actuator Manager configures and manages the DOF actuators (joints) of your robot. It handles setting PD controller gains, default positions, force limits, and physical properties like damping and stiffness. The actuator manager is generally used in concert with the [Action Manager](action.md) to control the robot.
 
-You can see a full example using the actuator manager in [examples/simple](https://github.com/jgillick/genesis-forge/tree/main/examples/simple).
+You can see a full example using the actuator manager in [examples/basic](https://github.com/jgillick/genesis-forge/tree/main/examples/basic).
 
-## Basic Setup
+## Basic setup
 
 The simplest way to use the ActuatorManager is to configure it with basic PD controller gains:
 
@@ -12,19 +12,20 @@ The simplest way to use the ActuatorManager is to configure it with basic PD con
 from genesis_forge import ManagedEnvironment
 from genesis_forge.managers import ActuatorManager, PositionActionManager
 
+
 class MyEnv(ManagedEnvironment):
     def config(self):
         # Configure actuators
         self.actuator_manager = ActuatorManager(
             self,
-            joint_names=[".*"],      # Control all joints
-            default_pos={            # Default position for all joints.
+            joint_names=[".*"],  # Control all joints
+            default_pos={  # Default position for all joints.
                 ".*_hip_joint": 0.0,
                 ".*_thigh_joint": 0.8,
                 ".*_calf_joint": -1.5,
             },
-            kp=20,                   # Proportional gain (stiffness)
-            kv=0.5,                  # Derivative gain (damping)
+            kp=20,  # Proportional gain (stiffness)
+            kv=0.5,  # Derivative gain (damping)
         )
 
         # Use with action manager
@@ -35,7 +36,7 @@ class MyEnv(ManagedEnvironment):
         )
 ```
 
-## Joint Selection
+## Joint selection
 
 You first need to tell the actuator manager which joints will be controlled, as actuators, by it.
 Set `joint_names` to either a single regex pattern, a list of joint names, or a list of regex patterns.
@@ -69,7 +70,7 @@ self.actuator_manager = ActuatorManager(
 )
 ```
 
-## Default Positions
+## Default positions
 
 Set default positions for joints that will be applied during environment reset.
 These generally create a stable initial position for the robot. Similar to the `joint_names`
@@ -108,7 +109,7 @@ self.actuator_manager = ActuatorManager(
 )
 ```
 
-## PD Controller Gains
+## PD controller gains
 
 Configure proportional (kp) and derivative (kv) gains for the PD controller:
 
@@ -117,8 +118,8 @@ Configure proportional (kp) and derivative (kv) gains for the PD controller:
 self.actuator_manager = ActuatorManager(
     self,
     joint_names=[".*"],
-    kp=20, # Positional gains
-    kv=0.5, # Velocity gains
+    kp=20,  # Positional gains
+    kv=0.5,  # Velocity gains
 )
 
 # Per-joint gains
@@ -138,7 +139,7 @@ self.actuator_manager = ActuatorManager(
 )
 ```
 
-## Force Limits
+## Force limits
 
 Constrain the maximum force that actuators can apply:
 
@@ -170,7 +171,7 @@ self.actuator_manager = ActuatorManager(
     self,
     joint_names=[".*"],
     max_force={
-        ".*_hip_joint": (-12.0, 10.0),   # Different limits for each direction
+        ".*_hip_joint": (-12.0, 10.0),  # Different limits for each direction
         ".*_thigh_joint": (-8.0, 8.0),
         ".*_calf_joint": (-6.0, 6.0),
     },
@@ -188,7 +189,9 @@ self.actuator_manager = ActuatorManager(
     self,
     joint_names=[".*"],
     kp={".*_hip_joint": 25.0},  # thigh and calf joints keep the model's kp
-    max_force={".*_calf_joint": 6.0},  # hip and thigh joints keep the model's force range
+    max_force={
+        ".*_calf_joint": 6.0
+    },  # hip and thigh joints keep the model's force range
 )
 ```
 
@@ -196,7 +199,7 @@ The deployment bundle records the value each joint trained with, including the s
 
 `default_pos` is the exception: a joint it doesn't cover resets to 0.
 
-## Sim2Real - Physical Properties
+## Sim2Real - physical properties
 
 Set physical properties like damping, stiffness, friction loss, and armature, to match your real actuators.
 
@@ -206,10 +209,10 @@ self.actuator_manager = ActuatorManager(
     joint_names=[".*"],
     kp=20,
     kv=0.5,
-    damping=0.1,        # Joint damping
-    stiffness=100,      # Joint stiffness
+    damping=0.1,  # Joint damping
+    stiffness=100,  # Joint stiffness
     frictionloss=0.01,  # Friction loss
-    armature=0.01,      # Rotor inertia
+    armature=0.01,  # Rotor inertia
 )
 ```
 
@@ -229,7 +232,7 @@ self.actuator_manager = ActuatorManager(
 )
 ```
 
-## Domain Randomization
+## Domain randomization
 
 Add domain randomization to any actuator value using `NoisyValue`.
 
@@ -239,7 +242,7 @@ from genesis_forge.managers import ActuatorManager, NoisyValue
 self.actuator_manager = ActuatorManager(
     self,
     joint_names=[".*"],
-    kp=NoisyValue(20, noise=0.02),   # 20 +/- 0.02
+    kp=NoisyValue(20, noise=0.02),  # 20 +/- 0.02
     kv=NoisyValue(0.5, noise=0.01),  # 0.5 +/- 0.01
     max_force=NoisyValue(8.0, noise=0.05),  # 8.0 +/- 0.05
 )
@@ -252,13 +255,62 @@ NoisyValue(20, noise=0.5)
 ```
 
 In this case, the base value is `20` and random noise will be added to it in the range of `-0.5` to `+0.5`.
-The noise is randomized across each join at environment reset.
+The noise is randomized across each joint at environment reset.
 
-## Accessing Joint Information
+### Encoder bias
+
+A real servo's encoder rarely reads exactly zero at its true zero, so the position your
+policy trains on is never quite the position the joint is in. `encoder_bias_noise` says
+how far off it may be, in radians (+/-). At each reset, an environment gets a new
+offset per joint for that episode. The offset is added to the position the policy
+observes, then subtracted again from the target before it reaches the actuators. So the
+joint settles where its *biased* reading matches the target, which is what a real robot
+with a miscalibrated encoder does:
+
+```python
+self.actuator_manager = ActuatorManager(
+    self,
+    joint_names=[".*"],
+    # Each joint of each environment is off by up to 0.02 radians
+    encoder_bias_noise=0.02,
+)
+```
+
+Use a pattern dict to give different joints different amounts. Joints you leave out
+have no bias:
+
+```python
+encoder_bias_noise = {
+    ".*_hip_joint": 0.01,
+    ".*_knee_joint": 0.03,
+}
+```
+
+To get the unbiased actuator positions, for a reward or privileged critic observation:
+
+```python
+pos = self.actuator_manager.get_dofs_position(biased=False)
+```
+
+!!! warning "Caution"
+
+    The target is clipped in the coordinates the policy sees, and the bias comes off
+    afterwards. So the angle a joint is commanded to can sit outside the clip by as much
+    as the bias, and outside the joint's real limits when `soft_limit_scale_factor` is
+    left at `1.0`. Leave a margin wider than the bias you randomize:
+
+    ```python
+    PositionActionManager(self, soft_limit_scale_factor=0.9, ...)
+    ```
+
+    Your whole control loop is in measured coordinates, the same as on your robot, where
+    nothing after the encoder knows the true angle.
+
+## Accessing joint information
 
 The ActuatorManager provides several methods to access joint states:
 
-### Get Joint Information
+### Get joint information
 
 ```python
 # Get joint properties
@@ -268,7 +320,7 @@ dof_indices = self.actuator_manager.dofs_idx
 default_positions = self.actuator_manager.default_dofs_pos
 ```
 
-### Get Current Joint States
+### Get current joint states
 
 ```python
 # In your observation or reward functions
@@ -281,7 +333,7 @@ noisy_pos = self.actuator_manager.get_dofs_position(noise=0.01)
 noisy_vel = self.actuator_manager.get_dofs_velocity(noise=0.02)
 ```
 
-### Set Joint States
+### Set joint states
 
 ```python
 # Set joint positions directly

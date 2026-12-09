@@ -2,7 +2,7 @@
 
 Each manager handles a specific aspect of your RL environment, making your code more modular and maintainable.
 
-## Why Use Managers?
+## Why use managers?
 
 Traditional RL environment code often becomes a monolithic mess as features are added. Genesis Forge's manager architecture provides:
 
@@ -12,7 +12,7 @@ Traditional RL environment code often becomes a monolithic mess as features are 
 4. **Logging**: Automatic tensorboard logging support
 5. **Less Boilerplate**: Common patterns are handled for you
 
-## Basic Example
+## Basic example
 
 When your environment class inherits from `ManagedEnvironment`, managers are automatically coordinated throughout your environment's build/step/reset lifecycles.
 
@@ -33,7 +33,7 @@ class MyEnv(ManagedEnvironment):
         ObservationManager(self, ...)
 ```
 
-## Manager Lifecycle
+## Manager lifecycle
 
 All managers follow a consistent lifecycle:
 

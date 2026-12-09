@@ -111,7 +111,6 @@ nav:
           - Action: guide/managers/action.md
           - Command: guide/managers/command.md
           - Contact: guide/managers/contact.md
-          - Entity: guide/managers/entity.md
           - Event: guide/managers/event.md
           - Monitor: guide/managers/monitor.md
           - Observation: guide/managers/observation.md
@@ -154,6 +153,7 @@ nav:
           - Overview: api/mdp/index.md
           - Events: api/mdp/events.md
           - Observations: api/mdp/observations.md
+          - Randomizers: api/mdp/randomize.md
           - Reset: api/mdp/reset.md
           - Rewards: api/mdp/rewards.md
           - Terminations: api/mdp/terminations.md

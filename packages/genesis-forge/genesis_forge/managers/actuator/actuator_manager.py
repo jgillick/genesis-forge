@@ -32,6 +32,7 @@ ValueName = Literal[
     "stiffness",
     "frictionloss",
     "armature",
+    "encoder_bias",
 ]
 
 
@@ -85,6 +86,8 @@ class ActuatorManager(BaseManager):
         stiffness: The stiffness values.
         frictionloss: The frictionloss values.
         armature: The armature values.
+        encoder_bias_noise: How far a joint's *measured* position may sit from its true
+                      position, in radians (+/-), drawn per joint at each reset.
         entity: The robot entity to manage. Defaults to `env.robot`.
 
     A joint a value does not cover (for example, ``kp={"hip": 50}`` leaves the knee out)
@@ -143,6 +146,7 @@ class ActuatorManager(BaseManager):
         stiffness: float | NoisyValue | dict = None,
         frictionloss: float | NoisyValue | dict = None,
         armature: float | NoisyValue | dict = None,
+        encoder_bias_noise: float | dict = None,
         entity: RigidEntity = None,
     ):
         super().__init__(env, type="actuator")
@@ -158,6 +162,7 @@ class ActuatorManager(BaseManager):
         self._stiffness_cfg = ensure_dof_pattern(stiffness)
         self._frictionloss_cfg = ensure_dof_pattern(frictionloss)
         self._armature_cfg = ensure_dof_pattern(armature)
+        self._encoder_bias_cfg = self._encoder_bias_config(encoder_bias_noise)
         self._batch_dofs_enabled = False  # determined at build
         # The simulator's force range, for DOFs max_force leaves out. Read again after
         # each reset, rather than on every step.
@@ -173,6 +178,7 @@ class ActuatorManager(BaseManager):
             "stiffness": None,
             "frictionloss": None,
             "armature": None,
+            "encoder_bias": None,
         }
 
         if isinstance(joint_names, str):
@@ -218,6 +224,44 @@ class ActuatorManager(BaseManager):
         Return the default DOF positions.
         """
         return self._values.get("default_pos", {}).get("buffer", None)
+
+    @property
+    def encoder_bias(self) -> torch.Tensor | None:
+        """
+        Each environment's constant offset between a joint's true and measured position,
+        shape ``(num_envs, num_dofs)``, or None if no ``encoder_bias_noise`` was configured.
+
+        Resampled for the environments being reset. :meth:`get_dofs_position` adds it to what
+        the policy observes, and the position action manager subtracts it from the target it sends.
+        """
+        item = self._values.get("encoder_bias", None)
+        if not item:
+            return None
+        return item["output_buffer"]
+
+    def _encoder_bias_config(
+        self, encoder_bias_noise: float | dict | None
+    ) -> dict[str, NoisyValue] | None:
+        """
+        The ``encoder_bias_noise`` config as the noise-around-zero it describes.
+        """
+        pattern = ensure_dof_pattern(encoder_bias_noise)
+        if pattern is None:
+            return None
+        config: dict[str, NoisyValue] = {}
+        for joints, noise in pattern.items():
+            if isinstance(noise, NoisyValue):
+                raise ValueError(
+                    f"NoisyValue is not a supported encoder_bias_noise for "
+                    f"'{joints}': pass the radians a joint may be off by."
+                )
+            if not isinstance(noise, (int, float)) or noise < 0:
+                raise ValueError(
+                    f"encoder_bias_noise for '{joints}' must be a number >= 0, "
+                    f"got {noise!r}"
+                )
+            config[joints] = NoisyValue(0.0, noise)
+        return config
 
     """
     DOF groups
@@ -296,6 +340,12 @@ class ActuatorManager(BaseManager):
             buffer = item.get("buffer", None)
             if buffer is None:
                 continue
+
+            if value_name == "encoder_bias":
+                # Not a controller setting to copy to the robot, which has its own
+                # calibration. Listed as randomized: the policy trained against it.
+                randomized.append(value_name)
+                continue
             tensor = buffer.detach()
             # Per-DOF buffers may carry a leading environment dimension; the
             # nominal row is identical across environments by construction.
@@ -337,7 +387,10 @@ class ActuatorManager(BaseManager):
     """
 
     def get_dofs_position(
-        self, noise: float = 0.0, dofs_idx: list[int] | torch.Tensor | None = None
+        self,
+        noise: float = 0.0,
+        dofs_idx: list[int] | torch.Tensor | None = None,
+        biased: bool = True,
     ) -> torch.Tensor:
         """
         Return the current position of the configured DOFs.
@@ -346,6 +399,9 @@ class ActuatorManager(BaseManager):
         Args:
             noise: The maximum amount of random noise to add to the position values returned.
             dofs_idx: The indices of the DOFs to get the position for. If None, all the DOFs of this actuator manager are used.
+            biased: Include the configured :attr:`encoder_bias`, so this is what the
+                    robot's encoders would report. Defaults to True, for an observation.
+                    Pass False for the true position, for a reward or a termination.
 
         Returns:
             position: torch.Tensor, shape (n_envs, n_dofs)
@@ -353,9 +409,41 @@ class ActuatorManager(BaseManager):
         """
         dofs_idx = dofs_idx if dofs_idx is not None else self._dofs_idx_tensor
         pos = self._robot.get_dofs_position(dofs_idx)
+        if biased:
+            bias = self.get_dofs_encoder_bias(dofs_idx)
+            if bias is not None:
+                pos = pos + bias
         if noise > 0.0:
             pos = self._add_random_noise(pos, noise)
         return pos
+
+    def get_dofs_encoder_bias(
+        self, dofs_idx: list[int] | torch.Tensor | None = None
+    ) -> torch.Tensor | None:
+        """
+        The :attr:`encoder_bias` of the given DOFs.
+
+        Args:
+            dofs_idx: Robot DOF indices. If None, all the DOFs of this actuator manager
+                      are used. A DOF this manager does not configure has no bias, and
+                      gets 0.
+
+        Returns:
+            Shape ``(num_envs, len(dofs_idx))``, or None if no ``encoder_bias_noise``
+            was configured.
+        """
+        bias = self.encoder_bias
+        if bias is None:
+            return None
+        if dofs_idx is None:
+            return bias
+
+        # Match the requested DOFs against this manager's own on the device.
+        requested = torch.as_tensor(dofs_idx, device=gs.device).reshape(-1).long()
+        matches = requested[:, None] == self._dofs_idx_tensor[None, :]
+        gathered = bias[:, matches.long().argmax(dim=1)]
+        # A DOF this manager does not configure has no bias at all, so zero its column
+        return gathered * matches.any(dim=1)
 
     def get_dofs_velocity(
         self,
@@ -677,6 +765,11 @@ class ActuatorManager(BaseManager):
         self._fill_value_buffer("stiffness", self._stiffness_cfg)
         self._fill_value_buffer("frictionloss", self._frictionloss_cfg)
 
+        # Encoder bias
+        if self._encoder_bias_cfg is not None:
+            self._fill_value_buffer("encoder_bias", self._encoder_bias_cfg)
+            self._get_value_buffer("encoder_bias")
+
     def reset(
         self,
         envs_idx: torch.Tensor | None = None,
@@ -685,6 +778,10 @@ class ActuatorManager(BaseManager):
         if not self.enabled:
             return
         dofs_idx = self.dofs_idx
+
+        # Sample new encoder bias for the DOFs
+        if self._values["encoder_bias"]:
+            self._get_value_buffer("encoder_bias", envs_idx)
 
         # Set actuator controller values, on the DOFs each one defines
         for name, (setter, _) in self._sim_accessors.items():
@@ -776,8 +873,9 @@ class ActuatorManager(BaseManager):
             else:
                 value_buffer[i] = cfg_value
 
-        # Expand the default position buffer to the number of environments
-        if value_name == "default_pos" or self._batch_dofs_enabled:
+        # Expand to the number of environments. Neither of these is a DOF property the
+        # simulator holds, so batch_dofs_info has no say in it.
+        if value_name in ("default_pos", "encoder_bias") or self._batch_dofs_enabled:
             value_buffer = value_buffer.unsqueeze(0).repeat(self.env.num_envs, 1)
             noise = noise.unsqueeze(0).repeat(self.env.num_envs, 1)
             noise_buffer = noise_buffer.unsqueeze(0).repeat(self.env.num_envs, 1)

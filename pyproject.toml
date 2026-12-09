@@ -29,6 +29,11 @@ dev = [
 # are ours rather than treating them as third-party.
 src = ["packages/genesis-forge", "packages/genesis-forge-runtime"]
 
+[tool.ruff.format]
+# Machine-written pose data, one long line per pose, which its generator rewrites
+# its own way anyway. `ruff check` still covers it.
+exclude = ["examples/stand_up/ground_positions.py"]
+
 [tool.pytest.ini_options]
 testpaths = ["packages/genesis-forge/tests", "packages/genesis-forge-runtime/tests"]
 filterwarnings = [

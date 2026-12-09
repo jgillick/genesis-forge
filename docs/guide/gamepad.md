@@ -13,7 +13,7 @@ Genesis Forge integrates with game controllers through SDL2, supporting a wide r
 
 Genesis Forge uses SDL2 for gamepad support. The required dependencies (`pysdl2` and `pysdl2-dll`) are automatically installed with genesis-forge. No additional system-level installation is required in most cases.
 
-## Linux (Optional)
+## Linux (optional)
 
 On Linux, you may want to ensure your user has permission to access gamepad devices. Most modern distributions handle this automatically, but if you encounter issues, you may need to add udev rules:
 
@@ -30,7 +30,6 @@ If you have one or more [command managers](managers/command.md) defined in your 
 For example, let's say you have both a velocity command and a target height command defined in your environment:
 
 ```python title="environment.py"
-
 self.velocity_command = VelocityCommandManager(
     self,
     range={
@@ -45,7 +44,6 @@ self.height_command = CommandManager(self, range=(0.2, 0.4))
 Now let's create an eval script that uses the gamepad controller to set these values:
 
 ```python title="eval.py"
-
 from genesis_forge.gamepads import Gamepad
 
 # This is where the trained policy was saved
@@ -94,7 +92,7 @@ if not gamepad.wait_for_connection(timeout=10.0):
 print(gamepad.connected)  # True
 ```
 
-## Supported Controllers
+## Supported controllers
 
 SDL2 provides built-in support for a wide variety of game controllers:
 - Xbox controllers (360, One, Series X/S)

@@ -16,11 +16,11 @@ Source: https://github.com/jgillick/genesis-forge
 
 Genesis Forge is a powerful robotics reinforcement learning framework using the [Genesis](https://genesis-world.readthedocs.io/en/latest/) physics simulator. It provides a flexible and modular architecture to get your robot up and running quickly with less boilerplate work.
 
-## RL Robotics, What?
+## RL robotics, what?
 
 Today, modern robots learn to balance, walk, manipulate objects, and more, using AI/[Reinforcement Learning](https://huggingface.co/learn/deep-rl-course/en/unit1/what-is-rl) algorithms. You simply create a program that defines a task and provides feedback on the robot's performance — much like training a dog with treats and commands. Genesis Forge is a framework that makes this very easy to, with [documentation](https://docs.genesisforge.io/en/latest/guide/index.html) and [examples](https://github.com/jgillick/genesis-forge/tree/main/examples) to get you started.
 
-## Key Features
+## Key features
 
 - ⚙️ Modular composable environment design
 - 💥 Comprehensive contact/collision manager
@@ -877,12 +877,12 @@ Example::
 
 ```
 def config(self):
-    EntityManager(
+    EventManager(
         self,
-        entity=self.robot,
         on_reset={
             "position": {
                 "fn": reset.position(
+                    entity=self.robot,
                     position=INITIAL_BODY_POSITION,
                     quat=INITIAL_QUAT,
                 ),
@@ -901,12 +901,12 @@ def config(self):
     Example::
 
         def config(self):
-            EntityManager(
+            EventManager(
                 self,
-                entity=self.robot,
                 on_reset={
                     "position": {
                         "fn": reset.position(
+                            entity=self.robot,
                             position=INITIAL_BODY_POSITION,
                             quat=INITIAL_QUAT,
                         ),
@@ -993,17 +993,21 @@ def reset(
     elif not isinstance(env_ids, torch.Tensor):
         env_ids = torch.as_tensor(env_ids, device=gs.device, dtype=torch.long)
 
-    (obs, _) = super().reset(env_ids)
+    obs, _ = super().reset(env_ids)
 
-    # Events reset first, so anything they restore when ending can be overridden by the other managers
     for event_manager in self.managers["event"]:
-        event_manager.reset(env_ids)
+        event_manager.reset(env_ids)  # interval events
     for actuator_manager in self.managers["actuator"]:
         actuator_manager.reset(env_ids)
     for action_manager in self.managers["action"]:
         action_manager.reset(env_ids)
+
+    # Reset events
+    for event_manager in self.managers["event"]:
+        event_manager.run_reset_events(env_ids)
     for entity_manager in self.managers["entity"]:
         entity_manager.reset(env_ids)
+
     for contact_manager in self.managers["contact"]:
         contact_manager.reset(env_ids)
     if self.managers["termination"] is not None:
@@ -1098,17 +1102,17 @@ def step(
     for i, action_manager in enumerate[PositionActionManager](
         self.managers["action"]
     ):
-        (start, end) = self._action_ranges[i]
+        start, end = self._action_ranges[i]
         processed_actions = action_manager.step(actions[:, start:end])
         action_manager.send_actions_to_simulation(processed_actions)
 
-    # Run events last, right before the simulation step, so that the values cached
-    # after it include their effects
+    # Run events, right before the simulation step
     for event_manager in self.managers["event"]:
         event_manager.step()
     self.scene.step()
 
-    # Update entity managers
+    # The deprecated EntityManager reads the entity live, so it has nothing to do
+    # here, but the type is still dispatched like any other
     for entity_manager in self.managers["entity"]:
         entity_manager.step()
 
@@ -1168,19 +1172,20 @@ Configures and manages the actuators of your robot. You can define values for al
 
 Parameters:
 
-| Name           | Type          | Description                                        | Default                    |
-| -------------- | ------------- | -------------------------------------------------- | -------------------------- |
-| `env`          | `GenesisEnv`  | The environment to manage the DOF actuators for.   | *required*                 |
-| `joint_names`  | \`list[str]   | str\`                                              | The joint names to manage. |
-| `default_pos`  | \`float       | NoisyValue                                         | dict                       |
-| `kp`           | \`float       | NoisyValue                                         | dict\`                     |
-| `kv`           | \`float       | NoisyValue                                         | dict\`                     |
-| `max_force`    | \`float       | NoisyValue                                         | tuple[Any, Any]            |
-| `damping`      | \`float       | NoisyValue                                         | dict\`                     |
-| `stiffness`    | \`float       | NoisyValue                                         | dict\`                     |
-| `frictionloss` | \`float       | NoisyValue                                         | dict\`                     |
-| `armature`     | \`float       | NoisyValue                                         | dict\`                     |
-| `entity`       | `RigidEntity` | The robot entity to manage. Defaults to env.robot. | `None`                     |
+| Name                 | Type          | Description                                        | Default                                                                                                              |
+| -------------------- | ------------- | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `env`                | `GenesisEnv`  | The environment to manage the DOF actuators for.   | *required*                                                                                                           |
+| `joint_names`        | \`list[str]   | str\`                                              | The joint names to manage.                                                                                           |
+| `default_pos`        | \`float       | NoisyValue                                         | dict                                                                                                                 |
+| `kp`                 | \`float       | NoisyValue                                         | dict\`                                                                                                               |
+| `kv`                 | \`float       | NoisyValue                                         | dict\`                                                                                                               |
+| `max_force`          | \`float       | NoisyValue                                         | tuple[Any, Any]                                                                                                      |
+| `damping`            | \`float       | NoisyValue                                         | dict\`                                                                                                               |
+| `stiffness`          | \`float       | NoisyValue                                         | dict\`                                                                                                               |
+| `frictionloss`       | \`float       | NoisyValue                                         | dict\`                                                                                                               |
+| `armature`           | \`float       | NoisyValue                                         | dict\`                                                                                                               |
+| `encoder_bias_noise` | \`float       | dict\`                                             | How far a joint's measured position may sit from its true position, in radians (+/-), drawn per joint at each reset. |
+| `entity`             | `RigidEntity` | The robot entity to manage. Defaults to env.robot. | `None`                                                                                                               |
 
 A joint a value does not cover (for example, `kp={"hip": 50}` leaves the knee out) is never set by this manager, so it keeps the simulator's value -- likely from the robot model file. `default_pos` is the exception: an uncovered joint resets to 0.
 
@@ -1225,6 +1230,7 @@ def __init__(
     stiffness: float | NoisyValue | dict = None,
     frictionloss: float | NoisyValue | dict = None,
     armature: float | NoisyValue | dict = None,
+    encoder_bias_noise: float | dict = None,
     entity: RigidEntity = None,
 ):
     super().__init__(env, type="actuator")
@@ -1240,6 +1246,7 @@ def __init__(
     self._stiffness_cfg = ensure_dof_pattern(stiffness)
     self._frictionloss_cfg = ensure_dof_pattern(frictionloss)
     self._armature_cfg = ensure_dof_pattern(armature)
+    self._encoder_bias_cfg = self._encoder_bias_config(encoder_bias_noise)
     self._batch_dofs_enabled = False  # determined at build
     # The simulator's force range, for DOFs max_force leaves out. Read again after
     # each reset, rather than on every step.
@@ -1255,6 +1262,7 @@ def __init__(
         "stiffness": None,
         "frictionloss": None,
         "armature": None,
+        "encoder_bias": None,
     }
 
     if isinstance(joint_names, str):
@@ -1280,6 +1288,12 @@ Get the indices of the DOF that are enabled (via joint_names).
 Get the names of the configured DOFs.
 
 ## `enabled = True`
+
+## `encoder_bias`
+
+Each environment's constant offset between a joint's true and measured position, shape `(num_envs, num_dofs)`, or None if no `encoder_bias_noise` was configured.
+
+Resampled for the environments being reset. :meth:`get_dofs_position` adds it to what the policy observes, and the position action manager subtracts it from the target it sends.
 
 ## `env = env`
 
@@ -1373,6 +1387,11 @@ def build(self):
     self._fill_value_buffer("damping", self._damping_cfg)
     self._fill_value_buffer("stiffness", self._stiffness_cfg)
     self._fill_value_buffer("frictionloss", self._frictionloss_cfg)
+
+    # Encoder bias
+    if self._encoder_bias_cfg is not None:
+        self._fill_value_buffer("encoder_bias", self._encoder_bias_cfg)
+        self._get_value_buffer("encoder_bias")
 ```
 
 ## `control_dofs_force(force, dofs_idx=None)`
@@ -1522,6 +1541,12 @@ def get_deployment_values(self) -> dict[str, Any]:
         buffer = item.get("buffer", None)
         if buffer is None:
             continue
+
+        if value_name == "encoder_bias":
+            # Not a controller setting to copy to the robot, which has its own
+            # calibration. Listed as randomized: the policy trained against it.
+            randomized.append(value_name)
+            continue
         tensor = buffer.detach()
         # Per-DOF buffers may carry a leading environment dimension; the
         # nominal row is identical across environments by construction.
@@ -1608,6 +1633,55 @@ def get_dofs_control_force(
         [lower, upper] = self._robot.get_dofs_force_range(dofs_idx)
         force = force.clamp(lower, upper)
     return force
+```
+
+## `get_dofs_encoder_bias(dofs_idx=None)`
+
+The :attr:`encoder_bias` of the given DOFs.
+
+Parameters:
+
+| Name       | Type        | Description | Default |
+| ---------- | ----------- | ----------- | ------- |
+| `dofs_idx` | \`list[int] | Tensor      | None\`  |
+
+Returns:
+
+| Type     | Description |
+| -------- | ----------- |
+| \`Tensor | None\`      |
+| \`Tensor | None\`      |
+
+Source code in `packages/genesis-forge/genesis_forge/managers/actuator/actuator_manager.py`
+
+```
+def get_dofs_encoder_bias(
+    self, dofs_idx: list[int] | torch.Tensor | None = None
+) -> torch.Tensor | None:
+    """
+    The :attr:`encoder_bias` of the given DOFs.
+
+    Args:
+        dofs_idx: Robot DOF indices. If None, all the DOFs of this actuator manager
+                  are used. A DOF this manager does not configure has no bias, and
+                  gets 0.
+
+    Returns:
+        Shape ``(num_envs, len(dofs_idx))``, or None if no ``encoder_bias_noise``
+        was configured.
+    """
+    bias = self.encoder_bias
+    if bias is None:
+        return None
+    if dofs_idx is None:
+        return bias
+
+    # Match the requested DOFs against this manager's own on the device.
+    requested = torch.as_tensor(dofs_idx, device=gs.device).reshape(-1).long()
+    matches = requested[:, None] == self._dofs_idx_tensor[None, :]
+    gathered = bias[:, matches.long().argmax(dim=1)]
+    # A DOF this manager does not configure has no bias at all, so zero its column
+    return gathered * matches.any(dim=1)
 ```
 
 ## `get_dofs_force(noise=0.0, clip_to_max_force=False, dofs_idx=None)`
@@ -1829,16 +1903,17 @@ def get_dofs_nominal_force_range(self) -> tuple[torch.Tensor, torch.Tensor]:
     return lower.clone(), upper.clone()
 ```
 
-## `get_dofs_position(noise=0.0, dofs_idx=None)`
+## `get_dofs_position(noise=0.0, dofs_idx=None, biased=True)`
 
 Return the current position of the configured DOFs. This is a wrapper for `RigidEntity.get_dofs_position`.
 
 Parameters:
 
-| Name       | Type        | Description                                                                | Default |
-| ---------- | ----------- | -------------------------------------------------------------------------- | ------- |
-| `noise`    | `float`     | The maximum amount of random noise to add to the position values returned. | `0.0`   |
-| `dofs_idx` | \`list[int] | Tensor                                                                     | None\`  |
+| Name       | Type        | Description                                                                                                                                                                                          | Default |
+| ---------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `noise`    | `float`     | The maximum amount of random noise to add to the position values returned.                                                                                                                           | `0.0`   |
+| `dofs_idx` | \`list[int] | Tensor                                                                                                                                                                                               | None\`  |
+| `biased`   | `bool`      | Include the configured :attr:encoder_bias, so this is what the robot's encoders would report. Defaults to True, for an observation. Pass False for the true position, for a reward or a termination. | `True`  |
 
 Returns:
 
@@ -1851,7 +1926,10 @@ Source code in `packages/genesis-forge/genesis_forge/managers/actuator/actuator_
 
 ```
 def get_dofs_position(
-    self, noise: float = 0.0, dofs_idx: list[int] | torch.Tensor | None = None
+    self,
+    noise: float = 0.0,
+    dofs_idx: list[int] | torch.Tensor | None = None,
+    biased: bool = True,
 ) -> torch.Tensor:
     """
     Return the current position of the configured DOFs.
@@ -1860,6 +1938,9 @@ def get_dofs_position(
     Args:
         noise: The maximum amount of random noise to add to the position values returned.
         dofs_idx: The indices of the DOFs to get the position for. If None, all the DOFs of this actuator manager are used.
+        biased: Include the configured :attr:`encoder_bias`, so this is what the
+                robot's encoders would report. Defaults to True, for an observation.
+                Pass False for the true position, for a reward or a termination.
 
     Returns:
         position: torch.Tensor, shape (n_envs, n_dofs)
@@ -1867,6 +1948,10 @@ def get_dofs_position(
     """
     dofs_idx = dofs_idx if dofs_idx is not None else self._dofs_idx_tensor
     pos = self._robot.get_dofs_position(dofs_idx)
+    if biased:
+        bias = self.get_dofs_encoder_bias(dofs_idx)
+        if bias is not None:
+            pos = pos + bias
     if noise > 0.0:
         pos = self._add_random_noise(pos, noise)
     return pos
@@ -1937,6 +2022,10 @@ def reset(
     if not self.enabled:
         return
     dofs_idx = self.dofs_idx
+
+    # Sample new encoder bias for the DOFs
+    if self._values["encoder_bias"]:
+        self._get_value_buffer("encoder_bias", envs_idx)
 
     # Set actuator controller values, on the DOFs each one defines
     for name, (setter, _) in self._sim_accessors.items():
@@ -2601,46 +2690,47 @@ def step(self):
 
 # Entity
 
-Tracks entity state (position, velocity, quaternion) and manages per-episode reset operations such as randomizing spawn positions and orientations.
+Deprecated
+
+Pass the entity itself to an MDP function, as `entity`, and move an `on_reset` config to the [EventManager](https://docs.genesisforge.io/en/latest/api/managers/event.html).
 
 Bases: `BaseManager`
 
-Provides options for resetting an entity and adding noise and randomization to its state.
+Deprecated. Pass the entity itself to an MDP function, as `entity`, and move an `on_reset` config to the :class:`EventManager`.
 
-Parameters:
-
-| Name       | Type                           | Description               | Default                                 |
-| ---------- | ------------------------------ | ------------------------- | --------------------------------------- |
-| `env`      | `GenesisEnv`                   | The environment instance. | *required*                              |
-| `entity`   | `RigidEntity`                  | The entity to manage.     | *required*                              |
-| `on_reset` | \`dict[str, EntityResetConfig] | None\`                    | The reset configuration for the entity. |
-
-Example::
+This manager cached an entity's base-frame values for the MDP functions that read them. Those values are cheap enough to compute on demand that the cache was not worth maintaining, so the functions read the entity directly::
 
 ```
 class MyEnv(ManagedEnvironment):
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-
     def config(self):
-        self.entity_manager = EntityManager(
+        self.reward_manager = RewardManager(
             self,
-            entity=self.robot,
-            on_reset={
-                "position": {
-                    "fn": reset.randomize_terrain_position(
-                        terrain_manager=self.terrain_manager,
-                        subterrain=self._target_terrain,
-                        height_offset=0.15,
+            cfg={
+                "velocity": {
+                    "weight": 1.0,
+                    "fn": rewards.command_tracking_lin_vel(
+                        entity=self.robot,
+                        command_manager=self.velocity_command,
                     ),
                 },
             },
         )
 ```
 
+Parameters:
+
+| Name       | Type                           | Description               | Default                                                                                              |
+| ---------- | ------------------------------ | ------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `env`      | `GenesisEnv`                   | The environment instance. | *required*                                                                                           |
+| `entity`   | `RigidEntity`                  | The entity to manage.     | *required*                                                                                           |
+| `on_reset` | \`dict[str, EntityResetConfig] | None\`                    | Deprecated. Reset configuration for the entity. Use the :class:EventManager on_reset config instead. |
+
 Source code in `packages/genesis-forge/genesis_forge/managers/entity_manager.py`
 
 ```
+@deprecated_params(
+    "on_reset", reason="Use the EventManager's 'on_reset' config instead"
+)
 def __init__(
     self,
     env: GenesisEnv,
@@ -2658,25 +2748,6 @@ def __init__(
     self.on_reset: dict[str, ConfigItem] = {}
     for name, cfg in on_reset.items():
         self.on_reset[name] = ConfigItem(cfg, env)
-
-    # Buffers
-    self._global_gravity = torch.tensor(
-        [0.0, 0.0, -1.0], device=gs.device, dtype=gs.tc_float
-    ).repeat(env.num_envs, 1)
-    self._base_pos = torch.zeros(
-        (env.num_envs, 3), device=gs.device, dtype=gs.tc_float
-    )
-    self._base_quat = torch.zeros(
-        (env.num_envs, 4), device=gs.device, dtype=gs.tc_float
-    )
-    self._inv_base_quat = torch.zeros_like(self._base_quat)
-    self._linear_velocity = torch.zeros(
-        (env.num_envs, 3), device=gs.device, dtype=gs.tc_float
-    )
-    self._angular_velocity = torch.zeros_like(self._linear_velocity)
-    self._heading_linear_velocity = torch.zeros_like(self._linear_velocity)
-    self._heading_angular_velocity = torch.zeros_like(self._linear_velocity)
-    self._projected_gravity = torch.zeros_like(self._linear_velocity)
 ```
 
 ## `base_pos`
@@ -2712,16 +2783,14 @@ def build(self):
     """
     Build the entity manager.
     """
-    self._cached_calcs()
-
     # Build reset function classes
     for cfg in self.on_reset.values():
-        cfg.build(entity=self.entity)
+        self._build_reset_item(cfg)
 ```
 
 ## `get_angular_velocity(frame='base')`
 
-The angular velocity of the entity's base link, in the frame `frame` names. Cached once per step -- see `_cached_calcs()`.
+The angular velocity of the entity's base link, in the frame `frame` names.
 
 Parameters:
 
@@ -2735,22 +2804,17 @@ Source code in `packages/genesis-forge/genesis_forge/managers/entity_manager.py`
 def get_angular_velocity(self, frame: VelocityFrame = "base") -> torch.Tensor:
     """
     The angular velocity of the entity's base link, in the frame `frame` names.
-    Cached once per step -- see `_cached_calcs()`.
 
     Args:
         frame: `"base"` for the base link's own frame, or `"heading"` for one that
                turns with the entity's heading but stays level with the ground.
     """
-    if frame == "heading":
-        return self._heading_angular_velocity
-    if frame != "base":
-        raise ValueError(f"Unknown velocity frame: {frame!r}")
-    return self._angular_velocity
+    return entity_ang_vel(self.entity, frame)
 ```
 
 ## `get_linear_velocity(frame='base')`
 
-The linear velocity of the entity's base link, in the frame `frame` names. Cached once per step -- see `_cached_calcs()`.
+The linear velocity of the entity's base link, in the frame `frame` names.
 
 Parameters:
 
@@ -2764,22 +2828,17 @@ Source code in `packages/genesis-forge/genesis_forge/managers/entity_manager.py`
 def get_linear_velocity(self, frame: VelocityFrame = "base") -> torch.Tensor:
     """
     The linear velocity of the entity's base link, in the frame `frame` names.
-    Cached once per step -- see `_cached_calcs()`.
 
     Args:
         frame: `"base"` for the base link's own frame, or `"heading"` for one that
                turns with the entity's heading but stays level with the ground.
     """
-    if frame == "heading":
-        return self._heading_linear_velocity
-    if frame != "base":
-        raise ValueError(f"Unknown velocity frame: {frame!r}")
-    return self._linear_velocity
+    return entity_lin_vel(self.entity, frame)
 ```
 
 ## `get_projected_gravity()`
 
-The projected gravity of the entity's base link, in the entity's local frame. Cached once per step -- see `_cached_calcs()`.
+The projected gravity of the entity's base link, in the entity's local frame.
 
 Source code in `packages/genesis-forge/genesis_forge/managers/entity_manager.py`
 
@@ -2787,23 +2846,22 @@ Source code in `packages/genesis-forge/genesis_forge/managers/entity_manager.py`
 def get_projected_gravity(self) -> torch.Tensor:
     """
     The projected gravity of the entity's base link, in the entity's local frame.
-    Cached once per step -- see `_cached_calcs()`.
     """
-    return self._projected_gravity
+    return entity_projected_gravity(self.entity)
 ```
 
 ## `reset(envs_idx=None)`
 
-Call all reset functions
+Call all deprecated `on_reset` functions.
 
 Source code in `packages/genesis-forge/genesis_forge/managers/entity_manager.py`
 
 ```
 def reset(self, envs_idx: torch.Tensor | None = None):
     """
-    Call all reset functions
+    Call all deprecated ``on_reset`` functions.
     """
-    if not self.enabled:
+    if not self.enabled or not self.on_reset:
         return
     if envs_idx is None:
         envs_idx = self.env.all_envs_idx
@@ -2814,60 +2872,85 @@ def reset(self, envs_idx: torch.Tensor | None = None):
         except Exception as e:
             print(f"Error resetting entity with config: '{name}'")
             raise e  # noqa
-
-    self._cached_calcs()
 ```
 
 ## `step()`
 
-Run some common shared calculations at each step.
+Called when the environment is stepped
 
-Source code in `packages/genesis-forge/genesis_forge/managers/entity_manager.py`
+Source code in `packages/genesis-forge/genesis_forge/managers/base.py`
 
 ```
 def step(self):
-    """
-    Run some common shared calculations at each step.
-    """
-    self._cached_calcs()
+    """Called when the environment is stepped"""
 ```
 
 # Event
 
-Fires events during an episode, such as random pushes, on a random timer for each environment.
+Everything that happens *to* the entities in your environment: once at startup, at the start of each episode, and on a random timer for each environment during an episode.
 
 Bases: `BaseManager`
 
-Runs events in the middle of an episode, like random pushes.
+The Event Manager runs everything that happens to the entities in your environment, in three modes:
 
-Each environment has its own random timer for each event. Events run right before the simulation step.
+- `on_startup`: once, when the environment is built.
+- `on_reset`: every time one or more environments reset. The starting state of an episode: an entity's pose, its velocities, per-episode randomization.
+- `on_interval`: on a per-environment random timer during an episode, like random pushes.
 
-To set the state of an entity at the start of an episode, use the :class:`EntityManager` `on_reset` config instead.
+Reset events run in config order, which matters when one event reads the state another just set. Interval events each have their own timer, so no order is promised between them.
 
-Setting `enabled` to False ends the active events on the next step, pauses the timers, and ignores triggers.
+Setting `enabled` to False turns the manager off, in all three modes.
 
 Parameters:
 
-| Name                   | Type                         | Description                                                                                                                                                          | Default                                     |
-| ---------------------- | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
-| `env`                  | `GenesisEnv`                 | The environment instance.                                                                                                                                            | *required*                                  |
-| `cfg`                  | `dict[str, EventConfig]`     | A dictionary of events.                                                                                                                                              | *required*                                  |
-| `debug_visualizer`     | `bool`                       | Draw the events that support it (see :meth:EventMdpFn.debug_draw). To see this in camera renders or recorded videos, the camera needs to be created with debug=True. | `False`                                     |
-| `debug_visualizer_cfg` | \`EventDebugVisualizerConfig | None\`                                                                                                                                                               | The configuration for the debug visualizer. |
+| Name                   | Type                             | Description                                                                                                                                                          | Default                                                |
+| ---------------------- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| `env`                  | `GenesisEnv`                     | The environment instance.                                                                                                                                            | *required*                                             |
+| `on_interval`          | \`dict[str, IntervalEventConfig] | None\`                                                                                                                                                               | Events that fire on their own timer during an episode. |
+| `on_startup`           | \`dict[str, StartupEventConfig]  | None\`                                                                                                                                                               | Events that run once, when the environment is built.   |
+| `on_reset`             | \`dict[str, ResetEventConfig]    | None\`                                                                                                                                                               | Events that run when one or more environments reset.   |
+| `debug_visualizer`     | `bool`                           | Draw the events that support it (see :meth:EventMdpFn.debug_draw). To see this in camera renders or recorded videos, the camera needs to be created with debug=True. | `False`                                                |
+| `debug_visualizer_cfg` | \`EventDebugVisualizerConfig     | None\`                                                                                                                                                               | The configuration for the debug visualizer.            |
+| `cfg`                  | \`dict[str, IntervalEventConfig] | None\`                                                                                                                                                               | Deprecated. The old name for on_interval.              |
 
 Example::
 
 ```
 class MyEnv(ManagedEnvironment):
     def config(self):
-        self.robot_manager = EntityManager(self, entity=self.robot)
         self.event_manager = EventManager(
             self,
-            cfg={
+            on_startup={
+                # Scale foot friction once per environment, for the whole run
+                "friction": {
+                    "fn": randomize.friction(
+                        entity=self.robot,
+                        link_names=".*_foot",
+                        ratio_range=(0.7, 1.3),
+                    ),
+                },
+            },
+            on_reset={
+                # Place the robot, then the ball relative to where it landed
+                "position": {
+                    "fn": reset.position(
+                        entity=self.robot,
+                        position=(0.0, 0.0, 0.3),
+                    ),
+                },
+                "ball": {
+                    "fn": reset.relative_position(
+                        entity=self.ball,
+                        relative_to=self.robot,
+                        offset=(0.3, 0.0, 0.0),
+                    ),
+                },
+            },
+            on_interval={
                 # Instantly change the robot's velocity every 5-10 seconds
                 "kick": {
                     "fn": events.push_velocity(
-                        entity_manager=self.robot_manager,
+                        entity=self.robot,
                         linear={"x": (-0.5, 0.5), "y": (-0.5, 0.5)},
                     ),
                     "interval_range_s": (5.0, 10.0),
@@ -2875,7 +2958,7 @@ class MyEnv(ManagedEnvironment):
                 # Push the robot with 10-40 newtons, for 0.1-0.3 seconds
                 "shove": {
                     "fn": events.push_force(
-                        entity_manager=self.robot_manager,
+                        entity=self.robot,
                         force=(10.0, 40.0),
                     ),
                     "interval_range_s": (4.0, 8.0),
@@ -2895,31 +2978,51 @@ self.event_manager["shove"].fn.force = (20.0, 60.0)
 Source code in `packages/genesis-forge/genesis_forge/managers/event/event_manager.py`
 
 ```
+@deprecated_params("cfg", reason="Use 'on_interval' instead")
 def __init__(
     self,
     env: GenesisEnv,
-    cfg: dict[str, EventConfig],
+    *,
+    on_startup: dict[str, StartupEventConfig] | None = None,
+    on_reset: dict[str, ResetEventConfig] | None = None,
+    on_interval: dict[str, IntervalEventConfig] | None = None,
     debug_visualizer: bool = False,
     debug_visualizer_cfg: EventDebugVisualizerConfig | None = None,
+    cfg: dict[str, IntervalEventConfig] | None = None,
 ):
     super().__init__(env, type="event")
     self.debug_visualizer = debug_visualizer
 
-    # Wrap config items
-    self.cfg: dict[str, EventConfigItem] = {}
-    for name, item in cfg.items():
-        try:
-            self.cfg[name] = EventConfigItem(item, env)
-        except (TypeError, ValueError) as e:
-            e.add_note(f"In the event '{name}'")
-            raise
+    if cfg is not None and on_interval is not None:
+        raise ValueError(
+            "Pass either 'on_interval' or the deprecated 'cfg', not both."
+        )
 
+    # Only interval events need their own item class, for the per-env timers
+    self.on_interval: dict[str, EventConfigItem] = self._build_items(
+        on_interval if on_interval is not None else cfg or {},
+        "interval",
+        EventConfigItem,
+    )
+    self.on_startup: dict[str, ConfigItem] = self._build_items(
+        on_startup or {}, "startup", self._build_startup_or_reset_item
+    )
+    self.on_reset: dict[str, ConfigItem] = self._build_items(
+        on_reset or {}, "reset", self._build_startup_or_reset_item
+    )
+
+    self._reject_duplicate_names()
+    self._reject_a_shared_duration_fn()
+
+    self._has_run_startup = False
     self._visualizer = EventDebugVisualizer(
-        env, self.cfg, debug_visualizer_cfg or {}
+        env, self.on_interval, debug_visualizer_cfg or {}
     )
 ```
 
-## `cfg = {}`
+## `cfg`
+
+Deprecated: the interval events, which used to be the only kind.
 
 ## `debug_visualizer = debug_visualizer`
 
@@ -2927,66 +3030,168 @@ def __init__(
 
 ## `env = env`
 
+## `on_interval = self._build_items(on_interval if on_interval is not None else cfg or {}, 'interval', EventConfigItem)`
+
+## `on_reset = self._build_items(on_reset or {}, 'reset', self._build_startup_or_reset_item)`
+
+## `on_startup = self._build_items(on_startup or {}, 'startup', self._build_startup_or_reset_item)`
+
 ## `type = type`
 
 ## `build()`
 
-Build the event function classes.
+Build the event function classes, and run the startup events.
+
+Startup events run here, once, after every manager has been built, so they see a fully configured environment and their effect is in place before the first reset.
 
 Source code in `packages/genesis-forge/genesis_forge/managers/event/event_manager.py`
 
 ```
 def build(self):
-    """Build the event function classes."""
-    for item in self.cfg.values():
+    """
+    Build the event function classes, and run the startup events.
+
+    Startup events run here, once, after every manager has been built, so they see a
+    fully configured environment and their effect is in place before the first reset.
+    """
+    for item in self.on_interval.values():
         item.build()
+    for item in self.on_startup.values():
+        item.build()
+    for item in self.on_reset.values():
+        item.build()
+
+    self.run_startup_events()
 ```
 
-## `get_active(name)`
+## `get_active_interval(name)`
 
-Which environments an event is active in. Shape is (num_envs,).
+Which environments an interval event is active in. Shape is (num_envs,).
 
 An event is active from the step it fires, through the observations of its last step.
 
 Source code in `packages/genesis-forge/genesis_forge/managers/event/event_manager.py`
 
 ```
-def get_active(self, name: str) -> torch.Tensor:
+def get_active_interval(self, name: str) -> torch.Tensor:
     """
-    Which environments an event is active in. Shape is (num_envs,).
+    Which environments an interval event is active in. Shape is (num_envs,).
 
     An event is active from the step it fires, through the observations of its last step.
     """
-    return self.cfg[name].active
+    return self.on_interval[name].active
 ```
 
 ## `reset(envs_idx=None)`
 
-End the events for the given environments, and restart their timers.
+One or more environments have been reset: see :meth:`reset_intervals`.
 
 Source code in `packages/genesis-forge/genesis_forge/managers/event/event_manager.py`
 
 ```
 def reset(self, envs_idx: torch.Tensor | None = None):
-    """End the events for the given environments, and restart their timers."""
+    """One or more environments have been reset: see :meth:`reset_intervals`."""
+    self.reset_intervals(envs_idx)
+```
+
+## `reset_intervals(envs_idx=None)`
+
+End the interval events for the given environments, and restart their timers.
+
+This runs early in the reset, so anything an ending event restores can be overridden by the managers that set the episode's starting state. The `on_reset` events themselves run later, in :meth:`run_reset_events`.
+
+Source code in `packages/genesis-forge/genesis_forge/managers/event/event_manager.py`
+
+```
+def reset_intervals(self, envs_idx: torch.Tensor | None = None):
+    """
+    End the interval events for the given environments, and restart their timers.
+
+    This runs early in the reset, so anything an ending event restores can be
+    overridden by the managers that set the episode's starting state. The
+    ``on_reset`` events themselves run later, in :meth:`run_reset_events`.
+    """
     if envs_idx is None:
         envs_idx = self.env.all_envs_idx
-    for item in self.cfg.values():
+    for item in self.on_interval.values():
         item.reset(envs_idx)
     if self.debug_visualizer:
         self._visualizer.reset(envs_idx)
 ```
 
+## `run_reset_events(envs_idx=None)`
+
+Run the `on_reset` events, in config order, for the environments being reset.
+
+Parameters:
+
+| Name       | Type     | Description | Default                                                     |
+| ---------- | -------- | ----------- | ----------------------------------------------------------- |
+| `envs_idx` | \`Tensor | None\`      | The environment ids being reset. All environments, if None. |
+
+Source code in `packages/genesis-forge/genesis_forge/managers/event/event_manager.py`
+
+```
+def run_reset_events(self, envs_idx: torch.Tensor | None = None):
+    """
+    Run the ``on_reset`` events, in config order, for the environments being reset.
+
+    Args:
+        envs_idx: The environment ids being reset. All environments, if None.
+    """
+    if not self.enabled or not self.on_reset:
+        return
+    if envs_idx is None:
+        envs_idx = self.env.all_envs_idx
+
+    for name, item in self.on_reset.items():
+        try:
+            item.execute(envs_idx=envs_idx)
+        except Exception:
+            print(f"Error running reset event: '{name}'")
+            raise
+```
+
+## `run_startup_events()`
+
+Run the `on_startup` events once, for every environment, in config order.
+
+Called by :meth:`build`. Calling it again is a no-op, so a randomization that is meant to hold for the whole run cannot be applied twice. A manager that is not `enabled` when it is built runs none of them.
+
+Source code in `packages/genesis-forge/genesis_forge/managers/event/event_manager.py`
+
+```
+def run_startup_events(self):
+    """
+    Run the ``on_startup`` events once, for every environment, in config order.
+
+    Called by :meth:`build`. Calling it again is a no-op, so a randomization that is
+    meant to hold for the whole run cannot be applied twice. A manager that is not
+    ``enabled`` when it is built runs none of them.
+    """
+    if not self.enabled or self._has_run_startup or not self.on_startup:
+        return
+    self._has_run_startup = True
+
+    envs_idx = self.env.all_envs_idx
+    for name, item in self.on_startup.items():
+        try:
+            item.execute(envs_idx=envs_idx)
+        except Exception:
+            print(f"Error running startup event: '{name}'")
+            raise
+```
+
 ## `step()`
 
-Run the events. Call this right before the simulation step.
+Run the interval events. Call this right before the simulation step.
 
 Source code in `packages/genesis-forge/genesis_forge/managers/event/event_manager.py`
 
 ```
 def step(self):
-    """Run the events. Call this right before the simulation step."""
-    for name, item in self.cfg.items():
+    """Run the interval events. Call this right before the simulation step."""
+    for name, item in self.on_interval.items():
         try:
             if self.enabled:
                 item.step()
@@ -3004,7 +3209,7 @@ def step(self):
 
 ## `trigger(name, envs_idx=None)`
 
-Fire an event on the next step, without waiting for its timer. If the event is already active, it will be restarted.
+Fire an interval event on the next step, without waiting for its timer. If the event is already active, it will be restarted.
 
 Parameters:
 
@@ -3020,14 +3225,14 @@ def trigger(
     self, name: str, envs_idx: torch.Tensor | Sequence[int] | None = None
 ) -> None:
     """
-    Fire an event on the next step, without waiting for its timer.
+    Fire an interval event on the next step, without waiting for its timer.
     If the event is already active, it will be restarted.
 
     Args:
         name: The name of the event.
         envs_idx: The environment ids to fire the event for. All environments, if None.
     """
-    item = self.cfg[name]
+    item = self.on_interval[name]
     if not self.enabled:
         return
     if envs_idx is None:
@@ -3039,7 +3244,37 @@ def trigger(
 
 Bases: `ConfigItemDict`
 
-Defines an event.
+Defines a startup event, which runs once when the environment is built.
+
+## `fn`
+
+What to do when the environment is built: a constructed EventMdpFn, or a plain function called as `fn(env, envs_idx, **params)` with every environment's id.
+
+## `params`
+
+Additional parameters to pass to the function.
+
+Bases: `ConfigItemDict`
+
+Defines a reset event, which runs every time one or more environments reset.
+
+Reset events establish the starting state of an episode: an entity's pose, its velocities, per-episode randomization. They run at the point in the reset where entity state is set, after the interval timers have been cleared.
+
+They run in config order, which matters when one event places an entity relative to another: it has to be written after the event it reads.
+
+## `fn`
+
+What to do on reset: a constructed EventMdpFn, or a plain function called as `fn(env, envs_idx, **params)`, where `envs_idx` holds the ids of the environments being reset.
+
+## `params`
+
+Additional parameters to pass to the function.
+
+Bases: `ConfigItemDict`
+
+Defines an interval event, which runs on its own random timer during an episode.
+
+Each environment keeps its own timer, so pushes and kicks don't arrive in lockstep. An entry with no `interval_range_s` has no timer at all and only fires when :meth:`EventManager.trigger` asks for it.
 
 ## `duration_range_s`
 
@@ -3296,19 +3531,22 @@ def trigger(self, envs_idx: torch.Tensor):
 
 Bases: `MdpFn`
 
-Base class for an event that happens all at once, used by the :class:`EventManager`.
+Base class for an event, used by the :class:`EventManager` in any of its three modes: startup, reset or interval.
 
-For an event that lasts for a length of time, see :class:`DurationEventMdpFn`.
+For an interval event that lasts for a length of time, see :class:`DurationEventMdpFn`.
 
-Example - Suddenly stop the robot::
+Example - Suddenly stop an entity::
 
 ```
 @dataclass(kw_only=True, eq=False)
 class stop_moving(EventMdpFn):
-    entity_manager: EntityManager
+    entity: RigidEntity | None = None
+
+    def build(self):
+        self._entity = self.resolve_entity(self.entity)
 
     def __call__(self, env, envs_idx):
-        self.entity_manager.entity.zero_all_dofs_velocity(envs_idx)
+        self._entity.zero_all_dofs_velocity(envs_idx)
 ```
 
 ## `env`
@@ -3340,7 +3578,7 @@ Store the environment this function is bound to.
 
 Called by the manager during the environment build phase.
 
-Override to store additional values -- see :meth:`ResetMdpFn.context`, which also stores `entity`.
+Override to store additional values.
 
 Source code in `packages/genesis-forge/genesis_forge/managers/config/mdp_fn.py`
 
@@ -3351,8 +3589,7 @@ def context(self, env: GenesisEnv) -> None:
 
     Called by the manager during the environment build phase.
 
-    Override to store additional values -- see :meth:`ResetMdpFn.context`, which
-    also stores ``entity``.
+    Override to store additional values.
     """
     object.__setattr__(self, "_env", env)
 ```
@@ -3424,6 +3661,72 @@ def reset(self, envs_idx: torch.Tensor) -> None:
     Args:
         envs_idx: The environment ids being reset.
     """
+```
+
+## `resolve_entity(entity, entity_manager=None)`
+
+Resolve the entity object from one of the args, or env.robot. Throw an error if no entity can be resolved.
+
+Parameters:
+
+| Name             | Type            | Description | Default                                                                                                            |
+| ---------------- | --------------- | ----------- | ------------------------------------------------------------------------------------------------------------------ |
+| `entity`         | \`RigidEntity   | None\`      | The declared param's value, which may be None.                                                                     |
+| `entity_manager` | \`EntityManager | None\`      | A deprecated entity_manager param, if the function still has one. The entity it holds is used when entity is None. |
+
+Returns:
+
+| Type          | Description           |
+| ------------- | --------------------- |
+| `RigidEntity` | The entity to act on. |
+
+Raises:
+
+| Type           | Description                                        |
+| -------------- | -------------------------------------------------- |
+| `RuntimeError` | Nothing named an entity, and the env has no robot. |
+
+Source code in `packages/genesis-forge/genesis_forge/managers/config/mdp_fn.py`
+
+```
+def resolve_entity(
+    self,
+    entity: RigidEntity | None,
+    entity_manager: EntityManager | None = None,
+) -> RigidEntity:
+    """
+    Resolve the entity object from one of the args, or env.robot.
+    Throw an error if no entity can be resolved.
+
+    Args:
+        entity: The declared param's value, which may be None.
+        entity_manager: A deprecated ``entity_manager`` param, if the function still
+                        has one. The entity it holds is used when ``entity`` is None.
+
+    Returns:
+        The entity to act on.
+
+    Raises:
+        RuntimeError: Nothing named an entity, and the env has no robot.
+    """
+    if entity_manager is not None:
+        warnings.warn(
+            f"The 'entity_manager' param of {type(self).__name__} is deprecated. "
+            "Pass 'entity' instead.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        if entity is None:
+            entity = entity_manager.entity
+    if entity is None:
+        # Where a config that named no entity has always resolved to
+        entity = getattr(self.env, "robot", None)
+    if entity is None:
+        raise RuntimeError(
+            f"{type(self).__name__} was given no entity. Pass it explicitly: "
+            f"{type(self).__name__}(entity=...)"
+        )
+    return entity
 ```
 
 ## `safe_build()`
@@ -3508,16 +3811,17 @@ Example - A constant upward force, while the event is active::
 ```
 @dataclass(kw_only=True, eq=False)
 class lift(DurationEventMdpFn):
-    entity_manager: EntityManager
+    entity: RigidEntity | None = None
     force: float = 10.0
 
     def build(self):
+        self._entity = self.resolve_entity(self.entity)
         self._force = torch.zeros((self.env.num_envs, 1, 3), device=gs.device)
         self._force[:, :, 2] = self.force
 
     def step(self, envs_idx):
         apply_external_wrench(
-            self.entity_manager.entity,
+            self._entity,
             links_idx_local=[0],  # base link
             envs_idx=envs_idx,
             force=self._force[envs_idx],
@@ -3553,7 +3857,7 @@ Store the environment this function is bound to.
 
 Called by the manager during the environment build phase.
 
-Override to store additional values -- see :meth:`ResetMdpFn.context`, which also stores `entity`.
+Override to store additional values.
 
 Source code in `packages/genesis-forge/genesis_forge/managers/config/mdp_fn.py`
 
@@ -3564,8 +3868,7 @@ def context(self, env: GenesisEnv) -> None:
 
     Called by the manager during the environment build phase.
 
-    Override to store additional values -- see :meth:`ResetMdpFn.context`, which
-    also stores ``entity``.
+    Override to store additional values.
     """
     object.__setattr__(self, "_env", env)
 ```
@@ -3659,6 +3962,72 @@ def reset(self, envs_idx: torch.Tensor) -> None:
     Args:
         envs_idx: The environment ids being reset.
     """
+```
+
+## `resolve_entity(entity, entity_manager=None)`
+
+Resolve the entity object from one of the args, or env.robot. Throw an error if no entity can be resolved.
+
+Parameters:
+
+| Name             | Type            | Description | Default                                                                                                            |
+| ---------------- | --------------- | ----------- | ------------------------------------------------------------------------------------------------------------------ |
+| `entity`         | \`RigidEntity   | None\`      | The declared param's value, which may be None.                                                                     |
+| `entity_manager` | \`EntityManager | None\`      | A deprecated entity_manager param, if the function still has one. The entity it holds is used when entity is None. |
+
+Returns:
+
+| Type          | Description           |
+| ------------- | --------------------- |
+| `RigidEntity` | The entity to act on. |
+
+Raises:
+
+| Type           | Description                                        |
+| -------------- | -------------------------------------------------- |
+| `RuntimeError` | Nothing named an entity, and the env has no robot. |
+
+Source code in `packages/genesis-forge/genesis_forge/managers/config/mdp_fn.py`
+
+```
+def resolve_entity(
+    self,
+    entity: RigidEntity | None,
+    entity_manager: EntityManager | None = None,
+) -> RigidEntity:
+    """
+    Resolve the entity object from one of the args, or env.robot.
+    Throw an error if no entity can be resolved.
+
+    Args:
+        entity: The declared param's value, which may be None.
+        entity_manager: A deprecated ``entity_manager`` param, if the function still
+                        has one. The entity it holds is used when ``entity`` is None.
+
+    Returns:
+        The entity to act on.
+
+    Raises:
+        RuntimeError: Nothing named an entity, and the env has no robot.
+    """
+    if entity_manager is not None:
+        warnings.warn(
+            f"The 'entity_manager' param of {type(self).__name__} is deprecated. "
+            "Pass 'entity' instead.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        if entity is None:
+            entity = entity_manager.entity
+    if entity is None:
+        # Where a config that named no entity has always resolved to
+        entity = getattr(self.env, "robot", None)
+    if entity is None:
+        raise RuntimeError(
+            f"{type(self).__name__} was given no entity. Pass it explicitly: "
+            f"{type(self).__name__}(entity=...)"
+        )
+    return entity
 ```
 
 ## `safe_build()`
@@ -7050,9 +7419,15 @@ def get_dofs_limits(self) -> tuple[torch.Tensor, torch.Tensor]:
     return self.actuator_manager.get_dofs_limits(dofs_idx=self._dofs_idx_tensor)
 ```
 
-## `get_dofs_position()`
+## `get_dofs_position(biased=True)`
 
 A wrapper for `RigidEntity.get_dofs_limits` that returns the position limits of the controlled DOFs.
+
+Parameters:
+
+| Name     | Type   | Description                                                                                                                                                                                                                          | Default |
+| -------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------- |
+| `biased` | `bool` | Include the actuator manager's :attr:~genesis_forge.managers.ActuatorManager.encoder_bias, so this is what the robot's encoders would report. Pass False for the simulator's truth, for a reward or a privileged critic observation. | `True`  |
 
 Returns:
 
@@ -7063,15 +7438,22 @@ Returns:
 Source code in `packages/genesis-forge/genesis_forge/managers/action/base.py`
 
 ```
-def get_dofs_position(self) -> torch.Tensor:
+def get_dofs_position(self, biased: bool = True) -> torch.Tensor:
     """
     A wrapper for `RigidEntity.get_dofs_limits` that returns the position limits of the controlled DOFs.
+
+    Args:
+        biased: Include the actuator manager's :attr:`~genesis_forge.managers.ActuatorManager.encoder_bias`,
+                so this is what the robot's encoders would report. Pass False for the
+                simulator's truth, for a reward or a privileged critic observation.
 
     Returns:
         position: torch.Tensor, shape (n_envs, n_dofs)
                   The position of the DOFs managed by this action manager.
     """
-    return self.actuator_manager.get_dofs_position(dofs_idx=self._dofs_idx_tensor)
+    return self.actuator_manager.get_dofs_position(
+        dofs_idx=self._dofs_idx_tensor, biased=biased
+    )
 ```
 
 ## `get_dofs_velocity(clip=None)`
@@ -7284,6 +7666,10 @@ def send_actions_to_simulation(self, actions: torch.Tensor) -> None:
     """
     Sends the actions as position commands to the actuators in the simulation.
     """
+    # Remove the encoder bias from the targets sent to the simulator
+    bias = self.actuator_manager.get_dofs_encoder_bias(self._dofs_idx_tensor)
+    if bias is not None:
+        actions = actions - bias
     self.actuator_manager.control_dofs_position(actions, self._dofs_idx_tensor)
 ```
 
@@ -7665,9 +8051,15 @@ def get_dofs_limits(self) -> tuple[torch.Tensor, torch.Tensor]:
     return self.actuator_manager.get_dofs_limits(dofs_idx=self._dofs_idx_tensor)
 ```
 
-## `get_dofs_position()`
+## `get_dofs_position(biased=True)`
 
 A wrapper for `RigidEntity.get_dofs_limits` that returns the position limits of the controlled DOFs.
+
+Parameters:
+
+| Name     | Type   | Description                                                                                                                                                                                                                          | Default |
+| -------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------- |
+| `biased` | `bool` | Include the actuator manager's :attr:~genesis_forge.managers.ActuatorManager.encoder_bias, so this is what the robot's encoders would report. Pass False for the simulator's truth, for a reward or a privileged critic observation. | `True`  |
 
 Returns:
 
@@ -7678,15 +8070,22 @@ Returns:
 Source code in `packages/genesis-forge/genesis_forge/managers/action/base.py`
 
 ```
-def get_dofs_position(self) -> torch.Tensor:
+def get_dofs_position(self, biased: bool = True) -> torch.Tensor:
     """
     A wrapper for `RigidEntity.get_dofs_limits` that returns the position limits of the controlled DOFs.
+
+    Args:
+        biased: Include the actuator manager's :attr:`~genesis_forge.managers.ActuatorManager.encoder_bias`,
+                so this is what the robot's encoders would report. Pass False for the
+                simulator's truth, for a reward or a privileged critic observation.
 
     Returns:
         position: torch.Tensor, shape (n_envs, n_dofs)
                   The position of the DOFs managed by this action manager.
     """
-    return self.actuator_manager.get_dofs_position(dofs_idx=self._dofs_idx_tensor)
+    return self.actuator_manager.get_dofs_position(
+        dofs_idx=self._dofs_idx_tensor, biased=biased
+    )
 ```
 
 ## `get_dofs_velocity(clip=None)`
@@ -7880,6 +8279,10 @@ def send_actions_to_simulation(self, actions: torch.Tensor) -> None:
     """
     Sends the actions as position commands to the actuators in the simulation.
     """
+    # Remove the encoder bias from the targets sent to the simulator
+    bias = self.actuator_manager.get_dofs_encoder_bias(self._dofs_idx_tensor)
+    if bias is not None:
+        actions = actions - bias
     self.actuator_manager.control_dofs_position(actions, self._dofs_idx_tensor)
 ```
 
@@ -8280,9 +8683,15 @@ def get_dofs_limits(self) -> tuple[torch.Tensor, torch.Tensor]:
     return self.actuator_manager.get_dofs_limits(dofs_idx=self._dofs_idx_tensor)
 ```
 
-## `get_dofs_position()`
+## `get_dofs_position(biased=True)`
 
 A wrapper for `RigidEntity.get_dofs_limits` that returns the position limits of the controlled DOFs.
+
+Parameters:
+
+| Name     | Type   | Description                                                                                                                                                                                                                          | Default |
+| -------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------- |
+| `biased` | `bool` | Include the actuator manager's :attr:~genesis_forge.managers.ActuatorManager.encoder_bias, so this is what the robot's encoders would report. Pass False for the simulator's truth, for a reward or a privileged critic observation. | `True`  |
 
 Returns:
 
@@ -8293,15 +8702,22 @@ Returns:
 Source code in `packages/genesis-forge/genesis_forge/managers/action/base.py`
 
 ```
-def get_dofs_position(self) -> torch.Tensor:
+def get_dofs_position(self, biased: bool = True) -> torch.Tensor:
     """
     A wrapper for `RigidEntity.get_dofs_limits` that returns the position limits of the controlled DOFs.
+
+    Args:
+        biased: Include the actuator manager's :attr:`~genesis_forge.managers.ActuatorManager.encoder_bias`,
+                so this is what the robot's encoders would report. Pass False for the
+                simulator's truth, for a reward or a privileged critic observation.
 
     Returns:
         position: torch.Tensor, shape (n_envs, n_dofs)
                   The position of the DOFs managed by this action manager.
     """
-    return self.actuator_manager.get_dofs_position(dofs_idx=self._dofs_idx_tensor)
+    return self.actuator_manager.get_dofs_position(
+        dofs_idx=self._dofs_idx_tensor, biased=biased
+    )
 ```
 
 ## `get_dofs_velocity(clip=None)`
@@ -8923,9 +9339,15 @@ def get_dofs_limits(self) -> tuple[torch.Tensor, torch.Tensor]:
     return self.actuator_manager.get_dofs_limits(dofs_idx=self._dofs_idx_tensor)
 ```
 
-## `get_dofs_position()`
+## `get_dofs_position(biased=True)`
 
 A wrapper for `RigidEntity.get_dofs_limits` that returns the position limits of the controlled DOFs.
+
+Parameters:
+
+| Name     | Type   | Description                                                                                                                                                                                                                          | Default |
+| -------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------- |
+| `biased` | `bool` | Include the actuator manager's :attr:~genesis_forge.managers.ActuatorManager.encoder_bias, so this is what the robot's encoders would report. Pass False for the simulator's truth, for a reward or a privileged critic observation. | `True`  |
 
 Returns:
 
@@ -8936,15 +9358,22 @@ Returns:
 Source code in `packages/genesis-forge/genesis_forge/managers/action/base.py`
 
 ```
-def get_dofs_position(self) -> torch.Tensor:
+def get_dofs_position(self, biased: bool = True) -> torch.Tensor:
     """
     A wrapper for `RigidEntity.get_dofs_limits` that returns the position limits of the controlled DOFs.
+
+    Args:
+        biased: Include the actuator manager's :attr:`~genesis_forge.managers.ActuatorManager.encoder_bias`,
+                so this is what the robot's encoders would report. Pass False for the
+                simulator's truth, for a reward or a privileged critic observation.
 
     Returns:
         position: torch.Tensor, shape (n_envs, n_dofs)
                   The position of the DOFs managed by this action manager.
     """
-    return self.actuator_manager.get_dofs_position(dofs_idx=self._dofs_idx_tensor)
+    return self.actuator_manager.get_dofs_position(
+        dofs_idx=self._dofs_idx_tensor, biased=biased
+    )
 ```
 
 ## `get_dofs_velocity(clip=None)`
@@ -9242,7 +9671,7 @@ class MyEnv(ManagedEnvironment):
                     "weight": 1.0,
                     "fn": rewards.command_tracking_attitude(
                         attitude_command=self.attitude_command,
-                        entity_manager=self.robot_manager,
+                        entity=self.robot,
                     ),
                 },
                 # ... other rewards ...
@@ -9776,7 +10205,7 @@ Example::
 
 ```
 "flat_orientation": {
-    "fn": rewards.flat_orientation_l2(entity_manager=self.robot_manager),
+    "fn": rewards.flat_orientation_l2(entity=self.robot),
     "weight": -5.0,
     "when": self.attitude_command.when_level(),
 },
@@ -9801,7 +10230,7 @@ def when_level(
     Example::
 
         "flat_orientation": {
-            "fn": rewards.flat_orientation_l2(entity_manager=self.robot_manager),
+            "fn": rewards.flat_orientation_l2(entity=self.robot),
             "weight": -5.0,
             "when": self.attitude_command.when_level(),
         },
@@ -10484,8 +10913,8 @@ Parameters:
 | `heading_reached_threshold` | `float`                       | How closely (in radians) the entity must be facing the goal heading for the goal to count as reached. Ignored by a goal with no heading. | `radians(30)`                                                                                                                                                                                 |
 | `resample_on_reached`       | `bool`                        | Sample a new goal for an environment when its goal is reached.                                                                           | `True`                                                                                                                                                                                        |
 | `resample_time_sec`         | \`float                       | None\`                                                                                                                                   | How long an environment may spend on one goal before it is given up on and replaced. The clock restarts with each new goal. Defaults to None: the goal only changes on reset or when reached. |
-| `entity`                    | \`RigidEntity                 | None\`                                                                                                                                   | The entity that is navigating to the goal. Defaults to env.robot. This isn't necessary if entity_manager is provided.                                                                         |
-| `entity_manager`            | \`EntityManager               | None\`                                                                                                                                   | The entity manager for the entity that is navigating to the goal. This is more performant than the entity parameter: the pose comes from the manager's per-step cache instead of the solver.  |
+| `entity`                    | \`RigidEntity                 | None\`                                                                                                                                   | The entity that is navigating to the goal. Defaults to env.robot.                                                                                                                             |
+| `entity_manager`            | \`EntityManager               | None\`                                                                                                                                   | Deprecated. Pass entity instead.                                                                                                                                                              |
 | `terrain_manager`           | \`TerrainManager              | None\`                                                                                                                                   | The terrain manager, so the debug marker sits above the terrain. Defaults to None: the ground is assumed to be flat at z=0.                                                                   |
 | `debug_visualizer`          | `bool`                        | Enable the debug visualization. To see it in camera renders or recorded videos, the camera must be created with debug=True.              | `False`                                                                                                                                                                                       |
 | `debug_visualizer_cfg`      | \`Pose2dDebugVisualizerConfig | None\`                                                                                                                                   | The configuration for the debug visualizer                                                                                                                                                    |
@@ -10544,6 +10973,7 @@ class MyEnv(ManagedEnvironment):
 Source code in `packages/genesis-forge/genesis_forge/managers/command/pose_2d_command.py`
 
 ```
+@deprecated_params("entity_manager", reason="Pass 'entity' instead")
 def __init__(
     self,
     env: GenesisEnv,
@@ -12071,7 +12501,7 @@ This is a collection of simple functions used to generate rewards, terminations,
 
 These are functions that can be used in the [EventManager](https://docs.genesisforge.io/en/latest/api/managers/event.html) configuration.
 
-## `PushEvent(*, entity_manager, debug_style=None)`
+## `PushEvent(*, entity=None, entity_manager=None, debug_style=None)`
 
 Bases: `EventMdpFn`
 
@@ -12084,14 +12514,17 @@ class my_push(PushEvent, DurationEventMdpFn):
     ...
 ```
 
+Call `super().build()` from your own `build`, and push `self._entity`, which it resolves from the params below.
+
 Parameters:
 
-| Name             | Type             | Description                        | Default                                                            |
-| ---------------- | ---------------- | ---------------------------------- | ------------------------------------------------------------------ |
-| `entity_manager` | `EntityManager`  | The manager of the entity to push. | *required*                                                         |
-| `debug_style`    | \`PushDebugStyle | None\`                             | How the push is drawn by the :class:EventManager debug visualizer. |
+| Name             | Type             | Description | Default                                                            |
+| ---------------- | ---------------- | ----------- | ------------------------------------------------------------------ |
+| `entity`         | \`RigidEntity    | None\`      | The entity to push. Defaults to env.robot.                         |
+| `entity_manager` | \`EntityManager  | None\`      | Deprecated. Pass entity instead.                                   |
+| `debug_style`    | \`PushDebugStyle | None\`      | How the push is drawn by the :class:EventManager debug visualizer. |
 
-## `push_force(*, entity_manager, debug_style=None, force, torque=None, link_name=None)`
+## `push_force(*, entity=None, entity_manager=None, debug_style=None, force, torque=None, link_name=None)`
 
 Bases: `PushEvent`, `DurationEventMdpFn`
 
@@ -12105,13 +12538,13 @@ The approximate change in velocity is: `force * duration / mass`
 
 Parameters:
 
-| Name             | Type                  | Description                                   | Default                                                                             |
-| ---------------- | --------------------- | --------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `entity_manager` | `EntityManager`       | The manager of the entity to push.            | *required*                                                                          |
-| `force`          | `tuple[float, float]` | The (min, max) size of the force, in newtons. | *required*                                                                          |
-| `torque`         | \`tuple[float, float] | None\`                                        | The (min, max) size of an additional torque around a random axis, in newton-meters. |
-| `link_name`      | \`str                 | None\`                                        | The name, or regex pattern, of the link to push. Defaults to the base link.         |
-| `debug_style`    | \`PushDebugStyle      | None\`                                        | How the push is drawn by the :class:EventManager debug visualizer.                  |
+| Name          | Type                  | Description                                   | Default                                                                             |
+| ------------- | --------------------- | --------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `entity`      | \`RigidEntity         | None\`                                        | The entity to push. Defaults to env.robot.                                          |
+| `force`       | `tuple[float, float]` | The (min, max) size of the force, in newtons. | *required*                                                                          |
+| `torque`      | \`tuple[float, float] | None\`                                        | The (min, max) size of an additional torque around a random axis, in newton-meters. |
+| `link_name`   | \`str                 | None\`                                        | The name, or regex pattern, of the link to push. Defaults to the base link.         |
+| `debug_style` | \`PushDebugStyle      | None\`                                        | How the push is drawn by the :class:EventManager debug visualizer.                  |
 
 ### `current_force`
 
@@ -12121,7 +12554,7 @@ The force being applied, in the world frame. Zero when there is no push. Shape i
 
 The torque being applied, in the world frame. Zero when there is no push. Shape is (num_envs, 3).
 
-## `push_velocity(*, entity_manager, debug_style=None, linear=None, angular=None)`
+## `push_velocity(*, entity=None, entity_manager=None, debug_style=None, linear=None, angular=None)`
 
 Bases: `PushEvent`
 
@@ -12133,7 +12566,7 @@ Example::
 
 ```
 events.push_velocity(
-    entity_manager=self.robot_manager,
+    entity=self.robot,
     linear={"x": (-0.5, 0.5), "y": (-0.5, 0.5)},
     angular={"z": (-0.3, 0.3)},
 )
@@ -12141,12 +12574,12 @@ events.push_velocity(
 
 Parameters:
 
-| Name             | Type             | Description                        | Default                                                               |
-| ---------------- | ---------------- | ---------------------------------- | --------------------------------------------------------------------- |
-| `entity_manager` | `EntityManager`  | The manager of the entity to push. | *required*                                                            |
-| `linear`         | \`PushAxisRanges | None\`                             | The (min, max) change in linear velocity along each axis, in m/s.     |
-| `angular`        | \`PushAxisRanges | None\`                             | The (min, max) change in angular velocity around each axis, in rad/s. |
-| `debug_style`    | \`PushDebugStyle | None\`                             | How the push is drawn by the :class:EventManager debug visualizer.    |
+| Name          | Type             | Description | Default                                                               |
+| ------------- | ---------------- | ----------- | --------------------------------------------------------------------- |
+| `entity`      | \`RigidEntity    | None\`      | The entity to push. Defaults to env.robot.                            |
+| `linear`      | \`PushAxisRanges | None\`      | The (min, max) change in linear velocity along each axis, in m/s.     |
+| `angular`     | \`PushAxisRanges | None\`      | The (min, max) change in angular velocity around each axis, in rad/s. |
+| `debug_style` | \`PushDebugStyle | None\`      | How the push is drawn by the :class:EventManager debug visualizer.    |
 
 # Observations
 
@@ -12196,10 +12629,10 @@ The angular velocity of the entity's base link, in the entity's local frame.
 
 Parameters:
 
-| Name             | Type            | Description | Default                                                                                                                                          |
-| ---------------- | --------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `entity_manager` | \`EntityManager | None\`      | The entity manager for the robot/entity the observation is being computed for. This is slightly more performant than using the entity parameter. |
-| `entity`         | \`RigidEntity   | None\`      | The entity to compute the observation for. Defaults to env.robot. This isn't necessary if entity_manager is provided.                            |
+| Name             | Type            | Description | Default                                                           |
+| ---------------- | --------------- | ----------- | ----------------------------------------------------------------- |
+| `entity`         | \`RigidEntity   | None\`      | The entity to compute the observation for. Defaults to env.robot. |
+| `entity_manager` | \`EntityManager | None\`      | Deprecated. Pass entity instead.                                  |
 
 ## `entity_dofs_force(*, actuator_manager=None, entity=None, dofs_idx=None, clip_to_max_force=False)`
 
@@ -12254,10 +12687,10 @@ The linear velocity of the entity's base link, in the entity's local frame.
 
 Parameters:
 
-| Name             | Type            | Description | Default                                                                                                                                          |
-| ---------------- | --------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `entity_manager` | \`EntityManager | None\`      | The entity manager for the robot/entity the observation is being computed for. This is slightly more performant than using the entity parameter. |
-| `entity`         | \`RigidEntity   | None\`      | The entity to compute the observation for. Defaults to env.robot. This isn't necessary if entity_manager is provided.                            |
+| Name             | Type            | Description | Default                                                           |
+| ---------------- | --------------- | ----------- | ----------------------------------------------------------------- |
+| `entity`         | \`RigidEntity   | None\`      | The entity to compute the observation for. Defaults to env.robot. |
+| `entity_manager` | \`EntityManager | None\`      | Deprecated. Pass entity instead.                                  |
 
 ## `entity_projected_gravity(*, entity_manager=None, entity=None)`
 
@@ -12267,10 +12700,10 @@ The projected gravity of the entity's base link, in the entity's local frame.
 
 Parameters:
 
-| Name             | Type            | Description | Default                                                                                                                                          |
-| ---------------- | --------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `entity_manager` | \`EntityManager | None\`      | The entity manager for the robot/entity the observation is being computed for. This is slightly more performant than using the entity parameter. |
-| `entity`         | \`RigidEntity   | None\`      | The entity to compute the observation for. Defaults to env.robot. This isn't necessary if entity_manager is provided.                            |
+| Name             | Type            | Description | Default                                                           |
+| ---------------- | --------------- | ----------- | ----------------------------------------------------------------- |
+| `entity`         | \`RigidEntity   | None\`      | The entity to compute the observation for. Defaults to env.robot. |
+| `entity_manager` | \`EntityManager | None\`      | Deprecated. Pass entity instead.                                  |
 
 ## `has_contact(*, contact_manager, threshold=1.0)`
 
@@ -12301,14 +12734,14 @@ This is often given to the critic only (an `ObservationManager` named `"critic"`
 
 Parameters:
 
-| Name              | Type                  | Description                                                                                                     | Default                                                                                        |
-| ----------------- | --------------------- | --------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `terrain_manager` | `TerrainManager`      | The terrain manager to measure ground heights with.                                                             | *required*                                                                                     |
-| `offset`          | `float`               | Subtracted from every value. This could be set to the robot's standing height, so flat ground reads close to 0. | `0.0`                                                                                          |
-| `size`            | `tuple[float, float]` | The (length, width) of the grid, in meters, along the entity's x and y axes.                                    | `(1.6, 1.0)`                                                                                   |
-| `resolution`      | `float`               | The spacing between grid points, in meters.                                                                     | `0.1`                                                                                          |
-| `entity_manager`  | \`EntityManager       | None\`                                                                                                          | The entity manager for the entity.                                                             |
-| `entity`          | \`RigidEntity         | None\`                                                                                                          | The entity to scan around. Defaults to env.robot. Not necessary if entity_manager is provided. |
+| Name              | Type                  | Description                                                                                                     | Default                                           |
+| ----------------- | --------------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| `terrain_manager` | `TerrainManager`      | The terrain manager to measure ground heights with.                                                             | *required*                                        |
+| `offset`          | `float`               | Subtracted from every value. This could be set to the robot's standing height, so flat ground reads close to 0. | `0.0`                                             |
+| `size`            | `tuple[float, float]` | The (length, width) of the grid, in meters, along the entity's x and y axes.                                    | `(1.6, 1.0)`                                      |
+| `resolution`      | `float`               | The spacing between grid points, in meters.                                                                     | `0.1`                                             |
+| `entity`          | \`RigidEntity         | None\`                                                                                                          | The entity to scan around. Defaults to env.robot. |
+| `entity_manager`  | \`EntityManager       | None\`                                                                                                          | Deprecated. Pass entity instead.                  |
 
 Example::
 
@@ -12320,7 +12753,6 @@ ObservationManager(
         "height_scan": {
             "fn": observations.height_scan(
                 terrain_manager=self.terrain_manager,
-                entity_manager=self.robot_manager,
                 offset=0.3,  # the robot's standing height
             ),
             "noise": 0.1,
@@ -12485,27 +12917,247 @@ ObservationManager(
 )
 ```
 
+# Randomizers
+
+Domain randomization functions, for the [EventManager](https://docs.genesisforge.io/en/latest/api/managers/event.html). Each one samples per environment, so each of your parallel environments trains a slightly different robot and the policy learns to work across a range, not one exact model.
+
+Add them to `on_startup` or `on_reset` on the EventManager. A randomizer in `on_startup` draws uniformly from the range once per environment, and those values stay for the whole run. `on_reset` draws again every episode, which costs training throughput, though each draw starts from the robot's original value, so it never compounds.
+
+Domain randomization events, used by the :class:`EventManager`.
+
+Each one samples per environment, so each of your parallel environments trains a slightly different robot and the policy learns to work across a range, not one exact model. Put them in the manager's `on_startup` config, where each environment keeps its own parameters for the whole run::
+
+```
+EventManager(
+    self,
+    on_startup={
+        "friction": {
+            "fn": randomize.friction(link_names=".*_foot", ratio_range=(0.7, 1.3)),
+        },
+        "mass": {
+            "fn": randomize.link_mass(link_names="base", scale_range=(0.9, 1.1)),
+        },
+        "com": {
+            "fn": randomize.link_com(link_names="base", offset_range=0.01),
+        },
+    },
+)
+```
+
+Every one of these samples against the robot model's own value, never against the value it last wrote, so running one twice lands in the same distribution rather than drifting further from the model each time.
+
+Each also works as a reset event, if a task wants the parameter resampled per episode. Changing mass or friction is not cheap, so prefer startup unless the task needs it. :class:`link_mass_shift` is the one written for `on_reset`: it adds mass rather than scaling it, and can run less often than every episode.
+
+## `Range = float | tuple[float, float]`
+
+A symmetric `(-value, value)` range, or an explicit `(min, max)` pair.
+
+## `LinkRandomizer(*, link_names='.*', entity=None)`
+
+Bases: `EventMdpFn`
+
+Base class for a randomizer that targets a set of an entity's links.
+
+:meth:`build` resolves the link name patterns, so a subclass that overrides it calls `super().build()` first and then has `self._entity`, `self._links_idx_local` and :attr:`num_links`. Randomize in `__call__`, drawing values with :meth:`sample`::
+
+```
+@dataclass(kw_only=True, eq=False)
+class my_randomizer(LinkRandomizer):
+    value_range: Range = 0.0
+
+    def __call__(self, env: GenesisEnv, envs_idx: torch.Tensor):
+        value = self.sample(self.value_range, envs_idx)
+        ...
+```
+
+Parameters:
+
+| Name         | Type          | Description | Default                                                                                                             |
+| ------------ | ------------- | ----------- | ------------------------------------------------------------------------------------------------------------------- |
+| `link_names` | \`str         | list[str]\` | The name, or regex pattern, of the link(s) to target. Can also be a list of names/patterns. Defaults to every link. |
+| `entity`     | \`RigidEntity | None\`      | The entity to act on. Defaults to env.robot.                                                                        |
+
+### `num_links`
+
+How many of the entity's links this randomizer targets.
+
+### `sample(value_range, envs_idx, per_link=True)`
+
+Sample a value per environment, from `value_range`.
+
+Parameters:
+
+| Name          | Type     | Description                                                                                                               | Default    |
+| ------------- | -------- | ------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| `value_range` | `Range`  | An (min, max) pair, or a single value v meaning (-v, v).                                                                  | *required* |
+| `envs_idx`    | `Tensor` | The environments to sample for.                                                                                           | *required* |
+| `per_link`    | `bool`   | Sample independently for each link. When False, one value is drawn per environment and shared across every targeted link. | `True`     |
+
+Returns:
+
+| Type     | Description                       |
+| -------- | --------------------------------- |
+| `Tensor` | Shape (len(envs_idx), num_links). |
+
+Source code in `packages/genesis-forge/genesis_forge/mdp/randomize.py`
+
+```
+def sample(
+    self, value_range: Range, envs_idx: torch.Tensor, per_link: bool = True
+) -> torch.Tensor:
+    """
+    Sample a value per environment, from ``value_range``.
+
+    Args:
+        value_range: An ``(min, max)`` pair, or a single value ``v`` meaning
+                     ``(-v, v)``.
+        envs_idx: The environments to sample for.
+        per_link: Sample independently for each link. When False, one value is drawn
+                  per environment and shared across every targeted link.
+
+    Returns:
+        Shape ``(len(envs_idx), num_links)``.
+    """
+    low, high = self._as_range(value_range)
+    width = self._num_links if per_link else 1
+    sample = torch.empty(
+        (len(envs_idx), width), device=gs.device, dtype=gs.tc_float
+    ).uniform_(low, high)
+    if per_link:
+        return sample
+    return sample.expand(-1, self._num_links)
+```
+
+## `friction(*, link_names='.*', entity=None, ratio_range=(1.0, 1.0), per_link=False)`
+
+Bases: `LinkRandomizer`
+
+Set the friction of an entity's links to a per-environment ratio of the friction in the robot model.
+
+Parameters:
+
+| Name          | Type                  | Description                                                                                                                                                          | Default                                                                                                                |
+| ------------- | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `link_names`  | \`str                 | list[str]\`                                                                                                                                                          | The name, or regex pattern, of the link(s) to randomize. Can also be a list of names/patterns. Defaults to every link. |
+| `ratio_range` | `tuple[float, float]` | The (min, max) ratio to scale the model's friction by. 1.0 leaves it as the model has it.                                                                            | `(1.0, 1.0)`                                                                                                           |
+| `per_link`    | `bool`                | Give each matched link its own ratio. Defaults to False: one ratio per environment, shared across the links, which is usually what a set of feet on one floor wants. | `False`                                                                                                                |
+| `entity`      | \`RigidEntity         | None\`                                                                                                                                                               | The entity to act on. Defaults to env.robot.                                                                           |
+
+Example::
+
+```
+"friction": {
+    "fn": randomize.friction(link_names=".*_foot", ratio_range=(0.7, 1.3)),
+},
+```
+
+## `link_com(*, link_names='.*', entity=None, offset_range=0.0)`
+
+Bases: `LinkRandomizer`
+
+Offset the center of mass of an entity's links, per environment.
+
+Each call replaces the offset from the model's center of mass rather than adding to it, so running this twice cannot walk the center of mass away from the model. The model's own value is read once, at build.
+
+On Genesis >= 1.4, which sets the center of mass outright, this needs the scene built with `RigidOptions(batch_links_info=True)` and raises at build without it. Earlier versions take a shift that is per-environment either way.
+
+Parameters:
+
+| Name           | Type          | Description                                                                                                       | Default                                                                                                            |
+| -------------- | ------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `link_names`   | \`str         | list[str]\`                                                                                                       | The name, or regex pattern, of the link(s) to shift. Can also be a list of names/patterns. Defaults to every link. |
+| `offset_range` | `Range`       | How far to shift it, in metres, along each axis. A single value v means (-v, v). Each axis is sampled separately. | `0.0`                                                                                                              |
+| `entity`       | \`RigidEntity | None\`                                                                                                            | The entity to act on. Defaults to env.robot.                                                                       |
+
+Example::
+
+```
+"com": {
+    "fn": randomize.link_com(link_names="base", offset_range=0.01),
+},
+```
+
+## `link_mass(*, link_names='.*', entity=None, scale_range=(1.0, 1.0), per_link=True)`
+
+Bases: `LinkRandomizer`
+
+Scale the inertial mass of an entity's links by a per-environment factor.
+
+The masses the robot model defines are read once, at build, and every call writes `model mass * scale`.
+
+Put this in the manager's `on_startup` config. For a mass that changes per episode use :class:`link_mass_shift` instead: on genesis-world < 1.4 both write the mass outright, so running this on every reset alongside a shift makes the two overwrite each other.
+
+Requires the scene built with `RigidOptions(batch_links_info=True)` so each environment can hold its own masses; this raises at build if the option is off. See the [domain randomization example](https://github.com/jgillick/genesis-forge/blob/main/examples/domain_randomization/environment.py).
+
+Parameters:
+
+| Name          | Type                  | Description                                                                                                                 | Default                                                                                                                        |
+| ------------- | --------------------- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `link_names`  | \`str                 | list[str]\`                                                                                                                 | The name, or regex pattern, of the link(s) to scale the mass of. Can also be a list of names/patterns. Defaults to every link. |
+| `scale_range` | `tuple[float, float]` | The (min, max) factor to scale each link's model mass by.                                                                   | `(1.0, 1.0)`                                                                                                                   |
+| `per_link`    | `bool`                | Give each matched link its own factor. Defaults to True. Set False for one factor per environment, shared across the links. | `True`                                                                                                                         |
+| `entity`      | \`RigidEntity         | None\`                                                                                                                      | The entity to act on. Defaults to env.robot.                                                                                   |
+
+Example::
+
+```
+"mass": {
+    "fn": randomize.link_mass(link_names="base", scale_range=(0.9, 1.1)),
+},
+```
+
+## `link_mass_shift(*, link_names='.*', entity=None, mass_range=0.0, min_step_count_between_reset=0, per_link=True)`
+
+Bases: `LinkRandomizer`
+
+Add a per-environment mass offset to an entity's links, resampled on every call.
+
+Where :class:`link_mass` scales the model's mass once at startup, this adds a freshly sampled offset each time it runs, which suits a payload the robot carries in one episode and not the next. Put it in the event manager's `on_reset` config. The offset is always measured from the model's mass, and a startup :class:`link_mass` scale still applies underneath it.
+
+Changing mass is slow, whether for one environment or all of them, so doing it on every reset can cost training throughput. `min_step_count_between_reset` does it less often.
+
+On genesis-world >= 1.4 this needs the scene built with `RigidOptions(batch_links_info=True)` so each environment can hold its own masses, and raises at build if the option is off. See the [domain randomization example](https://github.com/jgillick/genesis-forge/blob/main/examples/domain_randomization/environment.py).
+
+Parameters:
+
+| Name                           | Type          | Description                                                                                                                                                                          | Default                                                                                                                        |
+| ------------------------------ | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| `link_names`                   | \`str         | list[str]\`                                                                                                                                                                          | The name, or regex pattern, of the link(s) to shift the mass of. Can also be a list of names/patterns. Defaults to every link. |
+| `mass_range`                   | `Range`       | How much mass to add, in kilograms. A single value v means (-v, v).                                                                                                                  | `0.0`                                                                                                                          |
+| `min_step_count_between_reset` | `int`         | Skip a call if the mass was changed fewer than this many steps ago (default 0, change it every call). Environments that reset during a skipped call keep the mass they already have. | `0`                                                                                                                            |
+| `per_link`                     | `bool`        | Give each matched link its own shift. Defaults to True. Set False for one shift per environment, shared across the links.                                                            | `True`                                                                                                                         |
+| `entity`                       | \`RigidEntity | None\`                                                                                                                                                                               | The entity to act on. Defaults to env.robot.                                                                                   |
+
+Example::
+
+```
+"mass_shift": {
+    "fn": randomize.link_mass_shift(link_names="base", mass_range=(-1.0, 1.0)),
+},
+```
+
 # Resets
 
-These are simple functions that can be used in the [EntityManager](https://docs.genesisforge.io/en/latest/api/managers/entity.html) `on_reset` configuration.
+Simple functions that set an entity's state at the start of each episode, for the [EventManager](https://docs.genesisforge.io/en/latest/api/managers/event.html)'s `on_reset` configuration.
 
-## `position(*, position, quat=None, zero_velocity=True)`
+## `position(*, position, quat=None, zero_velocity=True, entity=None)`
 
-Bases: `ResetMdpFn`
+Bases: `EventMdpFn`
 
 Reset the entity to a fixed position and (optional) rotation
 
 Parameters:
 
-| Name            | Type                                | Description                                                                                                                             | Default                              |
-| --------------- | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
-| `position`      | `tuple[float, float, float]`        | The position to set the entity to.                                                                                                      | *required*                           |
-| `quat`          | \`tuple[float, float, float, float] | None\`                                                                                                                                  | The quaternion to set the entity to. |
-| `zero_velocity` | `bool`                              | Whether to zero the velocity of all the entity's dofs. Defaults to True. This is a safety measure after a sudden change in entity pose. | `True`                               |
+| Name            | Type                                | Description                                                                                                                             | Default                                      |
+| --------------- | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| `position`      | `tuple[float, float, float]`        | The position to set the entity to.                                                                                                      | *required*                                   |
+| `quat`          | \`tuple[float, float, float, float] | None\`                                                                                                                                  | The quaternion to set the entity to.         |
+| `zero_velocity` | `bool`                              | Whether to zero the velocity of all the entity's dofs. Defaults to True. This is a safety measure after a sudden change in entity pose. | `True`                                       |
+| `entity`        | \`RigidEntity                       | None\`                                                                                                                                  | The entity to act on. Defaults to env.robot. |
 
-## `randomize_annulus_position(*, radius_range, center=(0.0, 0.0), z=0.0, rotation=(lambda: {'z': (0, 2 * math.pi)})(), zero_velocity=True)`
+## `randomize_annulus_position(*, radius_range, center=(0.0, 0.0), z=0.0, rotation=(lambda: {'z': (0, 2 * math.pi)})(), zero_velocity=True, entity=None)`
 
-Bases: `ResetMdpFn`
+Bases: `EventMdpFn`
 
 Place the entity at a random position within a flat ring (annulus) around a center point.
 
@@ -12521,31 +13173,9 @@ Parameters:
 | `rotation`      | \`XYZRotation         | None\`                                                                                                                                  | The X/Y/Z rotation to set the entity to. Defaults to a random rotation around the z-axis. Set to None to not set a rotation. |
 | `zero_velocity` | `bool`                | Whether to zero the velocity of all the entity's dofs. Defaults to True. This is a safety measure after a sudden change in entity pose. | `True`                                                                                                                       |
 
-## `randomize_link_mass_shift(*, link_name, mass_range, min_step_count_between_reset=0)`
+## `randomize_terrain_position(*, terrain_manager, height_offset=0.0001, subterrain=None, usable_ratio=0.5, rotation=(lambda: {'z': (0, 2 * math.pi)})(), zero_velocity=True, entity=None)`
 
-Bases: `ResetMdpFn`
-
-Randomly add/subtract mass to one or more links of the entity. This picks a random value from `mass_range` and adds it to the link's original mass for each environment.
-
-genesis-world >= 1.4 requires your scene to be built with `RigidOptions(batch_links_info=True)`. (See the [domain randomization example](https://github.com/jgillick/genesis-forge/blob/main/examples/domain_randomization/environment.py))
-
-Changing the mass is slow, whether for one environment or all of them, so calling this on every reset can slow down training. Set `min_step_count_between_reset` to change it less often.
-
-See
-
-<https://genesis-world.readthedocs.io/en/latest/api_reference/engine/entity/rigid_entity/rigid_entity.html#genesis.engine.entities.rigid_entity.rigid_entity.RigidEntity.set_links_mass>
-
-Parameters:
-
-| Name                           | Type                  | Description                                                                                                                                                                          | Default                                                                                                                                |
-| ------------------------------ | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `link_name`                    | \`str                 | list[str]\`                                                                                                                                                                          | The name, or regex pattern, of the link(s) to set the mass for. Can also be a list of names/patterns to target multiple sets of links. |
-| `mass_range`                   | `tuple[float, float]` | The range of the mass that will be added or subtracted from the link(s) on each reset.                                                                                               | *required*                                                                                                                             |
-| `min_step_count_between_reset` | `int`                 | Skip a reset if the mass was changed fewer than this many steps ago (default 0, change it on every reset). Environments reset during a skipped call keep their previous random mass. | `0`                                                                                                                                    |
-
-## `randomize_terrain_position(*, terrain_manager, height_offset=0.0001, subterrain=None, usable_ratio=0.5, rotation=(lambda: {'z': (0, 2 * math.pi)})(), zero_velocity=True)`
-
-Bases: `ResetMdpFn`
+Bases: `EventMdpFn`
 
 Place the entity in a random position on the terrain for each environment.
 
@@ -12559,26 +13189,71 @@ Parameters:
 | `usable_ratio`    | `float`               | How much of the subterrain area to place the entity in, centered. For example, 0.5 keeps the entity out of the outer quarter on each side. | `0.5`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `rotation`        | \`XYZRotation         | None\`                                                                                                                                     | The X/Y/Z rotation to set the entity to. Defaults to a random rotation around the z-axis. Set to None to not set a rotation.                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `zero_velocity`   | `bool`                | Whether to zero the velocity of all the entity's dofs. Defaults to True. This is a safety measure after a sudden change in entity pose.    | `True`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `entity`          | \`RigidEntity         | None\`                                                                                                                                     | The entity to act on. Defaults to env.robot.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 
-## `set_rotation(*, x=0, y=0, z=0)`
+## `relative_position(*, relative_to, offset=dict(), entity=None, zero_velocity=True)`
 
-Bases: `ResetMdpFn`
+Bases: `EventMdpFn`
+
+Place an entity at an offset from another entity's current position.
+
+This reads one entity and writes another, so it has to run after whatever sets the reference entity's pose. Reset events run in config order, so write this entry below the one that places the entity it reads.
+
+The offset is along the world axes, not the reference entity's heading, so a task that needs "half a metre in front of the robot" should set the robot's rotation from a known heading.
+
+Parameters:
+
+| Name            | Type          | Description                                                                                                                                         | Default                                     |
+| --------------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| `relative_to`   | `RigidEntity` | The entity to measure from.                                                                                                                         | *required*                                  |
+| `offset`        | `XYZOffset`   | The X/Y/Z offset from that entity's position. A value can be a (min, max) tuple to randomize it per environment, and an axis that is left out is 0. | `dict()`                                    |
+| `entity`        | \`RigidEntity | None\`                                                                                                                                              | The entity to place. Defaults to env.robot. |
+| `zero_velocity` | `bool`        | Whether to zero the velocity of all the entity's dofs. Defaults to True. This is a safety measure after a sudden change in entity pose.             | `True`                                      |
+
+Example - put the ball in front of the duck that is about to kick it::
+
+```
+EventManager(
+    self,
+    on_reset={
+        "duck": {"fn": reset.position(entity=self.robot, position=(0.0, 0.0, 0.3))},
+        "ball": {
+            "fn": reset.relative_position(
+                entity=self.ball,
+                relative_to=self.robot,
+                offset={"x": (0.25, 0.4), "y": (-0.1, 0.1), "z": 0.05},
+            ),
+        },
+    },
+)
+```
+
+## `set_rotation(*, x=0, y=0, z=0, entity=None)`
+
+Bases: `EventMdpFn`
 
 Set the entity's rotation in either absolute or randomized euler angles. If the x/y/z value is a tuple (for example: `(0, 2 * math.pi)`), the rotation will be randomized within that radian range.
 
 Parameters:
 
-| Name | Type    | Description           | Default                                      |
-| ---- | ------- | --------------------- | -------------------------------------------- |
-| `x`  | \`float | tuple[float, float]\` | The x angle or range to set the rotation to. |
-| `y`  | \`float | tuple[float, float]\` | The y angle or range to set the rotation to. |
-| `z`  | \`float | tuple[float, float]\` | The z angle or range to set the rotation to. |
+| Name     | Type          | Description           | Default                                      |
+| -------- | ------------- | --------------------- | -------------------------------------------- |
+| `x`      | \`float       | tuple[float, float]\` | The x angle or range to set the rotation to. |
+| `y`      | \`float       | tuple[float, float]\` | The y angle or range to set the rotation to. |
+| `z`      | \`float       | tuple[float, float]\` | The z angle or range to set the rotation to. |
+| `entity` | \`RigidEntity | None\`                | The entity to act on. Defaults to env.robot. |
 
-## `zero_all_dofs_velocity()`
+## `zero_all_dofs_velocity(*, entity=None)`
 
-Bases: `ResetMdpFn`
+Bases: `EventMdpFn`
 
 Zero the velocity of all dofs of the entity.
+
+Parameters:
+
+| Name     | Type          | Description | Default                                      |
+| -------- | ------------- | ----------- | -------------------------------------------- |
+| `entity` | \`RigidEntity | None\`      | The entity to act on. Defaults to env.robot. |
 
 # Rewards
 
@@ -12642,11 +13317,11 @@ Penalize xy-axis base angular velocity using L2 squared kernel.
 
 Parameters:
 
-| Name             | Type            | Description                                                                                                                                                                               | Default                                                                                                                                     |
-| ---------------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `entity_manager` | \`EntityManager | None\`                                                                                                                                                                                    | The entity manager for the robot/entity the reward is being computed for. This is slightly more performant than using the entity parameter. |
-| `entity`         | \`RigidEntity   | None\`                                                                                                                                                                                    | The entity to compute the reward for. Defaults to env.robot. This isn't necessary if entity_manager is provided.                            |
-| `frame`          | `VelocityFrame` | The frame the velocity is measured in. "base" tilts with the robot. Use "heading" when the robot pitches or rolls on purpose, so the tilt doesn't leak motion from one axis into another. | `'base'`                                                                                                                                    |
+| Name             | Type            | Description                                                                                                                                                                               | Default                                                      |
+| ---------------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| `entity`         | \`RigidEntity   | None\`                                                                                                                                                                                    | The entity to compute the reward for. Defaults to env.robot. |
+| `entity_manager` | \`EntityManager | None\`                                                                                                                                                                                    | Deprecated. Pass entity instead.                             |
+| `frame`          | `VelocityFrame` | The frame the velocity is measured in. "base" tilts with the robot. Use "heading" when the robot pitches or rolls on purpose, so the tilt doesn't leak motion from one axis into another. | `'base'`                                                     |
 
 ## `base_height(*, target_height=None, height_command=None, terrain_manager=None, entity=None, entity_manager=None)`
 
@@ -12661,8 +13336,8 @@ Parameters:
 | `target_height`   | \`float          | Tensor      | None\`                                                                                                      |
 | `height_command`  | \`CommandManager | None\`      | Get the target height from a height command manager. This expects the command to have a single range value. |
 | `terrain_manager` | \`TerrainManager | None\`      | The terrain manager will adjust the height based on the terrain height.                                     |
-| `entity`          | \`RigidEntity    | None\`      | The entity to compute the reward for. Defaults to env.robot. Not necessary if entity_manager is provided.   |
-| `entity_manager`  | \`EntityManager  | None\`      | The entity manager for the entity.                                                                          |
+| `entity`          | \`RigidEntity    | None\`      | The entity to compute the reward for. Defaults to env.robot.                                                |
+| `entity_manager`  | \`EntityManager  | None\`      | Deprecated. Pass entity instead.                                                                            |
 
 ## `base_height_exp(*, target_height=None, height_command=None, terrain_manager=None, entity=None, entity_manager=None, sensitivity=0.01)`
 
@@ -12679,8 +13354,8 @@ Parameters:
 | `target_height`   | \`float          | Tensor                                                                                                                                                                                                                                                                                         | None\`                                                                                                      |
 | `height_command`  | \`CommandManager | None\`                                                                                                                                                                                                                                                                                         | Get the target height from a height command manager. This expects the command to have a single range value. |
 | `terrain_manager` | \`TerrainManager | None\`                                                                                                                                                                                                                                                                                         | The terrain manager will adjust the height based on the terrain height.                                     |
-| `entity`          | \`RigidEntity    | None\`                                                                                                                                                                                                                                                                                         | The entity to compute the reward for. Defaults to env.robot. Not necessary if entity_manager is provided.   |
-| `entity_manager`  | \`EntityManager  | None\`                                                                                                                                                                                                                                                                                         | The entity manager for the entity.                                                                          |
+| `entity`          | \`RigidEntity    | None\`                                                                                                                                                                                                                                                                                         | The entity to compute the reward for. Defaults to env.robot.                                                |
+| `entity_manager`  | \`EntityManager  | None\`                                                                                                                                                                                                                                                                                         | Deprecated. Pass entity instead.                                                                            |
 | `sensitivity`     | `float`          | A lower value means the reward is more sensitive to the error. An error of sqrt(sensitivity) meters decays the reward to 1/e (0.1m with the default). Beyond about twice that, the reward is near 0 and gives little signal, so keep it wide enough to cover the errors the robot starts with. | `0.01`                                                                                                      |
 
 ## `body_acceleration_exp(*, entity=None, entity_manager=None, sensitivity=0.1)`
@@ -12693,11 +13368,11 @@ The penalty is `1 - exp(-sensitivity * a)`, where `a` is the sum of the base's l
 
 Parameters:
 
-| Name             | Type            | Description                                                                                                                   | Default                                                                                                                                     |
-| ---------------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `entity_manager` | \`EntityManager | None\`                                                                                                                        | The entity manager for the robot/entity the reward is being computed for. This is slightly more performant than using the entity parameter. |
-| `entity`         | \`RigidEntity   | None\`                                                                                                                        | The entity to compute the reward for. Defaults to env.robot. This isn't necessary if entity_manager is provided.                            |
-| `sensitivity`    | `float`         | Higher values penalize small accelerations more but level off sooner. Lower it if large accelerations need to be discouraged. | `0.1`                                                                                                                                       |
+| Name             | Type            | Description                                                                                                                   | Default                                                      |
+| ---------------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| `entity`         | \`RigidEntity   | None\`                                                                                                                        | The entity to compute the reward for. Defaults to env.robot. |
+| `entity_manager` | \`EntityManager | None\`                                                                                                                        | Deprecated. Pass entity instead.                             |
+| `sensitivity`    | `float`         | Higher values penalize small accelerations more but level off sooner. Lower it if large accelerations need to be discouraged. | `0.1`                                                        |
 
 ## `command_tracking_ang_vel(*, commanded_ang_vel=None, vel_cmd_manager=None, sensitivity=None, entity=None, entity_manager=None, frame='base')`
 
@@ -12712,8 +13387,8 @@ Parameters:
 | `commanded_ang_vel` | \`Tensor                 | None\`                                                                                                                                                                                    | The commanded angular velocity in the shape (num_envs, 1)                                                                                                                                                                                                                             |
 | `vel_cmd_manager`   | \`VelocityCommandManager | None\`                                                                                                                                                                                    | The velocity command manager                                                                                                                                                                                                                                                          |
 | `sensitivity`       | \`float                  | None\`                                                                                                                                                                                    | A lower value means the reward is more sensitive to the error If not defined, the sensitivity will be derived from the command manager's range on every step using the formulation: (0.5 * max_command) \*\* 2, where max_command is the largest absolute value of the command range. |
-| `entity_manager`    | \`EntityManager          | None\`                                                                                                                                                                                    | The entity manager for the robot/entity the reward is being computed for. This is slightly more performant than using the entity parameter.                                                                                                                                           |
-| `entity`            | \`RigidEntity            | None\`                                                                                                                                                                                    | The entity to compute the reward for. Defaults to env.robot. This isn't necessary if entity_manager is provided.                                                                                                                                                                      |
+| `entity`            | \`RigidEntity            | None\`                                                                                                                                                                                    | The entity to compute the reward for. Defaults to env.robot.                                                                                                                                                                                                                          |
+| `entity_manager`    | \`EntityManager          | None\`                                                                                                                                                                                    | Deprecated. Pass entity instead.                                                                                                                                                                                                                                                      |
 | `frame`             | `VelocityFrame`          | The frame the velocity is measured in. "base" tilts with the robot. Use "heading" when the robot pitches or rolls on purpose, so the tilt doesn't leak motion from one axis into another. | `'base'`                                                                                                                                                                                                                                                                              |
 
 ## `command_tracking_attitude(*, attitude_command=None, entity=None, entity_manager=None, sensitivity=None)`
@@ -12732,8 +13407,8 @@ Parameters:
 | ------------------ | ------------------------ | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `attitude_command` | \`AttitudeCommandManager | None\`      | The attitude command manager to get the target pitch and roll from. Without one, the target is level.                                                                                                                                                                                                                                                                                                                                |
 | `sensitivity`      | \`float                  | None\`      | A lower value means the reward is more sensitive to the error. If not defined, it's derived from the command manager's range on every step using the formulation: (0.5 * max_command) \*\* 2, where max_command is the largest tilt the range allows (the norm of the largest absolute pitch and roll values), and never less than 0.2 radians. So it's at least 0.01, which decays the reward to 1/e at about 0.1 radians of error. |
-| `entity_manager`   | \`EntityManager          | None\`      | The entity manager for the robot/entity the reward is being computed for. This is slightly more performant than using the entity parameter.                                                                                                                                                                                                                                                                                          |
-| `entity`           | \`RigidEntity            | None\`      | The entity to compute the reward for. Defaults to env.robot. This isn't necessary if entity_manager is provided.                                                                                                                                                                                                                                                                                                                     |
+| `entity`           | \`RigidEntity            | None\`      | The entity to compute the reward for. Defaults to env.robot.                                                                                                                                                                                                                                                                                                                                                                         |
+| `entity_manager`   | \`EntityManager          | None\`      | Deprecated. Pass entity instead.                                                                                                                                                                                                                                                                                                                                                                                                     |
 
 ## `command_tracking_lin_vel(*, command=None, vel_cmd_manager=None, sensitivity=None, entity=None, entity_manager=None, frame='base')`
 
@@ -12748,8 +13423,8 @@ Parameters:
 | `command`         | \`Tensor                 | None\`                                                                                                                                                                                    | The commanded XY linear velocity in the shape (num_envs, 2)                                                                                                                                                                                                                                                                                          |
 | `vel_cmd_manager` | \`VelocityCommandManager | None\`                                                                                                                                                                                    | The velocity command manager                                                                                                                                                                                                                                                                                                                         |
 | `sensitivity`     | \`float                  | None\`                                                                                                                                                                                    | A lower value means the reward is more sensitive to the error If not defined, the sensitivity will be derived from the command manager's range on every step using the formulation: (0.5 * max_command) \*\* 2, where max_command is the largest commanded speed the range allows (the norm of the largest absolute lin_vel_x and lin_vel_y values). |
-| `entity_manager`  | \`EntityManager          | None\`                                                                                                                                                                                    | The entity manager for the robot/entity the reward is being computed for. This is slightly more performant than using the entity parameter.                                                                                                                                                                                                          |
-| `entity`          | \`RigidEntity            | None\`                                                                                                                                                                                    | The entity to compute the reward for. Defaults to env.robot. This isn't necessary if entity_manager is provided.                                                                                                                                                                                                                                     |
+| `entity`          | \`RigidEntity            | None\`                                                                                                                                                                                    | The entity to compute the reward for. Defaults to env.robot.                                                                                                                                                                                                                                                                                         |
+| `entity_manager`  | \`EntityManager          | None\`                                                                                                                                                                                    | Deprecated. Pass entity instead.                                                                                                                                                                                                                                                                                                                     |
 | `frame`           | `VelocityFrame`          | The frame the velocity is measured in. "base" tilts with the robot. Use "heading" when the robot pitches or rolls on purpose, so the tilt doesn't leak motion from one axis into another. | `'base'`                                                                                                                                                                                                                                                                                                                                             |
 
 ## `contact_force(*, contact_manager, threshold=1.0)`
@@ -12949,11 +13624,11 @@ The penalty is `2 * (1 - cos(angle))`, where `angle` is the angle between the me
 
 Parameters:
 
-| Name               | Type                     | Description | Default                                                                                                                                     |
-| ------------------ | ------------------------ | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `attitude_command` | \`AttitudeCommandManager | None\`      | Get the target pitch and roll from an attitude command manager. Without one, the target is level.                                           |
-| `entity_manager`   | \`EntityManager          | None\`      | The entity manager for the robot/entity the reward is being computed for. This is slightly more performant than using the entity parameter. |
-| `entity`           | \`RigidEntity            | None\`      | The entity to compute the reward for. Defaults to env.robot. This isn't necessary if entity_manager is provided.                            |
+| Name               | Type                     | Description | Default                                                                                           |
+| ------------------ | ------------------------ | ----------- | ------------------------------------------------------------------------------------------------- |
+| `attitude_command` | \`AttitudeCommandManager | None\`      | Get the target pitch and roll from an attitude command manager. Without one, the target is level. |
+| `entity`           | \`RigidEntity            | None\`      | The entity to compute the reward for. Defaults to env.robot.                                      |
+| `entity_manager`   | \`EntityManager          | None\`      | Deprecated. Pass entity instead.                                                                  |
 
 ## `has_contact(*, contact_manager, threshold=1.0, min_contacts=1)`
 
@@ -13010,12 +13685,12 @@ The penalty uses the actual positions from the simulation, which a real robot co
 
 Parameters:
 
-| Name             | Type                | Description                                                             | Default                                                                                                                                                          |
-| ---------------- | ------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `entities`       | `list[RigidEntity]` | The entities to keep clear of.                                          | *required*                                                                                                                                                       |
-| `clearance`      | `float`             | The distance (in meters, centre to centre) at which the penalty starts. | `0.5`                                                                                                                                                            |
-| `entity`         | \`RigidEntity       | None\`                                                                  | The entity being kept clear of them. Defaults to env.robot.                                                                                                      |
-| `entity_manager` | \`EntityManager     | None\`                                                                  | The entity manager for the above, which is slightly faster than passing entity since it reads a position cached once per step instead of querying the simulator. |
+| Name             | Type                | Description                                                             | Default                                                     |
+| ---------------- | ------------------- | ----------------------------------------------------------------------- | ----------------------------------------------------------- |
+| `entities`       | `list[RigidEntity]` | The entities to keep clear of.                                          | *required*                                                  |
+| `clearance`      | `float`             | The distance (in meters, centre to centre) at which the penalty starts. | `0.5`                                                       |
+| `entity`         | \`RigidEntity       | None\`                                                                  | The entity being kept clear of them. Defaults to env.robot. |
+| `entity_manager` | \`EntityManager     | None\`                                                                  | Deprecated. Pass entity instead.                            |
 
 ## `lin_vel_xy_l2(*, entity=None, entity_manager=None, frame='base')`
 
@@ -13025,11 +13700,11 @@ Penalize horizontal base linear velocity.
 
 Parameters:
 
-| Name             | Type            | Description                                                                                                                                                                               | Default                                                                                                          |
-| ---------------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `entity_manager` | \`EntityManager | None\`                                                                                                                                                                                    | The entity manager for the robot/entity the reward is being computed for.                                        |
-| `entity`         | \`RigidEntity   | None\`                                                                                                                                                                                    | The entity to compute the reward for. Defaults to env.robot. This isn't necessary if entity_manager is provided. |
-| `frame`          | `VelocityFrame` | The frame the velocity is measured in. "base" tilts with the robot. Use "heading" when the robot pitches or rolls on purpose, so the tilt doesn't leak motion from one axis into another. | `'base'`                                                                                                         |
+| Name             | Type            | Description                                                                                                                                                                               | Default                                                      |
+| ---------------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| `entity`         | \`RigidEntity   | None\`                                                                                                                                                                                    | The entity to compute the reward for. Defaults to env.robot. |
+| `entity_manager` | \`EntityManager | None\`                                                                                                                                                                                    | Deprecated. Pass entity instead.                             |
+| `frame`          | `VelocityFrame` | The frame the velocity is measured in. "base" tilts with the robot. Use "heading" when the robot pitches or rolls on purpose, so the tilt doesn't leak motion from one axis into another. | `'base'`                                                     |
 
 ## `lin_vel_z_l2(*, entity=None, entity_manager=None, frame='base')`
 
@@ -13039,11 +13714,11 @@ Penalize z axis base linear velocity
 
 Parameters:
 
-| Name             | Type            | Description                                                                                                                                                                               | Default                                                                                                                                     |
-| ---------------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `entity_manager` | \`EntityManager | None\`                                                                                                                                                                                    | The entity manager for the robot/entity the reward is being computed for. This is slightly more performant than using the entity parameter. |
-| `entity`         | \`RigidEntity   | None\`                                                                                                                                                                                    | The entity to compute the reward for. Defaults to env.robot. This isn't necessary if entity_manager is provided.                            |
-| `frame`          | `VelocityFrame` | The frame the velocity is measured in. "base" tilts with the robot. Use "heading" when the robot pitches or rolls on purpose, so the tilt doesn't leak motion from one axis into another. | `'base'`                                                                                                                                    |
+| Name             | Type            | Description                                                                                                                                                                               | Default                                                      |
+| ---------------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| `entity`         | \`RigidEntity   | None\`                                                                                                                                                                                    | The entity to compute the reward for. Defaults to env.robot. |
+| `entity_manager` | \`EntityManager | None\`                                                                                                                                                                                    | Deprecated. Pass entity instead.                             |
+| `frame`          | `VelocityFrame` | The frame the velocity is measured in. "base" tilts with the robot. Use "heading" when the robot pitches or rolls on purpose, so the tilt doesn't leak motion from one axis into another. | `'base'`                                                     |
 
 ## `position_progress(*, pose_cmd_manager)`
 
@@ -13147,12 +13822,12 @@ This function uses projected gravity to detect when the robot has tilted beyond 
 
 Parameters:
 
-| Name             | Type            | Description                                                                                                                                        | Default                                                                                         |
-| ---------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `limit_angle`    | `float`         | Maximum allowed tilt angle in degrees (default: 40 degrees)                                                                                        | `40.0`                                                                                          |
-| `entity_manager` | \`EntityManager | None\`                                                                                                                                             | The entity manager for the entity.                                                              |
-| `entity`         | \`RigidEntity   | None\`                                                                                                                                             | The entity to check. Defaults to env.robot. This isn't necessary if entity_manager is provided. |
-| `grace_steps`    | `int`           | Number of steps at episode start to ignore tilt detection (default: 0) This gives the robot a chance to stabilize before tilt detection is active. | `0`                                                                                             |
+| Name             | Type            | Description                                                                                                                                        | Default                                     |
+| ---------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| `limit_angle`    | `float`         | Maximum allowed tilt angle in degrees (default: 40 degrees)                                                                                        | `40.0`                                      |
+| `entity`         | \`RigidEntity   | None\`                                                                                                                                             | The entity to check. Defaults to env.robot. |
+| `entity_manager` | \`EntityManager | None\`                                                                                                                                             | Deprecated. Pass entity instead.            |
+| `grace_steps`    | `int`           | Number of steps at episode start to ignore tilt detection (default: 0) This gives the robot a chance to stabilize before tilt detection is active. | `0`                                         |
 
 ## `base_height_below_minimum(*, minimum_height=0.05, entity=None, entity_manager=None)`
 
@@ -13162,11 +13837,11 @@ Terminate the environment if the robot's base height falls below a minimum thres
 
 Parameters:
 
-| Name             | Type            | Description                           | Default                                                                                         |
-| ---------------- | --------------- | ------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `minimum_height` | `float`         | Minimum allowed base height in meters | `0.05`                                                                                          |
-| `entity_manager` | \`EntityManager | None\`                                | The entity manager for the entity.                                                              |
-| `entity`         | \`RigidEntity   | None\`                                | The entity to check. Defaults to env.robot. This isn't necessary if entity_manager is provided. |
+| Name             | Type            | Description                           | Default                                     |
+| ---------------- | --------------- | ------------------------------------- | ------------------------------------------- |
+| `minimum_height` | `float`         | Minimum allowed base height in meters | `0.05`                                      |
+| `entity`         | \`RigidEntity   | None\`                                | The entity to check. Defaults to env.robot. |
+| `entity_manager` | \`EntityManager | None\`                                | Deprecated. Pass entity instead.            |
 
 ## `bus_current_limit(*, power_monitor, max_current)`
 
@@ -13265,12 +13940,12 @@ Uses projected gravity in the body frame: upright is approximately [0, 0, -1], b
 
 Parameters:
 
-| Name             | Type            | Description                                                | Default                                                                                 |
-| ---------------- | --------------- | ---------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| `threshold`      | `float`         | Terminate when projected_gravity[:, 2] exceeds this value. | `0.5`                                                                                   |
-| `entity_manager` | \`EntityManager | None\`                                                     | The entity manager for the robot                                                        |
-| `entity`         | \`RigidEntity   | None\`                                                     | The entity to check. Defaults to env.robot. Not necessary if entity_manager is provided |
-| `grace_steps`    | `int`           | Steps at episode start to ignore this check                | `0`                                                                                     |
+| Name             | Type            | Description                                                | Default                                     |
+| ---------------- | --------------- | ---------------------------------------------------------- | ------------------------------------------- |
+| `threshold`      | `float`         | Terminate when projected_gravity[:, 2] exceeds this value. | `0.5`                                       |
+| `entity`         | \`RigidEntity   | None\`                                                     | The entity to check. Defaults to env.robot. |
+| `entity_manager` | \`EntityManager | None\`                                                     | Deprecated. Pass entity instead.            |
+| `grace_steps`    | `int`           | Steps at episode start to ignore this check                | `0`                                         |
 
 ## `out_of_bounds(*, terrain_manager, subterrain=None, border_margin=0.5, entity=None)`
 
@@ -13298,6 +13973,8 @@ Terminate the environment if the episode length exceeds the maximum episode leng
 Types used by the MDP function params.
 
 A type that defines the rotation around the X/Y/Z axes. The value can either be a distinct value, or a tuple of (min, max) values to randomize within.
+
+A type that defines a translation along the X/Y/Z axes. The value can either be a distinct value, or a tuple of (min, max) values to randomize within. An axis that is left out is 0.
 
 Bases: `TypedDict`
 
@@ -14628,13 +15305,13 @@ observation_assembler = bundle.create_observation_assembler()
 action_processor = bundle.create_action_processor()
 
 while True:
-  # Package observations and get actions from your policy
-  observation = observation_assembler.assemble({...})
-  actions = policy(observation)
+    # Package observations and get actions from your policy
+    observation = observation_assembler.assemble({...})
+    actions = policy(observation)
 
-  # Convert raw actions to joint values that are sent to your motors
-  targets = action_processor.process(actions)
-  send_to_motors(targets.by_joint)
+    # Convert raw actions to joint values that are sent to your motors
+    targets = action_processor.process(actions)
+    send_to_motors(targets.by_joint)
 ```
 
 # Action Processor
@@ -17682,7 +18359,11 @@ from genesis_forge.debug import MeshMarker
 from genesis_forge.meshes import flat_arc_arrow_mesh
 
 mesh = flat_arc_arrow_mesh(
-    pos=(0.0, 0.0, 0.0), radius=0.3, sweep=1.0, width=0.03, thickness=0.003,
+    pos=(0.0, 0.0, 0.0),
+    radius=0.3,
+    sweep=1.0,
+    width=0.03,
+    thickness=0.003,
     color=(0.0, 0.5, 0.0, 1.0),
 )
 arc = MeshMarker(env, mesh)
@@ -18254,7 +18935,7 @@ def grid_position(self, name: str) -> tuple[int, int]:
     return divmod(self._map.index(name), self.n_subterrains[1])
 ```
 
-## Terrain Map
+## Terrain map
 
 A lookup table of a terrain's subterrains: each one's name, type, and the x/y area it covers, plus the area of the whole terrain.
 

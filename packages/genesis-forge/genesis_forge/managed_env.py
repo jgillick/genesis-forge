@@ -245,12 +245,12 @@ class ManagedEnvironment(GenesisEnv):
         Example::
 
             def config(self):
-                EntityManager(
+                EventManager(
                     self,
-                    entity=self.robot,
                     on_reset={
                         "position": {
                             "fn": reset.position(
+                                entity=self.robot,
                                 position=INITIAL_BODY_POSITION,
                                 quat=INITIAL_QUAT,
                             ),
@@ -312,17 +312,17 @@ class ManagedEnvironment(GenesisEnv):
         for i, action_manager in enumerate[PositionActionManager](
             self.managers["action"]
         ):
-            (start, end) = self._action_ranges[i]
+            start, end = self._action_ranges[i]
             processed_actions = action_manager.step(actions[:, start:end])
             action_manager.send_actions_to_simulation(processed_actions)
 
-        # Run events last, right before the simulation step, so that the values cached
-        # after it include their effects
+        # Run events, right before the simulation step
         for event_manager in self.managers["event"]:
             event_manager.step()
         self.scene.step()
 
-        # Update entity managers
+        # The deprecated EntityManager reads the entity live, so it has nothing to do
+        # here, but the type is still dispatched like any other
         for entity_manager in self.managers["entity"]:
             entity_manager.step()
 
@@ -387,17 +387,21 @@ class ManagedEnvironment(GenesisEnv):
         elif not isinstance(env_ids, torch.Tensor):
             env_ids = torch.as_tensor(env_ids, device=gs.device, dtype=torch.long)
 
-        (obs, _) = super().reset(env_ids)
+        obs, _ = super().reset(env_ids)
 
-        # Events reset first, so anything they restore when ending can be overridden by the other managers
         for event_manager in self.managers["event"]:
-            event_manager.reset(env_ids)
+            event_manager.reset(env_ids)  # interval events
         for actuator_manager in self.managers["actuator"]:
             actuator_manager.reset(env_ids)
         for action_manager in self.managers["action"]:
             action_manager.reset(env_ids)
+
+        # Reset events
+        for event_manager in self.managers["event"]:
+            event_manager.run_reset_events(env_ids)
         for entity_manager in self.managers["entity"]:
             entity_manager.reset(env_ids)
+
         for contact_manager in self.managers["contact"]:
             contact_manager.reset(env_ids)
         if self.managers["termination"] is not None:

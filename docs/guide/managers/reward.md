@@ -14,11 +14,12 @@ The Reward Manager allows you to:
 - Dynamically adjust rewards during training (curriculum learning)
 - Reuse common reward functions from the MDP library
 
-## Basic Usage
+## Basic usage
 
 ```python
 from genesis_forge.managers import RewardManager
 from genesis_forge.mdp import rewards
+
 
 class MyEnv(ManagedEnvironment):
     def config(self):
@@ -37,7 +38,7 @@ class MyEnv(ManagedEnvironment):
         )
 ```
 
-## Reward Configuration
+## Reward configuration
 
 Each reward config item requires:
 
@@ -60,8 +61,8 @@ A plain function paired with a **params** dict also works, and is how custom rew
 functions that take no state cam be written:
 
 ```python
-def my_reward(env, target_height=0.3):
-    ...
+def my_reward(env, target_height=0.3): ...
+
 
 RewardManager(
     self,
@@ -75,7 +76,7 @@ RewardManager(
 )
 ```
 
-## Conditional Rewards
+## Conditional rewards
 
 Some rewards only make sense in certain situations, like rewarding steps only while the
 robot is commanded to move. Add a `when` function to only apply a reward where it
@@ -128,13 +129,12 @@ Set `frame="heading"` to measure velocity in a frame that turns with the robot b
 ```python
 "lin_vel_z": {
     "weight": -1.0,
-    "fn": rewards.lin_vel_z_l2(entity_manager=self.robot_manager, frame="heading"),
+    "fn": rewards.lin_vel_z_l2(frame="heading"),
 },
 "tracking_lin_vel": {
     "weight": 1.0,
     "fn": rewards.command_tracking_lin_vel(
         vel_cmd_manager=self.velocity_command,
-        entity_manager=self.robot_manager,
         frame="heading",
     ),
 },
@@ -150,20 +150,17 @@ RewardManager(
     cfg={
         "orientation": {
             "weight": -5.0,
-            "fn": rewards.flat_orientation_l2(
-                entity_manager=self.robot_manager,
-                attitude_command=self.attitude_command,
-            ),
+            "fn": rewards.flat_orientation_l2(attitude_command=self.attitude_command),
         },
     },
 )
 ```
 
-## Built-in Reward Functions
+## Built-in reward functions
 
 Genesis Forge provides many common reward functions in [`genesis_forge.mdp.rewards`](../../api/mdp/rewards.md):
 
-## Custom Reward Functions
+## Custom reward functions
 
 A custom reward function is defined as a simple dataclass with a `__call__` method that executes the reward calculation. The returned value should be a tensor (shape: `(num_envs,)`) with a `float` value for each environment.
 
@@ -171,7 +168,9 @@ A custom reward function is defined as a simple dataclass with a `__call__` meth
 @dataclass(kw_only=True, eq=False)
 class target_height_reward(MdpFn):
     """Reward for reaching a target height."""
+
     target_height: float = 0.3
+
     def __call__(self, env: GenesisEnv) -> torch.Tensor:
         base_pos = env.robot.get_pos()
         return torch.square(base_pos[:, 2] - self.target_height)
@@ -250,9 +249,9 @@ RewardManager(
 )
 ```
 
-## Dynamic Reward Adjustment
+## Dynamic reward adjustment
 
-### Curriculum Learning
+### Curriculum learning
 
 Adjust rewards based on training progress. Both the **weight** of a reward and the
 **params** of the reward function can be changed mid-training:
@@ -260,20 +259,23 @@ Adjust rewards based on training progress. Both the **weight** of a reward and t
 ```python
 class MyEnv(ManagedEnvironment):
     def config(self):
-        self.reward_manager = RewardManager(self, cfg={
-            "forward_vel": {
-                "weight": 1.0,
-                "fn": ...,
+        self.reward_manager = RewardManager(
+            self,
+            cfg={
+                "forward_vel": {
+                    "weight": 1.0,
+                    "fn": ...,
+                },
+                "upright": {
+                    "weight": -1.5,
+                    "fn": ...,
+                },
+                "height": {
+                    "weight": -50.0,
+                    "fn": rewards.base_height(target_height=0.3),
+                },
             },
-            "upright": {
-                "weight": -1.5,
-                "fn": ...,
-            },
-            "height": {
-                "weight": -50.0,
-                "fn": rewards.base_height(target_height=0.3),
-            },
-        })
+        )
 
     def step(self, actions):
         self.update_curriculum()
@@ -305,7 +307,7 @@ self.reward_manager.cfg["height"].fn.update(target_height=0.35, entity=self.robo
 self.reward_manager.cfg["height"].increment_param("target_height", 0.01, limit=0.4)
 ```
 
-## Logging and Analysis
+## Logging and analysis
 
 By default, individual reward components are logged to the `episode` item in the extras/infos dict. For many RL frameworks, like rsl_rl and skrl, items there will automatically be logged to tensorboard, or simular system. Rewards will be placed under the "Rewards" section.
 

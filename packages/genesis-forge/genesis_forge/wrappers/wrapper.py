@@ -86,7 +86,7 @@ class Wrapper:
     def unwrapped(self) -> GenesisEnv:
         """Returns the base environment of the wrapper.
 
-        This will be the bare :class:`ManagedEnvironment` or :class:`GenesisEnv` environment, underneath all layers of wrappers.
+        This will be the bare `ManagedEnvironment` or `GenesisEnv` environment, underneath all layers of wrappers.
         """
         return self.env.unwrapped
 
@@ -104,20 +104,20 @@ class Wrapper:
     def step(
         self, actions: torch.Tensor
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, dict[str, Any]]:
-        """Uses the :meth:`step` of the :attr:`env` that can be overwritten to change the returned data."""
+        """Uses the `step` of the `env` that can be overwritten to change the returned data."""
         return self.env.step(actions)
 
     def reset(
         self,
         env_ids: torch.Tensor | Sequence[int] | None = None,
     ) -> tuple[torch.Tensor, dict[str, Any]]:
-        """Uses the :meth:`reset` of the :attr:`env` that can be overwritten to change the returned data."""
+        """Uses the `reset` of the `env` that can be overwritten to change the returned data."""
         return self.env.reset(env_ids)
 
     def get_observations(self) -> torch.Tensor:
-        """Uses the :meth:`get_observations` of the :attr:`env` that can be overwritten to change the returned data."""
+        """Uses the `get_observations` of the `env` that can be overwritten to change the returned data."""
         return self.env.get_observations()
 
     def close(self):
-        """Closes the wrapper and :attr:`env`."""
+        """Closes the wrapper and `env`."""
         return self.env.close()

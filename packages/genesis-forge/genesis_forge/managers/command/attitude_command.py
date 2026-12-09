@@ -1,9 +1,11 @@
 from collections.abc import Callable
-from typing import TypedDict, cast
+from typing import NotRequired, TypedDict, cast
 
 import genesis as gs
 import torch
+from genesis.utils.geom import quat_to_R, quat_to_xyz
 
+from genesis_forge.debug import DebugVisualizer
 from genesis_forge.gamepads import Gamepad
 from genesis_forge.genesis_env import GenesisEnv
 
@@ -13,6 +15,43 @@ from .command_manager import CommandManager, CommandRange, CommandRangeValue
 class AttitudeCommandRange(TypedDict):
     pitch: CommandRangeValue
     roll: CommandRangeValue
+
+
+class AttitudeDebugVisualizerConfig(TypedDict):
+    """Defines the configuration for the debug visualizer."""
+
+    arrow_offset: NotRequired[float]
+    """How far above the robot's base the arrows start"""
+
+    arrow_length: NotRequired[float]
+    """The length of the arrows"""
+
+    arrow_radius: NotRequired[float]
+    """The radius of the shaft of the arrows"""
+
+    commanded_color: NotRequired[tuple[float, float, float, float]]
+    """The color of the commanded attitude arrow"""
+
+    actual_color: NotRequired[tuple[float, float, float, float]]
+    """The color of the robot's actual attitude arrow"""
+
+    ##
+    # DEPRECATED
+    #
+    envs_idx: NotRequired[list[int]]
+    """Deprecated: the visualization is drawn in every rendered environment"""
+
+    fps: NotRequired[int]
+    """Deprecated: the visualization is drawn on every step"""
+
+
+DEFAULT_VISUALIZER_CONFIG: AttitudeDebugVisualizerConfig = {
+    "arrow_offset": 0.1,
+    "arrow_length": 0.3,
+    "arrow_radius": 0.015,
+    "commanded_color": (0.0, 0.5, 0.0, 1.0),
+    "actual_color": (0.0, 0.0, 0.5, 1.0),
+}
 
 
 class AttitudeCommandManager(CommandManager):
@@ -28,6 +67,16 @@ class AttitudeCommandManager(CommandManager):
     the velocity rewards should measure in the heading frame (`frame="heading"`), so the
     lean isn't counted as motion along the wrong axis.
 
+    !!! note "Debug Visualization"
+        If you set `debug_visualizer` to True, two arrows point up from your robot's base:
+
+        - GREEN ARROW: The way the base's top should face, at the commanded pitch and roll
+        - BLUE ARROW: The way the base's top actually faces
+
+        When the robot tracks the command, the arrows line up. If you're recording with a
+        camera, these only render if the camera was created with
+        `scene.add_camera(..., debug=True)`.
+
     Args:
         env: The environment to control
         range: The ranges of pitch and roll, in radians
@@ -35,6 +84,9 @@ class AttitudeCommandManager(CommandManager):
                            or None to only change it on reset
         level_probability: The probability of an environment being commanded to stay
                            level (0.0 = never, 1.0 = always)
+        debug_visualizer: Enable the debug visualization. To see it in camera renders or recorded
+                          videos, the camera must be created with `debug=True`.
+        debug_visualizer_cfg: The configuration for the debug visualizer
 
     Example::
 
@@ -56,7 +108,7 @@ class AttitudeCommandManager(CommandManager):
                             "weight": 1.0,
                             "fn": rewards.command_tracking_attitude(
                                 attitude_command=self.attitude_command,
-                                entity_manager=self.robot_manager,
+                                entity=self.robot,
                             ),
                         },
                         # ... other rewards ...
@@ -78,6 +130,8 @@ class AttitudeCommandManager(CommandManager):
         range: AttitudeCommandRange,
         resample_time_sec: float | None = 5.0,
         level_probability: float = 0.0,
+        debug_visualizer: bool = False,
+        debug_visualizer_cfg: AttitudeDebugVisualizerConfig | None = None,
     ):
         # Ensure the dict is ordered correctly with the expected keys
         # The resulting tensor is created in this order
@@ -85,10 +139,29 @@ class AttitudeCommandManager(CommandManager):
 
         super().__init__(env, range=ordered, resample_time_sec=resample_time_sec)
         self.level_probability = level_probability
+        self.visualizer_cfg: AttitudeDebugVisualizerConfig = {
+            **DEFAULT_VISUALIZER_CONFIG,
+            **(debug_visualizer_cfg or {}),
+        }
+        self._debug = DebugVisualizer(
+            env,
+            enabled=debug_visualizer,
+            envs_idx=self.visualizer_cfg.get("envs_idx"),
+            fps=self.visualizer_cfg.get("fps"),
+        )
 
     """
     Properties
     """
+
+    @property
+    def debug_visualizer(self) -> bool:
+        """Whether the debug visualization is drawn. Turning it off hides it."""
+        return self._debug.enabled
+
+    @debug_visualizer.setter
+    def debug_visualizer(self, enabled: bool):
+        self._debug.enabled = enabled
 
     @property
     def range(self) -> dict[str, CommandRangeValue]:
@@ -134,7 +207,7 @@ class AttitudeCommandManager(CommandManager):
         Example::
 
             "flat_orientation": {
-                "fn": rewards.flat_orientation_l2(entity_manager=self.robot_manager),
+                "fn": rewards.flat_orientation_l2(entity=self.robot),
                 "weight": -5.0,
                 "when": self.attitude_command.when_level(),
             },
@@ -159,6 +232,35 @@ class AttitudeCommandManager(CommandManager):
     """
     Operations
     """
+
+    def build(self):
+        """Build the debug visualizer markers"""
+        super().build()
+        cfg = self.visualizer_cfg
+        self._commanded_arrow = self._debug.arrow(
+            cfg["arrow_radius"], cfg["commanded_color"]
+        )
+        self._actual_arrow = self._debug.arrow(cfg["arrow_radius"], cfg["actual_color"])
+
+    def step(self):
+        """Resample the command if necessary, and draw the debug visualization"""
+        if not self.enabled:
+            # Otherwise the markers stay where they were last drawn
+            self._debug.hide()
+            return
+        super().step()
+        self._render_debug()
+
+    def reset(self, env_ids: torch.Tensor | None = None):
+        """
+        Resample the commands of the reset environments, and redraw the debug visualization
+        to match.
+        """
+        super().reset(env_ids)
+        if not self.enabled or not self.debug_visualizer:
+            return
+        if env_ids is None or self._debug.envs_mask[env_ids].any():
+            self._render_debug(force=True)
 
     def resample_command(self, env_ids: torch.Tensor):
         """Resample the command, then level the environments picked by `level_probability`."""
@@ -202,3 +304,49 @@ class AttitudeCommandManager(CommandManager):
             # A stick reads -1 when pushed forward, which should be the most nose-down pitch
             invert_axis={"pitch": True},
         )
+
+    """
+    Implementation
+    """
+
+    def _render_debug(self, force: bool = False):
+        """
+        Draw the commanded and actual attitude arrows above each rendered environment's robot.
+
+        Args:
+            force: Draw now, even when the deprecated `fps` would skip this step
+        """
+        if not self._debug.should_draw(force):
+            return
+
+        robot = self.env.robot
+        quat = robot.get_quat()
+        origin = robot.get_pos().clone()
+        origin[:, 2] += self.visualizer_cfg["arrow_offset"]
+        length = self.visualizer_cfg["arrow_length"]
+
+        # The base's z axis, in the world frame
+        actual_up = quat_to_R(quat)[:, :, 2]
+        self._actual_arrow.update(origin, actual_up * length, force=True)
+        self._commanded_arrow.update(
+            origin, self._commanded_up(quat) * length, force=True
+        )
+
+    def _commanded_up(self, quat: torch.Tensor) -> torch.Tensor:
+        """
+        The way the base's z axis would point at the commanded pitch and roll, keeping the
+        robot's current yaw, in the world frame. Shape is (num_envs, 3).
+
+        Args:
+            quat: The robot's orientation, shape (num_envs, 4)
+        """
+        pitch, roll = self.pitch, self.roll
+        yaw = quat_to_xyz(quat, rpy=True)[:, 2]
+        # The z axis of the rotation pitch-then-roll (Ry @ Rx), turned by the yaw
+        up_x = torch.sin(pitch) * torch.cos(roll)
+        up_y = -torch.sin(roll)
+        up = torch.empty((self.env.num_envs, 3), device=gs.device)
+        up[:, 0] = torch.cos(yaw) * up_x - torch.sin(yaw) * up_y
+        up[:, 1] = torch.sin(yaw) * up_x + torch.cos(yaw) * up_y
+        up[:, 2] = torch.cos(pitch) * torch.cos(roll)
+        return up

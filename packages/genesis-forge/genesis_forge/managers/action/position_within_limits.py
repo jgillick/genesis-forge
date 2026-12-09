@@ -25,7 +25,7 @@ class PositionWithinLimitsActionManager(PositionActionManager):
         soft_limit_scale_factor: Scales the range of all limits by this factor to establish a safety region within the limits. Defaults to 1.0.
         delay_step: Steps to delay actions by, to emulate bus latency. This is
                     either a fixed step value or a min/max range to create random delays
-                    from. See `ActionDelayBuffer`.
+                    from. See `DelayBuffer`.
 
     Simple example using the limits defined in the model::
 
@@ -130,7 +130,7 @@ class PositionWithinLimitsActionManager(PositionActionManager):
     def get_deployment_config(self) -> DeploymentActionConfig:
         """Export this manager's process: pre-clip to [-1, 1], then map into limits.
 
-        Overrides :class:`PositionActionManager` deliberately. This manager
+        Overrides `PositionActionManager` deliberately. This manager
         inherits the parent's ``build()`` -- so ``_scale_values``, ``_offset_values``
         and ``_clip_values`` all exist -- but its ``process_actions`` ignores them
         in favour of ``_scale``/``_offset`` and applies no post-clip. Exporting the

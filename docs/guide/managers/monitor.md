@@ -17,6 +17,7 @@ Each config item is a function that returns one value per environment, shape `(n
 ```python
 from genesis_forge.managers import Monitor
 
+
 class MyEnv(ManagedEnvironment):
     def config(self):
         self.body_monitor = Monitor(
@@ -74,9 +75,13 @@ Monitor(
     cfg={
         "velocity": {
             "fn": lambda env: self.robot.get_vel(),
-            "labels": ["x", "y", "z"],  # <~ Body / velocity_x, Body / velocity_y, Body / velocity_z
+            "labels": [
+                "x",
+                "y",
+                "z",
+            ],  # <~ Body / velocity_x, Body / velocity_y, Body / velocity_z
         },
-    }
+    },
 )
 ```
 
@@ -114,9 +119,10 @@ The power monitor estimates the electrical power your motors would draw. It adds
 from genesis_forge.managers import MotorSpec, PowerMonitor
 
 MY_MOTOR = MotorSpec(
-    torque_constant=0.43,   # N·m/A, at the joint (multiply by the gear ratio if needed)
-    phase_resistance=0.436, # ohms
+    torque_constant=0.43,  # N·m/A, at the joint (multiply by the gear ratio if needed)
+    phase_resistance=0.436,  # ohms
 )
+
 
 class MyEnv(ManagedEnvironment):
     def config(self):
@@ -139,17 +145,19 @@ It logs the robot's total power, its copper loss and mechanical power, the avera
 If your robot uses more than one kind of motor, map joint name patterns to their specs:
 
 ```python
-motors={
-    ".*_Hip": BIG_MOTOR,
-    ".*_Knee": SMALL_MOTOR,
-},
+motors = (
+    {
+        ".*_Hip": BIG_MOTOR,
+        ".*_Knee": SMALL_MOTOR,
+    },
+)
 ```
 
 !!! note
 
     Energy put back into the battery while braking is assumed lost, so the estimate is a little high. It also assumes your motor drivers are perfectly efficient.
 
-### Training with power -- rewards and terminations
+### Training with power: rewards and terminations
 
 There are a couple of rewards built on the power monitor. `electrical_power` penalizes watts directly:
 
@@ -178,7 +186,7 @@ self.actuator_monitor = ActuatorMonitor(
         "hip": ".*_Hip",
         "knee": ".*_Knee",
     },
-    saturation_threshold=0.95, # <~ at 95% of max_force, a joint counts as saturated
+    saturation_threshold=0.95,  # <~ at 95% of max_force, a joint counts as saturated
 )
 ```
 
@@ -195,7 +203,7 @@ For each joint group, it logs:
 Both the power and actuator monitors take `dof_groups`: names for joint name patterns. A pattern can also be a list, and a joint can be in more than one group:
 
 ```python
-dof_groups={
+dof_groups = {
     "hip": ".*_Hip",
     "legs": [".*_Femur", ".*_Tibia"],
     "front": "[RL][12]_.*",

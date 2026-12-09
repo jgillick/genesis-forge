@@ -7,9 +7,6 @@ min/max (e.g. (2.0, 2.0)) wherever a sampled value needs to be deterministic,
 since resample_command draws from `torch.uniform_(min, max)`.
 """
 
-import math
-
-import numpy as np
 import pytest
 import torch
 
@@ -22,26 +19,6 @@ class FakeGamepad:
 
     def axis(self, index: int) -> float:
         return self._axis_values[index]
-
-
-class FakeScene:
-    """Records the debug draw calls made by the velocity debug visualizer."""
-
-    def __init__(self, num_envs: int):
-        self.envs_offset = np.zeros((num_envs, 3))
-        self.vis_options = None
-        self.mesh_calls: list = []
-        self.cleared: list = []
-
-    def draw_debug_spheres(self, poss, radius, color):
-        return ("sphere", tuple(poss[0]))
-
-    def draw_debug_mesh(self, mesh):
-        self.mesh_calls.append(mesh)
-        return ("mesh", len(self.mesh_calls))
-
-    def clear_debug_object(self, node):
-        self.cleared.append(node)
 
 
 class FakeRobot:
@@ -570,46 +547,102 @@ def test_velocity_range_setter_rejects_different_dict_keys(env):
 
 
 """
-VelocityCommandManager -- debug visuals are drawn as meshes
+VelocityCommandManager -- debug visuals
 """
 
 
-def test_arrows_are_drawn_as_meshes_and_zero_vectors_draw_nothing(env):
-    env.scene = FakeScene(env.num_envs)
-    mgr = VelocityCommandManager(env, range=VELOCITY_RANGE, debug_visualizer=True)
+def make_debug_manager(
+    env,
+    ang_vel_z: float = 0.0,
+    lin_vel: tuple[float, float] = (0.0, 0.0),
+    visualizer_cfg: dict | None = None,
+):
+    env.robot = FakeRobot(env.num_envs)
+    mgr = VelocityCommandManager(
+        env,
+        range={
+            "lin_vel_x": (-1.0, 1.0),
+            "lin_vel_y": (-1.0, 1.0),
+            "ang_vel_z": (-2.0, 2.0),
+        },
+        debug_visualizer=True,
+        debug_visualizer_cfg=visualizer_cfg or {},
+    )
+    mgr.build()
+    mgr._command[0, 0] = lin_vel[0]
+    mgr._command[0, 1] = lin_vel[1]
+    mgr._command[0, 2] = ang_vel_z
+    mgr._render_debug(force=True)
+    return mgr
 
-    origin = torch.tensor([1.0, 2.0, 3.0])
-    mgr._draw_arrow(origin, torch.tensor([0.1, 0.0, 0.0]), (0.0, 0.5, 0.0, 1.0))
-    assert len(env.scene.mesh_calls) == 1
-    assert len(mgr._debug_nodes) == 1
 
-    mgr._draw_arrow(origin, torch.zeros(3), (0.0, 0.5, 0.0, 1.0))
-    assert len(env.scene.mesh_calls) == 1
+def shown_arc(scene, arc) -> int:
+    """The signed length number of the arc shown in env 0, or 0 for none"""
+    shown = [
+        step for step, mesh in arc._arcs.items() if 0 in scene.shown(mesh._debug_object)
+    ]
+    assert len(shown) <= 1
+    return shown[0] if shown else 0
 
 
-def test_commanded_arc_is_narrower_and_taller_than_the_actual_arc(env):
-    """The two arcs overlap at one radius, so the flag must change the arc's shape"""
-    env.scene = FakeScene(env.num_envs)
-    mgr = VelocityCommandManager(env, range=VELOCITY_RANGE, debug_visualizer=True)
-    mgr._ang_arc_scale_factor = 1.0
-    mgr._ang_arc_max_sweep = 1.0
-    mgr._ang_arc_radius = 0.2
+def test_the_stopped_ball_replaces_the_commanded_arrow(env, debug_scene):
+    mgr = make_debug_manager(env, lin_vel=(1.0, 0.0))
+    # Only env 0 has a linear command
+    assert debug_scene.shown(mgr._commanded_arrow._head._debug_object) == [0]
+    assert debug_scene.shown(mgr._stopped_ball._mesh_batch._debug_object) == [1, 2, 3]
 
-    origin = torch.zeros(3)
-    mgr._draw_ang_vel_arc(origin, 0.5, 0.0, (0.0, 0.5, 0.0, 1.0), commanded=True)
-    mgr._draw_ang_vel_arc(origin, 0.5, 0.0, (0.0, 0.0, 0.5, 1.0), commanded=False)
-    commanded, actual = env.scene.mesh_calls
 
-    def band_width(mesh):
-        # The band's start edge lies on the +X axis (y == 0); the head is elsewhere
-        start = mesh.vertices[np.isclose(mesh.vertices[:, 1], 0.0)]
-        return start[:, 0].max() - start[:, 0].min()
+def test_disabling_the_manager_hides_its_markers(env, debug_scene):
+    mgr = make_debug_manager(env, lin_vel=(1.0, 0.0))
+    mgr.enabled = False
+    mgr.step()
+    assert debug_scene.shown(mgr._commanded_arrow._head._debug_object) == []
+    assert debug_scene.shown(mgr._stopped_ball._mesh_batch._debug_object) == []
 
-    def thickness(mesh):
-        return mesh.vertices[:, 2].max() - mesh.vertices[:, 2].min()
 
-    assert band_width(commanded) < band_width(actual)
-    assert thickness(commanded) > thickness(actual)
+def test_the_deprecated_envs_idx_limits_the_markers_to_those_envs(env, debug_scene):
+    with pytest.warns(DeprecationWarning, match="envs_idx"):
+        mgr = make_debug_manager(env, visualizer_cfg={"envs_idx": [1, 2]})
+    assert debug_scene.shown(mgr._stopped_ball._mesh_batch._debug_object) == [1, 2]
+
+
+def test_a_full_yaw_rate_shows_the_longest_arc_in_its_direction(env, debug_scene):
+    mgr = make_debug_manager(env, ang_vel_z=2.0)  # max of the range: a full sweep
+    steps = mgr._commanded_arc.steps
+    assert shown_arc(debug_scene, mgr._commanded_arc) == steps
+    # The robot's actual yaw rate is zero
+    assert shown_arc(debug_scene, mgr._actual_arc) == 0
+
+    mgr._command[0, 2] = -2.0
+    mgr._render_debug(force=True)
+    assert shown_arc(debug_scene, mgr._commanded_arc) == -steps
+
+
+def test_arc_is_turned_to_the_commanded_linear_direction(env, debug_scene):
+    """A +Y linear command turns the arc to start at the +Y axis (90 degrees)."""
+    mgr = make_debug_manager(env, ang_vel_z=2.0, lin_vel=(0.0, 1.0))
+    arc = mgr._commanded_arc._arcs[mgr._commanded_arc.steps]._debug_object
+    x_axis = arc.poses[0, :3, 0]
+    assert torch.allclose(x_axis, torch.tensor([0.0, 1.0, 0.0]), atol=1e-6)
+
+
+def test_arc_offset_defaults_to_the_arrow_offset(env, debug_scene):
+    mgr = make_debug_manager(env, ang_vel_z=2.0, visualizer_cfg={"arrow_offset": 0.4})
+    arc = mgr._commanded_arc._arcs[mgr._commanded_arc.steps]._debug_object
+    assert arc.poses[0, 2, 3].item() == pytest.approx(0.4)
+
+
+def test_arc_offset_moves_the_arc_independently_of_the_arrows(env, debug_scene):
+    mgr = make_debug_manager(
+        env,
+        ang_vel_z=2.0,
+        lin_vel=(1.0, 0.0),
+        visualizer_cfg={"arrow_offset": 0.4, "ang_arc_offset": 0.1},
+    )
+    arrow = mgr._commanded_arrow._shaft._debug_object
+    arc = mgr._commanded_arc._arcs[mgr._commanded_arc.steps]._debug_object
+    assert arrow.poses[0, 2, 3].item() == pytest.approx(0.4)
+    assert arc.poses[0, 2, 3].item() == pytest.approx(0.1)
 
 
 """
@@ -656,125 +689,6 @@ def test_deprecated_key_conversion_does_not_mutate_the_callers_config(env):
     with pytest.warns(DeprecationWarning):
         VelocityCommandManager(env, range=VELOCITY_RANGE, debug_visualizer_cfg=cfg)
     assert cfg == {"standing_ball_radius": 0.1}
-
-
-"""
-VelocityCommandManager -- debug visualizer angular velocity arcs
-
-The arrow and arc meshes are built with numpy/trimesh, already posed in the world, so
-they can be verified without a Genesis scene by recording the `draw_debug_mesh` calls
-and measuring the angular position of the arc mesh's vertices around the arc's center.
-"""
-
-
-def make_debug_arc_manager(
-    env,
-    ang_vel_z: float,
-    lin_vel: tuple[float, float] = (0.0, 0.0),
-    visualizer_cfg: dict | None = None,
-):
-    env.scene = FakeScene(env.num_envs)
-    env.robot = FakeRobot(env.num_envs)
-    mgr = VelocityCommandManager(
-        env,
-        range={
-            "lin_vel_x": (-1.0, 1.0),
-            "lin_vel_y": (-1.0, 1.0),
-            "ang_vel_z": (-2.0, 2.0),
-        },
-        debug_visualizer=True,
-        debug_visualizer_cfg={"envs_idx": [0], **(visualizer_cfg or {})},
-    )
-    mgr.build()
-    mgr._command[0, 0] = lin_vel[0]
-    mgr._command[0, 1] = lin_vel[1]
-    mgr._command[0, 2] = ang_vel_z
-    return mgr
-
-
-def rendered_arc_vertex_angles(env) -> np.ndarray:
-    """
-    The angles (radians, atan2 convention) of the rendered arc mesh's vertices around
-    the vertical axis through the arc's center.
-
-    The arrows are drawn before the arcs, so the arc is the last recorded mesh. The fake
-    robot sits at the world origin with no environment offset, so the arc is centered on
-    XY (0, 0).
-    """
-    assert env.scene.mesh_calls
-    mesh = env.scene.mesh_calls[-1]
-    return np.arctan2(mesh.vertices[:, 1], mesh.vertices[:, 0])
-
-
-def test_positive_yaw_rate_sweeps_the_arc_ccw_from_the_anchor(env):
-    """
-    With no linear command and an identity robot orientation the anchor angle is 0
-    (the +X axis). The robot's actual yaw rate is zero, so only the commanded arc is
-    drawn: it must sweep counter-clockwise (positive angles), with the arrowhead
-    extending past the arc's far end.
-    """
-    mgr = make_debug_arc_manager(env, ang_vel_z=2.0)  # max of the range: a full sweep
-    mgr._render_debug(force=True)
-
-    angles = rendered_arc_vertex_angles(env)
-    full_sweep = math.radians(45)
-    assert angles.min() > -0.01  # nothing clockwise of the anchor
-    assert angles.max() > full_sweep  # the head extends CCW past the arc's end
-
-
-def test_negative_yaw_rate_sweeps_the_arc_cw_from_the_anchor(env):
-    mgr = make_debug_arc_manager(env, ang_vel_z=-2.0)
-    mgr._render_debug(force=True)
-
-    angles = rendered_arc_vertex_angles(env)
-    full_sweep = math.radians(45)
-    assert angles.max() < 0.01  # nothing counter-clockwise of the anchor
-    assert angles.min() < -full_sweep  # the head extends CW past the arc's end
-
-
-def test_arc_is_anchored_at_the_commanded_linear_direction(env):
-    """A +Y linear command rotates the whole arc to start at the +Y axis (90 degrees)."""
-    mgr = make_debug_arc_manager(env, ang_vel_z=2.0, lin_vel=(0.0, 1.0))
-    mgr._render_debug(force=True)
-
-    angles = rendered_arc_vertex_angles(env)
-    anchor = math.pi / 2
-    assert angles.min() > anchor - 0.01
-    assert angles.max() > anchor + math.radians(45)
-
-
-def rendered_arc_height(env) -> float:
-    """The height of the rendered arc mesh's vertical center"""
-    vertices = env.scene.mesh_calls[-1].vertices
-    return (vertices[:, 2].max() + vertices[:, 2].min()) / 2
-
-
-def test_arc_offset_defaults_to_the_arrow_offset(env):
-    mgr = make_debug_arc_manager(
-        env, ang_vel_z=2.0, visualizer_cfg={"arrow_offset": 0.4}
-    )
-    mgr._render_debug(force=True)
-    assert rendered_arc_height(env) == pytest.approx(0.4)
-
-
-def test_arc_offset_moves_the_arc_independently_of_the_arrows(env):
-    mgr = make_debug_arc_manager(
-        env,
-        ang_vel_z=2.0,
-        lin_vel=(1.0, 0.0),
-        visualizer_cfg={"arrow_offset": 0.4, "ang_arc_offset": 0.1},
-    )
-    mgr._render_debug(force=True)
-
-    commanded_arrow = env.scene.mesh_calls[0]
-    assert commanded_arrow.vertices[:, 2].min() > 0.3  # the arrow stays at 0.4
-    assert rendered_arc_height(env) == pytest.approx(0.1)
-
-
-def test_a_negligible_yaw_rate_draws_no_arc(env):
-    mgr = make_debug_arc_manager(env, ang_vel_z=0.01)
-    mgr._render_debug(force=True)
-    assert env.scene.mesh_calls == []
 
 
 def test_velocity_command_columns_are_x_y_yaw_whatever_the_dict_order(env):

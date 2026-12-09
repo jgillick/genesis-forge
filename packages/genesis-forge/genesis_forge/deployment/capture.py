@@ -57,12 +57,12 @@ def capture_environment(
     """Read the full deployment contract from a built environment.
 
     Args:
-        env: A built :class:`~genesis_forge.ManagedEnvironment`.
+        env: A built `ManagedEnvironment`.
         additional_provenance: Extra provenance entries supplied by the caller.
         policy_files: Names of the policy files shipped inside the bundle.
 
     Returns:
-        The :class:`Capture` the exporter and parity harness both work from.
+        The `Capture` the exporter and parity harness both work from.
 
     Raises:
         ExportError: The environment is not built, or is configured in a way the

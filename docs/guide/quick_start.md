@@ -94,7 +94,7 @@ Everything the robot learned came from one file, `environment.py`. It builds the
 
 | Manager                                       | What it does here                                                                                          |
 | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| [EntityManager](managers/entity.md)           | Puts the robot back at its starting position when an episode ends                                          |
+| [EventManager](managers/event.md)             | Puts the robot back at its starting position when an episode ends                                          |
 | [ActuatorManager](managers/actuator.md)       | Sets up the leg joints: their gains and default standing pose                                              |
 | [PositionActionManager](managers/action.md)   | Turns the policy's output into a target position for each joint                                            |
 | [RewardManager](managers/reward.md)           | Scores the robot on every step. This is how you tell it what you want                                      |
@@ -156,7 +156,17 @@ Try changing a reward weight next, and see what the robot does with it. [Designi
 
 ## Start your own project
 
-When you're ready to build your own environment, create a new project and install Genesis Forge and a training library. We recommend RSL-RL:
+When you're ready to build your own environment, create a new project from the Genesis Forge template:
+
+```bash
+uvx copier copy gh:jgillick/genesis-forge my-robot
+cd my-robot
+uv run ./train.py
+```
+
+It asks for your project's name, then creates a copy of this example with its own `environment.py`, `train.py` and `eval.py`, ready to train. From there, swap in your robot and change the rewards. [Building an Environment](environment.md) and [Training and Evaluating](training.md) explain what's in each file.
+
+If you'd rather set it up yourself, create a project and install Genesis Forge and a training library. We recommend RSL-RL:
 
 ```bash
 uv init my-robot

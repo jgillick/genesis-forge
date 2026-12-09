@@ -36,7 +36,7 @@ class Bundle:
     """A deployment bundle: the manifest, and wherever its files are.
 
     ``path`` is a directory when the bundle is unpacked, and an archive file when
-    it is not -- which is what :func:`~genesis_forge.deployment.export` hands back
+    it is not -- which is what `export` hands back
     after writing one. The manifest and the golden samples are held in memory
     either way, so describing a bundle never unpacks it.
     """
@@ -59,7 +59,7 @@ class Bundle:
     def policy_dir(self) -> Path | None:
         """Where the policy files sit, relative to the bundle's own root.
 
-        Join it onto the directory :meth:`unpacked` yields, which works whether
+        Join it onto the directory `unpacked` yields, which works whether
         the bundle arrived as a directory or an archive.
         """
         if not self.policy_files:
@@ -70,7 +70,7 @@ class Bundle:
     def policy_path(self) -> Path | None:
         """The first policy file, relative to the bundle's own root.
 
-        A convenience for the common single-file case; :attr:`policy_files` has
+        A convenience for the common single-file case; `policy_files` has
         them all.
 
         Example::
@@ -102,7 +102,7 @@ class Bundle:
             yield Path(scratch)
 
     def create_observation_assembler(self, **kwargs: Any) -> ObservationAssembler:
-        """Build a new :class:`ObservationAssembler` for this bundle.
+        """Build a new `ObservationAssembler` for this bundle.
 
         Each call returns a fresh assembler with its own zero-filled history, so
         create one and keep it for the life of the control loop -- a second one
@@ -111,7 +111,7 @@ class Bundle:
         return ObservationAssembler(self.manifest.observations, **kwargs)
 
     def create_action_processor(self, **kwargs: Any) -> ActionProcessor:
-        """Build a new :class:`ActionProcessor` for this bundle.
+        """Build a new `ActionProcessor` for this bundle.
 
         Each call returns a fresh processor with its own remembered actions, so
         create one and keep it for the life of the control loop.
@@ -170,7 +170,7 @@ def load_bundle(path: str | Path, *, load_golden: bool = True) -> Bundle:
             recorded smoke-test samples.
 
     Returns:
-        The loaded :class:`Bundle`. Its :attr:`~Bundle.path` is the directory the
+        The loaded `Bundle`. Its `path` is the directory the
         files were read from, which for an archive is where they were unpacked.
 
     Raises:

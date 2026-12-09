@@ -27,11 +27,11 @@ observation_assembler = bundle.create_observation_assembler()
 action_processor = bundle.create_action_processor()
 
 while True:
-  # Package observations and get actions from your policy
-  observation = observation_assembler.assemble({...})
-  actions = policy(observation)
+    # Package observations and get actions from your policy
+    observation = observation_assembler.assemble({...})
+    actions = policy(observation)
 
-  # Convert raw actions to joint values that are sent to your motors
-  targets = action_processor.process(actions)
-  send_to_motors(targets.by_joint)
+    # Convert raw actions to joint values that are sent to your motors
+    targets = action_processor.process(actions)
+    send_to_motors(targets.by_joint)
 ```

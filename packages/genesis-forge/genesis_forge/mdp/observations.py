@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal, cast
+from typing import TYPE_CHECKING, ClassVar, Literal, cast
 
 import torch
 import torch.nn.functional as F
@@ -22,6 +22,7 @@ from genesis_forge.managers.action.base import BaseActionManager
 from genesis_forge.utils import (
     entity_ang_vel,
     entity_lin_vel,
+    get_force,
     heading_from_quat,
 )
 from genesis_forge.utils import (
@@ -43,9 +44,8 @@ class entity_linear_velocity(MdpFn):
     The linear velocity of the entity's base link, in the entity's local frame.
 
     Args:
-        entity_manager: The entity manager for the robot/entity the observation is being computed for.
-                        This is slightly more performant than using the `entity` parameter.
-        entity: The entity to compute the observation for. Defaults to `env.robot`. This isn't necessary if `entity_manager` is provided.
+        entity: The entity to compute the observation for. Defaults to `env.robot`.
+        entity_manager: Deprecated. Pass ``entity`` instead.
 
     Tags: motion
     """
@@ -53,11 +53,11 @@ class entity_linear_velocity(MdpFn):
     entity_manager: EntityManager | None = None
     entity: RigidEntity | None = None
 
+    def build(self):
+        self._entity = self.resolve_entity(self.entity, self.entity_manager)
+
     def __call__(self, env: GenesisEnv) -> torch.Tensor:
-        if self.entity_manager is not None:
-            return self.entity_manager.get_linear_velocity()
-        entity = self.entity if self.entity is not None else env.robot
-        return entity_lin_vel(entity)
+        return entity_lin_vel(self._entity)
 
 
 @dataclass(kw_only=True, eq=False)
@@ -66,9 +66,8 @@ class entity_angular_velocity(MdpFn):
     The angular velocity of the entity's base link, in the entity's local frame.
 
     Args:
-        entity_manager: The entity manager for the robot/entity the observation is being computed for.
-                        This is slightly more performant than using the `entity` parameter.
-        entity: The entity to compute the observation for. Defaults to `env.robot`. This isn't necessary if `entity_manager` is provided.
+        entity: The entity to compute the observation for. Defaults to `env.robot`.
+        entity_manager: Deprecated. Pass ``entity`` instead.
 
     Tags: motion
     """
@@ -76,11 +75,11 @@ class entity_angular_velocity(MdpFn):
     entity_manager: EntityManager | None = None
     entity: RigidEntity | None = None
 
+    def build(self):
+        self._entity = self.resolve_entity(self.entity, self.entity_manager)
+
     def __call__(self, env: GenesisEnv) -> torch.Tensor:
-        if self.entity_manager is not None:
-            return self.entity_manager.get_angular_velocity()
-        entity = self.entity if self.entity is not None else env.robot
-        return entity_ang_vel(entity)
+        return entity_ang_vel(self._entity)
 
 
 @dataclass(kw_only=True, eq=False)
@@ -89,9 +88,8 @@ class entity_projected_gravity(MdpFn):
     The projected gravity of the entity's base link, in the entity's local frame.
 
     Args:
-        entity_manager: The entity manager for the robot/entity the observation is being computed for.
-                        This is slightly more performant than using the `entity` parameter.
-        entity: The entity to compute the observation for. Defaults to `env.robot`. This isn't necessary if `entity_manager` is provided.
+        entity: The entity to compute the observation for. Defaults to `env.robot`.
+        entity_manager: Deprecated. Pass ``entity`` instead.
 
     Tags: posture
     """
@@ -99,44 +97,42 @@ class entity_projected_gravity(MdpFn):
     entity_manager: EntityManager | None = None
     entity: RigidEntity | None = None
 
+    def build(self):
+        self._entity = self.resolve_entity(self.entity, self.entity_manager)
+
     def __call__(self, env: GenesisEnv) -> torch.Tensor:
-        if self.entity_manager is not None:
-            return self.entity_manager.get_projected_gravity()
-        entity = self.entity if self.entity is not None else env.robot
-        return get_entity_projected_gravity(entity)
+        return get_entity_projected_gravity(self._entity)
 
 
 @dataclass(kw_only=True, eq=False)
 class base_height(MdpFn):
     """
-    The height of the entity's base link, as a single value. Your real robot probably can't
-    measure this, so it's most useful as a privileged observation for the critic.
+    The height of the entity's base link above the ground. Shape ``(num_envs, 1)``.
+
+    Your robot usually can't measure this directly, so it's best used as a privileged
+    (critic-only) observation.
 
     Args:
-        entity_manager: The entity manager for the robot/entity.
-        entity: The entity to measure. Defaults to `env.robot`. This isn't necessary if `entity_manager` is provided.
-        terrain_manager: Measure the height above the terrain under the base, rather than above the world's origin.
+        entity: The entity to compute the observation for. Defaults to `env.robot`.
+        terrain_manager: Measure the height above the terrain under the base, instead of above zero.
 
     Tags: posture, terrain
     """
 
-    entity_manager: EntityManager | None = None
     entity: RigidEntity | None = None
     terrain_manager: TerrainManager | None = None
 
+    def build(self):
+        self._entity = self.resolve_entity(self.entity)
+
     def __call__(self, env: GenesisEnv) -> torch.Tensor:
-        if self.entity_manager is not None:
-            base_pos = self.entity_manager.base_pos
-        else:
-            entity = self.entity if self.entity is not None else env.robot
-            base_pos = cast(torch.Tensor, entity.get_pos())
-        height = base_pos[:, 2:3]
+        base_pos = cast(torch.Tensor, self._entity.get_pos())
+        height = base_pos[:, 2]
         if self.terrain_manager is not None:
-            ground = self.terrain_manager.get_terrain_height(
+            height = height - self.terrain_manager.get_terrain_height(
                 base_pos[:, 0], base_pos[:, 1]
             )
-            height = height - ground.unsqueeze(-1)
-        return height
+        return height.unsqueeze(-1)
 
 
 """
@@ -384,9 +380,8 @@ class height_scan(MdpFn):
                 so flat ground reads close to 0.
         size: The ``(length, width)`` of the grid, in meters, along the entity's x and y axes.
         resolution: The spacing between grid points, in meters.
-        entity_manager: The entity manager for the entity.
         entity: The entity to scan around. Defaults to ``env.robot``.
-                Not necessary if ``entity_manager`` is provided.
+        entity_manager: Deprecated. Pass ``entity`` instead.
 
     Example::
 
@@ -397,7 +392,6 @@ class height_scan(MdpFn):
                 "height_scan": {
                     "fn": observations.height_scan(
                         terrain_manager=self.terrain_manager,
-                        entity_manager=self.robot_manager,
                         offset=0.3,  # the robot's standing height
                     ),
                     "noise": 0.1,
@@ -421,6 +415,8 @@ class height_scan(MdpFn):
         Check the params, and build the grid of scan points around the base, in the
         base's frame.
         """
+        self._entity = self.resolve_entity(self.entity, self.entity_manager)
+
         if self.resolution <= 0:
             raise ValueError(
                 f"height_scan resolution must be positive, got {self.resolution}."
@@ -452,13 +448,8 @@ class height_scan(MdpFn):
         Measure the terrain under every scan point, relative to the base, for every
         environment.
         """
-        if self.entity_manager is not None:
-            base_pos = self.entity_manager.base_pos
-            base_quat = self.entity_manager.base_quat
-        else:
-            entity = self.entity if self.entity is not None else env.robot
-            base_pos = cast(torch.Tensor, entity.get_pos())
-            base_quat = cast(torch.Tensor, entity.get_quat())
+        base_pos = cast(torch.Tensor, self._entity.get_pos())
+        base_quat = cast(torch.Tensor, self._entity.get_quat())
 
         # Turn the grid to each entity's heading, and place it around the base
         heading = heading_from_quat(base_quat)
@@ -485,18 +476,18 @@ class entity_dofs_position(MdpFn):
     The position of the entity's DOFs.
 
     Args:
+        action_manager: Read only the DOFs this action manager controls, in the same order as its actions.
+                        This bypasses the need for the other parameters.
         actuator_manager: The actuator manager for the robot/entity.
                           This bypasses the need for dofs_idx and entity parameters.
-        action_manager: Read only the DOFs this action manager controls, such as just the legs
-                        when another action manager drives the wheels. Takes the place of `actuator_manager`.
         entity: The entity to read DOFs from. Defaults to `env.robot`. This isn't necessary if `actuator_manager` is provided.
         dofs_idx: The indices of the DOFs to get the position of. This isn't necessary if `actuator_manager` is provided.
 
     Tags: joints
     """
 
-    actuator_manager: ActuatorManager | None = None
     action_manager: BaseActionManager | None = None
+    actuator_manager: ActuatorManager | None = None
     entity: RigidEntity | None = None
     dofs_idx: list[int] | None = None
 
@@ -515,18 +506,18 @@ class entity_dofs_velocity(MdpFn):
     The velocity of the entity's DOFs.
 
     Args:
+        action_manager: Read only the DOFs this action manager controls, in the same order as its actions.
+                        This bypasses the need for the other parameters.
         actuator_manager: The actuator manager for the robot/entity.
                           This bypasses the need for dofs_idx and entity parameters.
-        action_manager: Read only the DOFs this action manager controls, such as just the legs
-                        when another action manager drives the wheels. Takes the place of `actuator_manager`.
         entity: The entity to read DOFs from. Defaults to `env.robot`. This isn't necessary if `actuator_manager` is provided.
         dofs_idx: The indices of the DOFs to get the velocity of. This isn't necessary if `actuator_manager` is provided.
 
     Tags: joints
     """
 
-    actuator_manager: ActuatorManager | None = None
     action_manager: BaseActionManager | None = None
+    actuator_manager: ActuatorManager | None = None
     entity: RigidEntity | None = None
     dofs_idx: list[int] | None = None
 
@@ -544,14 +535,11 @@ class entity_dofs_force(MdpFn):
     """
     The DOF's force being experienced.
 
-    Genesis >= 1.5 reports no force after a reset, in any environment, until the next
-    step. The `actuator_manager` saves the force of each step, so pass it on Genesis >= 1.5.
+    The environments reset since the last step have zero force (see `utils.get_force`).
 
     Args:
         actuator_manager: The actuator manager for the robot/entity.
                           This bypasses the need for dofs_idx and entity parameters.
-        action_manager: Read only the DOFs this action manager controls, such as just the legs
-                        when another action manager drives the wheels. Takes the place of `actuator_manager`.
         entity: The entity to read DOFs from. Defaults to `env.robot`. This isn't necessary if `actuator_manager` is provided.
         dofs_idx: The indices of the DOFs to get the force of. This isn't necessary if `actuator_manager` is provided.
         clip_to_max_force: Clip the force to the maximum force defined in the `actuator_manager`.
@@ -560,32 +548,21 @@ class entity_dofs_force(MdpFn):
     """
 
     actuator_manager: ActuatorManager | None = None
-    action_manager: BaseActionManager | None = None
     entity: RigidEntity | None = None
     dofs_idx: list[int] | None = None
     clip_to_max_force: bool = False
 
     def __call__(self, env: GenesisEnv) -> torch.Tensor:
-        if self.action_manager is not None:
-            return self.action_manager.get_dofs_force(
-                clip_to_max_force=self.clip_to_max_force
-            )
         if self.actuator_manager is not None:
             return self.actuator_manager.get_dofs_force(
                 clip_to_max_force=self.clip_to_max_force
             )
         entity: RigidEntity = self.entity if self.entity is not None else env.robot
-        force = entity.get_dofs_force(self.dofs_idx)
-        if force is None:
-            raise RuntimeError(
-                "entity_dofs_force needs an actuator_manager on Genesis >= 1.5, which "
-                "reports no DOF force after a reset, until the next step."
-            )
-        return force
+        return get_force(env, entity.get_dofs_force, self.dofs_idx)
 
 
 @dataclass(kw_only=True, eq=False)
-class dof_power(MdpFn):
+class entity_dof_power(MdpFn):
     """
     The estimated electrical power of each motor, in watts.
     Shape ``(num_envs, num_dofs)``.
@@ -603,6 +580,15 @@ class dof_power(MdpFn):
 
     def __call__(self, env: GenesisEnv) -> torch.Tensor:
         return self.power_monitor.dof_power
+
+
+@dataclass(kw_only=True, eq=False)
+class dof_power(entity_dof_power):
+    """
+    Deprecated alias of `entity_dof_power`.
+
+    Tags: energy, joints
+    """
 
 
 """
@@ -702,3 +688,51 @@ class has_contact(MdpFn):
         assert contacts is not None, "contact_manager has not been built"
         in_contact = contacts.norm(dim=-1) > self.threshold
         return in_contact.float()
+
+
+"""
+Padding
+"""
+
+
+@dataclass(kw_only=True, eq=False)
+class padding(MdpFn):
+    """
+    A slot of zeros, ``size`` values wide.
+
+    Holds the place of an input this task doesn't use, so policies trained on
+    different tasks share one observation layout. The deployment runtime fills it with
+    zeros for you, so your robot doesn't need to send anything for it.
+
+    Args:
+        size: How many zeros to return for each environment.
+
+    Example::
+
+        cfg={
+            "velocity_cmd": {"fn": self.velocity_command.observation},
+            "head_cmd": {"fn": observations.padding(size=4)},  # unused by this task
+            "dof_pos": {"fn": observations.entity_dofs_position(...)},
+        }
+
+    Tags: sensors
+    """
+
+    size: int
+
+    # Marks the entry as padding in the deployment bundle
+    is_padding: ClassVar[bool] = True
+
+    def build(self):
+        if (
+            isinstance(self.size, bool)
+            or not isinstance(self.size, int)
+            or self.size < 1
+        ):
+            raise ValueError(
+                f"padding size must be a positive whole number, got {self.size!r}"
+            )
+        self._zeros = torch.zeros((self.env.num_envs, self.size), device=gs.device)
+
+    def __call__(self, env: GenesisEnv) -> torch.Tensor:
+        return self._zeros

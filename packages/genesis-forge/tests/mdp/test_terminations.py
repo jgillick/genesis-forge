@@ -1,5 +1,8 @@
 """Numerical behavior of the termination functions in genesis_forge.mdp.terminations."""
 
+import math
+from types import SimpleNamespace
+
 import pytest
 import torch
 from helpers import built
@@ -7,13 +10,17 @@ from helpers import built
 from genesis_forge.mdp import terminations
 
 
-class FakeEntityManager:
-    def __init__(self, projected_gravity=None, base_pos=None):
-        self._gravity = projected_gravity
-        self.base_pos = base_pos
-
-    def get_projected_gravity(self):
-        return self._gravity
+def tilted_entity(degrees, pos=None):
+    """
+    An entity pitched nose-up by ``degrees``, which puts its projected gravity at
+    ``(sin(degrees), 0, -cos(degrees))``, so the tilt angle is the angle given.
+    """
+    theta = math.radians(degrees)
+    quat = torch.tensor([[math.cos(theta / 2), 0.0, math.sin(theta / 2), 0.0]])
+    return SimpleNamespace(
+        get_quat=lambda: quat,
+        get_pos=lambda: pos if pos is not None else torch.zeros((1, 3)),
+    )
 
 
 class FakeContactManager:
@@ -89,19 +96,27 @@ bad_orientation / is_upsidedown -- grace period gating
 
 def test_bad_orientation_terminates_past_the_tilt_limit(env):
     env.episode_length = torch.tensor([10])
-    mgr = FakeEntityManager(projected_gravity=torch.tensor([[0.9, 0.0, -0.436]]))
-    fn = built(terminations.bad_orientation(limit_angle=40.0, entity_manager=mgr), env)
+    fn = built(
+        terminations.bad_orientation(limit_angle=40.0, entity=tilted_entity(64.0)), env
+    )
 
-    # tilt magnitude 0.9 -> asin(0.9) = ~64 degrees > 40
     assert torch.equal(fn(env), torch.tensor([True]))
+
+
+def test_bad_orientation_allows_a_tilt_within_the_limit(env):
+    env.episode_length = torch.tensor([10])
+    fn = built(
+        terminations.bad_orientation(limit_angle=40.0, entity=tilted_entity(20.0)), env
+    )
+
+    assert torch.equal(fn(env), torch.tensor([False]))
 
 
 def test_bad_orientation_respects_grace_period(env):
     env.episode_length = torch.tensor([2])
-    mgr = FakeEntityManager(projected_gravity=torch.tensor([[0.9, 0.0, -0.436]]))
     fn = built(
         terminations.bad_orientation(
-            limit_angle=40.0, entity_manager=mgr, grace_steps=5
+            limit_angle=40.0, entity=tilted_entity(64.0), grace_steps=5
         ),
         env,
     )
@@ -109,12 +124,24 @@ def test_bad_orientation_respects_grace_period(env):
     assert torch.equal(fn(env), torch.tensor([False]))
 
 
-def test_is_upsidedown_uses_z_component_only(env):
+def test_is_upsidedown_when_the_entity_is_belly_up(env):
+    """Rolled right over, so projected gravity is (0, 0, +1)."""
     env.episode_length = torch.tensor([10])
-    mgr = FakeEntityManager(projected_gravity=torch.tensor([[0.0, 0.0, 0.8]]))
-    fn = built(terminations.is_upsidedown(threshold=0.5, entity_manager=mgr), env)
+    fn = built(
+        terminations.is_upsidedown(threshold=0.5, entity=tilted_entity(180.0)), env
+    )
 
     assert torch.equal(fn(env), torch.tensor([True]))
+
+
+def test_is_upsidedown_ignores_a_side_lying_entity(env):
+    """On its side, projected gravity z is 0, however far round the tilt went."""
+    env.episode_length = torch.tensor([10])
+    fn = built(
+        terminations.is_upsidedown(threshold=0.5, entity=tilted_entity(90.0)), env
+    )
+
+    assert torch.equal(fn(env), torch.tensor([False]))
 
 
 """
@@ -122,10 +149,10 @@ base_height_below_minimum
 """
 
 
-def test_base_height_below_minimum_uses_entity_manager_base_pos(env):
-    mgr = FakeEntityManager(base_pos=torch.tensor([[0.0, 0.0, 0.02], [0.0, 0.0, 0.5]]))
+def test_base_height_below_minimum_reads_the_entity_position(env):
+    entity = tilted_entity(0.0, pos=torch.tensor([[0.0, 0.0, 0.02], [0.0, 0.0, 0.5]]))
     fn = built(
-        terminations.base_height_below_minimum(minimum_height=0.05, entity_manager=mgr),
+        terminations.base_height_below_minimum(minimum_height=0.05, entity=entity),
         env,
     )
 
@@ -145,7 +172,10 @@ def test_out_of_bounds_checks_terrain_bounds_with_margin(env):
     env.robot = FakeRobot()
     terrain = FakeTerrainManager((0.0, 10.0, 0.0, 10.0))
     fn = built(
-        terminations.out_of_bounds(terrain_manager=terrain, border_margin=0.5), env
+        terminations.out_of_bounds(
+            terrain_manager=terrain, border_margin=0.5, entity=env.robot
+        ),
+        env,
     )
 
     assert torch.equal(fn(env), torch.tensor([True]))
@@ -171,7 +201,10 @@ def test_out_of_bounds_looks_up_a_named_subterrain_once_at_build(env):
         (0.0, 20.0, 0.0, 10.0), subterrain_bounds=TWO_SUBTERRAINS
     )
     fn = built(
-        terminations.out_of_bounds(terrain_manager=terrain, subterrain="known"), env
+        terminations.out_of_bounds(
+            terrain_manager=terrain, subterrain="known", entity=env.robot
+        ),
+        env,
     )
     fn(env)
     fn(env)
@@ -184,7 +217,10 @@ def test_out_of_bounds_with_subterrain_false_uses_the_whole_terrain(env):
     env.robot = RobotsAt((15.0, 5.0))
     terrain = FakeTerrainManager((0.0, 20.0, 0.0, 10.0))
     fn = built(
-        terminations.out_of_bounds(terrain_manager=terrain, subterrain=False), env
+        terminations.out_of_bounds(
+            terrain_manager=terrain, subterrain=False, entity=env.robot
+        ),
+        env,
     )
 
     assert torch.equal(fn(env), torch.tensor([False]))
@@ -202,7 +238,9 @@ def test_out_of_bounds_keeps_robots_inside_any_selected_subterrain(env, subterra
         (0.0, 20.0, 0.0, 10.0), subterrain_bounds=TWO_SUBTERRAINS
     )
     fn = built(
-        terminations.out_of_bounds(terrain_manager=terrain, subterrain=subterrain),
+        terminations.out_of_bounds(
+            terrain_manager=terrain, subterrain=subterrain, entity=env.robot
+        ),
         env,
     )
 
@@ -217,7 +255,10 @@ def test_out_of_bounds_applies_the_margin_to_each_subterrain(env):
     )
     fn = built(
         terminations.out_of_bounds(
-            terrain_manager=terrain, subterrain="known", border_margin=0.5
+            terrain_manager=terrain,
+            subterrain="known",
+            border_margin=0.5,
+            entity=env.robot,
         ),
         env,
     )
@@ -247,7 +288,10 @@ def test_out_of_bounds_checks_each_env_against_its_assigned_subterrain(env):
     )
     fn = built(
         terminations.out_of_bounds(
-            terrain_manager=terrain, subterrain=True, border_margin=0.5
+            terrain_manager=terrain,
+            subterrain=True,
+            border_margin=0.5,
+            entity=env.robot,
         ),
         env,
     )

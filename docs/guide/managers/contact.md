@@ -9,6 +9,7 @@ You can see a full example using the contact manager in [examples/contacts](http
 ```python
 from genesis_forge.managers import ContactManager
 
+
 class MyEnv(ManagedEnvironment):
     def config(self):
         # Detect the body hitting the ground
@@ -42,8 +43,8 @@ To encourage your robot to take longer steps, use air time tracking and rewards:
 self.foot_contact_manager = ContactManager(
     self,
     link_names=[".*_foot"],
-    track_air_time=True, # Whether to track the air/contact time of the links
-    air_time_contact_threshold=5.0, # How much contact force is considered a step
+    track_air_time=True,  # Whether to track the air/contact time of the links
+    air_time_contact_threshold=5.0,  # How much contact force is considered a step
 )
 
 RewardManager(
@@ -53,13 +54,13 @@ RewardManager(
         "foot_air_time": {
             "weight": 1.0,
             "fn": rewards.feet_air_time(
-                time_threshold=0.5, # Target air-time, in seconds
+                time_threshold=0.5,  # Target air-time, in seconds
                 contact_manager=self.foot_contact_manager,
             ),
             # Only reward steps while the robot is commanded to move
             "when": self.velocity_command.when_moving(),
         },
-    }
+    },
 )
 ```
 
@@ -69,7 +70,6 @@ Penalize or terminate on the robot hitting itself.
 
 ```python
 class MyEnv(ManagedEnvironment):
-
     def config(self):
         # Detect the body links colliding with other body links
         self.contact_manager = ContactManager(
@@ -100,7 +100,6 @@ A robot that's driving around is always touching the ground, so you can't detect
 
 ```python
 class MyEnv(ManagedEnvironment):
-
     def config(self):
         self.collision_manager = ContactManager(
             self,
@@ -156,18 +155,9 @@ self.contact_manager = ContactManager(
     )
     ```
 
-!!! warning "Caution"
+!!! tip "Many environments"
 
-    This can slow down the simulation since the debug spheres need to be calculated and rendered for each environment on every step.
-
-    To keep it fast, only render a few environments by setting `rendered_envs_idx` on your scene:
-
-    ```python
-    self.scene = gs.Scene(
-        vis_options=gs.options.VisOptions(rendered_envs_idx=[0]),  # <~ only the first environment
-        # ...
-    )
-    ```
+    The spheres are drawn in every environment the scene renders. To keep the viewer fast and uncluttered, render just a few environments with `rendered_envs_idx` in the scene's `VisOptions`.
 
 ## Next steps
 

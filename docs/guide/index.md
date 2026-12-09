@@ -45,7 +45,7 @@ Here's what happens inside each step, and the manager that handles it:
 1. **The policy sends a list of actions.** For the Go2, that's 12 numbers, one for each leg joint.
 2. **The actions become motor commands.** The [action manager](managers/action.md) scales each number and turns it into a target position for a joint. The [actuator manager](managers/actuator.md) controls how those joint motors move, like how stiff they are.
 3. **The simulator moves forward.** Genesis works out the physics for this slice of time: the motors push, the feet hit the ground, the body moves.
-4. **Should the episode end?** The [termination manager](managers/termination.md) checks whether the robot fell over, or ran out of time. Robots that are done get put back at the start by the [entity manager](managers/entity.md).
+4. **Should the episode end?** The [termination manager](managers/termination.md) checks whether the robot fell over, or ran out of time. Robots that are done get put back at the start by the [event manager](managers/event.md).
 5. **How did it go?** The [reward manager](managers/reward.md) runs each of your reward functions, multiplies each by its weight, and adds them up into one number.
 6. **The robot senses the world.** The [observation manager](managers/observation.md) collects the values the policy can see. For the Go2 that's 45 numbers: body velocity, the direction of gravity, joint positions and speeds, and its last actions.
 

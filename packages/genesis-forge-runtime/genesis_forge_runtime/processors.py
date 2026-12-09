@@ -1,7 +1,7 @@
 """Processing one action manager's slice of the policy output.
 
-A custom action manager ships a :class:`ActionManagerProcessor` subclass beside it and
-names it in the manifest; the built-ins all share :class:`AffineProcessor`, which is
+A custom action manager ships a `ActionManagerProcessor` subclass beside it and
+names it in the manifest; the built-ins all share `AffineProcessor`, which is
 driven entirely by the parameters export recorded rather than by subclass
 switching.
 """
@@ -24,8 +24,8 @@ class ActionManagerProcessor:
     alongside it -- in a module that imports cleanly without torch or Genesis --
     and naming it in the export contract.
 
-    Subclasses override :meth:`process`, and may keep per-step state as long as
-    :meth:`reset` clears it.
+    Subclasses override `process`, and may keep per-step state as long as
+    `reset` clears it.
     """
 
     def __init__(self, spec: ActionManagerSpec, *, dtype: Any = np.float32) -> None:
@@ -178,7 +178,7 @@ BUILTIN_PROCESSORS: dict[str, type[ActionManagerProcessor]] = {
 def resolve_processor_class(spec: ActionManagerSpec) -> type[ActionManagerProcessor]:
     """Find the processor class for one action manager.
 
-    Built-in type names resolve against :data:`BUILTIN_PROCESSORS`. Anything else
+    Built-in type names resolve against `BUILTIN_PROCESSORS`. Anything else
     resolves through the ``processor_import_path`` the exporter recorded, written
     as ``"module.path:ClassName"``.
 

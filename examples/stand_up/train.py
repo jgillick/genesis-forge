@@ -1,23 +1,11 @@
-import argparse
-import copy
-import os
-import pickle
-import shutil
-
 import genesis as gs
-import torch
 from environment import Go2StandUpEnv
 from rsl_rl.runners import OnPolicyRunner
 
+from genesis_forge.training import Experiment, train_parser
 from genesis_forge.wrappers import RslRlWrapper, VideoFilename, VideoWrapper
 
-EXPERIMENT_NAME = "go2-stand-up"
-
-parser = argparse.ArgumentParser(add_help=True)
-parser.add_argument("-n", "--num_envs", type=int, default=4096)
-parser.add_argument("-i", "--max_iterations", type=int, default=400)
-parser.add_argument("-d", "--device", type=str, default="gpu")
-parser.add_argument("-e", "--exp_name", type=str, default=EXPERIMENT_NAME)
+parser = train_parser(exp_name="go2-stand-up", max_iterations=400)
 args = parser.parse_args()
 
 
@@ -64,37 +52,32 @@ def training_cfg():
 
 
 def main():
-    backend = gs.gpu
-    if args.device == "cpu":
-        backend = gs.cpu
-        torch.set_default_device("cpu")
+    backend = gs.cpu if args.device == "cpu" else gs.gpu
     gs.init(logging_level="warning", backend=backend)
+    exp = Experiment.create(args.exp_name, training_cfg())
+    print(f"Logging to: {exp.log_dir}")
 
-    log_path = os.path.join("./logs", args.exp_name)
-    if os.path.exists(log_path):
-        shutil.rmtree(log_path)
-    os.makedirs(log_path, exist_ok=True)
-    print(f"Logging to: {log_path}")
-
-    cfg = training_cfg()
-    with open(os.path.join(log_path, "cfgs.pkl"), "wb") as f:
-        pickle.dump([cfg], f)
-
+    # Create the environment
     env = Go2StandUpEnv(num_envs=args.num_envs, headless=True)
+
+    # Record videos at regular intervals
     env = VideoWrapper(
         env,
         video_length_sec=9,
-        out_dir=os.path.join(log_path, "videos"),
+        out_dir=exp.log_dir / "videos",
         episode_trigger=lambda episode_id: episode_id % 2 == 0,
         filename=VideoFilename.ITERATION,
-        steps_per_iteration=cfg["num_steps_per_env"],
+        steps_per_iteration=exp.cfg["num_steps_per_env"],
     )
+
+    # Build the environment
     env = RslRlWrapper(env)
     env.build()
     env.reset()
 
-    print("Training stand-up policy...")
-    runner = OnPolicyRunner(env, copy.deepcopy(cfg), log_path, device=gs.device)
+    # Train
+    print("💪 Training model...")
+    runner = OnPolicyRunner(env, exp.cfg, str(exp.log_dir), device=gs.device)
     runner.add_git_repo_to_log(".")
     runner.learn(
         num_learning_iterations=args.max_iterations, init_at_random_ep_len=False

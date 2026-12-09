@@ -139,3 +139,11 @@
   color: var(--md-default-fg-color--light);
   font-size: 0.65rem;
 }
+
+/* An identifier split across two lines is unreadable, and Material breaks code
+   anywhere it runs out of room. In a table, let it wrap between tokens or not at all. */
+.md-typeset table:not([class]) td code,
+.md-typeset table:not([class]) th code {
+  word-break: normal;
+  overflow-wrap: normal;
+}

@@ -1,4 +1,4 @@
-"""Event functions, used by the :class:`EventManager`."""
+"""Event functions, used by the `EventManager`."""
 
 from .push_events import (
     PushAxisRanges,

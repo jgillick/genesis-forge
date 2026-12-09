@@ -92,7 +92,7 @@ class ActionProcessor:
     def num_joints(self) -> int:
         """How many joint targets one call produces.
 
-        Larger than :attr:`num_actions` when joints share an action.
+        Larger than `num_actions` when joints share an action.
         """
         return len(self._joint_names)
 
@@ -107,7 +107,7 @@ class ActionProcessor:
 
         The range a joint's targets can span, which is what a robot needs to map
         them onto whatever its motors take. Joints whose targets are unbounded
-        are absent; see :meth:`ActionManagerProcessor.clip_range_by_joint`.
+        are absent; see `ActionManagerProcessor.clip_range_by_joint`.
         """
         clips: dict[str, tuple[float, float]] = {}
         for processor in self._processors:
@@ -123,7 +123,7 @@ class ActionProcessor:
         """The policy's raw output from the previous process.
 
         Zeros before the first process, matching how training starts an episode.
-        Pass this to :meth:`ObservationAssembler.assemble` for an observation entry
+        Pass this to `ObservationAssembler.assemble` for an observation entry
         that echoes raw policy output.
         """
         return self._last_raw_actions.copy()
@@ -136,7 +136,7 @@ class ActionProcessor:
 
         Note this is *not* what the built-in ``current_actions`` observation feeds
         back -- that one is raw policy output at both of its call shapes, so use
-        :attr:`last_raw_actions` or :attr:`last_raw_actions_by_manager`. This
+        `last_raw_actions` or `last_raw_actions_by_manager`. This
         property is for an observation that genuinely echoes processed targets,
         which you would have written yourself.
         """
@@ -144,9 +144,9 @@ class ActionProcessor:
 
     @property
     def last_target_actions_by_manager(self) -> dict[str, np.ndarray]:
-        """Per-manager view of :attr:`last_target_actions`, for multi-manager robots.
+        """Per-manager view of `last_target_actions`, for multi-manager robots.
 
-        As with :attr:`last_target_actions`, this is processed output -- not what
+        As with `last_target_actions`, this is processed output -- not what
         ``current_actions`` feeds back.
         """
         return {name: values.copy() for name, values in self._last_by_manager.items()}
@@ -184,11 +184,11 @@ class ActionProcessor:
         """Process one policy output vector into joint targets.
 
         Args:
-            actions: The policy's raw output, length :attr:`num_actions`. A
+            actions: The policy's raw output, length `num_actions`. A
                 leading batch dimension of 1 is accepted and squeezed.
 
         Returns:
-            A :class:`ProcessedActions` view of the result.
+            A `ProcessedActions` view of the result.
 
         Raises:
             ActionError: Wrong length, or non-finite values when

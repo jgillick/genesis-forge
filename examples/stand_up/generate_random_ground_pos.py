@@ -186,9 +186,9 @@ def write_pose_list(path: Path, poses: list[dict], iterations: int) -> None:
     ]
     for pose in poses:
         lines.append("    {")
-        lines.append(f"        \"pos\": {pose['pos']!r},")
-        lines.append(f"        \"quat\": {pose['quat']!r},")
-        lines.append(f"        \"joints\": {pose['joints']!r},")
+        lines.append(f'        "pos": {pose["pos"]!r},')
+        lines.append(f'        "quat": {pose["quat"]!r},')
+        lines.append(f'        "joints": {pose["joints"]!r},')
         lines.append("    },")
     lines.append("]")
     lines.append("")

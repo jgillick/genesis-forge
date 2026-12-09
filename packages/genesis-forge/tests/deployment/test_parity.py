@@ -16,6 +16,7 @@ from genesis_forge.deployment import (
     parity,
 )
 from genesis_forge.managers import ObservationManager
+from genesis_forge.mdp import observations
 from genesis_forge.mdp.observations import current_actions
 from genesis_forge_runtime import ObservationAssembler
 
@@ -243,3 +244,56 @@ def test_parity_handles_auto_filled_observations(make_env):
     report = check_parity(capture_environment(env))
 
     assert report.max_observation_error < 1e-6
+
+
+"""
+Padding and delayed entries
+"""
+
+
+def test_parity_holds_with_padding_in_the_middle(make_env):
+    """The padding reaches the manifest with its name and offset, marked so the robot
+    doesn't supply it, and both sides put zeros in the same place."""
+    cfg = {
+        "gyro": {"fn": lambda env: torch.ones((env.num_envs, 3)) * 0.5},
+        "head_cmd": {"fn": observations.padding(size=4)},
+        "dof_pos": {"fn": lambda env: torch.ones((env.num_envs, 3)) * 0.2},
+    }
+    capture = capture_environment(make_env(cfg=cfg))
+
+    entries = capture.manifest.observations.entries
+    assert [(entry.name, entry.size) for entry in entries] == [
+        ("gyro", 3),
+        ("head_cmd", 4),
+        ("dof_pos", 3),
+    ]
+    assert [entry.padding for entry in entries] == [False, True, False]
+    assert capture.manifest.observations.single_size == 10
+    assert check_parity(capture).max_observation_error < 1e-6
+
+
+def test_parity_holds_for_clipped_and_scaled_padding(make_env):
+    """A clip that excludes zero moves the padding off zero, on both sides alike."""
+    cfg = {
+        "head_cmd": {
+            "fn": observations.padding(size=2),
+            "clip": (0.5, 1.0),
+            "scale": 2.0,
+        },
+    }
+    capture = capture_environment(make_env(cfg=cfg))
+
+    assert check_parity(capture).max_observation_error < 1e-6
+
+
+def test_parity_ignores_a_training_delay(make_env):
+    """Delay is simulation-only, like noise: the robot supplies its own latency."""
+    cfg = {
+        "gyro": {
+            "fn": lambda env: torch.ones((env.num_envs, 3)) * 0.5,
+            "delay": (0, 2),
+        },
+    }
+    capture = capture_environment(make_env(cfg=cfg))
+
+    assert check_parity(capture, ticks=6).max_observation_error < 1e-6

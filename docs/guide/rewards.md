@@ -15,7 +15,7 @@ That sentence is your first reward:
     "weight": 1.0,
     "fn": rewards.command_tracking_lin_vel(
         command=self.target_linear_velocity,
-        entity_manager=self.robot_manager,
+        entity=self.robot,
     ),
 },
 ```

@@ -173,12 +173,12 @@ class MyEnv(ManagedEnvironment):
         self.terrain_manager = TerrainManager(self, layout=self.terrain_layout)
 
         # When a robot resets, place it on the subterrain for its level
-        self.robot_manager = EntityManager(
+        self.event_manager = EventManager(
             self,
-            entity=self.robot,
             on_reset={
                 "position": {
                     "fn": reset.randomize_terrain_position(
+                        entity=self.robot,
                         terrain_manager=self.terrain_manager,
                         subterrain=self.level,  # <~ one subterrain index for each robot
                         height_offset=0.4,

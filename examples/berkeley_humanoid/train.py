@@ -1,26 +1,11 @@
-import argparse
-import copy
-import os
-import pickle
-import shutil
-
 import genesis as gs
-import torch
 from environment import BerkeleyHumanoidEnv
 from rsl_rl.runners import OnPolicyRunner
 
-from genesis_forge.wrappers import (
-    RslRlWrapper,
-    VideoWrapper,
-)
+from genesis_forge.training import Experiment, train_parser
+from genesis_forge.wrappers import RslRlWrapper, VideoWrapper
 
-EXPERIMENT_NAME = "berkeley-humanoid"
-
-parser = argparse.ArgumentParser(add_help=True)
-parser.add_argument("-n", "--num_envs", type=int, default=4096)
-parser.add_argument("-i", "--max_iterations", type=int, default=330)
-parser.add_argument("-d", "--device", type=str, default="gpu")
-parser.add_argument("-e", "--exp_name", type=str, default=EXPERIMENT_NAME)
+parser = train_parser(exp_name="berkeley-humanoid", max_iterations=330)
 args = parser.parse_args()
 
 
@@ -67,36 +52,19 @@ def training_cfg():
 
 
 def main():
-    # Initialize Genesis
-    # Processor backend (GPU or CPU)
-    backend = gs.gpu
-    if args.device == "cpu":
-        backend = gs.cpu
-        torch.set_default_device("cpu")
+    backend = gs.cpu if args.device == "cpu" else gs.gpu
     gs.init(logging_level="warning", backend=backend, performance_mode=True)
+    exp = Experiment.create(args.exp_name, training_cfg())
+    print(f"Logging to: {exp.log_dir}")
 
-    # Logging directory
-    log_base_dir = "./logs"
-    experiment_name = args.exp_name
-    log_path = os.path.join(log_base_dir, experiment_name)
-    if os.path.exists(log_path):
-        shutil.rmtree(log_path)
-    os.makedirs(log_path, exist_ok=True)
-    print(f"Logging to: {log_path}")
-
-    # Load training configuration and save snapshot of training configs
-    cfg = training_cfg()
-    with open(os.path.join(log_path, "cfgs.pkl"), "wb") as f:
-        pickle.dump([cfg], f)
-
-    # Create environment
+    # Create the environment
     env = BerkeleyHumanoidEnv(num_envs=args.num_envs, headless=True)
 
-    # Record videos in regular intervals
+    # Record videos at regular intervals
     env = VideoWrapper(
         env,
         video_length_sec=12,
-        out_dir=os.path.join(log_path, "videos"),
+        out_dir=exp.log_dir / "videos",
         episode_trigger=lambda episode_id: episode_id % 2 == 0,
     )
 
@@ -107,7 +75,7 @@ def main():
 
     # Train
     print("💪 Training model...")
-    runner = OnPolicyRunner(env, copy.deepcopy(cfg), log_path, device=gs.device)
+    runner = OnPolicyRunner(env, exp.cfg, str(exp.log_dir), device=gs.device)
     runner.add_git_repo_to_log(".")
     runner.learn(
         num_learning_iterations=args.max_iterations, init_at_random_ep_len=False

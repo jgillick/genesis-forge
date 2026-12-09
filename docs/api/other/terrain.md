@@ -2,7 +2,7 @@
 
 ::: genesis_forge.terrain.TerrainLayout
 
-## Terrain Map
+## Terrain map
 
 ::: genesis_forge.terrain.TerrainMap
 

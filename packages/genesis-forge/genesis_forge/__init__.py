@@ -9,10 +9,10 @@ Typical usage::
     from genesis_forge import managers, mdp
 
 Key exports:
-- :class:`GenesisEnv` — base environment class; subclass for full manual control
-- :class:`ManagedEnvironment` — config-driven environment; override ``config()``
+- `GenesisEnv` — base environment class; subclass for full manual control
+- `ManagedEnvironment` — config-driven environment; override ``config()``
   to register managers
-- :data:`EnvMode` — literal type ``"train" | "eval" | "play"``
+- `EnvMode` — literal type ``"train" | "eval" | "play"``
 """
 
 from .genesis_env import EnvMode, GenesisEnv

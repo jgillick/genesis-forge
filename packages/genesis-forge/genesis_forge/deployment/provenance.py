@@ -3,7 +3,7 @@
 The first question anyone asks when a robot misbehaves is which export produced
 the bundle it is running. Everything the exporter cannot see -- which checkpoint,
 which framework -- depends on how you train, so you record it yourself: see
-``additional_provenance`` on :func:`~genesis_forge.deployment.export`.
+``additional_provenance`` on `export`.
 """
 
 from __future__ import annotations

@@ -20,18 +20,18 @@ class TerrainMap:
 
     It answers questions like "where is the subterrain called ``stairs``?" and "which
     subterrains does the name ``rough`` select?". The
-    :class:`~genesis_forge.managers.TerrainManager` uses it to place robots and check bounds.
+    `TerrainManager` uses it to place robots and check bounds.
     It describes the terrain's layout only: it doesn't hold heights, and doesn't generate
     anything.
 
     Every terrain gets the same kind of map, whatever it was built from:
 
-    - A :class:`~genesis_forge.terrain.TerrainLayout`: the names you gave its subterrains.
+    - A `TerrainLayout`: the names you gave its subterrains.
       Get it with ``layout.map``.
     - A ``gs.morphs.Terrain`` grid: each subterrain is named after its type. Use
-      :meth:`from_entity`.
+      `from_entity`.
     - Anything else, like a plane: no subterrains, only the area of the whole terrain. Also
-      :meth:`from_entity`.
+      `from_entity`.
 
     Subterrains are listed in grid order -- ``grid[0][0], grid[0][1], ...`` -- and their
     position in that order is their index. A name used by several subterrains is numbered

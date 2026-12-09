@@ -14,7 +14,7 @@ Not to get started. Most of the examples read the robot's state directly:
 
 ```python
 "angle_velocity": {
-    "fn": lambda env: self.robot_manager.get_angular_velocity(),
+    "fn": observations.entity_angular_velocity(),
 },
 ```
 

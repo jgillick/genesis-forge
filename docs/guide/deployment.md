@@ -28,6 +28,7 @@ Once you have a trained policy, a short script exports your environment into a p
 import genesis as gs
 from rsl_rl.runners import OnPolicyRunner
 from genesis_forge.deployment import export
+from genesis_forge.training import Experiment
 from genesis_forge.wrappers import RslRlWrapper
 
 # Build your environment
@@ -37,8 +38,9 @@ env.build()
 
 # Load your trained policy and export it to ONNX.
 # This step is done by your training library, which is RSL-RL here
-runner = OnPolicyRunner(env, cfg, "./logs/go2_walk", device=gs.device)  # <~ cfg is your training settings
-runner.load("./logs/go2_walk/model_154.pt")
+exp = Experiment.load("go2_walk")  # <~ the training settings and last saved policy in ./logs/go2_walk
+runner = OnPolicyRunner(env, exp.cfg, str(exp.log_dir), device=gs.device)
+runner.load(str(exp.checkpoint))
 runner.export_policy_to_onnx(path="./exported", filename="policy.onnx")
 
 # Export the bundle

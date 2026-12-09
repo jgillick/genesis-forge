@@ -20,7 +20,7 @@ self.pose_command = Pose2dCommand(
         "y": (-2.5, 2.5),
         "heading": (-math.pi, math.pi),
     },
-    entity_manager=self.robot_manager,
+    entity=self.robot,
     debug_visualizer=True,
 )
 ```

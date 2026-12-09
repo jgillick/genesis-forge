@@ -188,11 +188,11 @@ class ManagedEnvironment(GenesisEnv):
     @property
     def observation_space(self) -> spaces.Space:
         """
-        Observation space after :meth:`build`.
+        Observation space after `build`.
 
         If a manager is named ``"policy"``, that manager's space is used. Otherwise
         all observation managers are concatenated in registration order (same as
-        :meth:`get_observations`).
+        `get_observations`).
         """
         if self._observation_space is not None:
             return self._observation_space
@@ -245,15 +245,11 @@ class ManagedEnvironment(GenesisEnv):
         Example::
 
             def config(self):
-                EntityManager(
+                EventManager(
                     self,
-                    entity=self.robot,
                     on_reset={
                         "position": {
-                            "fn": reset.position(
-                                position=INITIAL_BODY_POSITION,
-                                quat=INITIAL_QUAT,
-                            ),
+                            "fn": reset.position(entity=self.robot),
                         },
                     },
                 )
@@ -301,7 +297,7 @@ class ManagedEnvironment(GenesisEnv):
         Performs a step in all environments with the given actions.
 
         Args:
-            actions: Batch of actions for each environment with the :attr:`action_space` shape.
+            actions: Batch of actions for each environment with the `action_space` shape.
 
         Returns:
             Batch of (observations, rewards, terminations, truncations, extras)
@@ -312,21 +308,17 @@ class ManagedEnvironment(GenesisEnv):
         for i, action_manager in enumerate[PositionActionManager](
             self.managers["action"]
         ):
-            (start, end) = self._action_ranges[i]
+            start, end = self._action_ranges[i]
             processed_actions = action_manager.step(actions[:, start:end])
             action_manager.send_actions_to_simulation(processed_actions)
 
-        # Run events last, right before the simulation step, so that the values cached
-        # after it include their effects
+        # Run events, right before the simulation step
         for event_manager in self.managers["event"]:
             event_manager.step()
         self.scene.step()
 
-        # Save the DOF forces of the step, which Genesis >= 1.5 stops reporting after a reset
-        for actuator_manager in self.managers["actuator"]:
-            actuator_manager.step()
-
-        # Update entity managers
+        # The deprecated EntityManager reads the entity live, so it has nothing to do
+        # here, but the type is still dispatched like any other
         for entity_manager in self.managers["entity"]:
             entity_manager.step()
 
@@ -391,17 +383,21 @@ class ManagedEnvironment(GenesisEnv):
         elif not isinstance(env_ids, torch.Tensor):
             env_ids = torch.as_tensor(env_ids, device=gs.device, dtype=torch.long)
 
-        (obs, _) = super().reset(env_ids)
+        obs, _ = super().reset(env_ids)
 
-        # Events reset first, so anything they restore when ending can be overridden by the other managers
         for event_manager in self.managers["event"]:
-            event_manager.reset(env_ids)
+            event_manager.reset(env_ids)  # interval events
         for actuator_manager in self.managers["actuator"]:
             actuator_manager.reset(env_ids)
         for action_manager in self.managers["action"]:
             action_manager.reset(env_ids)
+
+        # Reset events
+        for event_manager in self.managers["event"]:
+            event_manager.run_reset_events(env_ids)
         for entity_manager in self.managers["entity"]:
             entity_manager.reset(env_ids)
+
         for contact_manager in self.managers["contact"]:
             contact_manager.reset(env_ids)
         if self.managers["termination"] is not None:
@@ -458,7 +454,7 @@ class ManagedEnvironment(GenesisEnv):
         """Each action manager's ``(start, end)`` slice of the action vector.
 
         Indices line up with ``managers["action"]`` in registration order, which is
-        the same order :meth:`step` slices the incoming actions in. Deployment
+        the same order `step` slices the incoming actions in. Deployment
         export records these so a robot can route the policy's output to the right
         processor.
         """
@@ -499,11 +495,11 @@ class ManagedEnvironment(GenesisEnv):
 
     def _build_observation_managers(self) -> None:
         """
-        Build observation managers and set :attr:`observation_space`.
+        Build observation managers and set `observation_space`.
 
         If any manager is named ``"policy"``, use that manager's space only. Otherwise
         concatenate all managers in registration order (same layout as
-        :meth:`get_observations`).
+        `get_observations`).
         """
         obs_managers = self.managers["observation"]
         if len(obs_managers) == 0:

@@ -1,9 +1,9 @@
 """
 Terrain building for Genesis Forge environments.
 
-A :class:`TerrainLayout` is a grid of subterrains, each with its own params, seed, and an
+A `TerrainLayout` is a grid of subterrains, each with its own params, seed, and an
 optional name. Create it with the scene before building, then pass it to a
-:class:`~genesis_forge.managers.TerrainManager` so reset and termination functions can refer to
+`TerrainManager` so reset and termination functions can refer to
 subterrains by name::
 
     from genesis_forge import terrain
@@ -18,13 +18,13 @@ subterrains by name::
     )
 
 Subterrain types:
-- :class:`Flat`, :class:`HeightField` (your own heights)
-- :class:`Fractal`, :class:`RandomUniform`, :class:`Wave`
-- :class:`Sloped`, :class:`PyramidSloped`
-- :class:`Stairs`, :class:`PyramidStairs`, :class:`SteppingStones`, :class:`DiscreteObstacles`
-- :class:`RandomGrid`
+- `Flat`, `HeightField` (your own heights)
+- `Fractal`, `RandomUniform`, `Wave`
+- `Sloped`, `PyramidSloped`
+- `Stairs`, `PyramidStairs`, `SteppingStones`, `DiscreteObstacles`
+- `RandomGrid`
 
-Subclass :class:`Subterrain` to make your own.
+Subclass `Subterrain` to make your own.
 """
 
 from .layout import TerrainLayout

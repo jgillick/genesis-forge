@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-import math
 from typing import TYPE_CHECKING, Any
 
 import genesis as gs
 import torch
 
+from genesis_forge.debug import DebugVisualizer, SphereMarker
 from genesis_forge.genesis_env import GenesisEnv
 from genesis_forge.managers.base import BaseManager
 from genesis_forge.managers.contact.config import (
@@ -175,13 +175,19 @@ class ContactManager(BaseManager):
             raise ValueError("with_entity cannot be an empty list")
         self._has_with_filter = with_entity is not None or with_links_names is not None
 
-        self.debug_visualizer = debug_visualizer
+        # Remove along with the deprecated envs_idx setting
         self.debug_envs_idx = None
         self.visualizer_cfg: dict[str, Any] = {
             **DEFAULT_VISUALIZER_CONFIG,
             **debug_visualizer_cfg,
         }
-        self._debug_nodes = []
+        self._debug = DebugVisualizer(
+            env,
+            enabled=debug_visualizer,
+            envs_idx=self.visualizer_cfg.get("envs_idx"),
+            fps=self.visualizer_cfg.get("fps"),
+        )
+        self._debug_markers: list[SphereMarker] = []
         self._contact_position_counts = None
 
         self.contacts: torch.Tensor | None = None
@@ -222,9 +228,9 @@ class ContactManager(BaseManager):
 
     def has_made_contact(self, dt: float, time_margin: float = 1.0e-8) -> torch.Tensor:
         """
-        Checks if links that have established contact within the last :attr:`dt` seconds.
+        Checks if links that have established contact within the last `dt` seconds.
 
-        This function checks if the links have established contact within the last :attr:`dt` seconds
+        This function checks if the links have established contact within the last `dt` seconds
         by comparing the current contact time with the given time period. If the contact time is less
         than the given time period, then the links are considered to be in contact.
 
@@ -234,7 +240,7 @@ class ContactManager(BaseManager):
 
         Returns:
             A boolean tensor indicating the links that have established contact within the last
-            :attr:`dt` seconds. Shape is (n_envs, n_target_links)
+            `dt` seconds. Shape is (n_envs, n_target_links)
 
         Raises:
             RuntimeError: If the manager is not configured to track air time.
@@ -253,9 +259,9 @@ class ContactManager(BaseManager):
     def has_broken_contact(
         self, dt: float, time_margin: float = 1.0e-8
     ) -> torch.Tensor:
-        """Checks links that have broken contact within the last :attr:`dt` seconds.
+        """Checks links that have broken contact within the last `dt` seconds.
 
-        This function checks if the links have broken contact within the last :attr:`dt` seconds
+        This function checks if the links have broken contact within the last `dt` seconds
         by comparing the current air time with the given time period. If the air time is less
         than the given time period, then the links are considered to not be in contact.
 
@@ -265,7 +271,7 @@ class ContactManager(BaseManager):
 
         Returns:
             A boolean tensor indicating the links that have broken contact within the last
-            :attr:`dt` seconds. Shape is (n_envs, n_target_links)
+            `dt` seconds. Shape is (n_envs, n_target_links)
 
         Raises:
             RuntimeError: If the manager is not configured to track air time.
@@ -309,10 +315,6 @@ class ContactManager(BaseManager):
             self.env.scene, self.env.num_envs, self.visualizer_cfg.get("envs_idx")
         )
 
-        # Calculate the number of steps per debug render
-        fps = self.visualizer_cfg.get("fps", 30)
-        self._steps_per_debug_render = math.ceil(1.0 / fps / self.env.dt)
-
         # Get the link indices
         (self._link_ids, self._local_link_ids) = self._get_links_idx(
             self._entity, self._link_names
@@ -348,6 +350,13 @@ class ContactManager(BaseManager):
         self._contact_position_counts = torch.zeros(
             (self.env.num_envs, link_count), device=gs.device
         )
+
+        # A ball for each link's contact, for the debug visualizer
+        cfg = self.visualizer_cfg
+        radius = cfg.get("radius", cfg["size"])
+        self._debug_markers = [
+            self._debug.sphere(radius, cfg["color"]) for _ in range(link_count)
+        ]
         if self._track_air_time:
             self.last_air_time = torch.zeros(
                 (self.env.num_envs, link_count), device=gs.device
@@ -374,6 +383,8 @@ class ContactManager(BaseManager):
     def step(self):
         super().step()
         if not self.enabled:
+            # Otherwise the markers stay where they were last drawn
+            self._debug.hide()
             return
         self._calculate_contact_forces()
         self._calculate_air_time()
@@ -467,10 +478,7 @@ class ContactManager(BaseManager):
         )
 
         # Handle debug visualization
-        if (
-            self.debug_visualizer
-            and self.env.step_count % self._steps_per_debug_render == 0
-        ):
+        if self._debug.should_draw():
             self._render_debug_visualizer(self.contacts, self.contact_positions)
 
     def _calculate_air_time(self):
@@ -518,44 +526,29 @@ class ContactManager(BaseManager):
             0.0,
         )
 
+    @property
+    def debug_visualizer(self) -> bool:
+        """Whether the contact points are drawn. Turning it off hides them."""
+        return self._debug.enabled
+
+    @debug_visualizer.setter
+    def debug_visualizer(self, enabled: bool):
+        self._debug.enabled = enabled
+
     def _render_debug_visualizer(
         self, contacts: torch.Tensor, contact_pos: torch.Tensor
     ):
         """
-        Visualize contact points
+        Draw a ball at each link's contact that is above the force threshold.
 
         Args:
             contacts: The contact forces experienced by the entity links.
             contact_pos: The contact positions for each target link.
         """
-        # Clear existing debug objects
-        for node in self._debug_nodes:
-            self.env.scene.clear_debug_object(node)
-        self._debug_nodes = []
-
-        if not self.debug_visualizer:
-            return
-
-        cfg = self.visualizer_cfg
-
-        # Filter to only the environments we want to visualize
-        contacts = contacts[self.debug_envs_idx]
-        contact_pos = contact_pos[self.debug_envs_idx]
-
-        # Filter out contacts below the force threshold
-        if "force_threshold" in cfg and cfg["force_threshold"] != 0.0:
-            force_mask = torch.norm(contacts, dim=-1) > cfg["force_threshold"]
-            contact_pos = contact_pos[force_mask]
-
-        # Draw debug spheres
-        if contact_pos.numel() > 0:
-            node = self.env.scene.draw_debug_spheres(
-                poss=contact_pos,
-                radius=cfg["size"],
-                color=cfg["color"],
-            )
-            if node is not None:
-                self._debug_nodes.append(node)
+        threshold = self.visualizer_cfg.get("force_threshold", 0.0)
+        visible = torch.norm(contacts, dim=-1) > threshold
+        for i, marker in enumerate(self._debug_markers):
+            marker.update(contact_pos[:, i], visible=visible[:, i], force=True)
 
     def __repr__(self):
         attrs = [f"link_names={self._link_names}"]

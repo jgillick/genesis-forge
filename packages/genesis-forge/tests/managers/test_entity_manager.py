@@ -1,9 +1,13 @@
-"""Behavior of EntityManager: cached base-frame values (position, quaternion,
-local-frame projected gravity/velocities) and dispatching its on_reset config items.
+"""Behavior of the deprecated EntityManager: its base-frame accessors (position,
+quaternion, local-frame projected gravity/velocities) and its deprecated on_reset
+config items.
 
 Uses a FakeEntity -- no Genesis scene is built. Expected values come from the real
 genesis.utils.geom transform_by_quat/inv_quat, rather than re-deriving the trig by
 hand.
+
+Constructing the manager warns, which every test here but the one pinning that warning
+would otherwise repeat.
 """
 
 import math
@@ -14,7 +18,9 @@ import torch
 from genesis.utils.geom import inv_quat, transform_by_quat
 
 from genesis_forge.managers import EntityManager
-from genesis_forge.managers.config import ResetMdpFn
+from genesis_forge.managers.config import EventMdpFn
+
+pytestmark = pytest.mark.filterwarnings("ignore::DeprecationWarning")
 
 
 class FakeEntity:
@@ -49,11 +55,21 @@ def make_entity(num_envs, quat=None, vel=None, ang=None):
 
 
 """
-build()
+Deprecation
 """
 
 
-def test_build_populates_the_cached_base_pos_and_quat(env):
+def test_constructing_one_warns(env):
+    with pytest.warns(DeprecationWarning, match="deprecated class EntityManager"):
+        EntityManager(env, entity=make_entity(env.num_envs))
+
+
+"""
+The base-frame accessors, which read the entity on every call
+"""
+
+
+def test_reading_a_value_gives_the_entitys_current_state(env):
     pos = torch.tensor([[1.0, 2.0, 3.0]] * env.num_envs)
     quat = torch.tensor([[1.0, 0.0, 0.0, 0.0]] * env.num_envs)
     entity = FakeEntity(pos=pos, quat=quat)
@@ -65,75 +81,65 @@ def test_build_populates_the_cached_base_pos_and_quat(env):
     assert torch.equal(mgr.inv_base_quat, inv_quat(quat))
 
 
-def test_build_builds_each_reset_config_item(env):
+def test_a_value_follows_the_entity(env):
+    """Values are computed on demand, so a write to the entity shows up immediately."""
+    entity = make_entity(env.num_envs)
+    mgr = EntityManager(env, entity=entity)
+    mgr.build()
+
+    first = mgr.base_pos
+    entity._pos = torch.full((env.num_envs, 3), 7.0)
+
+    assert torch.equal(mgr.base_pos, entity._pos)
+    assert not torch.equal(mgr.base_pos, first)
+
+
+def test_build_builds_each_deprecated_reset_config_item(env):
     entity = make_entity(env.num_envs)
 
     @dataclass(kw_only=True, eq=False)
-    class Counting(ResetMdpFn):
+    class Counting(EventMdpFn):
+        entity: object = None
+
         def build(self):
             self.builds = getattr(self, "builds", 0) + 1
 
-        def __call__(self, env, entity, envs_idx):
+        def __call__(self, env, envs_idx):
             pass
 
     fn = Counting()
-    mgr = EntityManager(env, entity=entity, on_reset={"pos": {"fn": fn}})
+    with pytest.warns(DeprecationWarning, match="on_reset"):
+        mgr = EntityManager(env, entity=entity, on_reset={"pos": {"fn": fn}})
     assert getattr(fn, "builds", 0) == 0
 
     mgr.build()
 
     assert fn.builds == 1
+    # The manager fills in its own entity for a config that named none
     assert fn.entity is entity
 
 
-def test_step_recomputes_cached_values_after_the_entity_moves(env):
+def test_the_velocities_and_gravity_follow_the_entity_as_it_moves(env):
     entity = make_entity(env.num_envs)
     mgr = EntityManager(env, entity=entity)
     mgr.build()
-
-    entity._pos = torch.full((env.num_envs, 3), 5.0)
-    mgr.step()
-
-    assert torch.equal(mgr.base_pos, entity._pos)
-
-
-def test_get_linear_velocity_returns_the_same_cached_tensor_across_calls_within_a_step(
-    env,
-):
-    """Velocity/gravity are cached once per step() -- repeated calls within a step
-    return the same tensor rather than re-querying the entity."""
-    vel = torch.tensor([[1.0, 2.0, 3.0]] * env.num_envs)
-    entity = make_entity(env.num_envs, vel=vel)
-    mgr = EntityManager(env, entity=entity)
-    mgr.build()
-
-    first = mgr.get_linear_velocity()
-    entity._vel = torch.full((env.num_envs, 3), 99.0)  # entity moves, but no step() yet
-    second = mgr.get_linear_velocity()
-
-    assert first is second
-    assert torch.allclose(second, vel)
-
-
-def test_step_recomputes_linear_and_angular_velocity_and_projected_gravity(env):
-    entity = make_entity(env.num_envs)
-    mgr = EntityManager(env, entity=entity)
-    mgr.build()
+    mgr.get_projected_gravity()
 
     entity._vel = torch.full((env.num_envs, 3), 5.0)
     entity._ang = torch.full((env.num_envs, 3), 6.0)
     entity._quat = torch.tensor([[0.0, 1.0, 0.0, 0.0]] * env.num_envs)  # flipped over
-    mgr.step()
 
     expected_gravity = torch.tensor([[0.0, 0.0, 1.0]] * env.num_envs)
     assert torch.allclose(mgr.get_projected_gravity(), expected_gravity, atol=1e-6)
     assert torch.allclose(
         mgr.get_linear_velocity(),
         transform_by_quat(entity._vel, inv_quat(entity._quat)),
+        atol=1e-6,
     )
     assert torch.allclose(
         mgr.get_angular_velocity(),
         transform_by_quat(entity._ang, inv_quat(entity._quat)),
+        atol=1e-6,
     )
 
 
@@ -186,7 +192,6 @@ def test_heading_frame_velocities_level_out_the_tilt_and_follow_each_step(env):
     entity._quat = torch.tensor([[half, 0.0, half, 0.0]] * env.num_envs)
     entity._vel = torch.tensor([[0.0, 0.0, 1.0]] * env.num_envs)
     entity._ang = torch.tensor([[0.0, 0.0, 0.5]] * env.num_envs)
-    mgr.step()
 
     assert torch.allclose(mgr.get_linear_velocity("heading"), entity._vel, atol=1e-6)
     assert torch.allclose(mgr.get_angular_velocity("heading"), entity._ang, atol=1e-6)
@@ -209,7 +214,7 @@ def test_an_unknown_velocity_frame_is_rejected(env):
 
 
 """
-reset() -- dispatches to each on_reset config item
+reset() -- dispatches to each deprecated on_reset config item
 """
 
 
@@ -232,13 +237,15 @@ def test_reset_forwards_to_a_plain_reset_function(env):
     assert calls == [(env, entity, [0, 2], 1.0)]
 
 
-def test_reset_forwards_to_a_resetmdpfn_instance(env):
+def test_reset_forwards_to_an_event_fn_with_the_managers_entity(env):
     entity = make_entity(env.num_envs)
 
     @dataclass(kw_only=True, eq=False)
-    class Recorder(ResetMdpFn):
-        def __call__(self, env, entity, envs_idx):
-            self.calls = getattr(self, "calls", []) + [(entity, list(envs_idx))]
+    class Recorder(EventMdpFn):
+        entity: object = None
+
+        def __call__(self, env, envs_idx):
+            self.calls = getattr(self, "calls", []) + [(self.entity, list(envs_idx))]
 
     fn = Recorder()
     mgr = EntityManager(env, entity=entity, on_reset={"pos": {"fn": fn}})
@@ -248,6 +255,26 @@ def test_reset_forwards_to_a_resetmdpfn_instance(env):
 
     assert fn.entity is entity
     assert fn.calls == [(entity, [1, 3])]
+
+
+def test_reset_leaves_an_event_fns_own_entity_alone(env):
+    """A config that names an entity means it, even nested under a manager for
+    another one, which is how one reset can touch two entities."""
+    managed = make_entity(env.num_envs)
+    other = make_entity(env.num_envs)
+
+    @dataclass(kw_only=True, eq=False)
+    class Recorder(EventMdpFn):
+        entity: object = None
+
+        def __call__(self, env, envs_idx):
+            pass
+
+    fn = Recorder(entity=other)
+    mgr = EntityManager(env, entity=managed, on_reset={"pos": {"fn": fn}})
+    mgr.build()
+
+    assert fn.entity is other
 
 
 def test_reset_defaults_to_every_env(env):

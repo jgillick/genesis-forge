@@ -1,6 +1,7 @@
 # Resets
 
-These are simple functions that can be used in the [EntityManager](../managers/entity.md) `on_reset` configuration.
+Simple functions that set an entity's state at the start of each episode, for the
+[EventManager](../managers/event.md)'s `on_reset` configuration.
 
 ::: genesis_forge.mdp.reset
     options:
@@ -9,4 +10,5 @@ These are simple functions that can be used in the [EntityManager](../managers/e
       filters:
         - "!^_"
         - "!^(build|reset|start|step|end|debug_draw)$"
-        - "!^XYZRotation$"
+        - "!^(XYZRotation|XYZOffset)$"
+        - "!^randomize_link_mass_shift$"

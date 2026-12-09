@@ -123,15 +123,18 @@ self.velocity_command = VelocityCommandManager(
 
 Here the green arrow is the commanded direction and the blue arrow is the direction the robot is actually moving. When they line up, the robot is following its command.
 
-| What                                                         | Turn it on with               | What it draws                                         |
-| ------------------------------------------------------------ | ----------------------------- | ----------------------------------------------------- |
-| [Velocity command](managers/command.md#debug-visualization)  | `debug_visualizer=True`       | Arrows for the commanded and the actual velocity      |
-| [Pose command](managers/command.md#visualizing-the-goal)     | `debug_visualizer=True`       | A marker at each goal                                 |
-| [Contacts](managers/contact.md#contact-visualization)        | `debug_visualizer=True`       | A red ball wherever a contact happens                 |
-| [Events](managers/event.md#debug-visualization)              | `debug_visualizer=True`       | An arrow for each push                                |
-| [Sensors](sensors.md#check-your-work)                        | `draw_debug=True`             | The sensor's readings, like an IMU's arrows           |
+| What                                                                 | Turn it on with         | What it draws                                            |
+| -------------------------------------------------------------------- | ----------------------- | -------------------------------------------------------- |
+| [Velocity command](managers/command.md#debug-visualization)          | `debug_visualizer=True` | Arrows for the commanded and the actual velocity         |
+| [Pose command](managers/command.md#visualizing-the-goal)             | `debug_visualizer=True` | A marker at each goal                                    |
+| [Attitude command](managers/command.md#attitude-debug-visualization) | `debug_visualizer=True` | Arrows for the commanded and the actual tilt of the base |
+| [Contacts](managers/contact.md#contact-visualization)                | `debug_visualizer=True` | A red ball wherever a contact happens                    |
+| [Events](managers/event.md#debug-visualization)                      | `debug_visualizer=True` | An arrow for each push                                   |
+| [Sensors](sensors.md#check-your-work)                                | `draw_debug=True`       | The sensor's readings, like an IMU's arrows              |
 
 Each page linked above has the settings for its visuals, like colors and sizes.
+
+To draw your own arrows, spheres and shapes, like a goal or a force, see the [Debug Visualizer](debug_visualizer.md) guide.
 
 ### Choose which environments are drawn
 
@@ -149,3 +152,4 @@ self.scene = gs.Scene(
 - Use your videos and charts together to tune your [rewards](rewards.md)
 - Drive a trained policy yourself with a [gamepad](gamepad.md)
 - Check where your [sensors](sensors.md#check-your-work) are mounted with their debug arrows
+- Draw your own markers with the [Debug Visualizer](debug_visualizer.md)

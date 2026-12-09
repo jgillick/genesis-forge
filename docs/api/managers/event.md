@@ -1,10 +1,15 @@
 # Event
 
-Fires events during an episode, such as random pushes, on a random timer for each environment.
+Everything that happens *to* the entities in your environment: once at startup, at the
+start of each episode, and on a random timer for each environment during an episode.
 
 ::: genesis_forge.managers.EventManager
 
-::: genesis_forge.managers.event.EventConfig
+::: genesis_forge.managers.event.StartupEventConfig
+
+::: genesis_forge.managers.event.ResetEventConfig
+
+::: genesis_forge.managers.event.IntervalEventConfig
 
 ::: genesis_forge.managers.event.EventConfigItem
 

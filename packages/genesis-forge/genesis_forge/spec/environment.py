@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 from pathlib import Path
 from typing import Any
 
@@ -8,9 +9,9 @@ import genesis as gs
 from genesis_forge.managed_env import ManagedEnvironment
 from genesis_forge.terrain import TerrainLayout
 
-from .refs import Resolver, manager_order, validate
+from .refs import Resolver, fanned_out, manager_order, object_groups, validate
 from .registry import Registry, option_enum
-from .schema import Spec, SpecError
+from .schema import OBJECT_SHAPES, ObjectSpec, Spec, SpecError
 
 
 class SpecEnvironment(ManagedEnvironment):
@@ -20,7 +21,8 @@ class SpecEnvironment(ManagedEnvironment):
     The scene is set up here, before the env is built, and the managers in :meth:`config`,
     after, when the robot, terrain and sensors their arguments refer to exist. Managers are
     built in dependency order, and each one is available afterwards by its spec id in
-    :attr:`managers_by_id`.
+    :attr:`managers_by_id`. Each group of objects is a list of entities in
+    :attr:`object_groups`, by its name.
 
     Args:
         spec: The spec, or its JSON as a dict.
@@ -55,6 +57,7 @@ class SpecEnvironment(ManagedEnvironment):
         )
         self.managers_by_id: dict[str, Any] = {}
         self.sensors: dict[str, Any] = {}
+        self.object_groups: dict[str, list[Any]] = {}
         self.terrain_layout: TerrainLayout | None = None
         self.camera = None
 
@@ -95,6 +98,14 @@ class SpecEnvironment(ManagedEnvironment):
             )
         )
 
+        for name, obj in scene.objects.items():
+            self.object_groups[name] = [
+                self.scene.add_entity(
+                    self._object_morph(obj, i), **self._surface(obj, i)
+                )
+                for i in range(obj.count)
+            ]
+
         # Read once, and only when a sensor needs them: it recompiles the robot's MJCF
         sites = (
             self._sites()
@@ -131,15 +142,58 @@ class SpecEnvironment(ManagedEnvironment):
             objects["terrain_layout"] = self.terrain_layout
         for name, sensor in self.sensors.items():
             objects[f"sensors.{name}"] = sensor
+        for name, group in self.object_groups.items():
+            objects[f"objects.{name}"] = group
 
         resolver = Resolver(self.registry, objects, self.num_envs)
+        groups = object_groups(self.spec)
         for manager_id in manager_order(self.spec):
             manager = self.spec.manager(manager_id)
             info = self.registry.manager(manager.cls)
             kwargs = resolver.args(manager.args, info.params, f"managers.{manager_id}")
+            if info.type == "event":
+                for mode, cfg in manager.args.items():
+                    if isinstance(cfg, dict) and isinstance(kwargs.get(mode), dict):
+                        kwargs[mode] = self._one_each(kwargs[mode], cfg, groups)
             instance = info.cls(self, **kwargs)
             objects[manager_id] = instance
             self.managers_by_id[manager_id] = instance
+
+    @staticmethod
+    def _one_each(
+        decoded: dict[str, Any], cfg: dict[str, Any], groups: dict[str, int]
+    ) -> dict[str, Any]:
+        """
+        An event config with each event given a group as its entity run once per object of
+        it, as ``<event>_<i>``. Its function is copied for each, since one holds per-env state.
+        """
+        events: dict[str, Any] = {}
+        for name, item in decoded.items():
+            if not fanned_out(cfg[name], groups):
+                events[name] = item
+                continue
+            for i, entity in enumerate(item["fn"].entity):
+                events[f"{name}_{i}"] = {
+                    **item,
+                    "fn": dataclasses.replace(item["fn"], entity=entity),
+                }
+        return events
+
+    @staticmethod
+    def _object_morph(obj: ObjectSpec, index: int) -> Any:
+        """The ``gs.morphs`` shape of one object of a group, where it starts."""
+        args = {name: getattr(obj, name) for name in OBJECT_SHAPES[obj.shape]}
+        args["pos"] = obj.start(index)
+        if obj.fixed:
+            args["fixed"] = True
+        return getattr(gs.morphs, obj.shape)(**args)
+
+    @staticmethod
+    def _surface(obj: ObjectSpec, index: int) -> dict[str, Any]:
+        """The ``surface`` argument giving one object of a group its color, if it has one."""
+        if not obj.colors:
+            return {}
+        return {"surface": gs.surfaces.Rough(color=obj.colors[index % len(obj.colors)])}
 
     @staticmethod
     def _options(cls: type, values: dict[str, Any]) -> Any:

@@ -23,6 +23,9 @@ TAGS = ("$ref", "$fn", "$obj", "$tensor", "$code")
 # One reward and one termination manager per env, enforced by ManagedEnvironment.add_manager
 SINGLETON_MANAGER_TYPES = ("reward", "termination")
 
+# The MDP functions an EventManager runs, the only ones that run once per object of a group
+EVENT_CATEGORIES = ("startup", "reset", "event", "duration_event")
+
 
 def tag_of(value: Any) -> str | None:
     """The tag of a tagged value, or None for plain JSON."""
@@ -91,7 +94,38 @@ def scene_ref_kinds(spec: Spec) -> dict[str, frozenset[str]]:
         kinds["terrain_layout"] = frozenset({"TerrainLayout"})
     for name, sensor in spec.scene.sensors.items():
         kinds[f"sensors.{name}"] = frozenset({sensor.kind})
+    for name in spec.scene.objects:
+        kinds[f"objects.{name}"] = frozenset({"RigidEntity"})
     return kinds
+
+
+def object_groups(spec: Spec) -> dict[str, int]:
+    """How many objects each ``objects.<name>`` target is."""
+    return {f"objects.{name}": obj.count for name, obj in spec.scene.objects.items()}
+
+
+def fanned_out(item: Any, groups: Mapping[str, int]) -> str | None:
+    """
+    The object group an event runs once for each object of, or None: an event config item
+    whose function's ``entity`` is a ``$ref`` to a group of more than one.
+
+    Its copies are named ``<event>_<i>``, the way you'd write them in code with a dict
+    comprehension over the objects.
+    """
+    fn = item.get("fn") if isinstance(item, dict) else None
+    if tag_of(fn) != "$fn":
+        return None
+    entity = (fn.get("args") or {}).get("entity")
+    target = entity["$ref"] if tag_of(entity) == "$ref" else None
+    return target if groups.get(target, 1) > 1 else None
+
+
+def takes_list(annotation: Any) -> bool:
+    """Whether a parameter of this type takes a list, like ``RigidEntity | list[RigidEntity]``."""
+    return any(
+        get_origin(m) in (list, tuple, Sequence) or m in (list, tuple)
+        for m in _union_members(annotation)
+    )
 
 
 """
@@ -118,6 +152,7 @@ class _Checker:
         self.registry = registry
         self.errors: list[SpecError] = []
         self.targets: dict[str, frozenset[str]] = scene_ref_kinds(spec)
+        self.groups = object_groups(spec)
         for manager in spec.managers:
             try:
                 cls = registry.manager(manager.cls).cls
@@ -168,8 +203,14 @@ class _Checker:
                 self.check_args(args, info.params, info.accepts_extra, where)
 
     def check_args(
-        self, args: dict[str, Any], params: dict, accepts_extra: bool, where: str
+        self,
+        args: dict[str, Any],
+        params: dict,
+        accepts_extra: bool,
+        where: str,
+        one_each: str | None = None,
     ) -> None:
+        """``one_each`` is an argument that may be a group, which runs it once for each."""
         if not accepts_extra:
             for name in sorted(set(args) - set(params)):
                 self.error(
@@ -178,14 +219,18 @@ class _Checker:
                 )
         for name, param in params.items():
             if name in args:
-                self.check_value(args[name], param.annotation, f"{where}.{name}")
+                self.check_value(
+                    args[name], param.annotation, f"{where}.{name}", name == one_each
+                )
             elif param.required:
                 self.error(f"'{name}' is required", where)
 
-    def check_value(self, value: Any, annotation: Any, where: str) -> None:
+    def check_value(
+        self, value: Any, annotation: Any, where: str, one_each: bool = False
+    ) -> None:
         tag = tag_of(value)
         if tag == "$ref":
-            self.check_ref(value["$ref"], annotation, where)
+            self.check_ref(value["$ref"], annotation, where, one_each)
         elif tag == "$fn":
             try:
                 info = self.registry.function(value["$fn"])
@@ -193,7 +238,11 @@ class _Checker:
                 self.error(str(e), where)
                 return
             self.check_args(
-                value.get("args") or {}, info.params, False, f"{where}.args"
+                value.get("args") or {},
+                info.params,
+                False,
+                f"{where}.args",
+                one_each="entity" if info.category in EVENT_CATEGORIES else None,
             )
         elif tag == "$obj":
             try:
@@ -227,7 +276,9 @@ class _Checker:
             for i, item in enumerate(value):
                 self.check_value(item, item_hint(i), f"{where}[{i}]")
 
-    def check_ref(self, target: Any, annotation: Any, where: str) -> None:
+    def check_ref(
+        self, target: Any, annotation: Any, where: str, one_each: bool = False
+    ) -> None:
         if target not in self.targets:
             self.error(f"'$ref' to '{target}', which isn't in the spec", where)
             return
@@ -236,6 +287,18 @@ class _Checker:
         if allowed and target_kinds and not (allowed & target_kinds):
             self.error(
                 f"'{target}' can't be used here: expected {' or '.join(sorted(allowed))}",
+                where,
+            )
+        count = self.groups.get(target, 1)
+        if (
+            count > 1
+            and not one_each
+            and annotation is not None
+            and not takes_list(annotation)
+        ):
+            self.error(
+                f"'{target}' is {count} objects, and this takes one. Only an event's "
+                "entity can be a group, which runs the event once for each object.",
                 where,
             )
 
@@ -366,7 +429,18 @@ class Resolver:
     def decode(self, value: Any, annotation: Any, where: str) -> Any:
         tag = tag_of(value)
         if tag == "$ref":
-            return self.objects[value["$ref"]]
+            target = self.objects[value["$ref"]]
+            # A group is a list of objects, and a group of one is that object wherever one
+            # is taken. A larger group given as one only reaches here as an event's entity,
+            # which the environment then runs once for each.
+            if (
+                isinstance(target, list)
+                and len(target) == 1
+                and annotation is not None
+                and not takes_list(annotation)
+            ):
+                return target[0]
+            return target
         if tag == "$fn":
             info = self.registry.function(value["$fn"])
             return info.cls(

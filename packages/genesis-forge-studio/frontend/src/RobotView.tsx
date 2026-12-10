@@ -3,7 +3,7 @@ import { Grid, Html, OrbitControls, TransformControls, useGLTF } from "@react-th
 import { Canvas, ThreeEvent, useFrame, useThree } from "@react-three/fiber";
 import { MutableRefObject, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
-import { api, PreviewStage, Rays, RobotLink, RobotPreview, RobotSite, SensorData } from "./api";
+import { api, ObjectData, PreviewStage, Rays, RobotLink, RobotPreview, RobotSite, SensorData } from "./api";
 import { isPlainObject } from "./spec";
 import { Stage, StageList } from "./Stages";
 
@@ -64,6 +64,8 @@ export type Selection =
   /** A <site> of an MJCF robot, by name */
   | { kind: "site"; name: string }
   | { kind: "sensor"; name: string }
+  /** A group of objects in the scene, like obstacles, by name */
+  | { kind: "object"; name: string }
   /** A manager, and maybe one of its items, like a reward, by name */
   | { kind: "manager"; id: string; item?: string }
   | { kind: "scene"; part: ScenePart }
@@ -82,6 +84,8 @@ interface RobotViewProps {
   stage: PreviewStage | null;
   error: string | null;
   sensors: Record<string, SensorData>;
+  /** Groups of objects in the scene, drawn where they start */
+  objects: Record<string, ObjectData>;
   selection: Selection;
   onSelect: (selection: Selection) => void;
   /** A sensor dragged to a new offset from its link: metres, and xyz degrees */
@@ -148,6 +152,7 @@ export function RobotView(props: RobotViewProps) {
             <Sensors {...props} preview={preview} selectedSensor={selectedSensor} movable={movable} mode={mode} />
           </Suspense>
         )}
+        <Objects objects={props.objects} selected={selection?.kind === "object" ? selection.name : null} onSelect={onSelect} />
         <OrbitControls makeDefault />
         <CameraRig viewRef={props.viewRef} framing={framing} onFrame={setFraming} />
       </Canvas>
@@ -290,6 +295,85 @@ export function RobotView(props: RobotViewProps) {
 }
 
 /** Links in tree order, each with its depth. */
+/** Where each object of a group starts, before an event moves it, as the server's ObjectSpec.start. */
+function objectStarts(obj: ObjectData): [number, number, number][] {
+  const { shape, size = [0.1, 0.1, 0.1], radius = 0.05, height = 0.1, count = 1 } = obj;
+  const halfHeight = shape === "Box" ? size[2] / 2 : shape === "Cylinder" ? height / 2 : radius;
+  const [x, y, z] = obj.pos ?? [1, 0, halfHeight];
+  const spacing = (shape === "Box" ? size[0] : 2 * radius) + 0.4;
+  return Array.from({ length: Math.max(1, count) }, (_, i) => [x + i * spacing, y, z]);
+}
+
+const BLACK = new THREE.Color(0, 0, 0);
+
+function Objects({
+  objects,
+  selected,
+  onSelect,
+}: {
+  objects: Record<string, ObjectData>;
+  selected: string | null;
+  onSelect: (s: Selection) => void;
+}) {
+  const { camera, controls } = useThree();
+  const groups = useRef(new Map<string, THREE.Group>());
+  // Objects usually start metres from the robot, out of the robot's view, so picking a group
+  // frames it with the robot. Only when it's picked, so changing it doesn't swing the camera.
+  useEffect(() => {
+    const group = selected ? groups.current.get(selected) : undefined;
+    if (!group || !controls) return;
+    // Roughly where the robot stands, as the robot itself may not be drawn yet
+    const robot = new THREE.Box3(new THREE.Vector3(-0.4, -0.3, 0), new THREE.Vector3(0.4, 0.3, 0.5));
+    const box = new THREE.Box3().setFromObject(group).union(robot);
+    const center = box.getCenter(new THREE.Vector3());
+    const size = box.getSize(new THREE.Vector3()).length();
+    const orbit = controls as unknown as { target: THREE.Vector3; update: () => void };
+    orbit.target.copy(center);
+    camera.position.copy(center).add(new THREE.Vector3(1, -1.2, 0.8).normalize().multiplyScalar(size * 1.5));
+    orbit.update();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected, controls]);
+  return (
+    <>
+      {Object.entries(objects).map(([name, obj]) => {
+        const { shape, size = [0.1, 0.1, 0.1], radius = 0.05, height = 0.1, colors = [] } = obj;
+        const meshes = objectStarts(obj).map((pos, i) => {
+          const color = colors.length ? colors[i % colors.length] : [0.6, 0.6, 0.6, 1];
+          return (
+            <mesh
+              key={`${name}-${i}`}
+              position={pos}
+              // Genesis's cylinders stand along z, and three's along y
+              rotation={shape === "Cylinder" ? [Math.PI / 2, 0, 0] : [0, 0, 0]}
+              onClick={(e) => {
+                e.stopPropagation();
+                onSelect({ kind: "object", name });
+              }}
+            >
+              {shape === "Box" && <boxGeometry args={[size[0], size[1], size[2]]} />}
+              {shape === "Sphere" && <sphereGeometry args={[radius, 24, 16]} />}
+              {shape === "Cylinder" && <cylinderGeometry args={[radius, radius, height, 24]} />}
+              <meshStandardMaterial
+                color={new THREE.Color(color[0], color[1], color[2])}
+                transparent={(color[3] ?? 1) < 1}
+                opacity={color[3] ?? 1}
+                emissive={selected === name ? SELECTED_COLOR : BLACK}
+                // Faint, so the objects' own colors still show
+                emissiveIntensity={0.3}
+              />
+            </mesh>
+          );
+        });
+        return (
+          <group key={name} ref={(g) => void (g ? groups.current.set(name, g) : groups.current.delete(name))}>
+            {meshes}
+          </group>
+        );
+      })}
+    </>
+  );
+}
+
 function linkTree(links: RobotLink[]): { link: RobotLink; depth: number }[] {
   const out: { link: RobotLink; depth: number }[] = [];
   const visit = (parent: number, depth: number) => {

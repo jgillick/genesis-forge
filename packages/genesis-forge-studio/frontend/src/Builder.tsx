@@ -550,6 +550,16 @@ export function Builder({ experiment, onDirtyChange, onMissingChange, toolbar, o
             selection={selection}
             onSelect={select}
             onAddSensor={(type) => addSensor({ link: preview?.links[0]?.name ?? null }, type)}
+            onAddObjects={(shape) => {
+              const objects = spec.scene.objects ?? {};
+              const base = { Box: "boxes", Sphere: "spheres", Cylinder: "cylinders" }[shape];
+              let name = base;
+              for (let n = 2; name in objects; n++) name = `${base}_${n}`;
+              edit((d) => {
+                d.scene.objects = { ...(d.scene.objects ?? {}), [name]: { shape } };
+              });
+              select({ kind: "object", name });
+            }}
             onAddManager={(cls) => {
               const id = newManagerId(cls, spec.managers.map((m) => m.id));
               // A reference it needs is filled in when there's only one thing it could be, like
@@ -655,6 +665,7 @@ export function Builder({ experiment, onDirtyChange, onMissingChange, toolbar, o
               stage={previewStage}
               error={previewError}
               sensors={sensors}
+              objects={spec.scene.objects ?? {}}
               selection={selection}
               onSelect={select}
               highlight={highlight}

@@ -9,6 +9,7 @@ import { ItemEditor, ParamsForm, Problems, ValueField } from "./SchemaForm";
 import { JointInspector, jointsOf, perJointParams } from "./JointTable";
 import { aboutOf, countRefs, isPlainObject, managerPath, renameRefs, vector } from "./spec";
 import { managerTitle } from "./Outline";
+import { ObjectInspector } from "./ObjectInspector";
 import { SceneInspector } from "./SceneInspector";
 import { itemGroupOf, itemGroupsOf, itemNoun } from "./items";
 import type { SpecEdit } from "./useSpecHistory";
@@ -67,6 +68,8 @@ export function Inspector(props: InspectorProps) {
     }
     case "sensor":
       return <SensorInspector {...props} name={selection.name} />;
+    case "object":
+      return <ObjectInspector {...props} name={selection.name} />;
     case "link":
       return <LinkInspector {...props} name={selection.name} />;
     case "site":

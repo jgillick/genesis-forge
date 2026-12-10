@@ -532,7 +532,11 @@ class Registry:
     def _dataclass_params(self, cls: type) -> dict[str, ParamInfo]:
         hints = self._hints(cls)
         params = {}
+        # An MdpFn with its own @dataclass decorator is made a dataclass twice, and the
+        # second time loses each field's default_factory. MdpFn keeps the first.
+        declared = cls.__dict__.get("_declared_fields", {})
         for f in dataclasses.fields(cls):
+            f = declared.get(f.name, f)
             if not f.init:
                 continue
             if f.default is not dataclasses.MISSING:

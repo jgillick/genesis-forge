@@ -57,9 +57,10 @@ class FakeScene:
     added: list = field(default_factory=list)
     viewer = None
 
-    def add_entity(self, morph):
+    def add_entity(self, morph, **kwargs):
         entity = FakeEntity(len(self.added))
-        self.added.append(("entity", morph))
+        # An object's color is a surface, which goes with its morph
+        self.added.append(("entity", (morph, kwargs) if kwargs else morph))
         return entity
 
     def add_sensor(self, options):
@@ -80,6 +81,7 @@ class FakeGenesis:
     def __init__(self):
         self.morphs = Maker()
         self.sensors = Maker()
+        self.surfaces = Maker()
         self.scenes: list[FakeScene] = []
 
     def Scene(self, **kwargs):
@@ -110,7 +112,12 @@ def built(monkeypatch):
     def record(self, env, **kwargs):
         made_managers.append((self, kwargs))
 
-    def build(make_env, module: types.ModuleType, sensor_names: list[str]):
+    def build(
+        make_env,
+        module: types.ModuleType,
+        sensor_names: list[str],
+        object_names: tuple[str, ...] = (),
+    ):
         for name in managers.__all__:
             cls = getattr(managers, name)
             if isinstance(cls, type) and issubclass(cls, BaseManager):
@@ -127,6 +134,12 @@ def built(monkeypatch):
         sensors = env.sensors if isinstance(env, SpecEnvironment) else vars(env)
         for name in sensor_names:
             labels[id(sensors[name])] = f"sensors.{name}"
+        # The code has a group of one as the object, not a list
+        groups = env.object_groups if isinstance(env, SpecEnvironment) else vars(env)
+        for name in object_names:
+            group = groups[name] if isinstance(groups[name], list) else [groups[name]]
+            for i, entity in enumerate(group):
+                labels[id(entity)] = f"objects.{name}[{i}]"
         for i, (manager, _) in enumerate(made_managers):
             labels[id(manager)] = f"manager {i}"
         made = [
@@ -175,11 +188,16 @@ def test_the_exported_code_builds_what_the_spec_does(
     everything, built, monkeypatch, tmp_path
 ):
     sensors = list(everything["scene"]["sensors"])
+    objects = tuple(everything["scene"]["objects"])
     code_env, code_module = exported(everything, tmp_path)
     spec_env = spec_environment(everything, monkeypatch)
 
-    spec_scene, spec_grid, spec_managers = built(spec_env, environment_module, sensors)
-    code_scene, code_grid, code_managers = built(code_env, code_module, sensors)
+    spec_scene, spec_grid, spec_managers = built(
+        spec_env, environment_module, sensors, objects
+    )
+    code_scene, code_grid, code_managers = built(
+        code_env, code_module, sensors, objects
+    )
 
     assert code_scene.kwargs == spec_scene.kwargs
     assert code_scene.added == spec_scene.added
@@ -187,11 +205,43 @@ def test_the_exported_code_builds_what_the_spec_does(
     assert code_managers == spec_managers
     # The comparison covers each kind of thing, with arguments shaped by their params
     assert [kind for kind, _ in spec_scene.added] == [
-        "entity", "entity", "sensor", "sensor", "camera", "follow",
+        "entity", "entity", "entity", "entity", "entity", "entity", "sensor", "sensor",
+        "camera", "follow",
     ]  # fmt: skip
     assert len(spec_managers) == len(everything["managers"])
     events = next(args for _, args in spec_managers if "on_interval" in args)
     assert events["on_interval"]["shove"]["interval_range_s"] == (4.0, 8.0)
+
+    # An event given a group runs once for each object, and one given a group of one
+    # takes the object itself
+    on_reset = events["on_reset"]
+    assert list(on_reset) == [
+        "position",
+        "obstacles_0",
+        "obstacles_1",
+        "obstacles_2",
+        "goal",
+    ]
+    assert [on_reset[f"obstacles_{i}"]["fn"][1]["entity"] for i in range(3)] == [
+        "objects.obstacles[0]", "objects.obstacles[1]", "objects.obstacles[2]",
+    ]  # fmt: skip
+    assert on_reset["goal"]["fn"][1]["entity"] == "objects.goal[0]"
+    # ...but a list where one's taken
+    rewards = next(args for name, args in spec_managers if name == "RewardManager")
+    assert rewards["cfg"]["keep_clear"]["fn"][1]["entities"] == ["objects.goal[0]"]
+
+    # The objects start in a row, and take their colors in turn
+    obstacles = [
+        made
+        for _, made in spec_scene.added
+        if isinstance(made, tuple) and made[0].name == "Box"
+    ]
+    assert [box[0].kwargs["pos"] for box in obstacles] == [
+        (1.0, 0.0, 0.1), (1.5, 0.0, 0.1), (2.0, 0.0, 0.1),
+    ]  # fmt: skip
+    assert [box[1]["surface"].kwargs["color"] for box in obstacles] == [
+        (1.0, 0.0, 0.0, 1.0), (0.0, 0.0, 1.0, 1.0), (1.0, 0.0, 0.0, 1.0),
+    ]  # fmt: skip
 
 
 def test_genesis_enums_are_named_by_member(basic, built, monkeypatch):

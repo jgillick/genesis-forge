@@ -31,11 +31,14 @@ from genesis_forge import managers as manager_module
 from genesis_forge.managed_env import ManagedEnvironment
 
 from .refs import (
+    fanned_out,
     item_hints,
     manager_order,
+    object_groups,
     sequence_item_hint,
     split_code_path,
     tag_of,
+    takes_list,
     validate,
     wants_float,
     wants_tuple,
@@ -45,7 +48,7 @@ from .registry import (
     Registry,
     option_enum,
 )
-from .schema import SensorSpec, Spec, SpecError
+from .schema import OBJECT_SHAPES, ObjectSpec, SensorSpec, Spec, SpecError
 
 # ruff's line length, which the code written is laid out for
 LINE_LENGTH = 88
@@ -231,6 +234,12 @@ class _EnvironmentWriter:
             attr = self._free_name(name, "sensor", taken)
             taken.add(attr)
             self.refs[f"sensors.{name}"] = f"self.{attr}"
+        #: How many objects each group's ``$ref`` is
+        self.groups = object_groups(spec)
+        for name in spec.scene.objects:
+            attr = self._free_name(name, "objects", taken)
+            taken.add(attr)
+            self.refs[f"objects.{name}"] = f"self.{attr}"
         for manager in spec.managers:
             attr = self._free_name(manager.id, "manager", taken)
             taken.add(attr)
@@ -277,6 +286,9 @@ class _EnvironmentWriter:
         body = [self._super_init(), "", self._scene(), ""]
         body += self._terrain()
         body.append(self._robot())
+        body += [
+            self._objects(name, obj) for name, obj in self.spec.scene.objects.items()
+        ]
         body += self._sensors()
         body += self._camera()
         body += [
@@ -399,6 +411,86 @@ class _EnvironmentWriter:
                 "self.scene.add_entity(", [morph], ")", BODY_INDENT, column
             ),
         )
+
+    def _objects(self, name: str, obj: ObjectSpec) -> str:
+        """
+        A group of objects: a list of them, each one further along the row they start in,
+        or the object itself for a group of one.
+        """
+        many = obj.count > 1
+        # The morph is add_entity's argument, one level in, and one more inside the list
+        indent = BODY_INDENT + (8 if many else 4)
+        args = [(key, _literal(getattr(obj, key))) for key in OBJECT_SHAPES[obj.shape]]
+        x, y, z = obj.start(0)
+        pos = f"({_literal(x)} + i * {_literal(obj.spacing)}, {_literal(y)}, {_literal(z)})"
+        args.append(("pos", pos if many else _literal(obj.start(0))))
+        if obj.fixed:
+            args.append(("fixed", "True"))
+        items = [self._call(f"gs.morphs.{obj.shape}", args, indent, indent)]
+        if obj.colors:
+            colors = [_literal(tuple(c)) for c in obj.colors]
+            color_indent = indent + 4
+            column = _after("color=", color_indent)
+            if many and len(colors) > 1:
+                pick = f"[i % {len(colors)}]"
+                # The index goes after the list's closing bracket, so it counts toward its line
+                color = _wrap("[", colors, "]", color_indent, column + len(pick)) + pick
+            else:
+                color = colors[0]
+            rough = self._call(
+                "gs.surfaces.Rough",
+                [("color", color)],
+                indent,
+                _after("surface=", indent),
+            )
+            items.append(f"surface={rough}")
+        target = self.refs[f"objects.{name}"]
+        if not many:
+            return self._assign(
+                target,
+                lambda column: _wrap(
+                    "self.scene.add_entity(", items, ")", BODY_INDENT, column
+                ),
+            )
+        add = _wrap(
+            "self.scene.add_entity(", items, ")", BODY_INDENT + 4, BODY_INDENT + 4
+        )
+        pad = " " * (BODY_INDENT + 4)
+        return (
+            f"{target} = [\n{pad}{add}\n{pad}for i in range({obj.count})\n"
+            f"{' ' * BODY_INDENT}]"
+        )
+
+    def _one_each(
+        self, key: str, item: Any, annotation: Any, group: str, indent: int, column: int
+    ) -> str:
+        """
+        An event given a group as its entity, as a dict comprehension running it once for
+        each object, named ``<event>_<i>`` as the spec environment names them.
+        """
+        ref = self.refs[group]
+        name = ref.removeprefix("self.")
+        each = name[:-1] if name.endswith("s") and len(name) > 1 else f"{name}_entity"
+        key_source = (
+            'f"'
+            + json.dumps(key)[1:-1].replace("{", "{{").replace("}", "}}")
+            + '_{i}": '
+        )
+        loop = f"for i, {each} in enumerate({ref})"
+        # The event's entity is the one object of this turn of the loop
+        self.refs[group] = each
+        try:
+            inline = self._value(item, annotation, indent, column + 3 + len(key_source))
+            if "\n" not in inline:
+                line = f"**{{{key_source}{inline} {loop}}}"
+                if column + len(line) + 1 <= LINE_LENGTH:
+                    return line
+            inner = indent + 4
+            value = self._value(item, annotation, inner, _after(key_source, inner))
+        finally:
+            self.refs[group] = ref
+        pad = " " * inner
+        return f"**{{\n{pad}{key_source}{value}\n{pad}{loop}\n{' ' * indent}}}"
 
     def _robot_file(self, file: str) -> str:
         """
@@ -565,7 +657,14 @@ class _EnvironmentWriter:
         """
         tag = tag_of(value)
         if tag == "$ref":
-            return self.refs[value["$ref"]]
+            target = value["$ref"]
+            # A group of one is written as the object, so it's a list only where one's taken,
+            # as the Resolver gives it
+            if self.groups.get(target) == 1 and (
+                annotation is None or takes_list(annotation)
+            ):
+                return f"[{self.refs[target]}]"
+            return self.refs[target]
         if tag == "$fn":
             info = self.registry.function(value["$fn"])
             prefix, _, short = value["$fn"].rpartition(".")
@@ -609,6 +708,14 @@ class _EnvironmentWriter:
             items = []
             item_indent = indent + 4
             for key, item in value.items():
+                group = fanned_out(item, self.groups)
+                if group:
+                    items.append(
+                        self._one_each(
+                            key, item, hints(key), group, item_indent, item_indent
+                        )
+                    )
+                    continue
                 key_source = f"{_literal(key)}: "
                 column_after = _after(key_source, item_indent)
                 items.append(

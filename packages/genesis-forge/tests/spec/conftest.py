@@ -60,6 +60,43 @@ def everything(basic) -> dict:
         },
         "hello": {"fn": {"$code": "builtins:print"}},
     }
+    scene["objects"] = {
+        "obstacles": {
+            "shape": "Box",
+            "size": [0.1, 0.1, 0.2],
+            "count": 3,
+            "colors": [[1, 0, 0, 1], [0, 0, 1, 1]],
+        },
+        "goal": {"shape": "Sphere", "radius": 0.05, "pos": [2, 0, 0.05], "fixed": True},
+    }
+    # One event for every obstacle, and one for the single goal
+    events["args"]["on_reset"]["obstacles"] = {
+        "fn": {
+            "$fn": "reset.randomize_annulus_position",
+            "args": {
+                "entity": {"$ref": "objects.obstacles"},
+                "radius_range": [0.5, 3.0],
+                "z": 0.1,
+            },
+        }
+    }
+    events["args"]["on_reset"]["goal"] = {
+        "fn": {
+            "$fn": "reset.randomize_annulus_position",
+            "args": {"entity": {"$ref": "objects.goal"}, "radius_range": [1, 2]},
+        }
+    }
+    rewards = next(m for m in basic["managers"] if m["class"] == "RewardManager")
+    rewards["args"]["cfg"]["keep_clear"] = {
+        "weight": -1.0,
+        "fn": {
+            "$fn": "rewards.keep_clear",
+            "args": {
+                "entities": {"$ref": "objects.goal"},
+                "clearance": 0.3,
+            },
+        },
+    }
     basic["managers"] += [
         {
             # Named like the env's own `actions`, so it can't be an attribute by that name

@@ -7,7 +7,7 @@ arguments stay as plain JSON, written with the same names as the Python construc
 few tagged values for what JSON can't hold directly:
 
 - ``{"$ref": "<id>"}``: a manager by its id, or ``robot``, ``terrain``, ``terrain_layout``,
-  ``sensors.<name>``
+  ``sensors.<name>``, ``objects.<name>``
 - ``{"$fn": "rewards.base_height", "args": {...}}``: a constructed MDP function
 - ``{"$obj": "NoisyValue", "args": {...}}``: one of the plain value classes managers take
 - ``{"$tensor": [0.5, 0.0], "per_env": true}``: a constant tensor, optionally repeated per env
@@ -25,10 +25,19 @@ from typing import Any
 SCHEMA_VERSION = 1
 
 # Ids a manager can't take, because a $ref to them already means something else
-RESERVED_IDS = frozenset({"robot", "terrain", "terrain_layout", "sensors", "camera"})
+RESERVED_IDS = frozenset(
+    {"robot", "terrain", "terrain_layout", "sensors", "camera", "objects"}
+)
 
 # The gs.morphs classes a robot can be loaded with
 ROBOT_MORPHS = ("URDF", "MJCF")
+
+# The gs.morphs shapes an object can be, and the sizes each one takes
+OBJECT_SHAPES = {
+    "Box": ("size",),
+    "Sphere": ("radius",),
+    "Cylinder": ("radius", "height"),
+}
 
 
 class SpecError(ValueError):
@@ -258,6 +267,124 @@ class SensorSpec:
 
 
 @dataclass
+class ObjectSpec:
+    """
+    A group of identical objects added to the scene, like obstacles: ``count`` of one
+    ``gs.morphs`` shape. A ``$ref`` to the group is the list of them, and an event given the
+    group as its entity runs once for each.
+    """
+
+    shape: str = "Box"
+    #: A Box's length, width and height, in metres
+    size: tuple[float, float, float] = (0.1, 0.1, 0.1)
+    #: A Sphere's or Cylinder's radius, in metres
+    radius: float = 0.05
+    #: A Cylinder's height, in metres
+    height: float = 0.1
+    count: int = 1
+    #: Where the first one starts. The rest start in a row behind it, along x, until an event
+    #: moves them. None starts the first a metre in front of the robot, resting on the ground.
+    pos: tuple[float, float, float] | None = None
+    #: Whether they're fixed in place, rather than moved by what hits them
+    fixed: bool = False
+    #: RGBA colors, given to the objects in turn. Empty leaves Genesis's own.
+    colors: list[tuple[float, ...]] = field(default_factory=list)
+
+    @property
+    def half_height(self) -> float:
+        """How far the shape reaches below its center, to rest it on the ground."""
+        if self.shape == "Box":
+            return self.size[2] / 2
+        if self.shape == "Cylinder":
+            return self.height / 2
+        return self.radius
+
+    @property
+    def spacing(self) -> float:
+        """How far apart the row the objects start in is: their footprint, and a gap."""
+        footprint = self.size[0] if self.shape == "Box" else 2 * self.radius
+        return round(footprint + 0.4, 6)
+
+    def start(self, index: int) -> tuple[float, float, float]:
+        """Where object ``index`` starts, before any event moves it."""
+        x, y, z = self.pos if self.pos is not None else (1.0, 0.0, self.half_height)
+        return (round(x + index * self.spacing, 6), y, z)
+
+    @classmethod
+    def from_dict(cls, data: Any, where: str) -> ObjectSpec:
+        data = _object(data, where)
+        shape = data.get("shape", "Box")
+        if shape not in OBJECT_SHAPES:
+            raise SpecError(
+                f"'shape' must be one of {sorted(OBJECT_SHAPES)}, got {shape!r}", where
+            )
+        allowed = {"shape", "count", "pos", "fixed", "colors", *OBJECT_SHAPES[shape]}
+        unknown = sorted(set(data) - allowed)
+        if unknown:
+            raise SpecError(
+                f"unknown option(s) {unknown} for a {shape}, expected {sorted(allowed)}",
+                where,
+            )
+        count = data.get("count", 1)
+        if isinstance(count, bool) or not isinstance(count, int) or count < 1:
+            raise SpecError(
+                f"'count' must be a whole number of 1 or more, got {count!r}", where
+            )
+        fixed = data.get("fixed", False)
+        if not isinstance(fixed, bool):
+            raise SpecError(f"'fixed' must be true or false, got {fixed!r}", where)
+        colors = data.get("colors", [])
+        if not isinstance(colors, list):
+            raise SpecError(f"'colors' must be a list, got {colors!r}", where)
+        for i, color in enumerate(colors):
+            if not isinstance(color, (list, tuple)) or len(color) not in (3, 4):
+                raise SpecError(
+                    f"expected 3 or 4 numbers, RGB or RGBA, got {color!r}",
+                    f"{where}.colors[{i}]",
+                )
+        defaults = cls()
+        spec = cls(
+            shape=shape,
+            size=_vector(data.get("size", defaults.size), 3, f"{where}.size"),
+            radius=_number(
+                data.get("radius", defaults.radius), float, f"{where}.radius"
+            ),
+            height=_number(
+                data.get("height", defaults.height), float, f"{where}.height"
+            ),
+            count=count,
+            pos=None
+            if data.get("pos") is None
+            else _vector(data["pos"], 3, f"{where}.pos"),
+            fixed=fixed,
+            colors=[
+                tuple(_number(v, float, f"{where}.colors[{i}]") for v in color)
+                for i, color in enumerate(colors)
+            ],
+        )
+        for name in OBJECT_SHAPES[shape]:
+            values = getattr(spec, name)
+            if any(v <= 0 for v in (values if isinstance(values, tuple) else [values])):
+                raise SpecError(
+                    f"'{name}' must be positive, got {values}", f"{where}.{name}"
+                )
+        return spec
+
+    def to_dict(self) -> dict[str, Any]:
+        data: dict[str, Any] = {"shape": self.shape}
+        for name in OBJECT_SHAPES[self.shape]:
+            value = getattr(self, name)
+            data[name] = list(value) if isinstance(value, tuple) else value
+        data["count"] = self.count
+        if self.pos is not None:
+            data["pos"] = list(self.pos)
+        data["fixed"] = self.fixed
+        if self.colors:
+            data["colors"] = [list(c) for c in self.colors]
+        return data
+
+
+@dataclass
 class CameraSpec:
     """The camera that records training videos."""
 
@@ -300,6 +427,8 @@ class SceneSpec:
     robot: RobotSpec
     terrain: TerrainSpec = field(default_factory=TerrainSpec)
     sensors: dict[str, SensorSpec] = field(default_factory=dict)
+    #: Groups of objects, like obstacles, by the name a ``$ref`` uses
+    objects: dict[str, ObjectSpec] = field(default_factory=dict)
     camera: CameraSpec | None = field(default_factory=CameraSpec)
     #: ``gs.options.SimOptions`` options, besides ``dt``, which comes from the env options
     sim: dict[str, Any] = field(default_factory=lambda: {"substeps": 2})
@@ -310,6 +439,14 @@ class SceneSpec:
     def from_dict(cls, data: Any, where: str = "scene") -> SceneSpec:
         data = _object(data, where)
         sensors = _object(data.get("sensors"), f"{where}.sensors")
+        objects = _object(data.get("objects"), f"{where}.objects")
+        for name in objects:
+            # Written as an attribute in the exported code, and as objects.<name> in a $ref
+            if not isinstance(name, str) or not name.isidentifier():
+                raise SpecError(
+                    f"an object's name must be a Python identifier, got {name!r}",
+                    f"{where}.objects",
+                )
         if "dt" in _object(data.get("sim"), f"{where}.sim"):
             raise SpecError(
                 "'dt' is set in env.dt, not in the sim options", f"{where}.sim"
@@ -320,6 +457,10 @@ class SceneSpec:
             sensors={
                 name: SensorSpec.from_dict(sensor, f"{where}.sensors.{name}")
                 for name, sensor in sensors.items()
+            },
+            objects={
+                name: ObjectSpec.from_dict(obj, f"{where}.objects.{name}")
+                for name, obj in objects.items()
             },
             # Leaving the camera out gives the default one; null turns it off
             camera=CameraSpec.from_dict(data.get("camera"), f"{where}.camera")
@@ -338,6 +479,7 @@ class SceneSpec:
             "sensors": {
                 name: sensor.to_dict() for name, sensor in self.sensors.items()
             },
+            "objects": {name: obj.to_dict() for name, obj in self.objects.items()},
             "camera": self.camera.to_dict() if self.camera else None,
         }
         return data

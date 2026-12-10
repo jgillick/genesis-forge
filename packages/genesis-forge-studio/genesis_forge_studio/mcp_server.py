@@ -30,10 +30,15 @@ with the Genesis Forge framework. An experiment is either a spec (a JSON file th
 describes the whole environment, which these tools can edit) or a code project (a folder
 with environment.py and train.py, which they can only train).
 
-A spec has a `scene` (the robot, terrain, sensors and camera), a list of `managers`, and
-the `training` settings. Each manager is {"id", "class", "args"}. In args:
-- {"$ref": "<manager id>"}, {"$ref": "robot"} or {"$ref": "sensors.<name>"} points at
-  another part of the environment.
+A spec has a `scene` (the robot, terrain, sensors, objects and camera), a list of
+`managers`, and the `training` settings. Each manager is {"id", "class", "args"}. In args:
+- {"$ref": "<manager id>"}, {"$ref": "robot"}, {"$ref": "sensors.<name>"} or
+  {"$ref": "objects.<name>"} points at another part of the environment.
+- scene.objects are groups of primitive shapes, like obstacles: {"shape": "Box" |
+  "Sphere" | "Cylinder", the shape's sizes ("size" [x, y, z], "radius", "height"),
+  "count", "pos", "fixed", "colors"}. A group is a list where a list of entities is
+  taken, and the object itself for a group of one. Give an event a group as its
+  "entity", like a reset that scatters them, and it runs once for each object.
 - {"$fn": "<function>", "args": {...}} is an MDP function: a reward, termination,
   observation or event. The EventManager runs events on_startup, on_reset (where the
   robot is placed for each episode) and on_interval. A function acts on the robot

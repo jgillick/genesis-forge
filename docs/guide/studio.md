@@ -84,6 +84,12 @@ The 3D view shows your robot as Genesis loads it. To see its links and joints, c
 
 To add a sensor, choose **+ Add a sensor…** under the robot in the list on the left, or click a link and choose **IMU**, **Raycaster** or **Contact**. Then drag it into place, or pick where it goes in **Mounted on**. If your MJCF model marks where a sensor goes with a `<site>`, the site shows as a small purple diamond, and under its link in **Show**. Pick it in **Mounted on**, or click it, to put a sensor exactly there (see [MJCF Sites](../api/other/mjcf.md)).
 
+### Add obstacles
+
+To put obstacles, a goal or anything else in the scene, choose **+ Add objects…** under **Terrain**, and pick a box, sphere or cylinder. Set **Count** for a group of them, and add colors, which the objects take in turn. They start in a row in front of the robot.
+
+To move them around for each episode, add a reset event, like `randomize_annulus_position`, and choose the group as its **Entity**. The event runs once for each object in the group. Wherever a manager takes a list of entities, like the contact manager's `with_entity` or the `keep_clear` reward, the group fits there too.
+
 ### Pose it
 
 ![Posing the robot's front leg](../media/studio/pose.jpg)

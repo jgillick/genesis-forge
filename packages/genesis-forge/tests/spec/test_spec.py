@@ -485,3 +485,78 @@ def test_a_sensor_on_a_site_has_no_placement_of_its_own(basic):
     with pytest.raises(SpecError, match="placement from the site") as raised:
         Spec.from_dict(basic)
     assert raised.value.where == "scene.sensors.imu"
+
+
+def test_objects_write_only_the_sizes_of_their_shape(basic):
+    basic["scene"]["objects"] = {
+        "goal": {"shape": "Cylinder", "radius": 0.1, "height": 0.4},
+    }
+    assert Spec.from_dict(basic).to_dict()["scene"]["objects"]["goal"] == {
+        "shape": "Cylinder",
+        "radius": 0.1,
+        "height": 0.4,
+        "count": 1,
+        "fixed": False,
+    }
+    # Rests on the ground, a metre in front of the robot
+    assert Spec.from_dict(basic).scene.objects["goal"].start(0) == (1.0, 0.0, 0.2)
+
+    basic["scene"]["objects"]["goal"]["size"] = [1, 1, 1]
+    with pytest.raises(SpecError, match="unknown option") as raised:
+        Spec.from_dict(basic)
+    assert raised.value.where == "scene.objects.goal"
+
+
+@pytest.mark.parametrize(
+    "obj, where",
+    [
+        ({"shape": "Cone"}, "scene.objects.rocks"),
+        ({"count": 0}, "scene.objects.rocks"),
+        ({"size": [0.1, 0, 0.1]}, "scene.objects.rocks.size"),
+        ({"colors": [[1, 0]]}, "scene.objects.rocks.colors[0]"),
+    ],
+)
+def test_objects_that_cant_be_built(basic, obj, where):
+    basic["scene"]["objects"] = {"rocks": obj}
+    with pytest.raises(SpecError) as raised:
+        Spec.from_dict(basic)
+    assert raised.value.where == where
+
+
+def test_a_group_of_objects_goes_where_a_list_does(basic, registry):
+    basic["scene"]["objects"] = {"rocks": {"count": 5}, "goal": {}}
+    events = next(m for m in basic["managers"] if m["class"] == "EventManager")
+    # An event runs once per object of a group
+    events["args"]["on_reset"]["rocks"] = {
+        "fn": {
+            "$fn": "reset.randomize_annulus_position",
+            "args": {"entity": {"$ref": "objects.rocks"}, "radius_range": [1, 2]},
+        }
+    }
+    rewards_ = next(m for m in basic["managers"] if m["class"] == "RewardManager")
+    rewards_["args"]["cfg"]["clear"] = {
+        "weight": -1.0,
+        "fn": {
+            "$fn": "rewards.keep_clear",
+            "args": {"entities": {"$ref": "objects.rocks"}, "clearance": 0.3},
+        },
+    }
+    # ...and a group of one is the one object
+    rewards_["args"]["cfg"]["height"] = {
+        "weight": -1.0,
+        "fn": {
+            "$fn": "rewards.base_height",
+            "args": {"target_height": 0.3, "entity": {"$ref": "objects.goal"}},
+        },
+    }
+    assert errors_for(basic, registry) == []
+
+    # But a group of many isn't one object anywhere else
+    rewards_["args"]["cfg"]["height"]["fn"]["args"]["entity"] = {
+        "$ref": "objects.rocks"
+    }
+    assert errors_for(basic, registry) == [
+        "managers[3] (reward_manager).cfg.height.fn.args.entity: 'objects.rocks' is 5 "
+        "objects, and this takes one. Only an event's entity can be a group, which runs "
+        "the event once for each object."
+    ]

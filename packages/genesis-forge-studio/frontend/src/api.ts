@@ -471,6 +471,8 @@ export interface SpecData {
       options?: Record<string, unknown>;
     };
     sensors?: Record<string, SensorData>;
+    /** Groups of objects, like obstacles, by the name a $ref uses as objects.<name> */
+    objects?: Record<string, ObjectData>;
     camera?: Record<string, unknown> | null;
   };
   managers: ManagerData[];
@@ -486,6 +488,26 @@ export interface SensorData {
   pos_offset?: number[];
   euler_offset?: number[];
   options?: Record<string, unknown>;
+}
+
+/** The shapes an object can be, and the sizes each takes, as the server's OBJECT_SHAPES. */
+export const OBJECT_SHAPES = { Box: ["size"], Sphere: ["radius"], Cylinder: ["radius", "height"] } as const;
+export type ObjectShape = keyof typeof OBJECT_SHAPES;
+
+export interface ObjectData {
+  shape: ObjectShape;
+  /** A Box's length, width and height */
+  size?: number[];
+  /** A Sphere's or Cylinder's */
+  radius?: number;
+  /** A Cylinder's */
+  height?: number;
+  count?: number;
+  /** Where the first starts; the rest start in a row behind it along x. Unset is a metre in front of the robot, on the ground. */
+  pos?: number[] | null;
+  fixed?: boolean;
+  /** RGBA, given to the objects in turn */
+  colors?: number[][];
 }
 
 export interface ManagerData {

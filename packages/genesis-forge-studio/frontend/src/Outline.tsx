@@ -1,8 +1,8 @@
 // The builder's outline: the spec's managers, grouped by what they're for, and the scene
-import type { ManagerData, Registry, SpecData, SpecProblem } from "./api";
+import { type ManagerData, OBJECT_SHAPES, type ObjectShape, type Registry, type SpecData, type SpecProblem } from "./api";
 import { type Choice, Picker } from "./FnPicker";
 import { QUICK_SENSORS, type ScenePart, type Selection } from "./RobotView";
-import { aboutOf, groupBy, managerPath, managerType } from "./spec";
+import { aboutOf, groupBy, managerPath, managerType, objectsLabel } from "./spec";
 import { selectionFor } from "./selection";
 
 /**
@@ -48,6 +48,7 @@ export function Outline({
   onSelect,
   onAddManager,
   onAddSensor,
+  onAddObjects,
 }: {
   spec: SpecData;
   registry: Registry | null;
@@ -57,6 +58,8 @@ export function Outline({
   onAddManager: (cls: string) => void;
   /** Add a sensor of this type to the robot, on its base until it's moved */
   onAddSensor: (type: string) => void;
+  /** Add a group of objects of this shape, like obstacles */
+  onAddObjects: (shape: ObjectShape) => void;
 }) {
   // A manager is selected whichever of its items is
   const isSelected = (s: Selection) =>
@@ -160,6 +163,29 @@ export function Outline({
           floating
         />
         {scenePart("terrain", "Terrain", spec.scene.terrain.type === "plane" ? "flat" : "grid")}
+        {Object.entries(spec.scene.objects ?? {}).map(([name, obj]) =>
+          item(
+            { kind: "object", name },
+            name,
+            objectsLabel(obj),
+            problems.some((p) => p.where.startsWith(`scene.objects.${name}`)),
+          ),
+        )}
+        <Picker
+          className="add-manager"
+          choices={(Object.keys(OBJECT_SHAPES) as ObjectShape[]).map((shape) => ({
+            name: shape,
+            short: shape,
+            group: "Shapes",
+            about: "Obstacles, goals or anything else to put in the scene",
+            tags: [],
+            text: `${shape} object obstacle goal`.toLowerCase(),
+          }))}
+          placeholder="+ Add objects…"
+          searchHint="Find a shape"
+          onPick={(shape) => onAddObjects(shape as ObjectShape)}
+          floating
+        />
         {managersFor(0)}
         {scenePart("camera", "Camera", spec.scene.camera === null ? "off" : undefined)}
         {scenePart("simulation", "Simulation")}

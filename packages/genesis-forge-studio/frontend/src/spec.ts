@@ -1,5 +1,5 @@
 // Reading and changing a spec as plain JSON
-import type { ManagerData, Registry, Schema, SpecData, SpecProblem } from "./api";
+import type { ManagerData, ObjectData, Registry, Schema, SpecData, SpecProblem } from "./api";
 
 export type Tag = "$ref" | "$fn" | "$obj" | "$tensor" | "$code";
 const TAGS: Tag[] = ["$ref", "$fn", "$obj", "$tensor", "$code"];
@@ -34,10 +34,20 @@ export function refTargets(spec: SpecData, registry: Registry | null): RefTarget
     const kind = sensor.type.endsWith("Sensor") ? sensor.type : `${sensor.type}Sensor`;
     targets.push({ id: `sensors.${name}`, kinds: [kind] });
   }
+  for (const [name, obj] of Object.entries(spec.scene.objects ?? {})) {
+    targets.push({ id: `objects.${name}`, kinds: ["RigidEntity"], about: objectsLabel(obj) });
+  }
   for (const manager of spec.managers) {
     targets.push({ id: manager.id, kinds: registry?.managers[manager.class]?.kinds ?? [] });
   }
   return targets;
+}
+
+/** A group of objects as words, like "30 Boxes" or "a Sphere". */
+export function objectsLabel(obj: ObjectData): string {
+  const count = obj.count ?? 1;
+  if (count === 1) return `a ${obj.shape}`;
+  return `${count} ${obj.shape}${obj.shape === "Box" ? "es" : "s"}`;
 }
 
 export const fitsRef = (target: RefTarget, allowed: string[]) =>

@@ -18,6 +18,8 @@ export function selectionFor(where: string, spec: SpecData): Selection {
   }
   const sensor = /^scene\.sensors\.([^.]+)/.exec(where);
   if (sensor) return { kind: "sensor", name: sensor[1] };
+  const object = /^scene\.objects\.([^.[]+)/.exec(where);
+  if (object) return { kind: "object", name: object[1] };
   if (where.startsWith("scene.terrain")) return { kind: "scene", part: "terrain" };
   if (where.startsWith("scene.camera")) return { kind: "scene", part: "camera" };
   if (where.startsWith("scene.robot")) return { kind: "scene", part: "robot" };
@@ -38,6 +40,7 @@ export const onTheRobot = (selection: Selection) =>
   selection.kind === "link" ||
   selection.kind === "site" ||
   selection.kind === "sensor" ||
+  selection.kind === "object" ||
   (selection.kind === "scene" && ["robot", "terrain", "camera"].includes(selection.part));
 
 /**
@@ -56,7 +59,7 @@ export function selectionFromHash(experimentId: string): Selection | undefined {
     const cut = name.indexOf("/");
     return cut < 0 ? { kind, id: name } : { kind, id: name.slice(0, cut), item: name.slice(cut + 1) };
   }
-  if (kind === "link" || kind === "site" || kind === "sensor") return { kind, name };
+  if (kind === "link" || kind === "site" || kind === "sensor" || kind === "object") return { kind, name };
   if (kind === "scene") return { kind, part: name as ScenePart };
   return undefined;
 }

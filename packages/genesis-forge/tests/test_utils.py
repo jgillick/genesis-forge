@@ -16,6 +16,7 @@ import torch
 from genesis.utils.geom import inv_quat, transform_by_quat, xyz_to_quat
 
 from genesis_forge import utils
+from genesis_forge.debug.legacy import GENESIS_BEFORE_1_5
 from genesis_forge.utils import (
     apply_external_wrench,
     assign_by_pattern,
@@ -406,6 +407,13 @@ def test_get_force_zeros_the_envs_reset_since_the_last_step(env, monkeypatch):
     force = get_force(env, lambda: torch.ones(env.num_envs, 3, 2))
     assert force[2].eq(0.0).all()
     assert force[[0, 1, 3]].eq(1.0).all()
+
+
+@pytest.mark.skipif(GENESIS_BEFORE_1_5, reason="Genesis < 1.5 has no read guard")
+def test_the_genesis_read_guard_is_found():
+    """It's a Genesis internal that has moved before. When the import misses it, reading a
+    force after a reset crashes, which only shows up in the simulator."""
+    assert utils.no_read_guard is not None
 
 
 def test_get_force_reads_through_the_genesis_read_guard(env, monkeypatch):

@@ -9,7 +9,7 @@ from fastapi import HTTPException
 from pydantic import Field
 
 from ..deploy import DeployContents
-from ..metrics import TRAINING_TAGS, group_tags, list_videos
+from ..metrics import group_tags, list_videos, training_tags
 from ..runs import Device
 from .tool_group import DESTRUCTIVE, EDITS, READ_ONLY, ToolGroup, tool
 
@@ -113,7 +113,7 @@ class RunTools(ToolGroup):
         "Terminations". A value of null was NaN or infinite, which means training diverged.
         """
         reader = self.studio.reader(self.studio.run(run_id))
-        scalars = reader.scalars(list(tags or TRAINING_TAGS))
+        scalars = reader.scalars(tags or training_tags(reader.tags()))
         metrics = {tag: self._summary(pairs, points) for tag, pairs in scalars.items()}
         if tags:
             return {"metrics": metrics}

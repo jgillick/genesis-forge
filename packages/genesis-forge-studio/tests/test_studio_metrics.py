@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 from torch.utils.tensorboard import SummaryWriter
 
@@ -11,6 +12,7 @@ from genesis_forge_studio.metrics import (
     group_tags,
     list_videos,
     tag_group,
+    training_tags,
 )
 from genesis_forge_studio.server import create_app
 from genesis_forge_studio.settings import Settings
@@ -43,6 +45,16 @@ def test_tag_groups():
     )
     assert [g["name"] for g in groups] == ["Train", "Rewards", "Perf", "Other", "Zeta"]
     assert groups[1]["tags"] == ["Rewards / a", "Rewards / b"]
+
+
+@pytest.mark.parametrize("group", ["Train", "Training"])
+def test_training_tags_are_named_like_the_runs(group: str):
+    expected = [f"{group}/mean_reward", f"{group}/mean_episode_length"]
+    assert training_tags(["Rewards / a", f"{group}/mean_reward"]) == expected
+
+
+def test_training_tags_before_anything_is_logged():
+    assert training_tags([]) == ["Training/mean_reward", "Training/mean_episode_length"]
 
 
 def test_scalar_reader_picks_up_new_events(tmp_path: Path):

@@ -169,8 +169,9 @@
   grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
   gap: 12px;
 }
+/* At most four across, and fewer when they'd be narrower than 240px. The 36px is the three gaps. */
 .chart-grid.small {
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(max(240px, (100% - 36px) / 4), 1fr));
 }
 .chart {
   position: relative;
@@ -244,6 +245,28 @@
 }
 .metric-group h4:first-child {
   margin-top: 4px;
+}
+.metric-group-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+.metric-group-caret {
+  font-size: 10px;
+  line-height: 1;
+  color: var(--text-muted);
+  transition: transform 0.12s;
+}
+.metric-group.open .metric-group-caret {
+  transform: rotate(90deg);
 }
 
 /* Video and output */

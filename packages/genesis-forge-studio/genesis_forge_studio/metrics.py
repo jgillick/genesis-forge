@@ -10,23 +10,45 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
 
-# The two charts shown by default
-TRAINING_TAGS = ("Train/mean_reward", "Train/mean_episode_length")
+# rsl_rl 6.1 renamed its "Train" group to "Training", and runs from either can be opened
+TRAINING_GROUPS = ("Training", "Train")
+
+# The two charts shown by default, without their group
+TRAINING_METRICS = ("mean_reward", "mean_episode_length")
 
 # The order metric groups are shown in; anything else comes after, alphabetically
-GROUP_ORDER = ("Train", "Rewards", "Terminations", "Loss", "Policy", "Perf")
+GROUP_ORDER = (
+    *TRAINING_GROUPS,
+    "Rewards",
+    "Terminations",
+    "Loss",
+    "Policy",
+    "Model",
+    "Optimizer",
+    "Perf",
+    "Performance",
+)
 
 
 def tag_group(tag: str) -> str:
     """
     The group a tag is shown in: the part before its first ``/``.
 
-    rsl_rl writes ``Train/mean_reward``, and the managers write ``Rewards / height_target``,
+    rsl_rl writes ``Training/mean_reward``, and the managers write ``Rewards / height_target``,
     so both separators are handled the same way.
     """
     if "/" not in tag:
         return "Other"
     return tag.split("/", 1)[0].strip()
+
+
+def training_tags(tags: list[str]) -> list[str]:
+    """The tags of the charts shown by default, named the way the run that logged ``tags`` does."""
+    logged = {tag_group(tag) for tag in tags}
+    group = next(
+        (name for name in TRAINING_GROUPS if name in logged), TRAINING_GROUPS[0]
+    )
+    return [f"{group}/{metric}" for metric in TRAINING_METRICS]
 
 
 def group_tags(tags: list[str]) -> list[dict]:

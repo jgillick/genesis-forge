@@ -3,7 +3,7 @@ import { api } from "../shared/api";
 import type { Run, Scalars, TagGroup } from "../shared/api";
 
 // The charts to show before the server says which metrics the run logs
-const FIRST_TRAINING_TAGS = ["Train/mean_reward", "Train/mean_episode_length"];
+const FIRST_TRAINING_TAGS = ["Training/mean_reward", "Training/mean_episode_length"];
 
 /**
  * The metrics a run has logged. `groups` has the tags of them all. `scalars` only has the points of

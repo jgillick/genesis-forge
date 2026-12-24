@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from ..deploy import DeployContents
-from ..metrics import TRAINING_TAGS, group_tags, list_videos
+from ..metrics import group_tags, list_videos, training_tags
 from ..runs import Device
 from ..studio import StudioDep
 
@@ -149,7 +149,7 @@ async def run_events(
 @router.get("/runs/{run_id}/tags")
 def run_tags(studio: StudioDep, run_id: str):
     tags = studio.reader(studio.run(run_id)).tags()
-    return {"training": list(TRAINING_TAGS), "groups": group_tags(tags)}
+    return {"training": training_tags(tags), "groups": group_tags(tags)}
 
 
 @router.get("/runs/{run_id}/scalars")

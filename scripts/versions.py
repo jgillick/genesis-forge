@@ -1,9 +1,12 @@
-"""Release rules for genesis-forge and genesis-forge-runtime, called from the justfile.
+"""Release rules for the workspace's packages, called from the justfile.
 
-The two packages always share a major.minor version, and genesis-forge pins the
-runtime to that minor (``>=X.Y.Z,<X.(Y+1)``), so either can ship a patch on its
-own. Both released together are tagged ``vX.Y.Z``; one released alone is tagged
+genesis-forge and genesis-forge-runtime always share a major.minor version, and
+genesis-forge pins the runtime to that minor (``>=X.Y.Z,<X.(Y+1)``), so either can
+ship a patch on its own. Both released together are tagged ``vX.Y.Z``; one released alone is tagged
 ``<package>-vX.Y.Z``.
+
+genesis-forge-studio has versions of its own, and is always released alone. It can
+only be released when its genesis-forge requirement accepts the workspace's.
 
     versions.py check                   the packages share a minor, and the pin matches it
     versions.py pin                     the runtime requirement genesis-forge should declare
@@ -11,7 +14,8 @@ own. Both released together are tagged ``vX.Y.Z``; one released alone is tagged
     versions.py find-tag <target>       the existing tag that releases <target>
     versions.py check-tag <target>      HEAD is tagged as a release of <target>
 
-<target> is ``all``, ``genesis-forge``, or ``genesis-forge-runtime``.
+<target> is ``all``, for genesis-forge and genesis-forge-runtime together, or one
+package's name.
 """
 
 import re
@@ -19,6 +23,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from packaging.requirements import Requirement
 from packaging.version import InvalidVersion, Version
 
 try:
@@ -29,7 +34,8 @@ except ModuleNotFoundError:  # Python 3.10, where pytest brings in the backport
 ROOT = Path(__file__).resolve().parent.parent
 FORGE = "genesis-forge"
 RUNTIME = "genesis-forge-runtime"
-TARGETS = ("all", FORGE, RUNTIME)
+STUDIO = "genesis-forge-studio"
+TARGETS = ("all", FORGE, RUNTIME, STUDIO)
 
 
 class ReleaseError(Exception):
@@ -92,6 +98,11 @@ def release_tag(target: str, version: Version | str) -> str:
     return f"v{version}" if target == "all" else f"{target}-v{version}"
 
 
+def version_command(target: str) -> str:
+    """The just command that tags a release of ``target``, for error messages."""
+    return "just version-studio" if target == STUDIO else "just version"
+
+
 """
 Commands
 """
@@ -139,6 +150,24 @@ def pin() -> None:
     print(f"{RUNTIME}>={runtime},<{runtime.major}.{runtime.minor + 1}")
 
 
+def check_studio_requirement() -> None:
+    """
+    Check that the studio's genesis-forge requirement accepts the workspace's
+    version, which is the one the studio was tested with.
+
+    Raises:
+        ReleaseError: It doesn't.
+    """
+    forge = current_version(FORGE)
+    requirements = map(Requirement, read_pyproject(STUDIO)["dependencies"])
+    requirement = next(r for r in requirements if r.name == FORGE)
+    if not requirement.specifier.contains(forge, prereleases=True):
+        raise ReleaseError(
+            f"{STUDIO} requires {requirement}, but {FORGE} is {forge}. Release a "
+            f"{FORGE} it accepts first, or change the requirement in its pyproject.toml."
+        )
+
+
 def bump(target: str, value: str) -> None:
     """
     Check that ``value`` can be released for ``target``, before the justfile
@@ -151,8 +180,9 @@ def bump(target: str, value: str) -> None:
     Raises:
         ReleaseError: No version was given, the working tree isn't clean, the
             release tag already exists, the version isn't higher than the
-            current one, or a single-package release would leave the two
-            packages on different major.minor versions.
+            current one, a single-package release would leave genesis-forge and
+            its runtime on different major.minor versions, or the studio doesn't
+            accept the workspace's genesis-forge.
         InvalidVersion: ``value`` is not a valid version.
     """
     if not value:
@@ -163,7 +193,13 @@ def bump(target: str, value: str) -> None:
     if git("tag", "--list", release_tag(target, new)):
         raise ReleaseError(f"Tag {release_tag(target, new)} already exists.")
 
+    if target == STUDIO:
+        check_studio_requirement()
     for package in (FORGE, RUNTIME) if target == "all" else (target,):
+        # The studio's first release can be the version it already has
+        is_first = package == STUDIO and not git("tag", "--list", f"{STUDIO}-v*")
+        if is_first and new == current_version(package):
+            continue
         if new <= current_version(package):
             raise ReleaseError(f"{package} is already {current_version(package)}.")
 
@@ -182,11 +218,11 @@ def accepted_tags(target: str) -> set[str]:
     The tags that would release ``target`` at its current version.
 
     A package is released by its own ``<package>-vX.Y.Z`` tag, or by a
-    ``vX.Y.Z`` tag when both packages are at X.Y.Z. Both packages together
-    need ``vX.Y.Z``.
+    ``vX.Y.Z`` tag when genesis-forge and its runtime are both at X.Y.Z. Both
+    together need ``vX.Y.Z``, and the studio needs its own tag.
 
     Args:
-        target: ``"all"`` for both packages, or one package's name.
+        target: ``"all"`` for genesis-forge and its runtime, or one package's name.
 
     Raises:
         ReleaseError: ``target`` is ``"all"`` and the packages are at
@@ -195,7 +231,8 @@ def accepted_tags(target: str) -> set[str]:
     forge = current_version(FORGE)
     runtime = current_version(RUNTIME)
     # A together tag releases each package; a package's own tag releases only it.
-    accepted = {release_tag("all", forge)} if forge == runtime else set()
+    ships_together = target != STUDIO and forge == runtime
+    accepted = {release_tag("all", forge)} if ships_together else set()
     if target != "all":
         accepted.add(release_tag(target, current_version(target)))
     if not accepted:
@@ -213,7 +250,7 @@ def find_tag(target: str) -> None:
     package's own tag wins over a together tag.
 
     Args:
-        target: ``"all"`` for both packages, or one package's name.
+        target: ``"all"`` for genesis-forge and its runtime, or one package's name.
 
     Raises:
         ReleaseError: No accepted tag exists yet.
@@ -222,8 +259,8 @@ def find_tag(target: str) -> None:
     existing = accepted & set(git("tag", "--list").split())
     if not existing:
         raise ReleaseError(
-            f"No {' or '.join(sorted(accepted))} tag exists. Run 'just version' "
-            f"and push the tag first."
+            f"No {' or '.join(sorted(accepted))} tag exists. Run "
+            f"'{version_command(target)}' and push the tag first."
         )
     if target != "all" and release_tag(target, current_version(target)) in existing:
         print(release_tag(target, current_version(target)))
@@ -237,18 +274,22 @@ def check_tag(target: str) -> None:
     so only tagged commits get published.
 
     Args:
-        target: ``"all"`` for both packages, or one package's name.
+        target: ``"all"`` for genesis-forge and its runtime, or one package's name.
 
     Raises:
         ReleaseError: HEAD doesn't carry an accepted tag, or ``target`` is
-            ``"all"`` and the packages are at different versions.
+            ``"all"`` and the packages are at different versions, or the
+            studio doesn't accept the workspace's genesis-forge.
     """
+    if target == STUDIO:
+        check_studio_requirement()
     accepted = accepted_tags(target)
     tags = set(git("tag", "--points-at", "HEAD").split())
     if not accepted & tags:
         raise ReleaseError(
             f"HEAD must be tagged {' or '.join(sorted(accepted))} to release "
-            f"(it has: {', '.join(sorted(tags)) or 'no tags'}). Run 'just version' first."
+            f"(it has: {', '.join(sorted(tags)) or 'no tags'}). Run "
+            f"'{version_command(target)}' first."
         )
 
 

@@ -4,7 +4,7 @@ A modular robotics RL training framework built on the Genesis physics simulator.
 Provides a manager-based architecture for building Gymnasium-compatible parallel environments.
 
 A uv workspace publishing two packages, released together by default, plus the
-studio, which isn't released yet and is left out of `just build`:
+studio, which is released on its own:
 
 | Path | Package | Runs on |
 |------|---------|---------|
@@ -111,6 +111,16 @@ A new major or minor always goes through `just version`. The rules live in
 ```bash
 just version-runtime 1.1.1   # runtime patch alone, tag genesis-forge-runtime-v1.1.1
 just deploy-runtime          # uploads only genesis-forge-runtime
+```
+
+The studio has versions of its own, tagged `genesis-forge-studio-vX.Y.Z`. Its
+`genesis-forge` requirement has to accept the workspace's version, so release
+genesis-forge first when the studio needs a newer one:
+
+```bash
+just version-studio 0.1.0    # set its version, commit, tag genesis-forge-studio-v0.1.0
+just build-studio            # lint + test + build it with its frontend
+just deploy-studio           # uploads only genesis-forge-studio
 ```
 
 ## Architecture

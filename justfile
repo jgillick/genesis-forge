@@ -1,5 +1,6 @@
 forge_pyproject   := "packages/genesis-forge/pyproject.toml"
 runtime_pyproject := "packages/genesis-forge-runtime/pyproject.toml"
+studio_pyproject  := "packages/genesis-forge-studio/pyproject.toml"
 versions          := "uv run --frozen python scripts/versions.py"
 
 [private]
@@ -39,7 +40,7 @@ smoke-template:
 # variants of build, deploy, and version release one package on its own, for a
 # patch that only touches that package.
 
-# The studio is a workspace member, but it isn't released with them yet, so build leaves it out.
+# The studio has versions of its own, so it's only released by its -studio variants.
 
 # Lint, test, and build both packages into dist/
 build: clean check-version lint test
@@ -54,6 +55,10 @@ build-forge: clean check-version lint test
 build-runtime: clean check-version lint test
     uv build --package genesis-forge-runtime
 
+# Lint, test, and build the studio, with its frontend, into dist/
+build-studio: clean check-version lint test studio-check studio
+    uv build --package genesis-forge-studio
+
 # Upload both packages to PyPI
 deploy: check-tag build
     uv run twine upload dist/*
@@ -66,13 +71,13 @@ deploy-forge: check-tag-forge build-forge
 deploy-runtime: check-tag-runtime build-runtime
     uv run twine upload dist/*
 
+# Upload the studio alone to PyPI
+deploy-studio: check-tag-studio build-studio
+    uv run twine upload dist/*
+
 # Build the studio's frontend into the package, where gf-studio serves it from
 studio:
     cd packages/genesis-forge-studio/frontend && npm ci && npm run build
-
-# Build the studio into dist/, with its frontend
-build-studio: clean studio
-    uv build --package genesis-forge-studio
 
 # Type check, lint, check the formatting of, and test the studio's frontend
 studio-check:
@@ -143,11 +148,25 @@ version-forge V:
 version-runtime V:
     @{{versions}} bump genesis-forge-runtime "{{V}}"
     uv version --frozen --package genesis-forge-runtime {{V}}
+    uv lock
     {{just_executable()}} check-version
     git add {{runtime_pyproject}} uv.lock
     git commit -m "genesis-forge-runtime {{V}}"
     git tag -a "genesis-forge-runtime-v{{V}}" -m "genesis-forge-runtime {{V}}"
     @echo "Tagged genesis-forge-runtime-v{{V}}. Push with: git push && git push origin genesis-forge-runtime-v{{V}}"
+
+# The first release can keep the version it already has, which leaves nothing to commit.
+
+# Set the studio's version to V, commit, and tag genesis-forge-studio-vV
+version-studio V:
+    @{{versions}} bump genesis-forge-studio "{{V}}"
+    uv version --frozen --package genesis-forge-studio {{V}}
+    uv lock
+    {{just_executable()}} check-version
+    git add {{studio_pyproject}} uv.lock
+    git diff --cached --quiet || git commit -m "genesis-forge-studio {{V}}"
+    git tag -a "genesis-forge-studio-v{{V}}" -m "genesis-forge-studio {{V}}"
+    @echo "Tagged genesis-forge-studio-v{{V}}. Push with: git push && git push origin genesis-forge-studio-v{{V}}"
 
 # The rules are in scripts/versions.py.
 
@@ -170,3 +189,7 @@ check-tag-forge:
 # Check HEAD is tagged for a release of genesis-forge-runtime
 check-tag-runtime:
     @{{versions}} check-tag genesis-forge-runtime
+
+# Check HEAD is tagged for a release of the studio
+check-tag-studio:
+    @{{versions}} check-tag genesis-forge-studio

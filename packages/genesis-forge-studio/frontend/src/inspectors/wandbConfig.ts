@@ -13,7 +13,8 @@ function isWandb(logger: unknown): boolean {
 
 /** The wandb project a runner config logs to, or undefined if it doesn't log to wandb. */
 export function wandbProject(cfg: RunnerConfig): string | undefined {
-  if (!isWandb(cfg.logger)) return undefined;
+  const logsToWandb = isWandb(cfg.logger);
+  if (!logsToWandb) return undefined;
   const project = isPlainObject(cfg.logger) ? cfg.logger.project_name : cfg.wandb_project;
   return typeof project === "string" ? project : undefined;
 }

@@ -1,5 +1,7 @@
 """Exporting RSL-RL policies to ONNX, checked with models that RSL-RL makes itself."""
 
+import inspect
+
 import pytest
 import torch
 from rsl_rl.models import MLPModel, RNNModel
@@ -42,6 +44,25 @@ def test_the_exported_policy_matches(rnn_type, tmp_path):
     policy = make_policy(rnn_type)
     policy_file = rsl_rl._export_onnx(policy, tmp_path)
     rsl_rl._check_onnx(policy, GROUP, policy_file)
+
+
+@pytest.mark.parametrize("rnn_type", [None, "lstm"])
+def test_older_and_newer_versions_of_rsl_rl(rnn_type, tmp_path, monkeypatch):
+    """RSL-RL's as_onnx needs a verbose argument up to 5.5.1, and refuses one after that."""
+    policy = make_policy(rnn_type)
+    as_onnx = policy.as_onnx
+    needs_verbose = "verbose" in inspect.signature(as_onnx).parameters
+
+    def older(verbose):
+        return as_onnx(verbose) if needs_verbose else as_onnx()
+
+    def newer():
+        return as_onnx(False) if needs_verbose else as_onnx()
+
+    for version in (older, newer):
+        monkeypatch.setattr(policy, "as_onnx", version)
+        policy_file = rsl_rl._export_onnx(policy, tmp_path)
+        rsl_rl._check_onnx(policy, GROUP, policy_file)
 
 
 @pytest.mark.parametrize("rnn_type", [None, "lstm", "gru"])

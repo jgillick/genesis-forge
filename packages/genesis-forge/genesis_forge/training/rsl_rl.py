@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import inspect
 import tempfile
 from collections.abc import Callable
 from importlib import metadata
@@ -142,7 +143,10 @@ def _observation_group(env: RslRlWrapper, policy: Any) -> str:
 def _export_onnx(policy: Any, folder: Path) -> Path:
     """Write the policy to an ONNX file in the folder, as RSL-RL's own exporter does."""
     path = folder / POLICY_FILENAME
-    model = policy.as_onnx().to("cpu").eval()
+    # RSL-RL 5.5.1 and earlier require a verbose argument, and later versions don't accept it
+    takes_verbose = "verbose" in inspect.signature(policy.as_onnx).parameters
+    options = {"verbose": False} if takes_verbose else {}
+    model = policy.as_onnx(**options).to("cpu").eval()
     torch.onnx.export(
         model,
         model.get_dummy_inputs(),

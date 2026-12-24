@@ -388,6 +388,7 @@ def export_robot(key: str, robot: dict, cwd: str, out: str) -> dict:
     """Build the robot at the origin, write its GLB to ``out``, and describe its links."""
     import genesis as gs
     import numpy as np
+    import torch
     import trimesh
     from genesis.utils.geom import quat_to_R
 
@@ -435,16 +436,22 @@ def export_robot(key: str, robot: dict, cwd: str, out: str) -> dict:
 
     joints = []
     for joint in entity.joints:
-        limits = np.asarray(joint.dofs_limit, dtype=np.float64).reshape(-1, 2)
+        dofs_idx = [int(i) for i in joint.dofs_idx_local]
+        limits = []
+        # A fixed joint has no dofs, and so no limits
+        if dofs_idx:
+            lower, upper = entity.get_dofs_limit(dofs_idx)
+            limits = torch.stack([lower, upper], dim=-1).reshape(-1, 2).tolist()
         joints.append(
             {
                 "name": joint.name,
                 "type": getattr(joint.type, "name", str(joint.type)).lower(),
                 "link": joint.link.name,
-                "dofs": [int(i) for i in joint.dofs_idx_local],
+                "dofs": dofs_idx,
                 # JSON has no infinity, so an unlimited dof gets None
                 "limits": [
-                    [float(v) if np.isfinite(v) else None for v in pair]
+                    # Genesis keeps limits in float32, so drop the digits past its precision
+                    [round(v, 6) if math.isfinite(v) else None for v in pair]
                     for pair in limits
                 ],
             }

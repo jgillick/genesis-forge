@@ -18,7 +18,11 @@ from genesis_forge.deployment import (
     unmeasured_observations,
     write_starter_kit,
 )
-from genesis_forge.managers import CommandManager
+from genesis_forge.managers import (
+    CommandManager,
+    TorqueActionManager,
+    VelocityActionManager,
+)
 from genesis_forge.mdp import observations
 
 NUM_ACTIONS = 3
@@ -276,9 +280,29 @@ def test_a_command_says_what_its_values_are(make_env, make_kit):
 def test_the_readme_has_the_gains(make_env, make_kit):
     readme = (make_kit(make_env()) / "README.md").read_text()
     # The columns line up as plain text
-    assert "joint     kp   kv    default_pos" in readme
-    assert "FL_knee   50   0.5   0.2" in readme
+    assert "joint     default_pos   kp   kv" in readme
+    assert "FL_knee   0.2           50   0.5" in readme
+    assert "the same `kp` and `kv`, because" in readme
     assert "2. Slowly move the joints to the `default_pos`" in readme
+
+
+@pytest.mark.parametrize(
+    ("action_manager", "columns", "has_starting_pose"),
+    [
+        (VelocityActionManager, "joint     kv", False),
+        (TorqueActionManager, "joint     default_pos", True),
+    ],
+)
+def test_the_readme_only_has_the_settings_the_targets_use(
+    make_env, make_kit, action_manager, columns, has_starting_pose
+):
+    env = make_env(action_manager=action_manager)
+    readme = (make_kit(env) / "README.md").read_text()
+    assert f"{columns}\n" in readme
+    assert "`kp`" not in readme
+    assert ("Slowly move the joints" in readme) == has_starting_pose
+    no_gains = "there are no gains to set" in readme
+    assert no_gains == (action_manager is TorqueActionManager)
 
 
 def test_observations_without_a_sensor_are_pointed_out(
@@ -292,7 +316,12 @@ def test_observations_without_a_sensor_are_pointed_out(
     walking_cfg["velocity"] = {"fn": velocity()}
     env = make_env(cfg=walking_cfg)
     assert list(unmeasured_observations(env)) == ["velocity"]
-    assert "- `velocity`: Most robots" in (make_kit(env) / "README.md").read_text()
+    readme = (make_kit(env) / "README.md").read_text()
+    # Joined up again, since the README is wrapped
+    assert (
+        "`velocity` uses `observations.entity_linear_velocity`, which comes straight from the "
+        "simulator. Most robots can't measure"
+    ) in readme.replace("\n", " ")
 
 
 def test_a_bundle_without_an_onnx_policy_is_refused(make_env, tmp_path):

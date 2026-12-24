@@ -75,7 +75,8 @@ def export(log_dir: Path, checkpoint: str, out: Path, kit: Path | None) -> list[
     if kit is not None:
         write_starter_kit(env.unwrapped, bundle, kit)
     unmeasured = unmeasured_observations(env.unwrapped)
-    return [f"{name}: {reason}" for name, reason in unmeasured.items()]
+    # The studio shows these as plain text, without Markdown's code marks
+    return [warning.replace("`", "") for warning in unmeasured.values()]
 
 
 if __name__ == "__main__":

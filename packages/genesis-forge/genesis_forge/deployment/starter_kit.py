@@ -17,7 +17,6 @@ from genesis_forge.mdp import observations
 from genesis_forge_runtime import (
     POLICY_DIRNAME,
     ActionManagerSpec,
-    ActuatorSpec,
     Bundle,
     ObservationEntry,
 )
@@ -33,19 +32,48 @@ TARGET_UNITS = {
     "torque": "torque, in newton meters (newtons for a sliding joint)",
 }
 
-# The observations that most robots have no sensor for, and what to do about each
+FORCE_LIMITS = {
+    "force_min": "the lowest torque the motor can apply, in newton meters",
+    "force_max": "the highest torque the motor can apply, in newton meters",
+}
+POSITION_SETTINGS = {
+    "default_pos": "the joint's position at the start of training, in radians",
+    "kp": "how hard the motor pulls toward the target, in newton meters for each radian away",
+    "kv": "how hard the motor slows the joint, in newton meters for each radian per second",
+    **FORCE_LIMITS,
+}
+# The actuator settings that matter for each kind of target, and what each one is. The simulator
+# uses no gains for a torque, and only kv for a velocity.
+JOINT_SETTINGS = {
+    "position": POSITION_SETTINGS,
+    "position_within_limits": POSITION_SETTINGS,
+    "velocity": {
+        "kv": (
+            "how hard the motor pushes toward the target speed, in newton meters for each radian "
+            "per second away"
+        ),
+        **FORCE_LIMITS,
+    },
+    "torque": {
+        "default_pos": POSITION_SETTINGS["default_pos"],
+        **FORCE_LIMITS,
+    },
+}
+
+# The observations that most robots have no sensor for, and what to do about each. Each follows
+# "which comes straight from the simulator."
 NO_SENSOR = {
     observations.entity_linear_velocity: (
-        "Most robots can't measure their own linear velocity. You'd have to estimate it, or "
+        "Most robots can't measure their own linear velocity, so you'd have to estimate it, or "
         "train the policy without it."
     ),
     observations.base_height: (
-        "Most robots can't measure their height above the ground. You'd have to estimate it, or "
-        "train the policy without it."
+        "Most robots can't measure their height above the ground, so you'd have to estimate it, "
+        "or train the policy without it."
     ),
     observations.height_scan: (
-        "This reads the simulator's terrain. Your robot needs a map of the ground around it, or "
-        "a policy trained without it."
+        "Your robot would need its own map of the ground around it, or a policy trained without "
+        "one."
     ),
 }
 
@@ -62,14 +90,18 @@ def unmeasured_observations(env: Any) -> dict[str, str]:
         env: The built environment.
 
     Returns:
-        Why each one is a problem, by the observation's name.
+        What to do about each one, by the observation's name.
     """
     observation_manager = capture_environment(env).observation_manager
     found = {}
     for name, item in observation_manager.cfg.items():
-        reason = NO_SENSOR.get(type(item.fn))
-        if reason is not None:
-            found[name] = reason
+        function = type(item.fn)
+        advice = NO_SENSOR.get(function)
+        if advice is not None:
+            found[name] = (
+                f"`{name}` uses `observations.{function.__name__}`, which comes straight from "
+                f"the simulator. {advice}"
+            )
     return found
 
 
@@ -348,7 +380,6 @@ class _StarterKit:
             joints="\n\n".join(
                 self._joints_text(spec) for spec in self.manifest.actions
             ),
-            randomized=self._randomized_text(),
             first_run_steps=self._first_run_steps(),
             control_hz=self._control_hz,
         )
@@ -375,35 +406,72 @@ class _StarterKit:
         unmeasured = unmeasured_observations(self.env)
         if not unmeasured:
             return ""
-        items = [
-            self._wrapped(f"`{name}`: {reason}", bullet="- ")
-            for name, reason in unmeasured.items()
-        ]
-        return "\nSome values need more than a sensor:\n\n" + "\n".join(items) + "\n"
+        first, *others = unmeasured.values()
+        paragraphs = [f"Some values need more than a sensor. {first}", *others]
+        return "\n" + "\n\n".join(map(self._wrapped, paragraphs)) + "\n"
 
     def _joints_text(self, action_spec: ActionManagerSpec) -> str:
         """An action manager's joints, with the actuator settings each was trained with."""
-        target = self._wrapped(f"Each target is a {self._target_text(action_spec)}.")
-        settings = [
+        target = f"Each target is a {self._target_text(action_spec)}."
+        if action_spec.deploy_type == "torque":
+            target += " It goes straight to the motor, so there are no gains to set."
+        settings = self._joint_settings(action_spec)
+        if not settings:
+            joints = [f"- `{joint}`" for joint in action_spec.joint_names]
+            lead_in = self._wrapped(f"{target} The joints are:")
+            return f"{lead_in}\n\n" + "\n".join(joints)
+
+        rows = [["joint", *settings]]
+        for joint in action_spec.joint_names:
+            values = [self._actuator_value(joint, setting) for setting in settings]
+            rows.append([joint, *values])
+        meanings = [
+            self._wrapped(f"`{setting}` is {meaning}", bullet="- ")
+            for setting, meaning in settings.items()
+        ]
+        parts = [
+            self._wrapped(target),
+            "These are the settings each joint was trained with:",
+            f"```text\n{self._aligned(rows)}\n```",
+            "\n".join(meanings),
+        ]
+        advice = self._motor_settings_advice(action_spec)
+        if advice:
+            parts.append(self._wrapped(advice))
+        return "\n\n".join(parts)
+
+    def _joint_settings(self, action_spec: ActionManagerSpec) -> dict[str, str]:
+        """The actuator settings to show for an action manager's joints, and what each one is."""
+        configured = {
             name
             for actuator in self.manifest.actuators
             for name in actuator.values
             if set(actuator.joint_names) & set(action_spec.joint_names)
+        }
+        # A custom action manager can use any of the settings
+        known = JOINT_SETTINGS.get(action_spec.deploy_type, POSITION_SETTINGS)
+        return {name: meaning for name, meaning in known.items() if name in configured}
+
+    def _motor_settings_advice(self, action_spec: ActionManagerSpec) -> str:
+        """What to set the motor controllers to, or an empty string if there's nothing to set."""
+        names = [
+            name for name in self._joint_settings(action_spec) if name != "default_pos"
         ]
-        if not settings:
-            joints = [f"- `{joint}`" for joint in action_spec.joint_names]
-            return f"{target} The joints are:\n\n" + "\n".join(joints)
-        # Two actuator managers can each set the same thing for different joints
-        columns = list(dict.fromkeys(settings))
-        rows = [["joint", *columns]]
-        for joint in action_spec.joint_names:
-            values = [self._actuator_value(joint, column) for column in columns]
-            rows.append([joint, *values])
-        advice = self._wrapped(
-            "The policy learned how the joints respond with the settings below, so set your "
-            "motor controllers to the same gains and limits:"
+        if not names:
+            return ""
+        *others, last = [f"`{name}`" for name in names]
+        listed = f"{', '.join(others)} and {last}" if others else last
+        advice = (
+            f"Set your motor controllers to the same {listed}, because the policy learned how "
+            f"the joints respond with them. Check the units your controller uses first."
         )
-        return f"{target}\n\n{advice}\n\n```text\n{self._aligned(rows)}\n```"
+        randomized = {
+            name for actuator in self.manifest.actuators for name in actuator.randomized
+        }
+        varied = ", ".join(f"`{name}`" for name in names if name in randomized)
+        if varied:
+            advice += f" Training varied {varied} around the values above."
+        return advice
 
     @staticmethod
     def _aligned(rows: list[list[str]]) -> str:
@@ -438,22 +506,14 @@ class _StarterKit:
                 return "no limit" if value is None else f"{value:g}"
         return ""
 
-    def _randomized_text(self) -> str:
-        """Which actuator settings training varied, so the values shown are the middle."""
-        names = self._randomized_names(self.manifest.actuators)
-        if not names:
-            return ""
-        settings = ", ".join(f"`{name}`" for name in names)
-        text = f"Training varied some of these around the values above: {settings}."
-        return f"\n{self._wrapped(text)}\n"
-
     def _first_run_steps(self) -> str:
         """The numbered steps of the first run."""
         steps = [
             "Put the robot on a stand or in a harness, with its feet or wheels off the ground."
         ]
         has_default_pose = any(
-            "default_pos" in actuator.values for actuator in self.manifest.actuators
+            "default_pos" in self._joint_settings(spec)
+            for spec in self.manifest.actions
         )
         if has_default_pose:
             steps.append(
@@ -469,8 +529,3 @@ class _StarterKit:
             for number, step in enumerate(steps, start=1)
         ]
         return "\n".join(items)
-
-    @staticmethod
-    def _randomized_names(actuators: tuple[ActuatorSpec, ...]) -> list[str]:
-        names = [name for actuator in actuators for name in actuator.randomized]
-        return list(dict.fromkeys(names))

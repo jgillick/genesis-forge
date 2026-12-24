@@ -33,6 +33,9 @@ class FakeActuatorManager:
         cols = self._cols(dofs_idx)
         return self._lower[cols], self._upper[cols]
 
+    def get_dofs_nominal_force_range(self):
+        return torch.full((3,), -20.0), torch.full((3,), 20.0)
+
     def get_deployment_values(self):
         return {
             "joint_names": list(self.dofs.keys()),
@@ -118,11 +121,17 @@ def deployable_env():
 def make_env():
     """Factory for environments with custom observation configs / history."""
 
-    def _build(cfg=None, history_len=None, num_envs=4, dt=0.02):
+    def _build(
+        cfg=None,
+        history_len=None,
+        num_envs=4,
+        dt=0.02,
+        action_manager=PositionActionManager,
+    ):
         env = FakeManagedEnv(num_envs=num_envs, dt=dt)
         env.actuator_manager = FakeActuatorManager(num_envs=num_envs)
         env.managers["actuator"].append(env.actuator_manager)
-        env.action_manager = PositionActionManager(
+        env.action_manager = action_manager(
             env, actuator_manager=env.actuator_manager, scale=0.5
         )
         env.observation_manager = ObservationManager(

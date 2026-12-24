@@ -340,6 +340,11 @@ class raycaster_distance(MdpFn):
                 "Set the max_range parameter explicitly."
             )
 
+    @property
+    def normalizing_range(self) -> float | None:
+        """What `normalize` divides the distances by. None if the range isn't known."""
+        return self._max_range
+
     def __call__(self, env: GenesisEnv) -> torch.Tensor:
         distances = self.sensor.read().distances.flatten(start_dim=1)
         if self.reduce == "min":

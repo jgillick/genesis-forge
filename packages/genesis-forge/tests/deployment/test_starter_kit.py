@@ -2,6 +2,8 @@
 
 import ast
 import importlib.util
+import signal
+import subprocess
 import sys
 import zipfile
 from types import SimpleNamespace
@@ -33,6 +35,29 @@ from genesis_forge.mdp import observations
 from genesis_forge.training import rsl_rl
 
 NUM_ACTIONS = 3
+
+# Runs a kit in a process of its own, so a test can send it signals. Stopping its motors takes a
+# moment, which a second signal could cut short.
+SIGNALLED_PROGRAM = """
+import importlib.util, sys, time, types
+import numpy as np
+
+sys.modules["onnxruntime"] = types.ModuleType("onnxruntime")
+spec = importlib.util.spec_from_file_location("kit_run", sys.argv[1])
+program = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(program)
+
+def stop_motors():
+    print("stopping motors")
+    time.sleep(0.5)
+    print("motors stopped")
+
+program.Policy = lambda bundle: lambda observation: np.zeros(3)
+program.read_sensors = lambda: {"gyro": [0.0, 0.0, 0.0]}
+program.send_to_motors = lambda targets: print("moving")
+program.stop_motors = stop_motors
+program.run(program.load_bundle(program.BUNDLE_FILE))
+"""
 
 
 class InferenceSession:
@@ -109,6 +134,12 @@ def load_program(monkeypatch):
     """Import a kit's run.py, with the stand-in for onnxruntime."""
     fake = SimpleNamespace(InferenceSession=InferenceSession)
     monkeypatch.setitem(sys.modules, "onnxruntime", fake)
+    # The program changes how its process handles these, and here that's the tests' own
+    handlers = {
+        number: signal.getsignal(number) for number in (signal.SIGINT, signal.SIGTERM)
+    }
+    if hasattr(signal, "SIGHUP"):
+        handlers[signal.SIGHUP] = signal.getsignal(signal.SIGHUP)
 
     def _load(kit):
         spec = importlib.util.spec_from_file_location("kit_run", kit / "run.py")
@@ -116,7 +147,9 @@ def load_program(monkeypatch):
         spec.loader.exec_module(module)
         return module
 
-    return _load
+    yield _load
+    for number, handler in handlers.items():
+        signal.signal(number, handler)
 
 
 @pytest.fixture
@@ -374,6 +407,126 @@ def test_nothing_moves_until_the_functions_are_written(
         program.run(bundle)
     # Once before the first step, and again because of the error
     assert events == ["stop", "stop"]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows can't send these signals")
+@pytest.mark.parametrize("times", [1, 2])
+@pytest.mark.parametrize("name", ["SIGINT", "SIGTERM", "SIGHUP"])
+def test_every_way_to_stop_the_program_stops_the_motors(
+    make_env, make_kit, walking_cfg, name, times
+):
+    kit = make_kit(make_env(cfg=walking_cfg, dt=0.001))
+    process = subprocess.Popen(
+        [sys.executable, "-u", "-c", SIGNALLED_PROGRAM, str(kit / "run.py")],
+        stdout=subprocess.PIPE,
+        text=True,
+        # The tests may be running in the background, where a shell turns Ctrl-C off
+        preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL),
+    )
+
+    def wait_for(expected):
+        assert any(line.strip() == expected for line in process.stdout)
+
+    try:
+        wait_for("moving")
+        process.send_signal(getattr(signal, name))
+        wait_for("stopping motors")
+        if times == 2:
+            process.send_signal(getattr(signal, name))
+        assert process.communicate(timeout=20)[0].strip() == "motors stopped"
+        assert process.returncode == 0
+    finally:
+        process.kill()
+
+
+@pytest.mark.skipif(not hasattr(signal, "SIGHUP"), reason="Windows has no SIGHUP")
+def test_a_program_kept_running_with_nohup_ignores_a_closed_terminal(
+    make_env, make_kit, load_program
+):
+    program = load_program(make_kit(make_env()))
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    program.listen_for_stop_signals()
+    assert signal.getsignal(signal.SIGHUP) is signal.SIG_IGN
+    assert signal.getsignal(signal.SIGTERM) is program.handle_stop_signal
+
+
+def test_a_bundle_that_moves_the_joints_differently_is_refused(
+    make_env, make_kit, load_program, monkeypatch
+):
+    velocity_bundle = make_kit(make_env(action_manager=VelocityActionManager))
+    other_bundle = (velocity_bundle / "walk.gfb").read_bytes()
+    program = load_program(make_kit(make_env()))
+    monkeypatch.setattr(sys, "argv", ["run.py", "--check"])
+    program.main()
+
+    program.BUNDLE_FILE.write_bytes(other_bundle)
+    for arguments in (["run.py", "--check"], ["run.py"]):
+        monkeypatch.setattr(sys, "argv", arguments)
+        with pytest.raises(SystemExit, match="Export a new starter kit"):
+            program.main()
+
+
+def comments_of(kit):
+    """run.py, with its wrapped comments joined up again."""
+    return (kit / "run.py").read_text().replace("\n        # ", " ")
+
+
+def test_the_settings_an_observation_was_trained_with_are_listed(make_env, make_kit):
+    options = SimpleNamespace(max_range=4.0)
+    reading = SimpleNamespace(distances=torch.ones(4, 5))
+    sensor = SimpleNamespace(_options=options, read=lambda: reading)
+    distance = observations.raycaster_distance
+    cfg = {
+        "nearest": {"fn": distance(sensor=sensor, reduce="min", normalize=True)},
+        "every_ray": {"fn": distance(sensor=sensor)},
+    }
+    comments = comments_of(make_kit(make_env(cfg=cfg)))
+    settings = 'Trained with reduce="min", normalize=True, max_range=4.0.'
+    assert settings in comments
+    assert comments.count("Trained with") == 1
+
+
+def floating_robot(num_dofs):
+    """A robot with a floating base, whose joints are in another order than JOINTS."""
+    joints = [
+        SimpleNamespace(name="base", dofs_idx_local=[0, 1, 2, 3, 4, 5]),
+        SimpleNamespace(name="FR_hip", dofs_idx_local=[6]),
+        SimpleNamespace(name="FL_hip", dofs_idx_local=[7]),
+        # A fixed joint has no DOFs
+        SimpleNamespace(name="camera", dofs_idx_local=[]),
+        SimpleNamespace(name="FL_knee", dofs_idx_local=[8]),
+    ]
+
+    def get_dofs_position(dofs_idx=None):
+        count = num_dofs if dofs_idx is None else len(dofs_idx)
+        return torch.zeros(4, count)
+
+    return SimpleNamespace(joints=joints, get_dofs_position=get_dofs_position)
+
+
+@pytest.mark.parametrize(
+    ("dofs_idx", "expected"),
+    [
+        (None, "in order: base (6 values), FR_hip, FL_hip, FL_knee."),
+        ([8, 6], "in order: FL_knee, FR_hip."),
+        ([7, 8, 6], "One value for each joint, in the order of JOINTS."),
+    ],
+)
+def test_joints_read_from_the_robot_are_in_its_own_order(
+    make_env, make_kit, dofs_idx, expected
+):
+    position = observations.entity_dofs_position(
+        entity=floating_robot(num_dofs=9), dofs_idx=dofs_idx
+    )
+    env = make_env(cfg={"dof_position": {"fn": position}})
+    assert expected in comments_of(make_kit(env))
+
+
+def test_an_unknown_joint_order_is_pointed_out(make_env, make_kit):
+    # It has more values than the robot's joints account for
+    position = observations.entity_dofs_position(entity=floating_robot(num_dofs=12))
+    env = make_env(cfg={"dof_position": {"fn": position}})
+    assert "may not be the order of JOINTS" in comments_of(make_kit(env))
 
 
 def test_each_observation_is_described(make_env, make_kit, walking_cfg):

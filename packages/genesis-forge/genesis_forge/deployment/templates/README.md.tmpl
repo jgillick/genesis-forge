@@ -33,8 +33,8 @@ There are three functions for you to write, each marked with a `TODO`:
 
 - `read_sensors` returns what the policy observes. Each value has a comment that says what it is.
 - `send_to_motors` moves each joint to its target.
-- `stop_motors` makes the robot safe. It's called before the first step, and whenever the
-  program stops.
+- `stop_motors` makes the robot safe. It's called before the first step, and when the program
+  stops (there are exceptions, see "When the program can't stop the motors" below).
 
 If you start the program before they're written, it stops with an error that says what's missing.
 
@@ -47,6 +47,16 @@ $warnings
 ### Moving the motors
 
 $joints
+
+### When the program can't stop the motors
+
+`stop_motors` is called when you press Ctrl-C, when there's an error, when the program is stopped
+with `kill`, and when your SSH session drops. Nothing can call it if the program freezes or is
+killed with `kill -9`, or if the computer crashes or loses power. The motors could then keep
+following the last target they got.
+
+Many motor controllers have a command timeout, which stops the motor when no new command arrives
+for a short time. If yours do, turn it on before the first run.
 
 ## The first run
 

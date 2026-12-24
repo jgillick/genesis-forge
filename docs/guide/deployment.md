@@ -78,7 +78,7 @@ The zip file has everything to copy to your robot:
 | File | What it is |
 | ---- | ---------- |
 | `go2_walk.gfb` | The bundle |
-| `run.py` | Runs the policy at the rate it was trained at, and stops the motors when the program ends |
+| `run.py` | Runs the policy at the rate it was trained at, and stops the motors when you stop the program or it has an error |
 | `README.md` | How to set it up, the motor gains it was trained with, and what to do on the first run |
 | `requirements.txt` | The Python packages it needs |
 
@@ -105,6 +105,13 @@ Before you fill anything in, check that the install works on the robot. This doe
 ```bash
 python run.py --check
 ```
+
+`stop_motors` is called when you press Ctrl-C, when there's an error, when the program is stopped with `kill`, and when your SSH session drops.
+
+!!! warning "Set a command timeout on your motor controllers"
+    Nothing can call `stop_motors` if the program freezes or is killed with `kill -9`, or if the computer crashes or loses power. The motors could then keep following the last target they got. Many motor controllers have a command timeout, which stops the motor when no new command arrives for a short time. If yours do, turn it on before the first run.
+
+When you train the policy again, export a new starter kit if you changed the joints or the kind of action, like from positions to velocities. `run.py` won't start with a bundle that moves the joints differently.
 
 The kit also works for recurrent policies (LSTM and GRU). They have a memory, which `run.py` carries from one step to the next.
 

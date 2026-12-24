@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import dataclasses
 import inspect
 import textwrap
 import zipfile
+from collections import Counter
 from importlib import metadata, resources
 from pathlib import Path
 from string import Template
 from typing import Any
+
+import numpy as np
 
 from genesis_forge.managers import CommandManager
 from genesis_forge.managers.action.base import BaseActionManager
@@ -76,6 +80,14 @@ NO_SENSOR = {
         "one."
     ),
 }
+
+# The observations with a value for each DOF. They read an entity's DOFs directly when they have no
+# manager to say which joints to read.
+DOF_OBSERVATIONS = (
+    observations.entity_dofs_position,
+    observations.entity_dofs_velocity,
+    observations.entity_dofs_force,
+)
 
 # How long the lines of run.py's comments and the README can be
 LINE_LENGTH = 88
@@ -242,14 +254,57 @@ class _StarterKit:
         first_sentence = first_paragraph.split(". ")[0].rstrip(".:")
         return f"{first_sentence}." if first_sentence else ""
 
+    def _settings(self, entry: ObservationEntry) -> dict[str, Any]:
+        """
+        The settings of an observation's function that change its values, like normalize=True.
+        They're the numbers, strings and switches that aren't the function's defaults.
+        """
+        fn = self.observation_cfg[entry.name].fn
+        if not isinstance(fn, MdpFn):
+            return {}
+        settings = {}
+        for field in dataclasses.fields(fn):
+            value = getattr(fn, field.name)
+            is_plain = isinstance(value, (bool, int, float, str))
+            if is_plain and value != field.default:
+                settings[field.name] = value
+        # The range to divide by usually comes from the sensor, rather than from a setting
+        is_normalized = isinstance(fn, observations.raycaster_distance) and fn.normalize
+        if is_normalized:
+            settings["max_range"] = fn.normalizing_range
+        return settings
+
     def _joint_order(self, entry: ObservationEntry) -> list[str] | None:
-        """The joints an observation has a value for, in order, or None if it isn't known."""
+        """
+        The joint that each of an observation's values is for, in order, or None if it isn't
+        known.
+        """
         fn = self.observation_cfg[entry.name].fn
         source = getattr(fn, "action_manager", None) or getattr(
             fn, "actuator_manager", None
         )
         joints = list(getattr(source, "dofs", None) or [])
+        reads_entity = source is None and isinstance(fn, DOF_OBSERVATIONS)
+        if reads_entity:
+            entity = fn.entity if fn.entity is not None else self.env.robot
+            joints = self._entity_joints(entity, fn.dofs_idx)
         return joints if len(joints) == entry.size else None
+
+    @staticmethod
+    def _entity_joints(entity: Any, dofs_idx: Any) -> list[str]:
+        """
+        The joint of each of an entity's DOFs, in order. A joint with several DOFs, like a floating
+        base, is there once for each.
+
+        Args:
+            entity: The robot, or whatever else has the joints.
+            dofs_idx: Which of its DOFs to include, or None for all of them.
+        """
+        joint_of_dof = {
+            dof: joint.name for joint in entity.joints for dof in joint.dofs_idx_local
+        }
+        names = np.array([joint_of_dof[dof] for dof in sorted(joint_of_dof)])
+        return names.tolist() if dofs_idx is None else names[dofs_idx].tolist()
 
     def _command_names(self, entry: ObservationEntry) -> list[str] | None:
         """What each value of a command is, in order, or None if it isn't known."""
@@ -273,6 +328,7 @@ class _StarterKit:
             name=self._docstring_text(self.name),
             bundle_file=self._quoted(self.bundle.path.name),
             joints=self._joints_constant(),
+            target_types=self._target_types_constant(),
             sensors="\n\n".join(self._sensor_lines(entry) for entry in self.sensed),
             control_hz=self._control_hz,
             targets=self._targets_doc(),
@@ -305,10 +361,18 @@ class _StarterKit:
         names = "".join(f"    {self._quoted(name)},\n" for name in self.joint_names)
         return f"JOINTS = [\n{names}]"
 
+    def _target_types_constant(self) -> str:
+        types = "".join(
+            f"    {self._quoted(joint)}: {self._quoted(spec.deploy_type)},\n"
+            for spec in self.manifest.actions
+            for joint in spec.joint_names
+        )
+        return f"TARGET_TYPES = {{\n{types}}}"
+
     def _sensor_lines(self, entry: ObservationEntry) -> str:
         """One observation in read_sensors: a comment that says what it is, then its key."""
         values = self._values_text(entry) or self._count_text(entry)
-        parts = [self._description(entry), values]
+        parts = [self._description(entry), values, self._settings_text(entry)]
         comment = " ".join(part for part in parts if part)
         indent = " " * 8
         lines = textwrap.wrap(
@@ -321,6 +385,14 @@ class _StarterKit:
         )
         return "\n".join([*lines, f"{indent}{self._quoted(entry.name)}: ...,"])
 
+    def _settings_text(self, entry: ObservationEntry) -> str:
+        """The settings an observation was trained with, or an empty string if it has none."""
+        settings = [
+            f"{name}={self._quoted(value) if isinstance(value, str) else value}"
+            for name, value in self._settings(entry).items()
+        ]
+        return f"Trained with {', '.join(settings)}." if settings else ""
+
     @staticmethod
     def _count_text(entry: ObservationEntry) -> str:
         return "1 value." if entry.size == 1 else f"{entry.size} values."
@@ -332,10 +404,22 @@ class _StarterKit:
             return f"In order: {', '.join(command_names)}."
         joints = self._joint_order(entry)
         if joints is None:
-            return ""
+            fn = self.observation_cfg[entry.name].fn
+            if not isinstance(fn, DOF_OBSERVATIONS):
+                return ""
+            return (
+                f"{self._count_text(entry)} They're in the order of the simulator's DOFs, which "
+                "may not be the order of JOINTS."
+            )
         if joints == list(self.joint_names):
             return "One value for each joint, in the order of JOINTS."
-        return f"One value for each of these joints, in order: {', '.join(joints)}."
+        # A joint with several values is listed once, with how many it has
+        counts = Counter(joints)
+        listed = ", ".join(
+            joint if count == 1 else f"{joint} ({count} values)"
+            for joint, count in counts.items()
+        )
+        return f"One value for each of these joints, in order: {listed}."
 
     def _targets_doc(self) -> str:
         """The lines of send_to_motors's docstring that say what the targets are."""

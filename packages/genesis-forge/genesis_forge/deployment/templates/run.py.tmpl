@@ -11,6 +11,7 @@ The README has the details, and what to do before the first run.
 from __future__ import annotations
 
 import argparse
+import signal
 import time
 from pathlib import Path
 
@@ -23,12 +24,22 @@ BUNDLE_FILE = Path(__file__).parent / $bundle_file
 # The joints the policy moves
 $joints
 
+# What each joint's target is. This program was written for these, so the bundle has to match them.
+$target_types
+
+# What asks a program to stop: Ctrl-C, `kill`, and a closed terminal or SSH session. Windows
+# doesn't have the last one.
+STOP_SIGNALS = [signal.SIGINT, signal.SIGTERM]
+if hasattr(signal, "SIGHUP"):
+    STOP_SIGNALS.append(signal.SIGHUP)
+
 
 def read_sensors() -> dict:
     """
     What the policy observes, measured right now.
 
-    Give each value as you measure it. The bundle scales and clips them the way training did.
+    Give each value the way its comment describes it. If the comment lists settings, like
+    normalize=True, apply them here. The bundle does the rest of the scaling and clipping.
     """
     # TODO: Replace each ... with values from your robot
     return {
@@ -50,14 +61,38 @@ $targets
 
 def stop_motors() -> None:
     """
-    Make the robot safe. This is called before the first step, and when the program stops for any
-    reason, including an error.
+    Make the robot safe. This is called before the first step, and when the program stops because
+    of an error, Ctrl-C, `kill`, or a closed terminal or SSH session.
+
+    It can't be called if the program freezes or is killed with `kill -9`, or if the computer
+    crashes or loses power. Set a command timeout on your motor controllers for those.
     """
     # TODO: Stop the motors, or let them go limp
     raise NotImplementedError("Fill in stop_motors, in run.py")
 
 
 $policy
+
+
+def ignore_stop_signals() -> None:
+    """Ignore any more requests to stop, so they can't interrupt stop_motors."""
+    for stop_signal in STOP_SIGNALS:
+        signal.signal(stop_signal, signal.SIG_IGN)
+
+
+def handle_stop_signal(signal_number, frame) -> None:
+    """End the program the way Ctrl-C does, which stops the motors."""
+    ignore_stop_signals()
+    raise KeyboardInterrupt
+
+
+def listen_for_stop_signals() -> None:
+    """Stop the motors for every stop signal. Without this, only Ctrl-C would."""
+    for stop_signal in STOP_SIGNALS:
+        # A program started with nohup ignores a closed terminal, and should keep doing that
+        is_ignored = signal.getsignal(stop_signal) is signal.SIG_IGN
+        if not is_ignored:
+            signal.signal(stop_signal, handle_stop_signal)
 
 
 def run(bundle: Bundle) -> None:
@@ -70,6 +105,7 @@ def run(bundle: Bundle) -> None:
     step_time = bundle.manifest.dt
     warned_slow = False
 
+    listen_for_stop_signals()
     # If stopping doesn't work, find out before anything moves
     stop_motors()
     print("Running. Press Ctrl-C to stop.")
@@ -98,6 +134,7 @@ $readings            observation = observation_assembler.assemble(readings)
     except KeyboardInterrupt:
         print("Stopping")
     finally:
+        ignore_stop_signals()
         stop_motors()
 
 
@@ -123,6 +160,23 @@ def check(bundle: Bundle) -> None:
     print(f"The policy runs, and takes {policy_ms:.2f} ms of each {step_ms:.0f} ms step")
 
 
+def require_matching_bundle(bundle: Bundle) -> None:
+    """
+    Stop if the bundle moves the joints differently than this program expects. A number that means
+    a position to the program could be a velocity in another bundle.
+    """
+    target_types = [
+        (joint, action.deploy_type)
+        for action in bundle.manifest.actions
+        for joint in action.joint_names
+    ]
+    if target_types != list(TARGET_TYPES.items()):
+        raise SystemExit(
+            f"{BUNDLE_FILE.name} has different joints or targets than this program was written "
+            "for. Export a new starter kit, and copy your three functions into its run.py."
+        )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Runs the policy on your robot.")
     parser.add_argument(
@@ -133,6 +187,7 @@ def main() -> None:
     args = parser.parse_args()
 
     bundle = load_bundle(BUNDLE_FILE)
+    require_matching_bundle(bundle)
     if args.check:
         check(bundle)
     else:

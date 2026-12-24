@@ -65,7 +65,7 @@ export function JointTable({ open, onSelect }: JointTableProps) {
               </th>
               {columns.map((param) => (
                 <th key={param} className="num">
-                  {param === "default_pos" ? "Default" : humanize(param)}
+                  {param === "default_pos" ? "Position" : humanize(param)}
                 </th>
               ))}
               {action && (

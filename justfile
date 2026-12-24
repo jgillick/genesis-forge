@@ -76,7 +76,14 @@ studio-dev:
     set -euo pipefail
     uv run gf-studio --no-browser & pid=$!
     trap 'kill $pid' EXIT
-    cd packages/genesis-forge-studio/frontend && npm install && npm run dev
+    cd packages/genesis-forge-studio/frontend && npm install
+    # The studio takes a few seconds to start, and until it does, every API request Vite
+    # forwards to it is logged as an error
+    until curl -s -o /dev/null http://127.0.0.1:8765; do
+        kill -0 $pid 2>/dev/null || { echo "gf-studio didn't start; see its error above" >&2; exit 1; }
+        sleep 0.2
+    done
+    npm run dev
 
 # Build the docs and copy the llms files to the repo root
 docs:

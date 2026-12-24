@@ -29,12 +29,11 @@ BUILT_IN = [
 ]  # fmt: skip
 
 # Robots from the Genesis Forge examples, which Genesis doesn't have. In the repo, models/ links
-# to the examples' own folders; a built wheel holds copies of them.
+# to the examples' own folders, and a built wheel holds copies of them. Only add a model whose
+# license allows that, with its LICENSE file in the folder.
 BUNDLED_DIR = Path(__file__).parent / "models"
 BUNDLED = [
     {"id": "berkeley_humanoid", "label": "Berkeley Humanoid", "kind": "Humanoid", "file": "berkeley_humanoid.xml"},
-    {"id": "freenove_4wd", "label": "Freenove 4WD", "kind": "Four-wheeled car", "file": "Freenove4WD.xml"},
-    {"id": "puck", "label": "Puck", "kind": "Two-wheeled balancer", "file": "puck.xml"},
 ]  # fmt: skip
 
 # Where a robot that comes with the studio is copied to, in the workspace

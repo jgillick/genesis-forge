@@ -70,6 +70,10 @@ deploy-runtime: check-tag-runtime build-runtime
 studio:
     cd packages/genesis-forge-studio/frontend && npm ci && npm run build
 
+# Build the studio into dist/, with its frontend
+build-studio: clean studio
+    uv build --package genesis-forge-studio
+
 # Type check, lint, check the formatting of, and test the studio's frontend
 studio-check:
     cd packages/genesis-forge-studio/frontend && npm ci && npm run check

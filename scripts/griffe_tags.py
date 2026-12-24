@@ -11,7 +11,7 @@ import re
 
 import griffe
 
-# Last in the docstring, after a blank line, as genesis_forge.spec.registry reads it
+# Last in the docstring, after a blank line, as genesis_forge.spec.docstrings reads it
 TAGS_LINE = re.compile(r"\n\s*\n\s*Tags:[^\n]*\s*$")
 
 

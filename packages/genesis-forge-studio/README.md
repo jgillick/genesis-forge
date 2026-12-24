@@ -19,8 +19,8 @@ Or with uv:
 uv add genesis-forge-studio
 ```
 
-This installs Genesis Forge too, if you don't have it yet. You'll need Python 3.10 or newer. The
-exact versions depend on [Genesis](https://genesis-world.readthedocs.io/en/latest/user_guide/overview/installation.html),
+This installs Genesis Forge too, if you don't have it yet. The studio runs on macOS and Linux, and
+you'll need Python 3.10 or newer. The exact versions depend on [Genesis](https://genesis-world.readthedocs.io/en/latest/user_guide/overview/installation.html),
 and uv or pip will tell you if yours isn't supported. To train code experiments, you'll also need
 [uv](https://docs.astral.sh/uv/), which the studio runs them with.
 
@@ -71,7 +71,7 @@ its file changes, and asks first when it has unsaved edits.
 ## Developing the frontend
 
 In a checkout, the frontend has to be built once before `gf-studio` can serve it. You'll need
-Node.js for this:
+Node.js 22.13 or newer for this:
 
 ```bash
 uv sync
@@ -93,3 +93,5 @@ uv run just studio-check
 ```
 
 Prettier fixes the formatting for you with `npm run format`, from the `frontend/` folder.
+
+`just build-studio` builds the package into `dist/`, with the frontend in it.

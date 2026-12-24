@@ -10,6 +10,8 @@ export default defineConfig({
   build: {
     outDir: "../genesis_forge_studio/static",
     emptyOutDir: true,
+    // The licenses of the libraries that end up in the build, which have to go with it
+    license: { fileName: "THIRD_PARTY_LICENSES.md" },
     // The builder's chunk is mostly three.js, served locally and loaded only when it's opened
     chunkSizeWarningLimit: 1100,
   },

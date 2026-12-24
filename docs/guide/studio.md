@@ -6,7 +6,7 @@ Genesis Forge Studio is an app that runs on your computer. You can build an envi
 
 ## Install and start
 
-Install the studio into the same environment as Genesis Forge, then start it:
+The studio runs on macOS and Linux. Install it into the same environment as Genesis Forge, then start it:
 
 ```bash
 pip install genesis-forge-studio
@@ -78,11 +78,11 @@ The **Build** view has three parts:
 
 A group only shows once it has something in it. Every manager from Genesis Forge is in **+ Add a manager…**, below the groups, with a line about what it does.
 
-Your edits aren't saved until you save them, with **Save** or ⌘S (Ctrl+S on Windows and Linux). Undo and redo are next to it. The status beside them shows any problems the studio finds in the spec, such as a reward that's missing a required setting.
+Your edits aren't saved until you save them, with **Save** or ⌘S (Ctrl+S on Linux). Undo and redo are next to it. The status beside them shows any problems the studio finds in the spec, such as a reward that's missing a required setting.
 
 ### Pick a robot
 
-Choose **Robot** in the list on the left. You can start from one of Genesis's own robots, like the Unitree Go2, ANYmal C or Franka Panda, or choose **Browse…** to use your own URDF or MJCF file.
+Choose **Robot** in the list on the left. You can start from one of Genesis's own robots, like the Unitree Go2 or ANYmal C, or choose **Browse…** to use your own URDF or MJCF file.
 
 The 3D view shows your robot as Genesis loads it. To see its links and joints, choose **Show** at the bottom right. **X-ray** lets you see through the robot, which helps when you're picking out a link.
 

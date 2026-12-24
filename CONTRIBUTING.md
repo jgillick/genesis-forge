@@ -36,18 +36,19 @@ cd genesis-forge
 uv sync
 ```
 
-The repo holds two packages:
+The repo holds three packages:
 
 | Path                              | What it is                                                                                               |
 | --------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | `packages/genesis-forge/`         | The training framework.                                                                                  |
 | `packages/genesis-forge-runtime/` | The code that runs on the robot. It only depends on numpy, so please don't import torch or Genesis here. |
+| `packages/genesis-forge-studio/`  | The studio, an app to build, train, and watch environments. Its frontend is React and TypeScript.        |
 
 [CLAUDE.md](./CLAUDE.md) covers the architecture and code conventions. It's written for AI tools, but it's a good overview for people too. Read it before adding a manager or an MDP function (a reward, termination, observation, or event).
 
 ## Test your change
 
-Run the linter and the tests. They don't need a GPU, and they're the same checks that run on your pull request:
+Run the linter and the tests. They don't need a GPU, and they also run on your pull request:
 
 ```bash
 uv run just lint
@@ -69,6 +70,14 @@ uv run just smoke basic contacts
 Leave off the names to run every example.
 
 If you fix a bug or add a feature, please add a test for it. They live in each package's `tests/` folder.
+
+If you changed the studio's frontend, run its checks too. They cover the types, linting, formatting, and tests, and you'll need [Node.js](https://nodejs.org) 22.13 or newer:
+
+```bash
+uv run just studio-check
+```
+
+The [studio's README](./packages/genesis-forge-studio/README.md#developing-the-frontend) explains how to run it while you work on it.
 
 ## Update the docs
 

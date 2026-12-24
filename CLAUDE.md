@@ -205,7 +205,7 @@ studio can group and find functions by it:
 
 Use the tags already in use where one fits: survival, posture, motion, smoothness,
 joints, energy, limits, commands, navigation, contact, gait, sensors, terrain,
-randomization. The line must come last: `genesis_forge.spec.registry` reads it only
+randomization. The line must come last: `genesis_forge.spec.docstrings` reads it only
 there, and `scripts/griffe_tags.py` drops it from the API reference.
 
 Return shape conventions:
@@ -355,8 +355,8 @@ Paths in this section and the next are relative to
 | Helpers for example train/eval/play scripts (`Experiment`, `run_policy`, ...) | `training/` — RSL-RL-specific code only in `training/rsl_rl.py` |
 | Deployment export | `deployment/` — reads the contract off managers, gates it on parity |
 | Robot-side runtime | `packages/genesis-forge-runtime/genesis_forge_runtime/` (from the repo root) |
-| JSON environment specs | `spec/` — the format, a registry read off the managers and MDP functions, `SpecEnvironment`, and `codegen.py`, which writes a spec out as a plain-Python project |
-| The studio web app | `packages/genesis-forge-studio/genesis_forge_studio/` (from the repo root); its tools for AI assistants are the MCP server in `mcp_server.py`, served at `/mcp` |
+| JSON environment specs | `spec/` — the format, a registry read off the managers and MDP functions, `SpecEnvironment`, and `project.py`, which writes a spec out as a plain-Python project (`codegen.py` writes its `environment.py`) |
+| The studio web app | `packages/genesis-forge-studio/genesis_forge_studio/` (from the repo root); its tools for AI assistants are in `mcp_tools/`, and `mcp_server.py` serves them at `/mcp` |
 | Examples | `examples/<name>/environment.py` (from the repo root) |
 
 ## Key classes at a glance

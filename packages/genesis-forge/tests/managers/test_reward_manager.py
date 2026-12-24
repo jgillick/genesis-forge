@@ -136,6 +136,40 @@ def test_last_episode_mean_reward_defaults_to_zero_before_any_reset(env):
     assert mgr.last_episode_mean_reward("a") == 0.0
 
 
+def test_there_is_no_episode_mean_until_an_episode_ends(env):
+    mgr = RewardManager(
+        env, cfg={"a": {"weight": 1.0, "fn": lambda env: echo_reward(env, 0.0)}}
+    )
+    mgr.build()
+    mgr.reset()  # The reset before the first step
+    assert not mgr.has_last_episode_mean("a")
+    mgr.step()
+    assert not mgr.has_last_episode_mean("a")
+    mgr.reset([0])
+    assert mgr.has_last_episode_mean("a")  # Even though the mean is 0
+
+
+def test_a_gated_reward_has_no_episode_mean_until_it_was_active_in_one(env):
+    active = torch.zeros(env.num_envs, dtype=torch.bool)
+    mgr = RewardManager(
+        env, cfg={"a": {"weight": 1.0, "fn": echo_reward, "when": lambda env: active}}
+    )
+    mgr.build()
+    mgr.step()
+    mgr.reset()
+    assert not mgr.has_last_episode_mean("a")
+
+    active[:] = True
+    mgr.step()
+    mgr.reset()
+    assert mgr.has_last_episode_mean("a")
+
+    active[:] = False
+    mgr.step()
+    mgr.reset()
+    assert mgr.has_last_episode_mean("a")  # The previous mean is kept
+
+
 def test_episode_mean_reward_for_envs_is_per_env_and_per_second(env):
     """Each env gets its own mean, before and after weight, for the episode so far."""
 

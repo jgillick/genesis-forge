@@ -409,9 +409,9 @@ class TerrainManager(BaseManager):
             The positions tensor of shape (num, 3)
         """
         # Prep output buffer
-        assert output is not None or num is not None, (
-            "Either output or num must be provided"
-        )
+        assert (
+            output is not None or num is not None
+        ), "Either output or num must be provided"
         if output is None:
             output = torch.zeros(num, 3, device=gs.device, dtype=gs.tc_float)
         if out_idx is None:
@@ -519,7 +519,7 @@ class TerrainManager(BaseManager):
         subterrain: SubterrainSelection,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """
-        Pick the subterrain each of these environments is placed on, and record it in
+        Pick the subterrain each of these environments should be placed on, and record it in
         `env_subterrain`.
 
         Returns:

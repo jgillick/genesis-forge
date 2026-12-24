@@ -308,7 +308,7 @@ class MyEnv(ManagedEnvironment):
         )
 ```
 
-The stages are keyed on the training iteration. The [Curriculum guide](../curriculum.md) shows how to set that up, and how to wait until the robot is ready before moving on.
+Each key in `iterations` is the training iteration to make the change at. The [Curriculum guide](../curriculum.md) shows how to set that up, and how to wait until the robot is ready before moving on.
 
 ### Changing a reward yourself
 

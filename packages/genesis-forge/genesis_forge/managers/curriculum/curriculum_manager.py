@@ -16,30 +16,26 @@ class CurriculumManager(BaseManager):
     Changes the environment as training progresses, like reward weights, function params,
     command ranges and terrain levels.
 
-    Each item is a change, and when to make it. Most changes are global, and are made for
-    every environment at once, at the start of a training iteration (see
-    `GenesisEnv.iteration`). Per-env changes, like a terrain level, are made for each
-    environment when its episode ends, before anything clears that episode's data.
+    Each item has a function to execute, and its arguments decide when it runs. A function
+    of ``(env)`` runs at the start of each training iteration (see `GenesisEnv.iteration`).
+    A function of ``(env, envs_idx)``, like a terrain level, runs for the environments
+    whose episodes just ended, before anything clears those episodes' data.
 
-    A ``when`` condition makes an item wait until the robot is doing well enough. A global
-    condition turns the whole item on or off. A per-env condition picks which environments
-    a per-env item changes. A global item can't have a per-env condition, since it gives a
-    different answer for each environment, so the manager raises an error when it's
-    created.
+    Add a ``when`` condition to make an item wait until the robot is doing well enough.
+    See `CurriculumConfig` for the options.
 
     The functions in `genesis_forge.mdp.curriculum` cover the common cases. Pass one
     ``iterations`` to set a value at fixed training iterations, or ``increment`` to add to
     it each time the item runs.
 
     Only the training script knows when an iteration starts, so pass
-    ``steps_per_iteration`` when you create the environment (or set
-    ``env.steps_per_iteration`` before training). Without it, every step counts as an
-    iteration, and every stage comes far too early.
+    ``steps_per_iteration`` when you create the environment. Without it, every step counts
+    as an iteration, and every change comes far too early.
 
     Args:
         env: The environment.
         cfg: The curriculum items.
-        enabled: Whether to make any changes. Set it to False when you evaluate a policy.
+        enabled: Whether to run the curriculum. Set it to False when you evaluate a policy.
         logging_enabled: Whether to log the values the curriculum sets.
         logging_tag: The section name the values are logged under.
 
@@ -97,11 +93,10 @@ class CurriculumManager(BaseManager):
         self.cfg: dict[str, CurriculumConfigItem] = {
             name: CurriculumConfigItem(name, item, env) for name, item in cfg.items()
         }
-        self._global = [item for item in self.cfg.values() if not item.per_env]
-        self._per_env = [item for item in self.cfg.values() if item.per_env]
+        self._iteration_items = [item for item in self.cfg.values() if not item.per_env]
 
         self._last_iteration: int | None = None
-        self._clock_checked = False
+        self._steps_per_iteration_checked = False
 
     """
     Lifecycle Operations
@@ -109,67 +104,51 @@ class CurriculumManager(BaseManager):
 
     def build(self):
         """
-        Build the items, and put the global changes for the first iteration in place, so
-        they hold from the first step.
+        Build the items, and run the ones for the first iteration, so their values are in
+        place from the first step.
         """
         for item in self.cfg.values():
             item.build()
 
         self._last_iteration = self.env.iteration
         if self.enabled:
-            for item in self._global:
+            for item in self._iteration_items:
                 if not item.is_gated:
-                    item.step(self._last_iteration)
+                    item.on_iteration(self._last_iteration)
 
     def step(self):
-        """
-        At the start of each training iteration, make the global changes, and check the
-        global conditions of the per-env items.
-        """
+        """Run the per-iteration items when a new training iteration starts."""
         if not self.enabled:
             return
         iteration = self.env.iteration
         if iteration == self._last_iteration:
             return
         self._last_iteration = iteration
-        self._check_clock()
-        for item in self.cfg.values():
-            item.step(iteration)
+        self._check_steps_per_iteration()
+        for item in self._iteration_items:
+            item.on_iteration(iteration)
 
-    def end_episodes(self, envs_idx: torch.Tensor | None = None):
+    def reset(self, envs_idx: torch.Tensor | None = None):
         """
-        Make the per-env changes for the environments whose episodes just ended, and log
-        the values the curriculum has set.
+        Run the items for the environments whose episodes just ended, and log the values
+        the curriculum has set.
 
         Runs before the other managers reset, while those episodes' rewards, terminations
         and final positions can still be read.
         """
         if envs_idx is None:
             envs_idx = self.env.all_envs_idx
-        # Nothing has been played before the first step, so there's nothing to grade
-        if not self.enabled or self.env.step_count == 0 or envs_idx.numel() == 0:
+        if not self.enabled or envs_idx.numel() == 0:
             return
 
-        for item in self._per_env:
-            item.run_for_envs(envs_idx)
+        for item in self.cfg.values():
+            item.reset(envs_idx)
 
         if self.logging_enabled:
             logging_dict = self.env.extras[self.env.extras_logging_key]
             for name, item in self.cfg.items():
                 for key, value in item.logging_values().items():
                     logging_dict[f"{self.logging_tag} / {name} / {key}"] = value
-
-    def reset(self, envs_idx: torch.Tensor | None = None):
-        """
-        Reset the curriculum functions for the new episodes.
-
-        Runs after the reset events have placed the robots, so a function can record where
-        each episode starts.
-        """
-        if envs_idx is None:
-            envs_idx = self.env.all_envs_idx
-        for item in self.cfg.values():
-            item.reset(envs_idx)
 
     """
     Dict-like operations
@@ -195,21 +174,19 @@ class CurriculumManager(BaseManager):
     Internal methods
     """
 
-    def _check_clock(self):
+    def _check_steps_per_iteration(self):
         """
-        Warn, once, when the iteration clock is counting steps, since every stage would
-        then arrive far too early. Per-env items that only run as episodes end don't read
-        the clock, so they don't need it set.
+        Warn, once, if an item runs each training iteration and
+        `GenesisEnv.steps_per_iteration` isn't set, since every change would then come far
+        too early.
         """
-        if self._clock_checked:
+        if self._steps_per_iteration_checked:
             return
-        self._clock_checked = True
-        reads_clock = any(item.reads_clock for item in self.cfg.values())
-        if reads_clock and self.env.steps_per_iteration is None:
+        self._steps_per_iteration_checked = True
+        if self._iteration_items and self.env.steps_per_iteration is None:
             warnings.warn(
-                "env.steps_per_iteration isn't set, so env.iteration is counting steps and "
-                "the curriculum will reach each stage far too early. Pass it from your "
-                "training config when you create the environment, for example "
-                'MyEnv(steps_per_iteration=cfg["num_steps_per_env"]) for RSL-RL.',
+                "steps_per_iteration isn't set, so the curriculum counts every step as a "
+                "training iteration. Set it when you create your environment: "
+                'MyEnv(steps_per_iteration=cfg["num_steps_per_env"])',
                 stacklevel=2,
             )

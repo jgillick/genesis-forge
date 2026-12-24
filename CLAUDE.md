@@ -292,22 +292,21 @@ with keyword-only dataclass fields.
 
 ### Curriculum
 
-A `CurriculumManager` item is a change (`fn`), an optional `when` condition and, for a
-gated global item, `cooldown_iterations`. The change is a `CurriculumMdpFn` or a plain
-function, and its arguments decide when it runs. A global change, `(env)`, runs once per
-training iteration. A per-env change, `(env, envs_idx)`, runs in
-`CurriculumManager.end_episodes()` for the envs whose episodes just ended, before any
-other manager clears that episode's data. The curriculum functions' `reset()` runs later,
-after the reset events place the robot, so a function can record where each episode
-starts there. A curriculum changes an
+A `CurriculumManager` item is a function (`fn`), an optional `when` condition and, for an
+`(env)` function with a `when`, `cooldown_iterations`. `when` is always a function of
+`(env)` that returns one bool, checked each time `fn` is about to run. `fn` is a
+`CurriculumMdpFn` or a plain function, and its arguments decide when it runs. One of
+`(env)` runs once per training iteration. One of `(env, envs_idx)` runs in
+`CurriculumManager.reset()` for the envs whose episodes just ended. That's the first
+manager to reset, so the episode's data hasn't been cleared yet. A curriculum changes an
 MDP function by assigning its declared params, which rebuilds it, so it needs no
 mechanism of its own. `curriculum.fn_param` only targets MDP functions; a custom manager
 changes its own state in a method of `(env)`, passed as the item's `fn`. `reward_weight`,
-`fn_param` and `command_range` each take either `iterations` (a value for each stage,
-keyed on the iteration it starts at) or `increment` with an optional `limit`.
+`fn_param` and `command_range` each take either `iterations` (the values to set,
+keyed on the training iteration to set each one at) or `increment` with an optional `limit`.
 
 `curriculum.terrain_level` reads each subterrain's `level` from the `TerrainLayout`
-(`TerrainManager.subterrain_levels`), sorted, unless `levels=` lists the names.
+(`TerrainManager.subterrain_levels`), sorted, so the terrain must come from one.
 
 `env.iteration` is counted from the step count and `env.steps_per_iteration`, which the
 training script passes from its RL config (`num_steps_per_env` for RSL-RL, `rollouts`
@@ -345,7 +344,7 @@ Paths in this section and the next are relative to
 | Curriculum manager and its config | `managers/curriculum/` |
 | Debug markers (`DebugVisualizer`, `ArrowMarker`, ...) | `debug/` — the Genesis < 1.5 fallback is in `debug/legacy.py` |
 | Monitors (`Monitor`, `DofMonitor`, `PowerMonitor`, `ActuatorMonitor`) | `managers/monitor/` |
-| MDP functions | `mdp/rewards.py`, `terminations.py`, `observations.py`, `reset.py`, `randomize.py`, `curriculum.py`, and `mdp/events/` |
+| MDP functions | `mdp/rewards.py`, `terminations.py`, `observations.py`, `reset.py`, `randomize.py`, `mdp/curriculum/`, and `mdp/events/` |
 | Config TypedDicts | Subclass `ConfigItemDict` from `managers/config/` |
 | Terrain layouts and subterrain types | `terrain/` |
 | Wrappers | `wrappers/` |
@@ -366,6 +365,6 @@ Paths in this section and the next are relative to
 | `EventMdpFn` | `managers/config/mdp_fn.py` | Base for instant event functions (`__call__`), in any `EventManager` mode |
 | `DurationEventMdpFn` | `managers/config/mdp_fn.py` | Base for event functions that last (`start`/`step`/`end`) |
 | `EventManager` | `managers/event/event_manager.py` | Startup, reset and interval events: randomization, reset poses, pushes |
-| `CurriculumMdpFn` | `managers/config/mdp_fn.py` | Base for curriculum changes: `(env)` runs once per training iteration, `(env, envs_idx)` as episodes end |
+| `CurriculumMdpFn` | `managers/config/mdp_fn.py` | Base for curriculum functions: `(env)` runs once per training iteration, `(env, envs_idx)` as episodes end |
 | `CurriculumManager` | `managers/curriculum/curriculum_manager.py` | Changes weights, params, command ranges and terrain levels as training progresses |
 | `EntityManager` | `managers/entity_manager.py` | Deprecated: pass `entity` to an MDP function instead |

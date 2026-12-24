@@ -3,12 +3,12 @@ from __future__ import annotations
 import atexit
 import math
 import os
-import warnings
 from collections.abc import Callable
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 
 import torch
+from deprecated import deprecated, deprecated_params
 
 from genesis_forge.genesis_env import GenesisEnv
 from genesis_forge.wrappers.wrapper import Wrapper
@@ -190,6 +190,12 @@ class VideoWrapper(Wrapper):
         runner.learn(num_learning_iterations=500)
     """
 
+    @deprecated_params(
+        {
+            "steps_per_iteration": "Pass 'steps_per_iteration' to your environment instead of the VideoWrapper",
+            "iteration_offset": "Set 'env.iteration' in your training script instead of 'iteration_offset'",
+        }
+    )
     def __init__(
         self,
         env: GenesisEnv | Wrapper,
@@ -261,23 +267,11 @@ class VideoWrapper(Wrapper):
 
         # Whether the most recent step was the first of its iteration
         self._last_iteration: int | None = None
-        self._iteration_started: bool = False
+        self._is_new_iteration: bool = False
 
         if steps_per_iteration is not None:
-            warnings.warn(
-                "VideoWrapper's steps_per_iteration is deprecated. Pass "
-                "steps_per_iteration to your environment when you create it instead.",
-                DeprecationWarning,
-                stacklevel=2,
-            )
             self.steps_per_iteration = steps_per_iteration
         if iteration_offset is not None:
-            warnings.warn(
-                "VideoWrapper's iteration_offset is deprecated. Set env.iteration in "
-                "your training script instead.",
-                DeprecationWarning,
-                stacklevel=2,
-            )
             self.iteration = iteration_offset
 
         # Videos are encoded into a scratch directory and moved into place once complete.
@@ -293,22 +287,14 @@ class VideoWrapper(Wrapper):
         return self._video_length_steps
 
     @property
+    @deprecated(reason="Use 'env.iteration' instead")
     def iteration_offset(self) -> int:
         """Deprecated: use `iteration`, which is the environment's own training iteration."""
-        warnings.warn(
-            "VideoWrapper.iteration_offset is deprecated. Use env.iteration instead.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
         return self.iteration
 
     @iteration_offset.setter
+    @deprecated(reason="Set 'env.iteration' instead")
     def iteration_offset(self, value: int) -> None:
-        warnings.warn(
-            "VideoWrapper.iteration_offset is deprecated. Set env.iteration instead.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
         self.iteration = value
 
     def build(self) -> None:
@@ -452,15 +438,17 @@ class VideoWrapper(Wrapper):
             return self.step_trigger(self._current_step)
         if self.iteration_trigger is not None:
             # Only trigger on the first step of each iteration
-            if not self._iteration_started:
+            if not self._is_new_iteration:
                 return False
             return self.iteration_trigger(self._current_iteration())
         return False
 
     def _update_iteration(self) -> None:
         """
-        Note whether the step just taken was the first of its training iteration, and
-        check the clock is set if a trigger or filename needs it.
+        Check whether this step started a new training iteration.
+
+        Raises an error if the trigger or filename uses the iteration, but the environment
+        has no ``steps_per_iteration`` to count it with.
         """
         if self.steps_per_iteration is None:
             if (
@@ -468,14 +456,12 @@ class VideoWrapper(Wrapper):
                 or self._filename == VideoFilename.ITERATION
             ):
                 raise ValueError(
-                    "VideoWrapper needs the training iteration for iteration_trigger or "
-                    "VideoFilename.ITERATION, so pass steps_per_iteration when you create "
-                    'the environment, for example MyEnv(steps_per_iteration=cfg["num_steps_per_env"]) '
-                    "for RSL-RL."
+                    "Recording by training iteration needs steps_per_iteration. Pass it when "
+                    "you create your environment, like MyEnv(steps_per_iteration=24)."
                 )
             return
         iteration = self.iteration
-        self._iteration_started = iteration != self._last_iteration
+        self._is_new_iteration = iteration != self._last_iteration
         self._last_iteration = iteration
 
     def _current_iteration(self) -> int | None:

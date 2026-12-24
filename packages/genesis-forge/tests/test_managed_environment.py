@@ -61,11 +61,6 @@ class RecordingManager(BaseManager):
         episode's starting state is set."""
         self.log.append(("reset_events", self.type, envs_idx))
 
-    def end_episodes(self, envs_idx=None):
-        """Only a curriculum manager gets this early hook, to grade the episodes that
-        just ended before anything clears them."""
-        self.log.append(("end_episodes", self.type, envs_idx))
-
 
 class RecordingActionManager(BaseManager):
     """`_build_action_managers` also reads `.action_space` to merge action spaces."""
@@ -624,14 +619,14 @@ def test_reset_runs_reset_events_where_entity_state_is_set():
 
 
 def test_reset_runs_the_curriculum_before_any_episode_data_is_cleared():
-    """The per-env curriculum grades the episodes that just ended, from their rewards,
+    """The curriculum grades the episodes that just ended, from their rewards,
     terminations and lengths, so it runs before anything clears them."""
     log = []
     lengths = []
 
     class GradingManager(RecordingManager):
-        def end_episodes(self, envs_idx=None):
-            super().end_episodes(envs_idx)
+        def reset(self, envs_idx=None):
+            super().reset(envs_idx)
             lengths.append(self.env.episode_length[envs_idx].tolist())
 
     def configure(env):
@@ -647,27 +642,8 @@ def test_reset_runs_the_curriculum_before_any_episode_data_is_cleared():
 
     env.reset([0, 2])
 
-    assert log[0][:2] == ("end_episodes", "curriculum")
+    assert log[0][:2] == ("reset", "curriculum")
     assert lengths == [[1, 1]]
-
-
-def test_reset_resets_the_curriculum_after_the_reset_events():
-    """A curriculum function can record where each episode starts, so it resets after the
-    reset events have placed the robot."""
-    log = []
-
-    def configure(env):
-        RecordingManager(env, "event", log)
-        RecordingManager(env, "curriculum", log)
-
-    env = ConfigurableEnv(configure=configure, num_envs=4)
-    env.build()
-    log.clear()
-
-    env.reset([0, 2])
-
-    order = [entry[:2] for entry in log]
-    assert order.index(("reset", "curriculum")) > order.index(("reset_events", "event"))
 
 
 def test_step_runs_the_curriculum_before_the_actions():

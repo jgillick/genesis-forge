@@ -43,10 +43,10 @@ This is all one `curriculum.terrain_level` item in the environment's `Curriculum
 self.terrain_curriculum = curriculum.terrain_level(
     terrain_manager=self.terrain_manager,
     promote=curriculum.reward_at_least(
-        reward="command_linear_velocity", threshold=0.8, per_env=True
+        reward="command_linear_velocity", threshold=0.8
     ),
     demote=curriculum.reward_below(
-        reward="command_linear_velocity", threshold=0.5, per_env=True
+        reward="command_linear_velocity", threshold=0.5
     ),
 )
 
@@ -116,7 +116,7 @@ You can view the training progress with:
 tensorboard --logdir ./logs/
 ```
 
-`Curriculum / terrain / level_mean` shows the average level of all the robots, so you can watch them work their way up, and `Curriculum / terrain / level_max` the highest level any of them has reached.
+`Curriculum / terrain / level_mean` shows the average level of all the robots, so you can watch them work their way up, and `Curriculum / terrain / level_max` the highest level any of them is on.
 
 ## Training videos
 

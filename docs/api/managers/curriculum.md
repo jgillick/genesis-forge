@@ -2,7 +2,7 @@
 
 Changes the training environment as training progresses: reward weights, function
 params, command ranges and terrain levels. See the [Curriculum guide](../../guide/curriculum.md)
-for how to use it, and [Curriculum functions](../mdp/curriculum.md) for the changes it can make.
+for how to use it, and [Curriculum functions](../mdp/curriculum.md) for the built-in functions.
 
 ::: genesis_forge.managers.CurriculumManager
 

@@ -257,26 +257,9 @@ def test_iteration_is_the_one_on_the_unwrapped_env(tmp_path):
     assert recording_names(video) == ["7.mp4"]
 
 
-def test_changing_steps_per_iteration_mid_run_triggers_each_iteration_once(tmp_path):
-    seen = []
-    env = VideoWrapper(
-        FakeEnv(),
-        out_dir=str(tmp_path),
-        video_length_sec=0.02,  # one step
-        iteration_trigger=lambda it: seen.append(it) or False,
-    )
-    env.build()
-    env.steps_per_iteration = 4
-    run_steps(env, 6)  # iteration 0, and half of iteration 1
-    # Iteration 1 starts over with 2 steps (7-8), so it isn't triggered a second time
-    env.steps_per_iteration = 2
-    run_steps(env, 6)
-    assert seen == [0, 1, 2, 3]
-
-
 def test_deprecated_constructor_args_set_the_env_clock(tmp_path):
     seen = []
-    with pytest.warns(DeprecationWarning):
+    with pytest.warns(DeprecationWarning) as warned:
         env = VideoWrapper(
             FakeEnv(),
             out_dir=str(tmp_path),
@@ -285,10 +268,20 @@ def test_deprecated_constructor_args_set_the_env_clock(tmp_path):
             steps_per_iteration=4,
             iteration_offset=1000,
         )
+    messages = sorted(str(w.message) for w in warned)
+    assert len(messages) == 2
+    assert "Pass 'steps_per_iteration' to your environment" in messages[0]
+    assert "Set 'env.iteration'" in messages[1]
+    assert {w.filename for w in warned} == {__file__}  # Points at the caller
     assert env.unwrapped.steps_per_iteration == 4
     env.build()
     run_steps(env, 8)
     assert seen == [1000, 1001]
+
+
+def test_no_deprecation_warning_without_the_deprecated_args(tmp_path, recwarn):
+    VideoWrapper(FakeEnv(), out_dir=str(tmp_path))
+    assert not [w for w in recwarn if w.category is DeprecationWarning]
 
 
 def test_deprecated_iteration_offset_property_sets_the_env_iteration(tmp_path):
@@ -302,6 +295,8 @@ def test_deprecated_iteration_offset_property_sets_the_env_iteration(tmp_path):
     env.steps_per_iteration = 4
     with pytest.warns(DeprecationWarning):
         env.iteration_offset = 250
+    with pytest.warns(DeprecationWarning):
+        assert env.iteration_offset == 250
     run_steps(env, 4)
     assert recording_names(env) == ["250.mp4"]
 

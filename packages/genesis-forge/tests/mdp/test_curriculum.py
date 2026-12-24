@@ -1,6 +1,6 @@
 """
-Behavior of the curriculum functions in `genesis_forge.mdp.curriculum`: the stage
-tables, the increments, the command ranges, the terrain levels and the reward
+Behavior of the curriculum functions in `genesis_forge.mdp.curriculum`: the values
+set at fixed iterations, the increments, the command ranges, the terrain levels and the reward
 conditions.
 
 Runs them in a real CurriculumManager on a ManagedEnvironment over an empty scene (the
@@ -84,23 +84,69 @@ def end_episodes(env, reward_value, envs=None, fell=None):
 
 
 """
-current_stage
+ValueCurriculumMdpFn
+"""
+
+
+@dataclass(kw_only=True, eq=False)
+class episode_length(curriculum.ValueCurriculumMdpFn):
+    def __call__(self, env):
+        length = self.get_next_value(env.max_episode_length_sec)
+        env.set_max_episode_length(length)
+
+
+@pytest.mark.parametrize(
+    "params, expected",
+    [
+        ({"iterations": {1: 15, 3: 20}}, [15, 15, 20, 20]),
+        ({"increment": 5, "limit": 18}, [15, 18, 18, 18]),
+    ],
+)
+def test_a_custom_function_sets_the_next_value(make_managed_env, params, expected):
+    env = build_env(
+        make_managed_env,
+        lambda env: {
+            # An item with a `when` first runs at iteration 1, not at the build
+            "length": {"fn": episode_length(**params), "when": lambda env: True}
+        },
+    )
+    env.set_max_episode_length(10)
+    step(env)  # iteration 0
+    lengths = []
+    for _ in expected:
+        step(env)
+        lengths.append(env.max_episode_length_sec)
+    assert lengths == expected
+
+
+"""
+Values set at fixed iterations
 """
 
 
 @pytest.mark.parametrize(
-    "iteration, expected", [(0, None), (4, None), (5, 5), (9, 5), (10, 10), (99, 10)]
+    "iteration, weight",
+    [(0, -0.1), (4, -0.1), (5, -0.5), (9, -0.5), (10, -1.0), (99, -1.0)],
 )
-def test_current_stage_is_the_latest_one_started(iteration, expected):
-    assert curriculum.current_stage({10: "b", 5: "a"}, iteration) == expected
+def test_a_resumed_run_gets_the_latest_value_it_has_reached(
+    make_managed_env, iteration, weight
+):
+    env = build_env(
+        make_managed_env,
+        lambda env: {
+            "w": {
+                "fn": curriculum.reward_weight(
+                    reward="penalty", iterations={10: -1.0, 5: -0.5}
+                )
+            }
+        },
+    )
+    env.iteration = iteration
+    step(env)
+    assert env.reward_manager["penalty"].weight == weight
 
 
-"""
-Stage tables
-"""
-
-
-def test_a_table_without_a_stage_at_zero_keeps_the_configured_value_until_its_first(
+def test_the_configured_value_holds_until_the_first_iteration_listed(
     make_managed_env,
 ):
     env = build_env(
@@ -117,7 +163,7 @@ def test_a_table_without_a_stage_at_zero_keeps_the_configured_value_until_its_fi
     assert env.reward_manager["penalty"].weight == -1.0
 
 
-def test_a_stage_is_set_once_so_another_change_holds_until_the_next_stage(
+def test_a_value_is_set_once_so_another_change_holds_until_the_next_one(
     make_managed_env,
 ):
     env = build_env(
@@ -138,8 +184,8 @@ def test_a_stage_is_set_once_so_another_change_holds_until_the_next_stage(
 
 
 @pytest.mark.parametrize("iterations", [{}, {-1: 1.0}, {0.5: 1.0}])
-def test_stage_keys_must_be_iterations(make_managed_env, iterations):
-    with pytest.raises(ValueError, match="stage"):
+def test_the_keys_must_be_iterations(make_managed_env, iterations):
+    with pytest.raises(ValueError, match="iterations"):
         build_env(
             make_managed_env,
             lambda env: {
@@ -351,7 +397,7 @@ def velocity_command(env):
     )
 
 
-def test_a_stage_changes_only_the_ranges_it_names(make_managed_env):
+def test_iterations_change_only_the_ranges_they_name(make_managed_env):
     env = build_env(
         make_managed_env,
         lambda env: {
@@ -372,7 +418,7 @@ def test_a_stage_changes_only_the_ranges_it_names(make_managed_env):
     assert env.command.range == {"lin_vel_x": (-0.2, 0.2), "ang_vel_z": (-1.0, 1.0)}
 
 
-def test_a_stage_with_an_unknown_range_is_an_error_at_the_build(make_managed_env):
+def test_an_unknown_range_is_an_error_at_the_build(make_managed_env):
     with pytest.raises(ValueError, match="no \\['lin_vel_y'\\]"):
         build_env(
             make_managed_env,
@@ -499,32 +545,22 @@ terrain_level
 
 
 class FakeTerrainManager:
-    """Looks up subterrain indices by name, like TerrainManager.indices"""
+    """Only the level of each subterrain, like TerrainManager.subterrain_levels"""
 
-    def __init__(self, names, subterrain_levels=None):
-        self.names = names
+    def __init__(self, subterrain_levels):
         self.subterrain_levels = subterrain_levels
 
-    def indices(self, selection):
-        selection = [selection] if isinstance(selection, str) else selection
-        return torch.tensor([self.names.index(name) for name in selection])
 
-
-def terrain_env(make_managed_env, **params):
-    terrain = FakeTerrainManager(["flat", "bumpy", "rough", "rougher_a", "rougher_b"])
+def terrain_env(make_managed_env, levels=(0, 1, 2), **params):
     params.setdefault(
         "promote",
-        curriculum.reward_at_least(reward="tracking", threshold=0.8, per_env=True),
+        curriculum.reward_at_least(reward="tracking", threshold=0.8),
     )
     params.setdefault(
         "demote",
-        curriculum.reward_below(reward="tracking", threshold=0.5, per_env=True),
+        curriculum.reward_below(reward="tracking", threshold=0.5),
     )
-    fn = curriculum.terrain_level(
-        terrain_manager=terrain,
-        levels=["flat", "bumpy", "rough"],
-        **params,
-    )
+    fn = curriculum.terrain_level(terrain_manager=FakeTerrainManager(levels), **params)
     env = build_env(make_managed_env, lambda env: {"terrain": {"fn": fn}})
     return env, fn
 
@@ -564,23 +600,33 @@ def test_moving_past_the_top_starts_again_on_a_random_level(
     assert fn.logging_values()["level_max"] == 2
 
 
-def test_a_level_with_several_subterrains_places_each_env_on_one(make_managed_env):
-    terrain = FakeTerrainManager(["flat", "rough_a", "rough_b"])
-    fn = curriculum.terrain_level(
-        terrain_manager=terrain,
-        levels=["flat", ["rough_a", "rough_b"]],
+def test_a_robot_that_should_move_up_and_down_moves_down(make_managed_env):
+    def always(env, envs_idx):
+        return torch.ones_like(envs_idx, dtype=torch.bool)
+
+    env, fn = terrain_env(
+        make_managed_env, start_level=1, promote=always, demote=always
+    )
+    end_episodes(env, 0.0, envs=[0])
+    assert fn.level.tolist() == [0, 1, 1, 1]
+
+
+def test_each_episode_starts_on_any_subterrain_of_the_level(make_managed_env):
+    def stay(env, envs_idx):
+        return torch.zeros_like(envs_idx, dtype=torch.bool)
+
+    env, fn = terrain_env(
+        make_managed_env,
+        levels=[0, 1, 0, 1, 1],
+        promote=stay,
+        demote=None,
         start_level=1,
     )
-    build_env(make_managed_env, lambda env: {"terrain": {"fn": fn}})
-    assert set(fn.subterrain().tolist()) <= {1, 2}
-
-
-def test_promote_and_demote_must_be_per_env(make_managed_env):
-    with pytest.raises(ValueError, match="must be per-env"):
-        terrain_env(
-            make_managed_env,
-            promote=curriculum.reward_at_least(reward="tracking", threshold=0.8),
-        )
+    seen = set()
+    for _ in range(30):
+        end_episodes(env, 0.0)
+        seen |= set(fn.subterrain().tolist())
+    assert seen == {1, 3, 4}
 
 
 def test_start_level_must_be_a_level(make_managed_env):
@@ -588,25 +634,9 @@ def test_start_level_must_be_a_level(make_managed_env):
         terrain_env(make_managed_env, start_level=3)
 
 
-def layout_levels_env(make_managed_env, subterrain_levels, **params):
-    """A terrain_level that reads its levels from the layout's subterrains."""
-    terrain = FakeTerrainManager(
-        [f"sub_{i}" for i in range(len(subterrain_levels or []))], subterrain_levels
-    )
-    fn = curriculum.terrain_level(
-        terrain_manager=terrain,
-        promote=curriculum.reward_at_least(
-            reward="tracking", threshold=0.8, per_env=True
-        ),
-        **params,
-    )
-    env = build_env(make_managed_env, lambda env: {"terrain": {"fn": fn}})
-    return env, fn
-
-
 def test_the_levels_come_from_the_layout_in_order(make_managed_env):
     """Level numbers needn't be consecutive, and several subterrains can share one."""
-    env, fn = layout_levels_env(make_managed_env, [6, 1, 3, 3])
+    env, fn = terrain_env(make_managed_env, levels=[6, 1, 3, 3])
     assert fn.level.tolist() == [1, 1, 1, 1]
     assert fn.subterrain().tolist() == [1, 1, 1, 1]
 
@@ -621,19 +651,19 @@ def test_the_levels_come_from_the_layout_in_order(make_managed_env):
 
 
 def test_start_level_is_a_level_number_from_the_layout(make_managed_env):
-    env, fn = layout_levels_env(make_managed_env, [2, 5, 9], start_level=5)
+    env, fn = terrain_env(make_managed_env, levels=[2, 5, 9], start_level=5)
     assert fn.level.tolist() == [5, 5, 5, 5]
     assert fn.subterrain().tolist() == [1, 1, 1, 1]
 
 
 def test_a_layout_with_one_level_is_an_error(make_managed_env):
     with pytest.raises(ValueError, match="Every subterrain is on level 0"):
-        layout_levels_env(make_managed_env, [0, 0, 0])
+        terrain_env(make_managed_env, levels=[0, 0, 0])
 
 
-def test_without_a_layout_the_levels_must_be_passed(make_managed_env):
-    with pytest.raises(ValueError, match="Pass levels"):
-        layout_levels_env(make_managed_env, None)
+def test_a_terrain_without_a_layout_is_an_error(make_managed_env):
+    with pytest.raises(ValueError, match="needs a terrain from a TerrainLayout"):
+        terrain_env(make_managed_env, levels=None)
 
 
 def test_levels_survive_a_param_change(make_managed_env):
@@ -653,7 +683,7 @@ class recording_condition(MdpFn):
 
 
 def test_terrain_level_resets_its_conditions(make_managed_env):
-    """So a condition can keep a value for each episode, like where it started."""
+    """So a condition can keep a value for each episode, and clear it for the next one."""
     promote = recording_condition()
     env, _ = terrain_env(make_managed_env, promote=promote)
     end_episodes(env, 0.0, envs=[1, 3])
@@ -665,7 +695,7 @@ reward_at_least and reward_below
 """
 
 
-def test_a_global_reward_condition_reads_the_latest_episodes_to_end(make_managed_env):
+def test_a_reward_condition_reads_the_latest_episodes_to_end(make_managed_env):
     env = build_env(make_managed_env, lambda env: {})
     at_least = curriculum.reward_at_least(reward="tracking", threshold=0.5)
     below = curriculum.reward_below(reward="tracking", threshold=0.5)
@@ -679,11 +709,31 @@ def test_a_global_reward_condition_reads_the_latest_episodes_to_end(make_managed
     assert below(env) and not at_least(env)
 
 
-def test_a_per_env_reward_condition_grades_each_episode(make_managed_env):
-    env = build_env(make_managed_env, lambda env: {})
-    condition = curriculum.reward_at_least(
-        reward="tracking", threshold=0.5, per_env=True
+def test_a_reward_condition_is_false_until_an_episode_ends(make_managed_env):
+    runs = []
+    env = build_env(
+        make_managed_env,
+        lambda env: {
+            "low_reward": {
+                "when": curriculum.reward_below(reward="tracking", threshold=0.5),
+                "fn": lambda env: runs.append(env.iteration),
+            }
+        },
     )
+    env.reset()
+    env.reward_value[:] = 1.0
+    step(env, 3)
+    end_episodes(env, 1.0)
+    assert runs == []
+
+    end_episodes(env, 0.0)
+    step(env)
+    assert runs == [env.iteration]
+
+
+def test_a_reward_condition_given_envs_idx_grades_each_episode(make_managed_env):
+    env = build_env(make_managed_env, lambda env: {})
+    condition = curriculum.reward_at_least(reward="tracking", threshold=0.5)
     condition.context(env)
     condition.safe_build()
 
@@ -692,8 +742,24 @@ def test_a_per_env_reward_condition_grades_each_episode(make_managed_env):
 
     result = condition(env, envs_idx=torch.tensor([0, 1, 2]))
     assert result.tolist() == [False, True, True]
-    with pytest.raises(ValueError, match="needs envs_idx"):
-        condition(env)
+
+
+def test_a_custom_condition_only_compares_the_mean(make_managed_env):
+    @dataclass(kw_only=True, eq=False)
+    class reward_near_zero(curriculum.RewardConditionMdpFn):
+        def __call__(self, env, envs_idx=None):
+            return abs(self.get_mean(envs_idx)) <= self.threshold
+
+    env = build_env(make_managed_env, lambda env: {})
+    condition = reward_near_zero(reward="tracking", threshold=0.1)
+    condition.context(env)
+    condition.safe_build()
+
+    assert not condition(env)  # No episode has ended, so there's no mean yet
+    end_episodes(env, 0.05)
+    assert condition(env)
+    end_episodes(env, 0.5)
+    assert not condition(env)
 
 
 def test_a_reward_condition_can_compare_after_the_weight(make_managed_env):

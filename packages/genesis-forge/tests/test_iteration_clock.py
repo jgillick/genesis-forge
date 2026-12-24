@@ -66,24 +66,21 @@ def test_a_resumed_run_starts_at_the_iteration_it_is_given():
     assert iterations_of_each_step(env, 4) == [100, 100, 100, 101]
 
 
-def test_setting_it_between_iterations_sets_the_next_one():
+def test_setting_it_during_training_continues_from_there():
     env = make_env()
     env.steps_per_iteration = 2
-    step(env, 4)
+    step(env, 3)  # the first step of iteration 1
     env.iteration = 10
-    assert iterations_of_each_step(env, 3) == [10, 10, 11]
+    assert env.iteration == 10
+    assert iterations_of_each_step(env, 3) == [10, 11, 11]
 
 
-def test_changing_steps_per_iteration_keeps_the_count_going():
+def test_setting_it_leaves_the_step_count_alone():
+    """Managers read the step count to tell whether any episode has been played."""
     env = make_env()
-    step(env, 3)  # iterations 0, 1 and 2, a step each
-    env.steps_per_iteration = 2
-    assert iterations_of_each_step(env, 4) == [3, 3, 4, 4]
-
-
-def test_steps_per_iteration_must_be_positive():
-    with pytest.raises(ValueError, match="at least 1"):
-        make_env().steps_per_iteration = 0
+    env.steps_per_iteration = 24
+    env.iteration = 100
+    assert env.step_count == 0
 
 
 @pytest.mark.parametrize(

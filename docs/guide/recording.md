@@ -82,7 +82,7 @@ env = RslRlWrapper(env)
 env.build()
 ```
 
-Your environment passes `steps_per_iteration` on to `super().__init__()`, as shown in [Tell it the training iteration](curriculum.md#tell-it-the-training-iteration). This is the same training iteration a curriculum uses, so the videos line up with its stages. When you [continue training](training.md#continue-training) from a checkpoint, set `env.iteration` too, so the video names pick up where the last run left off.
+Your environment passes `steps_per_iteration` on to `super().__init__()`, as shown in [Tell it the training iteration](curriculum.md#tell-it-the-training-iteration). This is the same training iteration a curriculum uses, so the videos line up with its changes. When you [continue training](training.md#continue-training) from a checkpoint, set `env.iteration` too, so the video names pick up where the last run left off.
 
 Each video is named for the count its trigger uses, like `50.mp4` for iteration 50.
 

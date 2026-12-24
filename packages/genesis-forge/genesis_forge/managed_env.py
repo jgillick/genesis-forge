@@ -54,8 +54,7 @@ class ManagedEnvironment(GenesisEnv):
         max_episode_random_scaling: Randomly scale the maximum episode length by this amount (+/-) so that not all environments reset at the same time.
         extras_logging_key: The key used, in info/extras dict, which is returned by step and reset functions, to send data to tensorboard by the RL agent.
         steps_per_iteration: How many times the training loop steps the environment in each training iteration
-                             (``num_steps_per_env`` in RSL-RL, ``rollouts`` in skrl). See `steps_per_iteration`.
-                             It can also be set after the environment is created.
+                             (``num_steps_per_env`` in RSL-RL, ``rollouts`` in skrl). `iteration` is counted from it.
 
     Example::
 
@@ -398,10 +397,10 @@ class ManagedEnvironment(GenesisEnv):
         elif not isinstance(env_ids, torch.Tensor):
             env_ids = torch.as_tensor(env_ids, device=gs.device, dtype=torch.long)
 
-        # The per-env curriculum grades the episodes that just ended, so it runs first,
-        # while their rewards, terminations and lengths can still be read
+        # The curriculum grades the episodes that just ended, so it runs first, while their
+        # rewards, terminations and lengths can still be read
         for curriculum_manager in self.managers["curriculum"]:
-            curriculum_manager.end_episodes(env_ids)
+            curriculum_manager.reset(env_ids)
 
         obs, _ = super().reset(env_ids)
 
@@ -417,9 +416,6 @@ class ManagedEnvironment(GenesisEnv):
             event_manager.run_reset_events(env_ids)
         for entity_manager in self.managers["entity"]:
             entity_manager.reset(env_ids)
-        # After the reset events, so the curriculum functions see where each episode starts
-        for curriculum_manager in self.managers["curriculum"]:
-            curriculum_manager.reset(env_ids)
 
         for contact_manager in self.managers["contact"]:
             contact_manager.reset(env_ids)

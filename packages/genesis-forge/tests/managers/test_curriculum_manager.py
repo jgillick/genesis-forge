@@ -1,7 +1,6 @@
 """
-Behavior of CurriculumManager: when global and per-env items run, how ``when`` and
-``cooldown_iterations`` gate them, the scope rules between items and conditions, and
-that its changes reach the config items the other managers actually read.
+Behavior of CurriculumManager: when each kind of item runs, how ``when`` and
+``cooldown_iterations`` gate them, and that its changes reach the config items the other managers actually read.
 
 Runs a real ManagedEnvironment over an empty scene (the ``make_managed_env`` fixture), so
 the iteration clock, the reward means and the reset order are the ones training uses.
@@ -85,7 +84,7 @@ Global items: once per iteration
 """
 
 
-def test_stage_table_is_in_place_from_the_build(make_managed_env):
+def test_the_value_for_iteration_0_is_in_place_from_the_build(make_managed_env):
     env = build_env(
         make_managed_env,
         lambda env: {
@@ -99,7 +98,7 @@ def test_stage_table_is_in_place_from_the_build(make_managed_env):
     assert env.reward_manager["penalty"].weight == -0.5
 
 
-def test_stage_table_is_a_step_function_on_the_iteration(make_managed_env):
+def test_each_value_holds_until_the_next_iteration_listed(make_managed_env):
     env = build_env(
         make_managed_env,
         lambda env: {
@@ -195,7 +194,7 @@ def test_a_gated_item_rests_for_its_cooldown_after_it_runs(make_managed_env):
     assert weights == [-0.2, -0.2, -0.3, -0.3, -0.35]
 
 
-def test_a_global_condition_must_return_one_bool(make_managed_env):
+def test_a_condition_must_return_one_bool(make_managed_env):
     env = build_env(
         make_managed_env,
         lambda env: {
@@ -209,41 +208,8 @@ def test_a_global_condition_must_return_one_bool(make_managed_env):
         step(env, 2)
 
 
-"""
-Scope rules
-"""
-
-
-def test_a_global_item_cannot_have_a_per_env_condition(make_managed_env):
-    with pytest.raises(ValueError, match="must be global too"):
-        build_env(
-            make_managed_env,
-            lambda env: {
-                "penalty": {
-                    "fn": curriculum.reward_weight(reward="penalty", increment=-0.1),
-                    "when": curriculum.reward_at_least(
-                        reward="tracking", threshold=0.5, per_env=True
-                    ),
-                }
-            },
-        )
-
-
-def test_a_plain_function_with_envs_idx_is_a_per_env_condition(make_managed_env):
-    with pytest.raises(ValueError, match="must be global too"):
-        build_env(
-            make_managed_env,
-            lambda env: {
-                "spy": {
-                    "fn": lambda env: None,
-                    "when": lambda env, envs_idx: torch.ones_like(envs_idx).bool(),
-                }
-            },
-        )
-
-
 def test_cooldown_needs_a_condition(make_managed_env):
-    with pytest.raises(ValueError, match="no 'when'"):
+    with pytest.raises(ValueError, match="'when' is required"):
         build_env(
             make_managed_env,
             lambda env: {"spy": {"fn": lambda env: None, "cooldown_iterations": 2}},
@@ -275,7 +241,7 @@ def test_the_arguments_of_a_curriculum_function_decide_when_it_runs(make_managed
 
 
 def test_cooldown_does_not_apply_to_a_per_env_item(make_managed_env):
-    with pytest.raises(ValueError, match="per-env"):
+    with pytest.raises(ValueError, match="runs when episodes end"):
         build_env(
             make_managed_env,
             lambda env: {
@@ -319,48 +285,33 @@ def test_per_env_items_grade_episodes_before_their_data_is_cleared(make_managed_
     assert graded == [([0, 2], [0.2, 0.6])]
 
 
-def test_a_per_env_condition_picks_the_environments(make_managed_env):
+def test_a_condition_gates_a_per_env_item_each_time_episodes_end(make_managed_env):
+    graded = []
+    env = build_env(make_managed_env, grading_cfg(graded, when=lambda env: env.open))
+    env.open = False
+    end_episodes(env, 0.5, envs=[0])
+    assert graded == []
+
+    env.open = True
+    end_episodes(env, 0.5, envs=[1])
+    assert graded == [([1], [0.5])]
+
+
+def test_a_reward_condition_gates_a_per_env_item_on_the_mean(make_managed_env):
+    """As a ``when``, it's one answer for every environment, from episodes already over."""
     graded = []
     env = build_env(
         make_managed_env,
         grading_cfg(
-            graded,
-            when=curriculum.reward_at_least(
-                reward="tracking", threshold=0.5, per_env=True
-            ),
+            graded, when=curriculum.reward_at_least(reward="tracking", threshold=0.5)
         ),
     )
-    end_episodes(env, [0.2, 0.4, 0.6, 0.8], envs=[0, 2])
-    assert graded == [([2], [0.6])]
-
-
-def test_a_global_condition_gates_a_per_env_item_from_its_first_check(
-    make_managed_env,
-):
-    graded = []
-    env = build_env(make_managed_env, grading_cfg(graded, when=lambda env: env.open))
-    env.open = True
-
-    # Iteration 0 hasn't been checked, so the gate is still closed
-    end_episodes(env, 0.5)
+    end_episodes(env, [0.2, 0.4, 0.6, 0.8])  # nothing to go on yet
     assert graded == []
-
-    end_episodes(env, 0.5)
+    end_episodes(env, 0.1, envs=[0, 2])  # the last episodes averaged 0.5
+    assert [envs for envs, _ in graded] == [[0, 2]]
+    end_episodes(env, 0.9)  # the last ones averaged less
     assert len(graded) == 1
-
-    env.open = False
-    step(env)
-    end_episodes(env, 0.5)
-    assert len(graded) == 1
-
-
-def test_a_per_env_condition_must_return_one_bool_per_env(make_managed_env):
-    env = build_env(
-        make_managed_env,
-        grading_cfg([], when=lambda env, envs_idx: torch.tensor(True)),
-    )
-    with pytest.raises(TypeError, match="one value for each of"):
-        end_episodes(env, 0.5)
 
 
 """

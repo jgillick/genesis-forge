@@ -111,12 +111,10 @@ class Go2TerrainCurriculumEnv(ManagedEnvironment):
             promote=curriculum.reward_at_least(
                 reward="command_linear_velocity",
                 threshold=0.8,
-                per_env=True,
             ),
             demote=curriculum.reward_below(
                 reward="command_linear_velocity",
                 threshold=0.5,
-                per_env=True,
             ),
             # Evaluate on the hardest level
             start_level=0 if self._mode == "train" else TERRAIN_LEVELS - 1,

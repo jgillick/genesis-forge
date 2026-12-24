@@ -372,13 +372,13 @@ class DurationEventMdpFn(EventMdpFn):
 @dataclass(kw_only=True, eq=False)
 class CurriculumMdpFn(MdpFn):
     """
-    Base class for a `CurriculumManager` change, like a new reward weight or terrain level.
+    Base class for a `CurriculumManager` item.
 
     The arguments of ``__call__`` decide when it runs, the same as for a plain function:
 
-    - ``__call__(self, env)`` changes every environment at once. It runs at the start of
+    - ``__call__(self, env)`` acts on every environment at once. It runs at the start of
       each training iteration (see `GenesisEnv.iteration`).
-    - ``__call__(self, env, envs_idx)`` changes each environment separately. It runs for
+    - ``__call__(self, env, envs_idx)`` acts on each environment separately. It runs for
       the environments whose episodes just ended, before their episode data is cleared, so
       it can check how they went with `RewardManager.episode_mean_reward_for_envs` or
       `TerminationManager.terminated`.
@@ -395,10 +395,12 @@ class CurriculumMdpFn(MdpFn):
                 env.set_max_episode_length(min(length, self.limit))
     """
 
-    def __call__(self, *args: Any, **kwargs: Any) -> None:  # pyright: ignore[reportIncompatibleMethodOverride]
+    def __call__(
+        self, *args: Any, **kwargs: Any
+    ) -> None:  # pyright: ignore[reportIncompatibleMethodOverride]
         """
-        Make the change. Implement this with either ``(self, env)`` or
-        ``(self, env, envs_idx)``.
+        Execute the curriculum item.
+        Implement this with either ``(self, env)`` or ``(self, env, envs_idx)``.
         """
         raise NotImplementedError(
             f"{type(self).__name__} must implement __call__(self, env) or "
@@ -407,7 +409,7 @@ class CurriculumMdpFn(MdpFn):
 
     def logging_values(self) -> dict[str, float | torch.Tensor]:
         """
-        Optional. Return the values to log for this change, like the weight it sets.
+        Optional. Return the values to log for this item, like the weight it sets.
 
         The `CurriculumManager` logs them as ``"Curriculum / <item name> / <key>"``.
         """

@@ -143,9 +143,25 @@ class position(EventMdpFn):
 
 
 @dataclass(kw_only=True, eq=False)
-class _terrain_placement(EventMdpFn):
+class TerrainPlacementEventMdpFn(EventMdpFn):
     """
-    Places the entity on the terrain, and sets its rotation. Subclasses pick the position.
+    Base class for an event that places the entity on the terrain, like `subterrain_center`.
+
+    It chooses the subterrain and sets the rotation. All you add is ``generate_positions()``,
+    which returns where to place the entity.
+
+    Example - Place the entity one meter from the center::
+
+        @dataclass(kw_only=True, eq=False)
+        class beside_center(TerrainPlacementEventMdpFn):
+            def generate_positions(self, envs_idx, subterrain):
+                pos = self.terrain_manager.generate_center_env_pos(
+                    envs_idx=envs_idx,
+                    subterrain=subterrain,
+                    height_offset=self.height_offset,
+                )
+                pos[:, 0] += 1.0
+                return pos
     """
 
     terrain_manager: TerrainManager
@@ -202,10 +218,10 @@ class _terrain_placement(EventMdpFn):
             torch.Tensor, xyz_to_quat(self._rotation_buffer[envs_idx])
         )
 
-    def _generate_positions(
+    def generate_positions(
         self, envs_idx: torch.Tensor, subterrain: SubterrainSelection
     ) -> torch.Tensor:
-        """The position of each of these environments, from the terrain manager."""
+        """Return the position to place the entity at, for each of these environments."""
         raise NotImplementedError
 
     def __call__(self, env: GenesisEnv, envs_idx: torch.Tensor):
@@ -214,7 +230,7 @@ class _terrain_placement(EventMdpFn):
         if callable(subterrain):
             subterrain = subterrain()
 
-        pos = self._generate_positions(envs_idx, subterrain)
+        pos = self.generate_positions(envs_idx, subterrain)
         self._entity.set_pos(pos, envs_idx=envs_idx, zero_velocity=self.zero_velocity)
 
         # Rotation
@@ -228,7 +244,7 @@ class _terrain_placement(EventMdpFn):
 
 
 @dataclass(kw_only=True, eq=False)
-class randomize_terrain_position(_terrain_placement):
+class randomize_terrain_position(TerrainPlacementEventMdpFn):
     """
     Place the entity in a random position on the terrain for each environment.
 
@@ -259,7 +275,7 @@ class randomize_terrain_position(_terrain_placement):
 
     usable_ratio: float = 0.5
 
-    def _generate_positions(
+    def generate_positions(
         self, envs_idx: torch.Tensor, subterrain: SubterrainSelection
     ) -> torch.Tensor:
         return self.terrain_manager.generate_random_env_pos(
@@ -271,7 +287,7 @@ class randomize_terrain_position(_terrain_placement):
 
 
 @dataclass(kw_only=True, eq=False)
-class subterrain_center(_terrain_placement):
+class subterrain_center(TerrainPlacementEventMdpFn):
     """
     Place the entity at the center of a subterrain for each environment.
 
@@ -317,7 +333,7 @@ class subterrain_center(_terrain_placement):
         )
     """
 
-    def _generate_positions(
+    def generate_positions(
         self, envs_idx: torch.Tensor, subterrain: SubterrainSelection
     ) -> torch.Tensor:
         return self.terrain_manager.generate_center_env_pos(

@@ -1,6 +1,7 @@
 """Numerical behavior of the reset functions in genesis_forge.mdp.reset."""
 
 import math
+from dataclasses import dataclass
 
 import pytest
 import torch
@@ -359,6 +360,30 @@ def test_subterrain_center_places_the_entity_where_the_terrain_manager_says(env)
 
     assert terrain.last_call == ([0], "stairs", 0.4)
     assert entity.pos_calls[0][0].tolist() == [[1.0, 2.0, 3.0]]
+
+
+def test_a_custom_terrain_placement_only_generates_the_positions(env):
+    @dataclass(kw_only=True, eq=False)
+    class beside_center(reset.TerrainPlacementEventMdpFn):
+        def generate_positions(self, envs_idx, subterrain):
+            pos = self.terrain_manager.generate_center_env_pos(
+                envs_idx=envs_idx,
+                subterrain=subterrain,
+                height_offset=self.height_offset,
+            )
+            pos[:, 0] += 1.0
+            return pos
+
+    entity = FakeEntity()
+    terrain = FakeTerrainManager(torch.tensor([[1.0, 2.0, 3.0]]))
+    fn = built(
+        beside_center(terrain_manager=terrain, subterrain="stairs", entity=entity), env
+    )
+
+    fn(env, [0])
+
+    assert entity.pos_calls[0][0].tolist() == [[2.0, 2.0, 3.0]]
+    assert len(entity.quat_calls) == 1
 
 
 def test_subterrain_center_default_rotation_is_z_only(env):

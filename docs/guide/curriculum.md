@@ -159,7 +159,7 @@ This asks the robot to stand taller from iteration 1000 onward. The `curriculum.
 
 ### Command ranges
 
-`command_range` widens the range of commands the robot is given. Each stage only needs the ranges that change:
+`command_range` widens the range of commands the robot is given. Each iteration only needs the ranges that change:
 
 ```python
 "velocity": {
@@ -285,10 +285,10 @@ class MyEnv(ManagedEnvironment):
             terrain_manager=self.terrain_manager,
             # How well each robot followed its commands, from 0 to 1
             promote=curriculum.reward_at_least(
-                reward="command_linear_velocity", threshold=0.8, per_env=True
+                reward="command_linear_velocity", threshold=0.8
             ),
             demote=curriculum.reward_below(
-                reward="command_linear_velocity", threshold=0.5, per_env=True
+                reward="command_linear_velocity", threshold=0.5
             ),
         )
 
@@ -318,7 +318,7 @@ class MyEnv(ManagedEnvironment):
 
 When a robot's episode ends, it moves up a level if `promote` is true, and down a level if `demote` is true or the episode ended in a termination, like a fall. A robot that makes it past the top level starts over on a random level, so the policy keeps practicing the easier ones.
 
-`per_env=True` makes each condition give one answer for each robot, from that robot's own episode, rather than one answer for all of them. See the [Terrain Manager](managers/terrain.md#placing-robots) page for more on placing robots.
+Here, `reward_at_least` and `reward_below` check each robot's own episode, rather than the average of all of them. See the [Terrain Manager](managers/terrain.md#placing-robots) page for more on placing robots.
 
 The [terrain curriculum example](https://github.com/jgillick/genesis-forge/tree/main/examples/terrain_curriculum) is the full version of this, with five levels from flat ground to big bumps.
 
@@ -405,7 +405,7 @@ When the curriculum moves on, expect your reward charts to dip. The task just go
 
 | What you see                                    | Likely cause                                         | What to try                                                                                                     |
 | ----------------------------------------------- | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| Every stage arrives in the first few iterations | `steps_per_iteration` isn't set                      | Pass it when you create your environment. See [Tell it the training iteration](#tell-it-the-training-iteration) |
+| Every change comes in the first few iterations  | `steps_per_iteration` isn't set                      | Pass it when you create your environment. See [Tell it the training iteration](#tell-it-the-training-iteration) |
 | The curriculum starts over when you resume      | `env.iteration` wasn't set from the checkpoint       | See [Tell it the training iteration](#tell-it-the-training-iteration)                                           |
 | The curriculum never moves on                   | The threshold is higher than the reward ever reaches | Check the reward's chart, and lower the threshold                                                               |
 | It moves on, and then the robot falls apart     | The step up is too big                               | Make smaller steps, or let it move back down                                                                    |

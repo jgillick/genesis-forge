@@ -17,7 +17,8 @@
   flex-direction: column;
 }
 .topbar-tools {
-  flex: 1;
+  /* As wide as its buttons at least, so they get a line of their own when they don't fit */
+  flex: 1 1 auto;
   display: flex;
   justify-content: flex-end;
   min-width: 0;

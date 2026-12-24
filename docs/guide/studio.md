@@ -20,7 +20,7 @@ The studio remembers your workspaces in `~/.config/genesis-forge-studio/settings
 | Option | What it does |
 |--------|--------------|
 | `-w`, `--workspace DIR` | Open this folder as the workspace, instead of the last one. |
-| `-p`, `--port PORT` | Serve on another port. The default is 8765. |
+| `-p`, `--port PORT` | Serve on another port, if another app already uses 8765, the default. |
 | `--no-browser` | Don't open the browser. |
 | `--host HOST` | Serve on another address. See the caution below. |
 

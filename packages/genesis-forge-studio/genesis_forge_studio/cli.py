@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import errno
+import socket
 import threading
 import webbrowser
 from pathlib import Path
@@ -31,6 +33,20 @@ def main() -> None:
         "--no-browser", action="store_true", help="Don't open the browser."
     )
     args = parser.parse_args()
+
+    # Checked before the browser opens, which would otherwise show whatever app has the port.
+    # Anything else wrong with the address is left for the server to report.
+    family = socket.AF_INET6 if ":" in args.host else socket.AF_INET
+    try:
+        socket.create_server((args.host, args.port), family=family).close()
+    except OSError as e:
+        if e.errno == errno.EADDRINUSE:
+            parser.exit(
+                1,
+                f"Port {args.port} is already in use, by another app or another copy of the "
+                "studio. Start the studio on a different one with --port, like "
+                f"--port {args.port + 1}.\n",
+            )
 
     # Imported here, so --help doesn't wait for the server's imports
     import uvicorn

@@ -1175,12 +1175,12 @@ It opens in your browser at <http://127.0.0.1:8765>. The first time, it asks you
 
 The studio remembers your workspaces in `~/.config/genesis-forge-studio/settings.json` (or under `$XDG_CONFIG_HOME`, if you've set it).
 
-| Option                  | What it does                                                |
-| ----------------------- | ----------------------------------------------------------- |
-| `-w`, `--workspace DIR` | Open this folder as the workspace, instead of the last one. |
-| `-p`, `--port PORT`     | Serve on another port. The default is 8765.                 |
-| `--no-browser`          | Don't open the browser.                                     |
-| `--host HOST`           | Serve on another address. See the caution below.            |
+| Option                  | What it does                                                          |
+| ----------------------- | --------------------------------------------------------------------- |
+| `-w`, `--workspace DIR` | Open this folder as the workspace, instead of the last one.           |
+| `-p`, `--port PORT`     | Serve on another port, if another app already uses 8765, the default. |
+| `--no-browser`          | Don't open the browser.                                               |
+| `--host HOST`           | Serve on another address. See the caution below.                      |
 
 Caution
 

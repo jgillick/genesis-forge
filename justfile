@@ -74,6 +74,11 @@ studio:
 studio-dev:
     #!/usr/bin/env bash
     set -euo pipefail
+    # Vite forwards to this port, so it would send the studio's requests to whatever has it
+    if (exec 3<>/dev/tcp/127.0.0.1/8765) 2>/dev/null; then
+        echo "Port 8765 is already in use. Stop the app that has it, which may be another gf-studio." >&2
+        exit 1
+    fi
     uv run gf-studio --no-browser & pid=$!
     trap 'kill $pid' EXIT
     cd packages/genesis-forge-studio/frontend && npm install

@@ -89,9 +89,9 @@ $readings            observation = observation_assembler.assemble(readings)
                 time.sleep(time_left)
                 last_step += step_time
                 continue
-            last_step = time.monotonic()
 
             # If this step took longer than the training rate, warn once
+            last_step = time.monotonic()
             if not warned_slow:
                 print(f"Warning: a step took longer than {step_time * 1000:.0f} ms")
                 warned_slow = True

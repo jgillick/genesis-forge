@@ -9,9 +9,12 @@ import genesis as gs
 import torch
 
 try:
-    from genesis.utils.misc import no_read_guard
-except ImportError:  # Genesis < 1.5 has no read guard
-    no_read_guard = None
+    from genesis.engine.state_change import no_read_guard  # Genesis >= 1.5.1
+except ImportError:
+    try:
+        from genesis.utils.misc import no_read_guard  # Genesis 1.5.0
+    except ImportError:  # Genesis < 1.5 has no read guard
+        no_read_guard = None
 
 if TYPE_CHECKING:
     from genesis.engine.entities import RigidEntity

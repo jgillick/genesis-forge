@@ -28,6 +28,7 @@ function haveCheckpoints(checkpoints: TrainedWith["checkpoints"]) {
 const downloaded: string[] = [];
 beforeEach(() => {
   downloaded.length = 0;
+  localStorage.clear();
   vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
     downloaded.push(this.getAttribute("href") ?? "");
   });
@@ -54,6 +55,21 @@ it("downloads the bundle of the checkpoint you pick", async () => {
   fireEvent.click(screen.getByText("Download"));
   await waitFor(() => expect(downloaded).toEqual(["/api/runs/r/deploy/model_0/walk.gfb"]));
   expect(deploy).toHaveBeenCalledWith("r", "model_0.pt", "bundle");
+});
+
+it("starts with the starter kit, then with what you picked last time", async () => {
+  haveCheckpoints(CHECKPOINTS);
+  const isPicked = (name: RegExp) => screen.getByRole<HTMLInputElement>("radio", { name }).checked;
+
+  const { unmount } = render(<DeployDialog run={run} onClose={() => undefined} />);
+  await screen.findByRole("combobox");
+  expect(isPicked(/Robot starter kit/)).toBe(true);
+  fireEvent.click(screen.getByText("Bundle only"));
+  unmount();
+
+  render(<DeployDialog run={run} onClose={() => undefined} />);
+  await screen.findByRole("combobox");
+  expect(isPicked(/Bundle only/)).toBe(true);
 });
 
 it("says why an export failed, and downloads nothing", async () => {

@@ -2,14 +2,14 @@ import type { DeployContents } from "../shared/api";
 
 const CHOICES: { contents: DeployContents; name: string; description: string }[] = [
   {
-    contents: "starter_kit",
-    name: "Robot starter kit",
-    description: "The bundle, plus a Python script to connect to your robot's sensors and motors.",
-  },
-  {
     contents: "bundle",
     name: "Bundle only",
     description: "For a robot that already has a control program.",
+  },
+  {
+    contents: "starter_kit",
+    name: "Robot starter kit",
+    description: "The bundle, plus a Python script to connect to your robot's sensors and motors.",
   },
 ];
 

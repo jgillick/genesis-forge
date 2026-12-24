@@ -1,13 +1,14 @@
 // Exports a run's policy for a robot, and downloads it
 import { useState } from "react";
 import type { FormEvent } from "react";
-import type { DeployContents, Run } from "../shared/api";
+import type { Run } from "../shared/api";
 import { Dialog } from "../shared/Dialog";
 import { CheckpointSelect } from "./CheckpointSelect";
 import { DeployContentsChoice } from "./DeployContentsChoice";
 import { DeployResult } from "./DeployResult";
 import { useCheckpoints } from "./useCheckpoints";
 import { useDeploy } from "./useDeploy";
+import { useDeployContents } from "./useDeployContents";
 
 interface DeployDialogProps {
   run: Run;
@@ -17,7 +18,7 @@ interface DeployDialogProps {
 export function DeployDialog({ run, onClose }: DeployDialogProps) {
   const { checkpoints, error: checkpointsError } = useCheckpoints(run.id);
   const [pickedCheckpoint, setPickedCheckpoint] = useState<string | null>(null);
-  const [contents, setContents] = useState<DeployContents>("starter_kit");
+  const { contents, pickContents } = useDeployContents();
   const { deploy, busy, error: deployError, download } = useDeploy(run.id);
 
   // The latest checkpoint, unless another is picked
@@ -39,7 +40,7 @@ export function DeployDialog({ run, onClose }: DeployDialogProps) {
         </button>
       </header>
       <form className="deploy-form" onSubmit={onSubmit}>
-        <DeployContentsChoice value={contents} onChange={setContents} />
+        <DeployContentsChoice value={contents} onChange={pickContents} />
         {checkpoint && checkpoints && (
           <CheckpointSelect checkpoints={checkpoints} value={checkpoint} onChange={setPickedCheckpoint} />
         )}

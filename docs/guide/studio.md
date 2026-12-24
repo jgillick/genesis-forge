@@ -214,8 +214,8 @@ Then enter a project name under **wandb_project** in the spec's **Training** set
 
 When a policy is ready for a real robot, choose **Deploy** on the run's page. Pick a checkpoint, and what to download:
 
-- **Robot starter kit:** a zip file with the policy and a Python script that runs it. The script is written for your environment, so the only parts left to fill in are reading your robot's sensors and moving its motors. Start with this one if your robot doesn't have a control program yet.
 - **Bundle only:** the `.gfb` file on its own, for a robot that already has a control program. It holds the policy, and how to use it.
+- **Robot starter kit:** a zip file with the policy and a Python script that runs it. The script is written for your environment, so the only parts left to fill in are reading your robot's sensors and moving its motors. Start with this one if your robot doesn't have a control program yet.
 
 The studio builds the environment again and checks that the exported policy gives the same actions as the trained one, so it can take a minute. If they don't match, you get an error instead of a download.
 

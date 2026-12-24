@@ -270,7 +270,7 @@ class _StarterKit:
     def _run_py(self) -> str:
         policy = "recurrent_policy" if self._is_recurrent() else "policy"
         return self._template("run.py.tmpl").substitute(
-            name=self.name,
+            name=self._docstring_text(self.name),
             bundle_file=self._quoted(self.bundle.path.name),
             joints=self._joints_constant(),
             sensors="\n\n".join(self._sensor_lines(entry) for entry in self.sensed),
@@ -295,6 +295,11 @@ class _StarterKit:
         quoted = repr(text)
         can_use_double = '"' not in text and "\\" not in quoted
         return f'"{text}"' if can_use_double else quoted
+
+    @staticmethod
+    def _docstring_text(text: str) -> str:
+        """Text that's safe inside a docstring, since a quote in a joint's name could end it."""
+        return text.replace("\\", "\\\\").replace('"', '\\"')
 
     def _joints_constant(self) -> str:
         names = "".join(f"    {self._quoted(name)},\n" for name in self.joint_names)
@@ -344,7 +349,7 @@ class _StarterKit:
                 joints = ", ".join(spec.joint_names)
                 text = f"For {joints}, it's a {target}."
             lines += textwrap.wrap(
-                text,
+                self._docstring_text(text),
                 LINE_LENGTH,
                 initial_indent=indent,
                 subsequent_indent=indent,
@@ -466,7 +471,10 @@ class _StarterKit:
             f"the joints respond with them. Check the units your controller uses first."
         )
         randomized = {
-            name for actuator in self.manifest.actuators for name in actuator.randomized
+            name
+            for actuator in self.manifest.actuators
+            for name in actuator.randomized
+            if set(actuator.joint_names) & set(action_spec.joint_names)
         }
         varied = ", ".join(f"`{name}`" for name in names if name in randomized)
         if varied:

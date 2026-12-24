@@ -47,6 +47,12 @@ def test_export_records_the_process_parameters(deployable_env, tmp_path):
     np.testing.assert_allclose(spec.config["offset"], [0.1, 0.2, 0.3], rtol=1e-6)
 
 
+def test_a_specs_action_manager_keeps_its_id(deployable_env, tmp_path):
+    deployable_env.managers_by_id = {"legs": deployable_env.action_manager}
+    path = export(deployable_env, tmp_path / "bundle", verbose=False).path
+    assert load_bundle(path).manifest.actions[0].name == "legs"
+
+
 def test_export_records_the_observation_layout(deployable_env, tmp_path):
     path = export(deployable_env, tmp_path / "bundle", verbose=False).path
 

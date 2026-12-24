@@ -1,5 +1,6 @@
 """The robot starter kit: its files, and whether its program runs with only sensors filled in."""
 
+import ast
 import importlib.util
 import sys
 import zipfile
@@ -9,8 +10,11 @@ import numpy as np
 import onnx
 import pytest
 import torch
+from conftest import FakeActuatorManager, FakeManagedEnv
 from onnx import TensorProto, helper
 from onnx.reference import ReferenceEvaluator
+from rsl_rl.models import RNNModel
+from tensordict import TensorDict
 
 from genesis_forge.deployment import (
     ExportError,
@@ -20,10 +24,13 @@ from genesis_forge.deployment import (
 )
 from genesis_forge.managers import (
     CommandManager,
+    ObservationManager,
+    PositionActionManager,
     TorqueActionManager,
     VelocityActionManager,
 )
 from genesis_forge.mdp import observations
+from genesis_forge.training import rsl_rl
 
 NUM_ACTIONS = 3
 
@@ -124,6 +131,24 @@ def walking_cfg():
     }
 
 
+def make_two_manager_env(wheel="FR_hip"):
+    """Legs that move to positions and a wheel that turns, which the policy observes."""
+    env = FakeManagedEnv()
+    env.actuator_manager = FakeActuatorManager()
+    env.managers["actuator"].append(env.actuator_manager)
+    env.legs = PositionActionManager(
+        env, actuator_manager=env.actuator_manager, actuator_joints="FL_.*", scale=0.5
+    )
+    env.wheel = VelocityActionManager(
+        env, actuator_manager=env.actuator_manager, actuator_joints=wheel, scale=0.5
+    )
+    cfg = {
+        "wheel_action": {"fn": observations.current_actions(action_manager=env.wheel)}
+    }
+    env.observation_manager = ObservationManager(env, cfg=cfg)
+    return env.build()
+
+
 def run_for(program, num_steps, readings):
     """Run the kit's loop for a few steps. Returns the targets sent, and when it stopped."""
     sent = []
@@ -159,9 +184,15 @@ def test_the_kit_has_everything_the_robot_needs(make_env, make_kit):
 
 
 def test_the_program_never_needs_genesis_forge(make_env, make_kit):
-    program = (make_kit(make_env()) / "run.py").read_text()
-    imports = [line for line in program.splitlines() if " import " in f" {line}"]
-    assert not any("genesis_forge " in line or "torch" in line for line in imports)
+    program = ast.parse((make_kit(make_env()) / "run.py").read_text())
+    modules = set()
+    for node in ast.walk(program):
+        if isinstance(node, ast.Import):
+            modules |= {name.name.split(".")[0] for name in node.names}
+        elif isinstance(node, ast.ImportFrom):
+            modules.add(node.module.split(".")[0])
+    assert "genesis_forge_runtime" in modules
+    assert not modules & {"genesis_forge", "genesis", "torch"}
 
 
 def test_no_placeholder_is_left_in(make_env, make_kit, walking_cfg):
@@ -226,6 +257,99 @@ def test_a_recurrent_policy_remembers(make_env, make_kit, load_program):
     assert policy(observation)[0] == 0.5
 
 
+@pytest.mark.parametrize("rnn_type", ["lstm", "gru"])
+def test_a_trained_memory_works_like_it_did_in_training(
+    rnn_type, make_env, load_program, tmp_path
+):
+    observation_group = "policy"
+    num_observations = 6
+    torch.manual_seed(0)
+    policy = RNNModel(
+        obs=TensorDict(
+            {observation_group: torch.zeros(1, num_observations)}, batch_size=[1]
+        ),
+        obs_groups={"actor": [observation_group]},
+        obs_set="actor",
+        output_dim=NUM_ACTIONS,
+        hidden_dims=[8],
+        rnn_type=rnn_type,
+        rnn_hidden_dim=8,
+        rnn_num_layers=2,
+    ).eval()
+    env = make_env()
+    policy_file = rsl_rl._export_onnx(policy, tmp_path)
+    weights = tmp_path.glob(f"{policy_file.name}.*")
+    bundle = export(
+        env, tmp_path / "walk.gfb", policy_path=[policy_file, *weights], verbose=False
+    )
+    kit = write_starter_kit(env, bundle, tmp_path / "walk.zip")
+    with zipfile.ZipFile(kit) as archive:
+        archive.extractall(tmp_path / "unzipped")
+    program = load_program(tmp_path / "unzipped" / "walk")
+
+    exported = program.Policy(program.load_bundle(program.BUNDLE_FILE))
+    policy.reset()
+    for observation in torch.randn(4, num_observations):
+        trained = policy(
+            TensorDict({observation_group: observation[None]}, batch_size=[1])
+        )
+        actions = exported(observation.numpy())
+        assert actions == pytest.approx(trained[0].detach().numpy(), abs=1e-4)
+
+
+def test_two_action_managers(make_kit, load_program):
+    env = make_two_manager_env()
+    kit = make_kit(env)
+    text = (kit / "run.py").read_text()
+    assert "For FL_hip, FL_knee, it's a position, in radians" in text
+    assert "For FR_hip, it's a velocity, in radians per second" in text
+
+    program = load_program(kit)
+    seen = []
+    run_policy = program.Policy.__call__
+    program.Policy.__call__ = lambda policy, observation: (
+        seen.append(observation.tolist()) or run_policy(policy, observation)
+    )
+    sent, _ = run_for(program, 2, {})
+    assert set(sent[0]) == {"FL_hip", "FL_knee", "FR_hip"}
+    # Only the second manager's one action is observed
+    assert seen == [[0.0], [0.5]]
+
+
+def test_the_readme_only_calls_a_setting_varied_for_the_joints_it_varied_for(make_kit):
+    env = make_two_manager_env()
+    settings = env.actuator_manager.get_deployment_values()
+    legs = {**settings, "joint_names": ["FL_hip", "FL_knee"]}
+    legs["values"] = {name: values[:2] for name, values in settings["values"].items()}
+    wheel = {**settings, "joint_names": ["FR_hip"], "randomized": ["kv"]}
+    wheel["values"] = {name: values[2:] for name, values in settings["values"].items()}
+    env.actuator_manager.get_deployment_values = lambda: legs
+    second = FakeActuatorManager()
+    second.get_deployment_values = lambda: wheel
+    env.managers["actuator"].append(second)
+
+    readme = (make_kit(env) / "README.md").read_text().replace("\n", " ")
+    assert readme.count("Training varied") == 1
+    assert readme.index("Training varied") > readme.index("FR_hip")
+
+
+def test_a_joint_name_cannot_break_the_program(make_kit, monkeypatch):
+    name = 'wheel"""\\'
+    fake_init = FakeActuatorManager.__init__
+
+    def rename(self, *args, **kwargs):
+        fake_init(self, *args, **kwargs)
+        self.dofs = {"FL_hip": 100, "FL_knee": 101, name: 102}
+
+    monkeypatch.setattr(FakeActuatorManager, "__init__", rename)
+    kit = make_kit(make_two_manager_env(wheel="wheel.*"))
+    program = ast.parse((kit / "run.py").read_text())
+    functions = {
+        node.name: node for node in program.body if isinstance(node, ast.FunctionDef)
+    }
+    assert name in ast.get_docstring(functions["send_to_motors"])
+
+
 def test_the_check_passes(make_env, make_kit, load_program, capsys):
     program = load_program(make_kit(make_env()))
     program.check(program.load_bundle(program.BUNDLE_FILE))
@@ -243,12 +367,13 @@ def test_nothing_moves_until_the_functions_are_written(
         program.run(bundle)
 
     # With the motors filled in, but the sensors still "..."
-    sent = []
-    program.stop_motors = lambda: None
-    program.send_to_motors = sent.append
+    events = []
+    program.stop_motors = lambda: events.append("stop")
+    program.send_to_motors = lambda targets: events.append("send")
     with pytest.raises(Exception, match="gyro"):
         program.run(bundle)
-    assert sent == []
+    # Once before the first step, and again because of the error
+    assert events == ["stop", "stop"]
 
 
 def test_each_observation_is_described(make_env, make_kit, walking_cfg):

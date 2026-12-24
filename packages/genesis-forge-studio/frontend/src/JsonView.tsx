@@ -1,6 +1,7 @@
 // The spec as JSON, read only: the file the builder writes, for reading top to bottom,
 // copying out of, and checking what a form actually sets
 import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { Dialog } from "./Dialog";
 import type { SpecData } from "./api";
 import type { Selection } from "./RobotView";
 import { itemParam } from "./spec";
@@ -105,7 +106,10 @@ function Highlighted({ line }: { line: string }) {
 
 export function JsonView({ spec, file, selection, dirty, note, onClose }: JsonViewProps) {
   const target = pathOf(selection, spec);
-  const { lines, range } = useMemo(() => pretty(spec, target), [spec, JSON.stringify(target)]);
+  // Compared as JSON, because it's a new list on every render
+  const targetJson = JSON.stringify(target);
+  const { lines, range } = useMemo(() => pretty(spec, JSON.parse(targetJson)), [spec, targetJson]);
+  const firstMarked = range?.[0];
   const [copied, setCopied] = useState<string | null>(null);
   const marked = useRef<HTMLDivElement>(null);
 
@@ -114,17 +118,7 @@ export function JsonView({ spec, file, selection, dirty, note, onClose }: JsonVi
     const line = marked.current;
     const body = line?.parentElement;
     if (line && body) body.scrollTop = line.offsetTop - body.offsetTop - 3 * line.offsetHeight;
-  }, [range?.[0]]);
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      // So the builder, which listens on the window, doesn't also close its inspector
-      event.preventDefault();
-      onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [firstMarked]);
 
   const copy = async (what: string, text: string) => {
     try {
@@ -150,8 +144,7 @@ export function JsonView({ spec, file, selection, dirty, note, onClose }: JsonVi
   const partName = selection?.kind === "manager" ? (selection.item ?? selection.id) : target?.join(".");
 
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal json-view" role="dialog" aria-label={`${file} as JSON`}>
+    <Dialog label={`${file} as JSON`} className="json-view" onClose={onClose} closeOnBackdrop>
         <header className="modal-head">
           <h3>
             <span className="mono">{file}</span>
@@ -171,7 +164,7 @@ export function JsonView({ spec, file, selection, dirty, note, onClose }: JsonVi
             </button>
           </div>
         </header>
-        <div className="json-body" tabIndex={0}>
+        <div className="json-body" role="region" aria-label="The JSON" tabIndex={0}>
           {lines.map((line, i) => {
             const inside = range !== null && i >= range[0] && i <= range[1];
             return (
@@ -192,7 +185,6 @@ export function JsonView({ spec, file, selection, dirty, note, onClose }: JsonVi
           {note ??
             `Read only. The builder's forms write it; ${selection ? "what's open in the builder is marked." : "open something in the builder to mark it here."}`}
         </p>
-      </div>
-    </div>
+    </Dialog>
   );
 }

@@ -84,3 +84,12 @@ To work on it, use the dev server, which reloads as you edit:
 ```bash
 uv run just studio-dev    # Vite dev server on :5173, proxying the API to gf-studio on :8765
 ```
+
+Before you send a pull request, run the checks that CI runs on the frontend. They cover types,
+ESLint, Prettier and the tests:
+
+```bash
+uv run just studio-check
+```
+
+Prettier fixes the formatting for you with `npm run format`, from the `frontend/` folder.

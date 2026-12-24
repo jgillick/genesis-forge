@@ -67,8 +67,7 @@ export function RunView({ initial, onChange }: RunViewProps) {
     });
     events.addEventListener("video", (e) => setVideo(JSON.parse((e as MessageEvent).data) as Video));
     return () => events.close();
-    // onChange is the parent's setter; following it would reconnect on every render
-  }, [initial.id]);
+  }, [initial.id, onChange]);
 
   // Scalars are read again whenever an iteration finishes, and once more when the run ends
   useEffect(() => {

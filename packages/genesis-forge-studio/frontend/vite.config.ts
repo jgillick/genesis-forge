@@ -1,5 +1,5 @@
 import react from "@vitejs/plugin-react";
-import { defineConfig } from "vite";
+import { defineConfig } from "vitest/config";
 
 // The studio's Python server serves the built app, and in development Vite forwards the API
 // and TensorBoard to it (gf-studio on its default port).
@@ -18,5 +18,9 @@ export default defineConfig({
       "/api": studio,
       "/tensorboard": studio,
     },
+  },
+  test: {
+    environment: "jsdom",
+    setupFiles: "./src/testSetup.ts",
   },
 });

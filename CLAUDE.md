@@ -19,6 +19,7 @@ built into the package (gitignored) before `gf-studio` can serve it:
 just studio                  # build the frontend
 uv run gf-studio -w .        # serve it for this folder, plus the repo's examples
 just studio-dev              # or develop it: Vite on :5173, the API on :8765
+just studio-check            # its frontend's types, lint, formatting and tests, as CI runs them
 ```
 
 ## Setup

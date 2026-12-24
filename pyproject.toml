@@ -29,6 +29,8 @@ dev = [
 ]
 
 [tool.ruff]
+# The oldest Python the packages support
+target-version = "py310"
 # Where first-party code lives, so import sorting keeps knowing which packages
 # are ours rather than treating them as third-party.
 src = ["packages/genesis-forge", "packages/genesis-forge-runtime", "packages/genesis-forge-studio"]

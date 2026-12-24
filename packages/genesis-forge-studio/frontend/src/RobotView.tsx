@@ -588,7 +588,7 @@ function CameraRig({
     return () => {
       viewRef.current = null;
     };
-  }, [viewRef, view, orbit, onFrame]);
+  }, [viewRef, view, orbit, onFrame, cameraPlaced]);
 
   useEffect(() => {
     let fov = VIEW_FOV;

@@ -1,6 +1,7 @@
 // Picking the workspace: the folder a studio keeps its specs, code and runs in
 import { FormEvent, useEffect, useState } from "react";
 import { api, errorMessage, FolderListing, WorkspaceInfo } from "./api";
+import { Dialog } from "./Dialog";
 import { NO_AUTOFILL } from "./inputs";
 
 /**
@@ -78,9 +79,8 @@ export function WorkspacePicker({
     if (typed.trim()) open(typed.trim());
   };
 
-  return (
-    <div className={onCancel ? "modal-backdrop" : "workspace-page"}>
-      <div className="modal workspace-picker" role="dialog" aria-label="Pick a workspace">
+  const picker = (
+    <>
         <header>
           <h2>{onCancel ? "Switch workspace" : "Pick a workspace"}</h2>
           <p className="muted small">
@@ -164,7 +164,18 @@ export function WorkspacePicker({
             </button>
           </div>
         )}
+    </>
+  );
+  if (!onCancel) {
+    return (
+      <div className="workspace-page">
+        <div className="modal workspace-picker">{picker}</div>
       </div>
-    </div>
+    );
+  }
+  return (
+    <Dialog label="Switch workspace" className="workspace-picker" onClose={onCancel}>
+      {picker}
+    </Dialog>
   );
 }

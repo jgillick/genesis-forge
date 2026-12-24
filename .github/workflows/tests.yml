@@ -29,3 +29,27 @@ jobs:
 
       - name: Run tests
         run: uv run pytest -v
+
+  studio-frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/genesis-forge-studio/frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: packages/genesis-forge-studio/frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check types, lint, formatting and tests
+        run: npm run check
+
+      - name: Build
+        run: npm run build

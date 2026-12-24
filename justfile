@@ -70,6 +70,10 @@ deploy-runtime: check-tag-runtime build-runtime
 studio:
     cd packages/genesis-forge-studio/frontend && npm ci && npm run build
 
+# Type check, lint, check the formatting of, and test the studio's frontend
+studio-check:
+    cd packages/genesis-forge-studio/frontend && npm ci && npm run check
+
 # Develop the studio's frontend: gf-studio serves the API, Vite serves the app on :5173
 studio-dev:
     #!/usr/bin/env bash

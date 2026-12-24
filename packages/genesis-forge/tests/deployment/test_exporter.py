@@ -374,15 +374,14 @@ directory. It never opens them, so it records nothing about what they are.
 """
 
 
-def a_torchscript_policy(tmp_path):
-    module = torch.nn.Linear(4, 2).eval()
+def a_policy_file(tmp_path):
     path = tmp_path / "trained.pt"
-    torch.jit.save(torch.jit.trace(module, torch.zeros(1, 4)), str(path))
+    torch.save(torch.nn.Linear(4, 2).state_dict(), path)
     return path
 
 
 def test_the_policy_keeps_the_name_it_was_given(deployable_env, tmp_path):
-    policy = a_torchscript_policy(tmp_path)
+    policy = a_policy_file(tmp_path)
 
     bundle = export(
         deployable_env,
@@ -402,7 +401,7 @@ def test_describe_points_at_the_policy(deployable_env, tmp_path):
     bundle = export(
         deployable_env,
         tmp_path / "bundle",
-        policy_path=a_torchscript_policy(tmp_path),
+        policy_path=a_policy_file(tmp_path),
         verbose=False,
     )
 
@@ -504,10 +503,7 @@ runtime reads either form, so nothing downstream needs to know which it was give
 
 
 def test_an_archive_round_trips_through_the_runtime(deployable_env, tmp_path):
-    source = tmp_path / "trained.pt"
-    torch.jit.save(
-        torch.jit.trace(torch.nn.Linear(4, 2).eval(), torch.zeros(1, 4)), str(source)
-    )
+    source = a_policy_file(tmp_path)
 
     path = export(
         deployable_env,

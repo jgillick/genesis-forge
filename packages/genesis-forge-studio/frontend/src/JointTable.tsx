@@ -212,9 +212,6 @@ export function JointTable({ title, manager, params, joints, empty, derived, swi
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-    // The page switcher is a <select>, which uses the arrows itself
-    const field = (e.target as HTMLElement).closest("select, input");
-    if (field) return;
     e.preventDefault();
     const names = managed.map((j) => j.name);
     const at = selected ? names.indexOf(selected) : -1;
@@ -223,7 +220,7 @@ export function JointTable({ title, manager, params, joints, empty, derived, swi
   };
 
   return (
-    <div className="item-page" onKeyDown={onKeyDown}>
+    <div className="item-page">
       <header className="item-page-head">
         <PageTitle
           title={title}
@@ -250,7 +247,7 @@ export function JointTable({ title, manager, params, joints, empty, derived, swi
       ) : !managed.length ? (
         <p className="muted item-empty">{empty}</p>
       ) : (
-        <table className="item-table joint-table" tabIndex={0} aria-label={title}>
+        <table className="item-table joint-table" role="grid" tabIndex={0} aria-label={title} onKeyDown={onKeyDown}>
           <thead>
             <tr>
               <th>Joint</th>

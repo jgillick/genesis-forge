@@ -1,6 +1,7 @@
 // Picking the robot: one of Genesis's own or the studio's, one in the workspace, or any file on this computer
 import { useEffect, useState } from "react";
 import { api, errorMessage, Folder, RobotChoices, SpecData } from "./api";
+import { Dialog } from "./Dialog";
 import { NO_AUTOFILL } from "./inputs";
 
 type Robot = SpecData["scene"]["robot"];
@@ -147,22 +148,14 @@ function FileBrowser({
 
   useEffect(() => {
     open();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      // So the builder doesn't also close its inspector
-      e.preventDefault();
-      onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    // Only the first time it's shown. After that, it opens the folders you click.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const join = (name: string) => `${folder!.path.replace(/\/$/, "")}/${name}`;
 
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal file-browser" role="dialog" aria-label="Choose a robot file">
+    <Dialog label="Choose a robot file" className="file-browser" onClose={onClose} closeOnBackdrop>
         <header className="modal-head">
           <h3>Choose a robot file</h3>
           <button className="icon-button" aria-label="Close" onClick={onClose}>
@@ -206,7 +199,6 @@ function FileBrowser({
           Only URDF and MJCF files show. The robot's meshes are found next to its file, so it's used where it is rather
           than copied.
         </p>
-      </div>
-    </div>
+    </Dialog>
   );
 }

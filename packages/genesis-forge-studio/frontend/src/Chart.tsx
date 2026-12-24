@@ -21,12 +21,7 @@ export function Chart({ title, points, height = 200 }: ChartProps) {
   // The point under the pointer, and where it is in the plot, for the tooltip
   const [hover, setHover] = useState<{ x: number; y: number; step: number; value: number } | null>(null);
 
-  const data: uPlot.AlignedData = [
-    (points ?? []).map((p) => p[0]),
-    (points ?? []).map((p) => p[1]),
-  ];
-
-  // Created once; later data goes through setData so the chart doesn't flicker
+  // Created once and empty. The points go through setData below, so new ones don't make it flicker.
   useEffect(() => {
     const element = container.current;
     if (!element) return;
@@ -75,7 +70,7 @@ export function Chart({ title, points, height = 200 }: ChartProps) {
           ],
         },
       },
-      data,
+      [[], []],
       element,
     );
     const resize = new ResizeObserver(() => {
@@ -89,9 +84,12 @@ export function Chart({ title, points, height = 200 }: ChartProps) {
     };
   }, [title, height]);
 
+  // This follows the title and height too, since changing them makes a new, empty plot
   useEffect(() => {
-    plot.current?.setData(data);
-  }, [points]);
+    const steps = (points ?? []).map(([step]) => step);
+    const values = (points ?? []).map(([, value]) => value);
+    plot.current?.setData([steps, values]);
+  }, [points, title, height]);
 
   const last = points?.[points.length - 1]?.[1];
   // Null is a value that was NaN or infinite, where the line has a gap

@@ -199,7 +199,7 @@ export function ItemTable({
 
   const width = 3 + columns.length + (weighted ? 1 : 0) + (sizes ? 1 : 0) + (timed ? 1 : 0);
   return (
-    <div className="item-page" onKeyDown={onKeyDown}>
+    <div className="item-page">
       {(!section || section.first) && (
         <header className="item-page-head">
           <PageTitle
@@ -226,7 +226,7 @@ export function ItemTable({
         <SizeBar keys={keys} sizes={sizes} history={history} selected={selected} onSelect={onSelect} onCheck={onCheck} checking={checking} />
       )}
       {keys.length ? (
-        <table className="item-table" tabIndex={0} aria-label={title}>
+        <table className="item-table" role="grid" tabIndex={0} aria-label={title} onKeyDown={onKeyDown}>
           <thead>
             <tr>
               <th>Name</th>
@@ -287,7 +287,7 @@ function SizeBar({
   let offset: number | null = 0;
   return (
     <div className="size-bar-wrap">
-      <div className="size-bar" role="list" aria-label="Where each observation sits">
+      <div className="size-bar" role="group" aria-label="Where each observation sits">
         {keys.map((k) => {
           const size = sizes[k];
           const start = offset;
@@ -296,7 +296,6 @@ function SizeBar({
           return (
             <button
               key={k}
-              role="listitem"
               className={`size-seg${k === selected ? " selected" : ""}${size == null ? " unknown" : ""}`}
               style={{ flexGrow: size ?? 1 }}
               title={`${k}: ${span}`}
@@ -405,7 +404,7 @@ function Timeline({
         </button>
       </header>
       {lanes.map(({ key, spans, everyStep }) => (
-        <div key={key} className={`timeline-lane${key === selected ? " selected" : ""}`} onClick={() => onSelect(key)}>
+        <button key={key} className={`timeline-lane${key === selected ? " selected" : ""}`} onClick={() => onSelect(key)}>
           <span className="timeline-name">{key}</span>
           <span className="timeline-track">
             {spans.map(([start, end], i) => (
@@ -418,7 +417,7 @@ function Timeline({
             ))}
           </span>
           <span className="timeline-count muted">{everyStep ? "all" : `${spans.length}×`}</span>
-        </div>
+        </button>
       ))}
       <div className="timeline-axis">
         <span>0 s</span>

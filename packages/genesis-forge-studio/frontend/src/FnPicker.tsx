@@ -230,6 +230,8 @@ export function Picker({
                 {headed && !c.extra && c.group !== shown[i - 1]?.group && (
                   <div className="fn-picker-module">{c.group}</div>
                 )}
+                {/* The search field keeps the focus, and handles the keys for the option it's on */}
+                {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/interactive-supports-focus */}
                 <div
                   id={`fn-option-${i}`}
                   role="option"

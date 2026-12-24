@@ -10,6 +10,7 @@ import { EditorView, keymap } from "@codemirror/view";
 import { basicSetup } from "codemirror";
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError, CodeProblem, CodeSave, errorMessage, SpecData, TryResult } from "./api";
+import { Dialog } from "./Dialog";
 import { classNames, CodeRequest, FUNCTION_KINDS, HINTS, withNewFunction } from "./templates";
 
 interface CodeEditorProps {
@@ -195,6 +196,11 @@ export default function CodeEditor({ experimentId, request, spec, joints, onSave
             ...(dark ? [oneDark] : []),
           ],
         });
+        // Esc closes the dialog, but not while you're typing code. It closes suggestions there, and
+        // it's easy to press it once too often.
+        host.current.addEventListener("keydown", (event) => {
+          if (event.key === "Escape") event.preventDefault();
+        });
         if (selection) view.current.dispatch({ scrollIntoView: true });
         view.current.focus();
         setSaved(onDisk);
@@ -212,24 +218,8 @@ export default function CodeEditor({ experimentId, request, spec, joints, onSave
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Esc closes, but not while you're typing code, where it closes suggestions and is easily
-  // pressed once too often
-  const closeRef = useRef(close);
-  closeRef.current = close;
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
-      if ((e.target as HTMLElement | null)?.closest?.(".cm-editor")) return;
-      e.preventDefault();
-      closeRef.current();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, []);
-
   return (
-    <div className="modal-backdrop">
-      <div className="modal code-editor" role="dialog" aria-label={`Editing ${file}`}>
+    <Dialog label={`Editing ${file}`} className="code-editor" onClose={close}>
         <header className="modal-head">
           <div className="code-title">
             <h3 className="mono">{file}</h3>
@@ -310,8 +300,7 @@ export default function CodeEditor({ experimentId, request, spec, joints, onSave
             </section>
           </aside>
         </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }
 

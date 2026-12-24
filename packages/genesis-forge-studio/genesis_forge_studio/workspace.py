@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from genesis_forge.spec import Spec
+from genesis_forge.spec.schema import TrainingSpec
 
 from .files import write_text
 
@@ -29,7 +30,7 @@ SKIP_DIRS = {
     "site",
 }
 
-# How many files :func:`holds_python` looks through before it gives up and says there are some
+# How many files to look through for Python code. A folder with more counts as having some.
 MAX_FILES_SEARCHED = 20_000
 
 # How many folders deep to look for experiments
@@ -53,6 +54,14 @@ EXAMPLES_DIR = TEMPLATES / "examples"
 EXAMPLE_PREFIX = "example:"
 
 
+def training_defaults() -> dict[str, int]:
+    """How much a run trains when its experiment doesn't say."""
+    return {
+        "num_envs": TrainingSpec.num_envs,
+        "max_iterations": TrainingSpec.max_iterations,
+    }
+
+
 @dataclass
 class Experiment:
     """Something that can be trained: a code folder, or a spec file."""
@@ -64,7 +73,8 @@ class Experiment:
     path: Path
     #: Why the studio can't run it, if it can't
     unsupported: str | None = None
-    defaults: dict = field(default_factory=dict)
+    # What a run starts with when it isn't given its own num_envs and max_iterations
+    defaults: dict[str, int] = field(default_factory=training_defaults)
 
     def to_dict(self) -> dict:
         return {
@@ -113,17 +123,6 @@ def complete_spec(data: dict) -> dict:
     return Spec.from_dict(data).to_dict()
 
 
-def find_repo_root(start: Path) -> Path | None:
-    """The Genesis Forge checkout ``start`` is in, if it is in one."""
-    for folder in [start, *start.parents]:
-        is_checkout = (
-            folder / "packages" / "genesis-forge" / "pyproject.toml"
-        ).exists()
-        if is_checkout:
-            return folder
-    return None
-
-
 class Workspace:
     """
     The folder a studio works in, and the experiments it can see.
@@ -140,12 +139,23 @@ class Workspace:
             self.root,
             *(extra_root.resolve() for extra_root in extra_roots or []),
         ]
-        self.repo_root = find_repo_root(self.root)
+        self.repo_root = self.find_repo_root(self.root)
+
+    @staticmethod
+    def find_repo_root(start: Path) -> Path | None:
+        """The Genesis Forge checkout ``start`` is in, if it is in one."""
+        for folder in [start, *start.parents]:
+            is_checkout = (
+                folder / "packages" / "genesis-forge" / "pyproject.toml"
+            ).exists()
+            if is_checkout:
+                return folder
+        return None
 
     @classmethod
     def open(cls, root: Path) -> Workspace:
         """A workspace for ``root``, which also has the checkout's examples when it's in one."""
-        repo_root = find_repo_root(root.resolve())
+        repo_root = cls.find_repo_root(root.resolve())
         if repo_root is None:
             return cls(root)
         examples = repo_root / "examples"
@@ -187,13 +197,57 @@ class Workspace:
         for experiment in self.experiments():
             if experiment.kind == "code":
                 return True
-            has_modules = holds_python(experiment.path.parent)
+            has_modules = self._holds_python(experiment.path.parent)
             if has_modules:
                 return True
-            has_code_paths = names_code(experiment.path)
+            has_code_paths = self._names_code(experiment.path)
             if has_code_paths:
                 return True
         return False
+
+    @staticmethod
+    def _holds_python(folder: Path) -> bool:
+        """
+        Whether Python could import a file from ``folder`` or any folder in it. A folder with too many
+        files to look through counts as one that does.
+        """
+        suffixes = tuple(importlib.machinery.all_suffixes())
+        searched = 0
+        for _, folders, files in os.walk(folder, followlinks=True):
+            # A module's name can't have a "." in it, so a folder like .git can't be imported from
+            folders[:] = [name for name in folders if "." not in name]
+            has_python = any(name.endswith(suffixes) for name in files)
+            if has_python:
+                return True
+            searched += len(files) + len(folders)
+            if searched > MAX_FILES_SEARCHED:
+                return True
+        return False
+
+    @staticmethod
+    def _names_code(spec_path: Path) -> bool:
+        """
+        Whether a spec names Python by its path: in its ``imports``, a ``$code`` value, or a
+        ``class_name`` that rsl_rl would import, like ``my_package.models:MyActor``.
+        """
+
+        def holds_code_path(value: Any) -> bool:
+            if isinstance(value, list):
+                return any(holds_code_path(item) for item in value)
+            if not isinstance(value, dict):
+                return False
+            class_name = str(value.get("class_name", ""))
+            is_path = "." in class_name or ":" in class_name
+            if "$code" in value or is_path:
+                return True
+            return any(holds_code_path(item) for item in value.values())
+
+        try:
+            data = json.loads(spec_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            # A spec that can't be read can't be run
+            return False
+        return bool(data.get("imports")) or holds_code_path(data)
 
     def experiment(self, experiment_id: str) -> Experiment:
         """
@@ -298,12 +352,12 @@ class Workspace:
     def _code_experiment(self, folder: Path) -> Experiment:
         source = (folder / "train.py").read_text(encoding="utf-8", errors="replace")
         parser_call = TRAIN_PARSER_CALL.search(source)
+        defaults = training_defaults()
         if parser_call:
             missing = []
-            defaults = {"num_envs": TRAIN_PARSER_NUM_ENVS}
+            defaults["num_envs"] = TRAIN_PARSER_NUM_ENVS
         else:
             missing = [arg for arg in CODE_TRAIN_ARGS if arg not in source]
-            defaults = {}
         # Fill the launch form with the defaults in the project's train.py, if they're plain numbers
         for key in ("num_envs", "max_iterations"):
             if parser_call:
@@ -355,55 +409,10 @@ class Workspace:
             name=str(data.get("name") or path.parent.name),
             path=path,
             defaults={
-                key: training[key]
-                for key in ("num_envs", "max_iterations")
-                if key in training
+                key: training.get(key, default)
+                for key, default in training_defaults().items()
             },
         )
-
-
-def holds_python(folder: Path) -> bool:
-    """
-    Whether Python could import a file from ``folder`` or any folder in it. A folder with too many
-    files to look through counts as one that does.
-    """
-    suffixes = tuple(importlib.machinery.all_suffixes())
-    searched = 0
-    for _, folders, files in os.walk(folder, followlinks=True):
-        # A module's name can't have a "." in it, so a folder like .git can't be imported from
-        folders[:] = [name for name in folders if "." not in name]
-        has_python = any(name.endswith(suffixes) for name in files)
-        if has_python:
-            return True
-        searched += len(files) + len(folders)
-        if searched > MAX_FILES_SEARCHED:
-            return True
-    return False
-
-
-def names_code(spec_path: Path) -> bool:
-    """
-    Whether a spec names Python by its path: in its ``imports``, a ``$code`` value, or a
-    ``class_name`` that rsl_rl would import, like ``my_package.models:MyActor``.
-    """
-
-    def holds_code_path(value: Any) -> bool:
-        if isinstance(value, list):
-            return any(holds_code_path(item) for item in value)
-        if not isinstance(value, dict):
-            return False
-        class_name = str(value.get("class_name", ""))
-        is_path = "." in class_name or ":" in class_name
-        if "$code" in value or is_path:
-            return True
-        return any(holds_code_path(item) for item in value.values())
-
-    try:
-        data = json.loads(spec_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        # A spec that can't be read can't be run
-        return False
-    return bool(data.get("imports")) or holds_code_path(data)
 
 
 def is_hidden(name: str) -> bool:

@@ -21,6 +21,43 @@ BROWSER_DELAY_SEC = 1.0
 
 
 def main() -> None:
+    parser = _argument_parser()
+    args = parser.parse_args()
+    _exit_if_port_is_taken(parser, args.host, args.port)
+
+    # Imported here, so --help doesn't wait for the server's imports
+    from .server import LOOPBACK_HOSTS, create_app, serve
+
+    settings = Settings()
+    root = args.workspace or settings.workspace
+    workspace = None
+    if root is not None:
+        workspace = _open_workspace(parser, root)
+        settings.opened(workspace.root)
+
+    served_everywhere = args.host in ALL_ADDRESSES
+    allowed_hosts = [*LOOPBACK_HOSTS, args.host, *args.allow_host]
+    if served_everywhere:
+        allowed_hosts += _network_names()
+    if args.host not in LOOPBACK_HOSTS:
+        print(
+            f"Warning: the studio is served on {args.host}, with no login. Anyone who "
+            "can reach it can run code on this computer."
+        )
+
+    url = _studio_url(args.host, args.port)
+    if workspace is None:
+        workspace_note = "pick a workspace in the browser"
+    else:
+        workspace_note = f"workspace {workspace.root}"
+    print(f"Genesis Forge Studio: {url}  ({workspace_note})")
+    if not args.no_browser:
+        threading.Timer(BROWSER_DELAY_SEC, webbrowser.open, args=[url]).start()
+    app = create_app(workspace, allowed_hosts, settings, served_everywhere)
+    serve(app, args.host, args.port)
+
+
+def _argument_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="gf-studio",
         description="Build, train and watch your robot learn, all in one place.",
@@ -44,42 +81,14 @@ def main() -> None:
     parser.add_argument(
         "--no-browser", action="store_true", help="Don't open the browser."
     )
-    args = parser.parse_args()
-    _exit_if_port_is_taken(parser, args.host, args.port)
+    return parser
 
-    # Imported here, so --help doesn't wait for the server's imports
-    from .server import LOOPBACK_HOSTS, create_app, serve
 
-    settings = Settings()
-    root = args.workspace or settings.workspace
-    workspace = None
-    if root is not None:
-        workspace = _open_workspace(parser, root)
-        settings.opened(workspace.root)
-
-    allowed_hosts = [*LOOPBACK_HOSTS, args.host, *args.allow_host]
-    served_everywhere = args.host in ALL_ADDRESSES
-    if served_everywhere:
-        # On a home network, a computer is also reached by its name with .local on the end
-        hostname = socket.gethostname()
-        local_name = f"{hostname.removesuffix('.local')}.local"
-        allowed_hosts += [hostname, local_name]
-    if args.host not in LOOPBACK_HOSTS:
-        print(
-            f"Warning: the studio is served on {args.host}, with no login. Anyone who "
-            "can reach it can run code on this computer."
-        )
-
-    url = _studio_url(args.host, args.port)
-    if workspace is None:
-        workspace_note = "pick a workspace in the browser"
-    else:
-        workspace_note = f"workspace {workspace.root}"
-    print(f"Genesis Forge Studio: {url}  ({workspace_note})")
-    if not args.no_browser:
-        threading.Timer(BROWSER_DELAY_SEC, webbrowser.open, args=[url]).start()
-    app = create_app(workspace, allowed_hosts, settings, served_everywhere)
-    serve(app, args.host, args.port)
+def _network_names() -> list[str]:
+    """The names other computers on a home network reach this one by."""
+    hostname = socket.gethostname()
+    # Besides the plain name, there's the same name with .local on the end
+    return [hostname, f"{hostname.removesuffix('.local')}.local"]
 
 
 def _studio_url(host: str, port: int) -> str:

@@ -63,7 +63,7 @@ functions, check the build, start and watch runs, and export a spec to code. Con
 claude mcp add --transport http genesis-forge-studio http://127.0.0.1:8765/mcp
 ```
 
-The tools are in `genesis_forge_studio/mcp_server.py`. Each calls the same `Studio` methods as
+The tools are in `genesis_forge_studio/mcp_tools/`. Each calls the same `Studio` methods as
 the routes, and `/mcp` goes through the same host and origin check. An assistant can't trust a
 workspace for you. An open spec reloads when
 its file changes, and asks first when it has unsaved edits.

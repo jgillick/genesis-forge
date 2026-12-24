@@ -2,7 +2,7 @@
 import { createContext, useContext } from "react";
 import type { MutableRefObject } from "react";
 import type { Registry, RobotPreview, SpecData } from "../shared/api";
-import type { Posing } from "../robot/PosePanel";
+import type { Posing } from "../robot/usePosing";
 import type { ViewHandle } from "../robot/view";
 import type { Mount, Selection } from "./selection";
 import type { SpecEdit } from "./useSpecHistory";

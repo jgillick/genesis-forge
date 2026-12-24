@@ -1,7 +1,7 @@
 // What the builder has selected: how it's found from a problem or a $ref, and kept in the URL
 import type { SpecData } from "../shared/api";
 import { hashParams } from "../app/nav";
-import { isPlainObject } from "../shared/spec";
+import { isPlainObject } from "../shared/json";
 
 export type Selection =
   | { kind: "link"; name: string }

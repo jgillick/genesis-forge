@@ -1,11 +1,13 @@
 // The page of a command manager: the ranges it picks its commands from, each a low and a high end
-import type { ReactNode } from "react";
-import type { ManagerData, Schema } from "../shared/api";
-import { NumberInput } from "../forms/inputs";
+import { useBuilder } from "../builder/BuilderContext";
+import { commandRangeSchema } from "../builder/layout";
+import type { OpenManager } from "../builder/layout";
 import { PageTitle } from "../builder/PageTitle";
-import { humanize, isPlainObject } from "../shared/spec";
-
-type Range = [number, number];
+import { isPlainObject } from "../shared/json";
+import { humanize } from "../shared/words";
+import { RangeInputs } from "./RangeInputs";
+import type { Range } from "./RangeInputs";
+import { unitOf } from "./rangeUnits";
 
 // What the button for ranges that aren't set yet sets them to
 const STARTING_RANGE: Range = [-1, 1];
@@ -17,34 +19,25 @@ const UNNAMED = "";
 const isRange = (value: unknown): value is Range =>
   Array.isArray(value) && value.length === 2 && value.every((end) => typeof end === "number");
 
-/** The unit a range is measured in, from the range's name. Empty if the name doesn't say. */
-function unitOf(name: string): string {
-  const isAngularVelocity = name.startsWith("ang_vel");
-  if (isAngularVelocity) return "rad/s";
-  const isVelocity = name.includes("vel");
-  if (isVelocity) return "m/s";
-  const isAngle = ["heading", "pitch", "roll", "yaw"].includes(name);
-  if (isAngle) return "rad";
-  const isPosition = ["x", "y", "z"].includes(name);
-  return isPosition ? "m" : "";
-}
-
 interface CommandViewProps {
-  title: string;
-  manager: ManagerData;
-  /** The schema of the manager's `range` argument */
-  schema: Schema;
-  onChange: (range: unknown) => void;
+  open: OpenManager;
   onShowSettings: () => void;
-  switcher?: ReactNode;
 }
 
-export function CommandView({ title, manager, schema, onChange, onShowSettings, switcher }: CommandViewProps) {
+export function CommandView({ open, onShowSettings }: CommandViewProps) {
+  const { edit } = useBuilder();
+  const { index, manager } = open;
+  const setRanges = (ranges: unknown) =>
+    edit((draft) => {
+      draft.managers[index].args.range = ranges;
+    });
+
   // The argument is either one range, or a dict of ranges by name. The schema lists the names.
   const value = manager.args.range;
   const namedRanges = isPlainObject(value) ? value : {};
-  const variants = schema.anyOf ?? [schema];
-  const namedSchema = variants.find((variant) => variant.properties);
+  const schema = commandRangeSchema(open);
+  const variants = schema?.anyOf ?? [schema];
+  const namedSchema = variants.find((variant) => variant?.properties);
   const hasOneRange = isRange(value) || (!isPlainObject(value) && !namedSchema);
 
   const schemaNames = Object.keys(namedSchema?.properties ?? {});
@@ -55,18 +48,18 @@ export function CommandView({ title, manager, schema, onChange, onShowSettings, 
     const range = hasOneRange ? value : namedRanges[name];
     return isRange(range) ? range : null;
   };
-  const setRange = (name: string, range: Range) => onChange(hasOneRange ? range : { ...namedRanges, [name]: range });
+  const setRange = (name: string, range: Range) => setRanges(hasOneRange ? range : { ...namedRanges, [name]: range });
 
   const unsetNames = names.filter((name) => !rangeOf(name));
   const nothingSet = unsetNames.length === names.length;
   const setStartingRanges = () => {
     if (hasOneRange) {
-      onChange([...STARTING_RANGE]);
+      setRanges([...STARTING_RANGE]);
       return;
     }
     // Each name gets its own copy, so changing one range can't change another
     const added = Object.fromEntries(unsetNames.map((name) => [name, [...STARTING_RANGE]]));
-    onChange({ ...namedRanges, ...added });
+    setRanges({ ...namedRanges, ...added });
   };
   let unsetPronoun = "those";
   if (unsetNames.length === 1) unsetPronoun = "it";
@@ -75,14 +68,7 @@ export function CommandView({ title, manager, schema, onChange, onShowSettings, 
   return (
     <div className="item-page command-view">
       <header className="item-page-head">
-        <PageTitle
-          title={title}
-          managerId={manager.id}
-          managerClass={manager.class}
-          selected={false}
-          onSettings={onShowSettings}
-          switcher={switcher}
-        />
+        <PageTitle manager={manager} selected={false} onSettings={onShowSettings} />
       </header>
       <p className="muted command-about">
         Each episode, and every so often within one, it picks a command at random from these ranges for the robot to
@@ -107,38 +93,6 @@ export function CommandView({ title, manager, schema, onChange, onShowSettings, 
           />
         ))}
       </div>
-    </div>
-  );
-}
-
-interface RangeInputsProps {
-  label: string;
-  unit: string;
-  range: Range | null;
-  onChange: (range: Range) => void;
-}
-
-/**
- * The low and high ends of a range. A low end above the high end gets a warning, and neither end
- * is moved to fix it. While you type 0.25, the field holds 0 first, and that would move the
- * other end.
- */
-function RangeInputs({ label, unit, range, onChange }: RangeInputsProps) {
-  const [low, high] = range ?? [null, null];
-  // While one end isn't set, it mirrors the end you type, because most ranges are symmetric
-  const setLow = (newLow: number) => onChange([newLow, high ?? Math.abs(newLow)]);
-  const setHigh = (newHigh: number) => onChange([low ?? -Math.abs(newHigh), newHigh]);
-  const isBackward = low !== null && high !== null && low > high;
-
-  return (
-    <div className="range-inputs">
-      <span className="range-label">
-        {label} {unit && <span className="muted">{unit}</span>}
-      </span>
-      <NumberInput value={low} onChange={setLow} label={`${label}, low end`} />
-      <span className="muted">to</span>
-      <NumberInput value={high} onChange={setHigh} label={`${label}, high end`} />
-      {isBackward && <span className="range-backward">The low end is above the high end</span>}
     </div>
   );
 }

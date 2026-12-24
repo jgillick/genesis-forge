@@ -1,29 +1,32 @@
 // The title at the top of a manager's page. Clicking it opens the manager's own settings.
 import type { ReactNode } from "react";
+import type { ManagerData } from "../shared/api";
+import { useBuilder } from "./BuilderContext";
+import { PageSwitcher } from "./PageSwitcher";
+import { managerTitle } from "./purposes";
 
 // This character after a symbol draws it as text rather than as an emoji
 const TEXT_STYLE = "\uFE0E";
 
 interface PageTitleProps {
-  title: string;
+  manager: ManagerData;
   /** The item count, in small text after the title, like "12 joints" */
   count?: ReactNode;
-  managerId: string;
-  managerClass: string;
-  /** Whether the inspector shows the manager's own settings */
+  /** Whether to show the title as selected, because the inspector shows the manager's own settings */
   selected: boolean;
   onSettings: () => void;
-  /** A menu of the other managers. It takes the title's place when the outline is collapsed. */
-  switcher?: ReactNode;
 }
 
-export function PageTitle({ title, count, managerId, managerClass, selected, onSettings, switcher }: PageTitleProps) {
-  const settingsTip = `${managerClass}'s own settings`;
+export function PageTitle({ manager, count, selected, onSettings }: PageTitleProps) {
+  const { spec, registry } = useBuilder();
+  const { title } = managerTitle(spec, registry, manager);
   // With more than one manager of a kind, the title is already the id
-  const showId = title !== managerId;
+  const showId = title !== manager.id;
+  const settingsTip = `${manager.class}'s own settings`;
   return (
     <div className="item-page-lead">
-      {switcher}
+      {/* styles.css shows this in the title's place when the outline is collapsed */}
+      <PageSwitcher />
       <button
         className={`item-page-title${selected ? " selected" : ""}`}
         onClick={onSettings}
@@ -36,7 +39,7 @@ export function PageTitle({ title, count, managerId, managerClass, selected, onS
           {showId && (
             <span>
               {count && " · "}
-              <span className="mono">{managerId}</span>
+              <span className="mono">{manager.id}</span>
             </span>
           )}
         </span>

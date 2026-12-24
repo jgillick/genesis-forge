@@ -1,77 +1,19 @@
-// The settings of a group of objects in the scene, like obstacles: shape, count, start position and colors
-import { OBJECT_SHAPES, ObjectData, ObjectShape, ParamInfo, Schema } from "../shared/api";
-import type { InspectorProps } from "./Inspectors";
-import { RenameInput, Row } from "../forms/inputs";
-import { ParamsForm, Problems } from "../forms/SchemaForm";
-import { countRefs, filterKeys, nameProblem, objectsLabel, renameKey, renameRefs, vector } from "../shared/spec";
+import { useBuilder } from "../builder/BuilderContext";
+import { ParamsForm } from "../forms/ParamsForm";
+import { Problems } from "../forms/Problems";
+import { RenameInput } from "../forms/RenameInput";
+import { Row } from "../forms/Row";
+import type { ObjectData, ObjectShape } from "../shared/api";
+import { filterKeys, renameKey } from "../shared/json";
+import { nameProblem } from "../shared/names";
+import { countManagerRefs, renameRefs } from "../shared/refs";
+import { objectsLabel } from "../shared/words";
+import { ObjectColors } from "./ObjectColors";
+import { paramsFor } from "./objectParams";
 
-// The server checks that sizes are positive and the count is at least one
-const NUMBER_SCHEMA: Schema = { type: "number" };
-
-const DEFAULT_SHAPE: ObjectShape = "Box";
-
-/** Every setting an object can have, with the server's defaults, in the form ParamsForm takes. */
-const OBJECT_PARAMS: Record<string, ParamInfo> = {
-  shape: { required: false, schema: { enum: Object.keys(OBJECT_SHAPES) }, default: DEFAULT_SHAPE },
-  size: { required: false, schema: vector(3), default: [0.1, 0.1, 0.1], doc: "Length, width and height, in metres." },
-  radius: { required: false, schema: NUMBER_SCHEMA, default: 0.05, doc: "In metres." },
-  height: { required: false, schema: NUMBER_SCHEMA, default: 0.1, doc: "In metres." },
-  count: { required: false, schema: { type: "integer" }, default: 1 },
-  pos: {
-    required: false,
-    schema: { anyOf: [vector(3), { type: "null" }], "x-none-label": "A metre in front of the robot" },
-    default: null,
-    doc: "Where the first one starts. The rest start in a row behind it, until an event moves them.",
-  },
-  fixed: {
-    required: false,
-    schema: { type: "boolean" },
-    default: false,
-    doc: "Held in place, rather than pushed around by what hits it.",
-  },
-};
-
-/** The settings that only some shapes take */
-const SIZE_PARAMS: string[] = Object.values(OBJECT_SHAPES).flat();
-
-/** The settings a shape takes: its own sizes, and the settings every shape has. */
-function paramsFor(shape: ObjectShape): Record<string, ParamInfo> {
-  const ownSizes: readonly string[] = OBJECT_SHAPES[shape];
-  return filterKeys(OBJECT_PARAMS, (name) => !SIZE_PARAMS.includes(name) || ownSizes.includes(name));
-}
-
-/** The gray a new color starts as: red, green, blue and alpha, from 0 to 1 */
-const NEW_COLOR = [0.6, 0.6, 0.6, 1];
-/** The highest value of a channel in a "#rrggbb" color */
-const MAX_BYTE = 255;
-/** Where red, green and blue start in a "#rrggbb" color */
-const HEX_CHANNEL_STARTS = [1, 3, 5];
-/** Rounds a channel to three decimals, so the spec doesn't fill up with digits */
-const CHANNEL_PRECISION = 1000;
-
-/** A color channel from 0 to 1 as two hex digits. */
-function channelToHex(channel: number): string {
-  const clamped = Math.min(1, Math.max(0, channel));
-  const byte = Math.round(clamped * MAX_BYTE);
-  return byte.toString(16).padStart(2, "0");
-}
-
-/** An RGBA color, from 0 to 1, as the "#rrggbb" a color input takes. Leaves out the alpha. */
-function toHex(color: number[]): string {
-  const channels = color.slice(0, 3).map(channelToHex);
-  return `#${channels.join("")}`;
-}
-
-/** The "#rrggbb" of a color input as an RGBA color, from 0 to 1. */
-function fromHex(hex: string, alpha: number): number[] {
-  const channels = HEX_CHANNEL_STARTS.map((start) => {
-    const byte = parseInt(hex.slice(start, start + 2), 16);
-    return Math.round((byte / MAX_BYTE) * CHANNEL_PRECISION) / CHANNEL_PRECISION;
-  });
-  return [...channels, alpha];
-}
-
-export function ObjectInspector({ spec, edit, onSelect, name }: InspectorProps & { name: string }) {
+/** The settings of a group of objects in the scene, like obstacles: shape, count, start position and colors. */
+export function ObjectInspector({ name }: { name: string }) {
+  const { spec, registry, edit, select } = useBuilder();
   const objects = spec.scene.objects?.[name];
   if (!objects) return <p className="muted inspector-empty">There's no object '{name}' any more.</p>;
 
@@ -93,9 +35,9 @@ export function ObjectInspector({ spec, edit, onSelect, name }: InspectorProps &
 
   const setSettings = (args: Record<string, unknown>) =>
     editObjects((draft) => {
-      const shape = (args.shape ?? DEFAULT_SHAPE) as ObjectShape;
+      const shape = (args.shape ?? objects.shape) as ObjectShape;
       // After a change of shape, drop the old shape's sizes. The server refuses sizes the new shape doesn't take.
-      const shapeParams = paramsFor(shape);
+      const shapeParams = paramsFor(shape, registry);
       const kept = filterKeys(args, (key) => key in shapeParams);
       // Clear every setting first, so the ones left out of `args` are unset
       for (const key of Object.keys(draft)) delete draft[key as keyof ObjectData];
@@ -109,19 +51,19 @@ export function ObjectInspector({ spec, edit, onSelect, name }: InspectorProps &
       draft.scene.objects = renameKey(draft.scene.objects ?? {}, name, newName);
       draft.managers = renameRefs(draft.managers, refId, `objects.${newName}`);
     });
-    onSelect({ kind: "object", name: newName });
+    select({ kind: "object", name: newName });
     return null;
   };
 
   const remove = () => {
-    const refCount = spec.managers.reduce((total, manager) => total + countRefs(manager.args, refId), 0);
+    const refCount = countManagerRefs(spec.managers, refId);
     const question = `${refCount} argument${refCount > 1 ? "s" : ""} point to these objects. Remove them anyway?`;
     const isConfirmed = refCount === 0 || confirm(question);
     if (!isConfirmed) return;
     edit((draft) => {
       delete draft.scene.objects?.[name];
     });
-    onSelect(null);
+    select(null);
   };
 
   return (
@@ -139,36 +81,10 @@ export function ObjectInspector({ spec, edit, onSelect, name }: InspectorProps &
       <Row label="name" hint={`Managers refer to it as ${refId}`}>
         <RenameInput value={name} onRename={rename} />
       </Row>
-      <ParamsForm params={paramsFor(objects.shape)} args={settings} path={path} onChange={setSettings} />
+      <ParamsForm params={paramsFor(objects.shape, registry)} args={settings} path={path} onChange={setSettings} />
       <h4>Colors</h4>
       <p className="doc">Given to the objects in turn. With none, they're Genesis's own gray.</p>
-      <div className="object-colors">
-        {colors.map((color, index) => (
-          <span key={index} className="object-color">
-            <input
-              type="color"
-              value={toHex(color)}
-              aria-label={`Color ${index + 1}`}
-              onChange={(event) => {
-                const alpha = color[3] ?? 1;
-                const newColor = fromHex(event.target.value, alpha);
-                setColors(colors.map((other, otherIndex) => (otherIndex === index ? newColor : other)));
-              }}
-            />
-            <button
-              className="icon-button"
-              aria-label={`Remove color ${index + 1}`}
-              title="Remove this color"
-              onClick={() => setColors(colors.filter((_, otherIndex) => otherIndex !== index))}
-            >
-              ×
-            </button>
-          </span>
-        ))}
-        <button className="button secondary" onClick={() => setColors([...colors, NEW_COLOR])}>
-          + Add a color
-        </button>
-      </div>
+      <ObjectColors colors={colors} onChange={setColors} />
       <Problems path={`${path}.colors`} />
       <div className="inspector-foot">
         <button className="button danger" onClick={remove}>

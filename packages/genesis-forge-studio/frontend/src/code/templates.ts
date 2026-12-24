@@ -1,4 +1,5 @@
 // Starting points for writing your own MDP functions, one per kind the builder can pick
+import { uniqueName } from "../shared/names";
 
 export interface FunctionKind {
   /** What the builder calls this kind, like "reward" */
@@ -163,6 +164,9 @@ export const FUNCTION_KINDS: Record<string, FunctionKind> = {
   },
 };
 
+/** The kind of function a field picks. A category without a kind of its own gets the reward's. */
+export const functionKindOf = (category: string): FunctionKind => FUNCTION_KINDS[category] ?? FUNCTION_KINDS.reward;
+
 /** What a new module starts with. */
 const MODULE_HEADER = `"""
 Your own MDP functions for this spec. Every class here can be picked in the studio, and its
@@ -200,13 +204,6 @@ const LIFECYCLE = `    def build(self):
         pass
 
 `;
-
-/** The base name, or the base with a number after it, like "imu_2", if the base is taken. */
-export function uniqueName(base: string, taken: string[]): string {
-  let name = base;
-  for (let suffix = 2; taken.includes(name); suffix++) name = `${base}_${suffix}`;
-  return name;
-}
 
 /** Adds a new function of ``kind`` to the end of ``source``, or to a new module if it's null. */
 export function withNewFunction(source: string | null, kind: FunctionKind): { source: string; name: string } {

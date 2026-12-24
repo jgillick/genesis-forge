@@ -9,13 +9,15 @@ from fastapi.testclient import TestClient
 from genesis_forge_studio import folder_dialog
 from genesis_forge_studio.routes import workspaces
 from genesis_forge_studio.server import create_app
-from genesis_forge_studio.settings import MAX_RECENT, Settings, settings_path
+from genesis_forge_studio.settings import MAX_RECENT, Settings
 from genesis_forge_studio.workspace import Workspace
 
 
 def test_settings_are_in_the_xdg_config_folder(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
-    assert settings_path() == tmp_path / "genesis-forge-studio" / "settings.json"
+    assert (
+        Settings.default_path() == tmp_path / "genesis-forge-studio" / "settings.json"
+    )
 
 
 def test_the_last_workspace_opened_is_the_one_to_open(tmp_path: Path):

@@ -11,6 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from genesis_forge_studio.preview import Previewer
+from genesis_forge_studio.preview.default_pose import default_pose
 from genesis_forge_studio.robots import model_files
 from genesis_forge_studio.server import create_app
 from genesis_forge_studio.workspace import Workspace
@@ -267,12 +268,13 @@ def test_a_urdf_package_path_is_found_in_the_folders_above_it(tmp_path: Path):
 
 
 # Stands in for the preview worker: answers each request with the text it was sent, slowly
-# the first time it runs
+# the first time it runs. Like a library being imported, it prints something of its own first.
 ECHO_WORKER = """
 import json, pathlib, sys, time
 started = pathlib.Path(sys.argv[1])
 slow = not started.exists()
 started.touch()
+print("Compiling kernels...", flush=True)
 for line in sys.stdin:
     if slow:
         time.sleep(0.5)
@@ -352,6 +354,26 @@ def test_the_ground_height_is_measured_in_the_default_pose(tmp_path: Path):
         "FR_knee": 0.5,
         "tail": 0.0,
     }
+
+
+@pytest.mark.parametrize(
+    "default_pos, expected",
+    [
+        (0.5, 0.5),
+        # One tagged value is for every joint
+        ({"$obj": "NoisyValue", "args": {"value": 0.5, "noise": 0.1}}, 0.5),
+        ({".*": {"$obj": "NoisyValue", "args": {"value": 0.5}}}, 0.5),
+        # Only a $obj has a value inside it
+        ({".*": {"args": {"value": 0.5}}}, 0.0),
+        ({".*": {"$code": "HIP", "args": {"value": 0.5}}}, 0.0),
+        # "$" can start a pattern too, and only the spec's own tags are tags
+        ({"$never": 0.1, "hip": 0.5}, 0.5),
+        ({".*": True}, 0.0),
+    ],
+)
+def test_the_default_pose_reads_values_as_the_spec_does(default_pos, expected: float):
+    manager = {"class": "ActuatorManager", "args": {"default_pos": default_pos}}
+    assert default_pose({"managers": [manager]}, ["hip"]) == {"hip": expected}
 
 
 """

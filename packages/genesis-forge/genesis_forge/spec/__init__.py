@@ -13,11 +13,12 @@ can name, with each parameter described as JSON Schema::
 code can do.
 """
 
-from .codegen import export, project_files
 from .environment import SpecEnvironment
-from .refs import Resolver, manager_order, validate
+from .project import export, project_files
+from .refs import Resolver, manager_order
 from .registry import Registry
 from .schema import SCHEMA_VERSION, ManagerSpec, SceneSpec, SensorSpec, Spec, SpecError
+from .validation import validate
 
 __all__ = [
     "SCHEMA_VERSION",

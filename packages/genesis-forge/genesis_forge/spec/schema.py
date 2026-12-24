@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import copy
 import json
-from dataclasses import dataclass, field, fields
+from dataclasses import MISSING, asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any
 
@@ -399,14 +399,7 @@ class ObjectSpec:
         count = _positive_whole(data.get("count", cls.count), f"{where}.count")
         fixed = _boolean(data.get("fixed", cls.fixed), f"{where}.fixed")
         raw_colors = data.get("colors", [])
-        if not isinstance(raw_colors, list):
-            raise SpecError(f"'colors' must be a list, got {raw_colors!r}", where)
-        for i, color in enumerate(raw_colors):
-            if not isinstance(color, (list, tuple)) or len(color) not in COLOR_LENGTHS:
-                raise SpecError(
-                    f"expected 3 or 4 numbers, RGB or RGBA, got {color!r}",
-                    f"{where}.colors[{i}]",
-                )
+        cls._check_colors(raw_colors, where)
 
         size = _vector(data.get("size", cls.size), 3, f"{where}.size")
         radius = _number(data.get("radius", cls.radius), f"{where}.radius")
@@ -428,15 +421,31 @@ class ObjectSpec:
             fixed=fixed,
             colors=colors,
         )
-        for name in OBJECT_SHAPES[shape]:
-            value = getattr(spec, name)
+        spec._check_sizes(where)
+        return spec
+
+    @staticmethod
+    def _check_colors(colors: Any, where: str) -> None:
+        """Raise a SpecError unless ``colors`` is a list of lists of 3 or 4 items."""
+        if not isinstance(colors, list):
+            raise SpecError(f"'colors' must be a list, got {colors!r}", where)
+        for i, color in enumerate(colors):
+            if not isinstance(color, (list, tuple)) or len(color) not in COLOR_LENGTHS:
+                raise SpecError(
+                    f"expected 3 or 4 numbers, RGB or RGBA, got {color!r}",
+                    f"{where}.colors[{i}]",
+                )
+
+    def _check_sizes(self, where: str) -> None:
+        """Raise a SpecError if one of the shape's sizes isn't positive."""
+        for name in OBJECT_SHAPES[self.shape]:
+            value = getattr(self, name)
             numbers = value if isinstance(value, tuple) else (value,)
             all_positive = all(number > 0 for number in numbers)
             if not all_positive:
                 raise SpecError(
                     f"'{name}' must be positive, got {value}", f"{where}.{name}"
                 )
-        return spec
 
     def to_dict(self) -> dict[str, Any]:
         data: dict[str, Any] = {"shape": self.shape}
@@ -760,3 +769,31 @@ class Spec:
             if manager.id == manager_id:
                 return manager
         raise KeyError(manager_id)
+
+
+def default_settings() -> dict[str, dict[str, Any]]:
+    """
+    The default of every optional setting in a spec's sections, as JSON, for the studio's forms.
+    A required setting, like the robot's file, has no default and is left out.
+    """
+    sections = {
+        "env": EnvOptions,
+        "robot": RobotSpec,
+        "terrain": TerrainSpec,
+        "camera": CameraSpec,
+        "training": TrainingSpec,
+        "object": ObjectSpec,
+    }
+    return {name: _field_defaults(cls) for name, cls in sections.items()}
+
+
+def _field_defaults(cls: type) -> dict[str, Any]:
+    defaults = {}
+    for dataclass_field in fields(cls):
+        if dataclass_field.default is not MISSING:
+            defaults[dataclass_field.name] = dataclass_field.default
+        elif dataclass_field.default_factory is not MISSING:
+            defaults[dataclass_field.name] = dataclass_field.default_factory()
+    # Writing and reading the JSON turns tuples into lists. asdict is called for the values
+    # JSON can't hold, which are dataclasses, like the training's VideoSpec.
+    return json.loads(json.dumps(defaults, default=asdict))

@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 
 from genesis_forge_studio import runs
 from genesis_forge_studio.files import WorkspaceInUseError, WorkspaceLock
-from genesis_forge_studio.runs import Run, RunManager, parse_progress
+from genesis_forge_studio.runs import Run, RunManager
 from genesis_forge_studio.server import create_app
 from genesis_forge_studio.workspace import Workspace
 
@@ -30,16 +30,20 @@ for i in range(3):
 
 
 def test_parse_progress():
-    assert parse_progress("\x1b[1m Learning iteration 4/155 \x1b[0m") == {
+    assert RunManager.parse_progress("\x1b[1m Learning iteration 4/155 \x1b[0m") == {
         "iteration": 5,
         "total_iterations": 155,
     }
-    assert parse_progress("        ETA: 0:12:07") == {"eta": "0:12:07"}
-    assert parse_progress("Mean reward: 3.2") == {}
+    assert RunManager.parse_progress("        ETA: 0:12:07") == {"eta": "0:12:07"}
+    assert RunManager.parse_progress("Mean reward: 3.2") == {}
     # The stages before the first iteration
-    assert parse_progress("Logging to: logs/go2") == {"stage": "building"}
-    assert parse_progress("Resolved observation sets:") == {"stage": "first_iteration"}
-    assert parse_progress("Actor MLP: Sequential(") == {"stage": "first_iteration"}
+    assert RunManager.parse_progress("Logging to: logs/go2") == {"stage": "building"}
+    assert RunManager.parse_progress("Resolved observation sets:") == {
+        "stage": "first_iteration"
+    }
+    assert RunManager.parse_progress("Actor MLP: Sequential(") == {
+        "stage": "first_iteration"
+    }
 
 
 async def wait_until_done(
@@ -378,7 +382,9 @@ def test_a_full_disk_doesnt_stop_the_queue(
         manager = RunManager(workspace)
         manager.start()
         monkeypatch.setattr(runs, "write_text", disk_full)
-        monkeypatch.setattr(manager, "log_dir", workspace.root / "missing" / "logs")
+        monkeypatch.setattr(
+            manager, "console_log_dir", workspace.root / "missing" / "logs"
+        )
         experiment = workspace.experiment("code:walker")
         first = manager.create(experiment, 16, 3, "cpu")
         first.command = ["no-such-program"]

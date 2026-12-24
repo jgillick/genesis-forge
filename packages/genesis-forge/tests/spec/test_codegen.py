@@ -10,7 +10,8 @@ import pytest
 
 from genesis_forge import ManagedEnvironment
 from genesis_forge.spec import Spec, SpecError
-from genesis_forge.spec.codegen import class_name, export, project_files
+from genesis_forge.spec.codegen import class_name
+from genesis_forge.spec.project import export, project_files
 
 OWN_MODULE = """
 from dataclasses import dataclass

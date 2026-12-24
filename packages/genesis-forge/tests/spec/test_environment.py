@@ -21,7 +21,8 @@ from genesis_forge import managers, mjcf
 from genesis_forge.managers import BaseManager
 from genesis_forge.spec import Registry, Spec, SpecEnvironment, SpecError
 from genesis_forge.spec import environment as environment_module
-from genesis_forge.spec.codegen import class_name, project_files
+from genesis_forge.spec.codegen import class_name
+from genesis_forge.spec.project import project_files
 
 
 @dataclass

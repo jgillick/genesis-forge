@@ -233,16 +233,7 @@ class Studio:
                 that's training or queued, which switching would stop.
         """
         folder = folder.expanduser().resolve()
-        if create:
-            try:
-                folder.mkdir(parents=True, exist_ok=True)
-            except OSError as error:
-                raise HTTPException(
-                    400, f"Couldn't make {folder}: {error.strerror}"
-                ) from None
-        is_folder = folder.is_dir()
-        if not is_folder:
-            raise HTTPException(400, f"{folder} isn't a folder")
+        self._require_folder(folder, create)
         has_active_run = self._runs is not None and any(
             run.status in ACTIVE_STATUSES for run in self._runs.list_runs()
         )
@@ -254,17 +245,7 @@ class Studio:
         is_reopening = self._workspace is not None and self._workspace.root == folder
         # Reopening the same workspace keeps the lock the studio already has. For another one,
         # take its lock before stopping anything here, in case it can't be opened.
-        new_lock = None
-        if not is_reopening:
-            new_lock = WorkspaceLock(workspace.state_dir)
-            try:
-                new_lock.acquire()
-            except WorkspaceInUseError as error:
-                raise HTTPException(409, str(error)) from None
-            except OSError as error:
-                raise HTTPException(
-                    400, f"Couldn't write to {folder}: {error.strerror}"
-                ) from None
+        new_lock = None if is_reopening else self._take_lock(workspace)
         await self._stop_services()
         if new_lock is not None:
             if self._lock is not None:
@@ -275,6 +256,34 @@ class Studio:
         self._forget_code()
         self._runs.start()
         self.settings.opened(folder)
+
+    @staticmethod
+    def _require_folder(folder: Path, create: bool) -> None:
+        """Refuse a folder that isn't there, after making it if ``create`` is True."""
+        if create:
+            try:
+                folder.mkdir(parents=True, exist_ok=True)
+            except OSError as error:
+                raise HTTPException(
+                    400, f"Couldn't make {folder}: {error.strerror}"
+                ) from None
+        is_folder = folder.is_dir()
+        if not is_folder:
+            raise HTTPException(400, f"{folder} isn't a folder")
+
+    @staticmethod
+    def _take_lock(workspace: Workspace) -> WorkspaceLock:
+        """Take a workspace's lock, or refuse the workspace if that isn't possible."""
+        lock = WorkspaceLock(workspace.state_dir)
+        try:
+            lock.acquire()
+        except WorkspaceInUseError as error:
+            raise HTTPException(409, str(error)) from None
+        except OSError as error:
+            raise HTTPException(
+                400, f"Couldn't write to {workspace.root}: {error.strerror}"
+            ) from None
+        return lock
 
     def tensorboard_roots(self) -> dict[str, Path]:
         """Every folder runs log to, by the name TensorBoard shows for it."""

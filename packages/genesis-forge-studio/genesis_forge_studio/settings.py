@@ -22,26 +22,27 @@ logger = logging.getLogger(__name__)
 MAX_RECENT = 10
 
 
-def settings_path() -> Path:
-    config_folder = os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config"
-    return Path(config_folder) / "genesis-forge-studio" / "settings.json"
-
-
 class Settings:
     """
     The settings file, read when made and written with each change.
 
     Args:
-        path: Where it is. Defaults to :func:`settings_path`.
+        path: Where it is. Defaults to :meth:`default_path`.
     """
 
     def __init__(self, path: Path | None = None):
-        self.path = path or settings_path()
+        self.path = path or self.default_path()
         data = self._read()
         #: The workspaces opened before, the latest first
         self.recent = self._paths(data, "recent_workspaces")
         #: The workspaces whose code the person has said the studio may run
         self.trusted = self._paths(data, "trusted_workspaces")
+
+    @staticmethod
+    def default_path() -> Path:
+        """The settings file in the user's config folder."""
+        config_folder = os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config"
+        return Path(config_folder) / "genesis-forge-studio" / "settings.json"
 
     def _read(self) -> dict:
         """What's in the settings file, or an empty dict if there's nothing usable in it."""

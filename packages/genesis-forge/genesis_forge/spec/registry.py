@@ -10,20 +10,16 @@ catalog, with nothing else to register.
 
 from __future__ import annotations
 
-import ast
 import dataclasses
 import enum
 import importlib
 import inspect
 import json
-import logging
-import re
-import textwrap
 import types
 import typing
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Literal, Union, get_args, get_origin
+from typing import Any, get_args
 
 import genesis as gs
 
@@ -33,33 +29,18 @@ from genesis_forge import terrain as terrain_module
 from genesis_forge.genesis_env import GenesisEnv
 from genesis_forge.managed_env import ManagedEnvironment
 from genesis_forge.managers import BaseManager
-from genesis_forge.managers.actuator.noisy_value import NoisyValue
-from genesis_forge.managers.config.mdp_fn import (
-    DurationEventMdpFn,
-    EventMdpFn,
-    MdpFn,
-)
-from genesis_forge.managers.monitor import MotorSpec
+from genesis_forge.managers.config.mdp_fn import MdpFn
 from genesis_forge.terrain.subterrains import Subterrain
 
-from .schema import ROBOT_MORPHS, SpecError
-
-logger = logging.getLogger(__name__)
-
-# The category of an MDP function, and of the function a config item takes. For most items, the
-# two are the same. The event items differ:
-#   - "startup" and "reset" items take an "event" function
-#   - "event" items run on an interval, and take an "event" or a "duration_event" function
-FunctionCategory = Literal[
-    "reward",
-    "termination",
-    "observation",
-    "startup",
-    "reset",
-    "event",
-    "duration_event",
-    "any",
-]
+from .docstrings import (
+    first_paragraph,
+    is_deprecated,
+    parameter_docs_by_class,
+    tags,
+)
+from .json_schema import VALUE_CLASSES, function_category, type_schema
+from .schema import OBJECT_SHAPES, ROBOT_MORPHS, SpecError, default_settings
+from .type_hints import FunctionCategory, UnresolvedHint
 
 # The built-in MDP modules, and the category of their functions. A spec names a built-in
 # function relative to genesis_forge.mdp, like "rewards.base_height".
@@ -88,22 +69,6 @@ MANAGER_TYPES: list[tuple[str, str]] = [
     ("Monitor", "monitor"),
 ]
 
-# The config item TypedDicts, and the category of function each one's "fn" takes
-CONFIG_FN_CATEGORIES: dict[str, FunctionCategory] = {
-    "RewardConfig": "reward",
-    "TerminationConfig": "termination",
-    "ObservationConfig": "observation",
-    "StartupEventConfig": "startup",
-    "ResetEventConfig": "reset",
-    "IntervalEventConfig": "event",
-    # For the deprecated EntityManager, so specs that still use it can be edited
-    "EntityResetConfig": "reset",
-    "MonitorConfig": "any",
-}
-
-# Plain classes a manager argument can be. A spec writes them as {"$obj": name, "args": {...}}.
-VALUE_CLASSES: dict[str, type] = {"NoisyValue": NoisyValue, "MotorSpec": MotorSpec}
-
 # The gs.options classes a spec can set options of, by their key in the spec's scene. Each has
 # the options to leave out of the catalog. Both leave out dt, which the env options set.
 GENESIS_OPTIONS: dict[str, tuple[str, frozenset[str]]] = {
@@ -125,38 +90,6 @@ SENSOR_LEFT_OUT = frozenset(
     {"entity_idx", "link_idx_local", "pos_offset", "euler_offset", "pattern"}
 )
 
-# Types that are written as plain JSON, so a $ref can't point to one
-_PLAIN_TYPES = (int, float, bool, str, bytes, type(None), dict, list, tuple, set)
-
-# Names in an unresolved hint that aren't classes a $ref could point to
-_TYPING_NAMES = frozenset(
-    {"None", "Any", "Literal", "Callable", "Mapping", "Sequence", "ClassVar"}
-)
-
-# A capitalized name in a hint's source, with any modules before it, like "gs.RigidEntity"
-_CLASS_NAME = re.compile(r"[\w.]*[A-Z]\w*")
-
-# The last line of a docstring when it lists tags, like "Tags: posture, joints", after an
-# empty line
-_TAGS_LINE = re.compile(r"\n\s*\n\s*Tags:([^\n]*)\s*$")
-
-# The word "deprecated" at the start of a docstring's paragraph, with or without a parenthesis
-_DEPRECATED = re.compile(r"(?:\A|\n\s*\n)\s*\(?deprecated\b", re.IGNORECASE)
-
-# The first line of an entry in an "Args:" section: "name: text" or "name (type): text"
-_GOOGLE_ENTRY = re.compile(r"\s*(\w+)\s*(?:\([^)]*\))?\s*:\s*(.*)$")
-
-# The body of a numpydoc "Parameters" section, up to the next underlined heading or the end
-_NUMPYDOC_SECTION = re.compile(
-    r"^Parameters\n-+\n(.*?)(?=^\S[^\n]*\n-+\n|\Z)", re.DOTALL | re.MULTILINE
-)
-
-# The first line of an entry in a numpydoc "Parameters" section: "name : type"
-_NUMPYDOC_ENTRY = re.compile(r"^(\w+)\s*:")
-
-# The sentence in a numpydoc description that gives the default, like "Defaults to 0.5."
-_DEFAULT_SENTENCE = re.compile(r"\s*Defaults to .+?\.(?=\s+[A-Z]|$)")
-
 
 def option_enum(cls: type, name: str) -> type[enum.Enum] | None:
     """
@@ -175,25 +108,10 @@ def option_enum(cls: type, name: str) -> type[enum.Enum] | None:
     return None
 
 
-@dataclass(frozen=True)
-class UnresolvedHint:
-    """A hint that couldn't be evaluated, kept as its source text for its class names."""
-
-    source: str
-
-    @property
-    def class_names(self) -> frozenset[str]:
-        """The names of the classes in the hint, without their modules."""
-        paths = _CLASS_NAME.findall(self.source)
-        names = {path.rsplit(".", 1)[-1] for path in paths}
-        return frozenset(names - _TYPING_NAMES)
-
-
 @dataclass
 class ParamInfo:
     """One constructor parameter or dataclass field."""
 
-    name: str
     #: The resolved type, an :class:`UnresolvedHint`, or None when it has no hint
     annotation: Any
     required: bool
@@ -202,8 +120,6 @@ class ParamInfo:
     #: Whether there's a default that JSON can hold. When JSON can't hold the default, this and
     #: ``required`` are both False.
     has_default: bool = False
-    #: Names of the classes a $ref here may point to. Empty when it may point to any class.
-    ref_kinds: frozenset[str] = frozenset()
     #: The type as JSON Schema, from :func:`type_schema`
     schema: dict[str, Any] = field(default_factory=dict)
     #: The description from the docstring, or an empty string
@@ -211,7 +127,7 @@ class ParamInfo:
 
     @property
     def deprecated(self) -> bool:
-        return _is_deprecated(self.doc)
+        return is_deprecated(self.doc)
 
     def to_dict(self) -> dict[str, Any]:
         data: dict[str, Any] = {"required": self.required, "schema": self.schema}
@@ -322,70 +238,25 @@ class Registry:
         #: The patterns a sensor can cast its rays in, by name, like "GridPattern"
         self.patterns: dict[str, ManagerInfo] = {}
 
-        for name in manager_module.__all__:
-            cls = getattr(manager_module, name)
-            is_abstract = name.startswith("Base")
-            is_usable = self._is_manager(cls) and not is_abstract
-            if is_usable:
-                self.managers[name] = self._manager_info(name, cls)
+        #: The class a terrain made of subterrains is built with
+        self.terrain_layout = self._class_info(
+            "TerrainLayout", terrain_module.TerrainLayout, "terrain"
+        )
+
+        self._add_managers()
         for module_name, category in BUILTIN_FUNCTION_MODULES.items():
             self._add_functions(
                 getattr(mdp, module_name), module_name, category, builtin=True
             )
         for name, cls in VALUE_CLASSES.items():
             self.values[name] = self._class_info(name, cls, "value")
-        for name in dir(terrain_module):
-            cls = getattr(terrain_module, name)
-            if (
-                isinstance(cls, type)
-                and issubclass(cls, Subterrain)
-                and cls is not Subterrain
-            ):
-                self.subterrains[name] = self._class_info(name, cls, "subterrain")
-        #: The class a terrain made of subterrains is built with
-        self.terrain_layout = self._class_info(
-            "TerrainLayout", terrain_module.TerrainLayout, "terrain"
-        )
-
-        for key, (class_name, left_out) in GENESIS_OPTIONS.items():
-            options_class = getattr(gs.options, class_name)
-            self.options[key] = self._options_info(options_class, left_out, "options")
-        for name in ROBOT_MORPHS:
-            morph = getattr(gs.morphs, name)
-            self.morphs[name] = self._options_info(morph, ROBOT_MORPH_LEFT_OUT, "morph")
+        self._add_subterrains()
+        self._add_genesis_options()
+        # Each sensor lists the patterns it can use, so the patterns are added first
         self._add_patterns()
         self._add_sensors()
-
         for module_path in self.imports:
-            # A function in a module named "rewards" would have the same name in a spec as a
-            # built-in one, like "rewards.base_height"
-            top_level_name = module_path.partition(".")[0]
-            if top_level_name in BUILTIN_FUNCTION_MODULES:
-                raise SpecError(
-                    f"'{module_path}' has the name of a built-in MDP module; rename it",
-                    "imports",
-                )
-            try:
-                module = importlib.import_module(module_path)
-            except ImportError as error:
-                raise SpecError(
-                    f"couldn't import '{module_path}': {error}", "imports"
-                ) from error
-            except SystemExit as error:
-                # The module is a script, like a train.py, that ran and exited. Without this,
-                # it would end the studio's process too.
-                raise SpecError(
-                    f"'{module_path}' calls sys.exit() when it's imported", "imports"
-                ) from error
-            self._add_functions(module, module_path, None, builtin=False)
-            for name, cls in vars(module).items():
-                # Skip the managers that the module only imports
-                is_own_manager = (
-                    self._is_manager(cls) and cls.__module__ == module.__name__
-                )
-                if is_own_manager:
-                    full_name = f"{module_path}.{name}"
-                    self.managers[full_name] = self._manager_info(full_name, cls)
+            self._add_import(module_path)
 
     """
     Lookup
@@ -435,11 +306,72 @@ class Registry:
             "morphs": {name: info.to_dict() for name, info in self.morphs.items()},
             "sensors": {name: info.to_dict() for name, info in self.sensors.items()},
             "patterns": {name: info.to_dict() for name, info in self.patterns.items()},
+            "defaults": default_settings(),
+            "object_shapes": [
+                {"name": shape, "sizes": list(sizes)}
+                for shape, sizes in OBJECT_SHAPES.items()
+            ],
         }
 
     """
     Reading the code
     """
+
+    def _add_managers(self) -> None:
+        """Add the built-in managers."""
+        for name in manager_module.__all__:
+            cls = getattr(manager_module, name)
+            is_abstract = name.startswith("Base")
+            is_usable = self._is_manager(cls) and not is_abstract
+            if is_usable:
+                self.managers[name] = self._manager_info(name, cls)
+
+    def _add_subterrains(self) -> None:
+        for name in dir(terrain_module):
+            cls = getattr(terrain_module, name)
+            if not isinstance(cls, type) or not issubclass(cls, Subterrain):
+                continue
+            if cls is not Subterrain:
+                self.subterrains[name] = self._class_info(name, cls, "subterrain")
+
+    def _add_genesis_options(self) -> None:
+        """Add the options a spec can set for the scene and for the robot's morph."""
+        for key, (class_name, left_out) in GENESIS_OPTIONS.items():
+            options_class = getattr(gs.options, class_name)
+            self.options[key] = self._options_info(options_class, left_out, "options")
+        for name in ROBOT_MORPHS:
+            morph = getattr(gs.morphs, name)
+            self.morphs[name] = self._options_info(morph, ROBOT_MORPH_LEFT_OUT, "morph")
+
+    def _add_import(self, module_path: str) -> None:
+        """Add the functions and managers in one of your own modules."""
+        # A function in a module named "rewards" would have the same name in a spec as a
+        # built-in one, like "rewards.base_height"
+        top_level_name = module_path.partition(".")[0]
+        if top_level_name in BUILTIN_FUNCTION_MODULES:
+            raise SpecError(
+                f"'{module_path}' has the name of a built-in MDP module; rename it",
+                "imports",
+            )
+        try:
+            module = importlib.import_module(module_path)
+        except ImportError as error:
+            raise SpecError(
+                f"couldn't import '{module_path}': {error}", "imports"
+            ) from error
+        except SystemExit as error:
+            # The module is a script, like a train.py, that ran and exited. Without this, it
+            # would end the studio's process too.
+            raise SpecError(
+                f"'{module_path}' calls sys.exit() when it's imported", "imports"
+            ) from error
+        self._add_functions(module, module_path, None, builtin=False)
+        for name, cls in vars(module).items():
+            # Skip the managers that the module only imports
+            is_own_manager = self._is_manager(cls) and cls.__module__ == module.__name__
+            if is_own_manager:
+                full_name = f"{module_path}.{name}"
+                self.managers[full_name] = self._manager_info(full_name, cls)
 
     def _add_functions(
         self,
@@ -472,11 +404,11 @@ class Registry:
             self.functions[full_name] = FunctionInfo(
                 name=full_name,
                 cls=cls,
-                category=_function_category(cls, category),
-                doc=self._first_paragraph(cls.__doc__),
+                category=function_category(cls, category),
+                doc=first_paragraph(cls.__doc__),
                 params=self._dataclass_params(cls),
-                tags=self._tags(cls.__doc__),
-                deprecated=_is_deprecated(cls.__doc__),
+                tags=tags(cls.__doc__),
+                deprecated=is_deprecated(cls.__doc__),
             )
 
     def _manager_info(self, name: str, cls: type) -> ManagerInfo:
@@ -503,9 +435,9 @@ class Registry:
                 name=name,
                 cls=cls,
                 type=class_type,
-                doc=self._first_paragraph(cls.__doc__),
+                doc=first_paragraph(cls.__doc__),
                 params=self._dataclass_params(cls),
-                deprecated=_is_deprecated(cls.__doc__),
+                deprecated=is_deprecated(cls.__doc__),
             )
         signature = inspect.signature(cls.__init__)
         hints = self._hints(cls.__init__)
@@ -518,17 +450,17 @@ class Registry:
                 continue
             has_default = param.default is not inspect.Parameter.empty
             params[param.name] = self._param(
-                param.name, hints.get(param.name), has_default, param.default
+                hints.get(param.name), has_default, param.default
             )
         self._document(params, cls)
         return ManagerInfo(
             name=name,
             cls=cls,
             type=class_type,
-            doc=self._first_paragraph(cls.__doc__),
+            doc=first_paragraph(cls.__doc__),
             params=params,
             accepts_extra=accepts_extra,
-            deprecated=_is_deprecated(cls.__doc__),
+            deprecated=is_deprecated(cls.__doc__),
         )
 
     def _add_patterns(self) -> None:
@@ -588,7 +520,7 @@ class Registry:
         Describe one of Genesis's option classes, which are pydantic models. A default that's
         an enum is given as the name of its member, which is how a spec writes it.
         """
-        docs = self._parameter_docs_by_class(cls)
+        docs = parameter_docs_by_class(cls)
         params: dict[str, ParamInfo] = {}
         for name, model_field in cls.model_fields.items():
             if name in left_out:
@@ -597,14 +529,14 @@ class Registry:
             if isinstance(default, enum.Enum):
                 default = default.name
             has_default = not model_field.is_required()
-            param = self._param(name, model_field.annotation, has_default, default)
+            param = self._param(model_field.annotation, has_default, default)
             param.doc = docs.get(name, "")
             params[name] = param
         return ManagerInfo(
             name=cls.__name__,
             cls=cls,
             type=class_type,
-            doc=self._first_paragraph(cls.__doc__),
+            doc=first_paragraph(cls.__doc__),
             params=params,
         )
 
@@ -627,29 +559,25 @@ class Registry:
             else:
                 has_default = False
                 default = None
-            params[name] = self._param(name, hints.get(name), has_default, default)
+            params[name] = self._param(hints.get(name), has_default, default)
         self._document(params, cls)
         return params
 
     def _document(self, params: dict[str, ParamInfo], cls: type) -> None:
         """Give each parameter its description from the class's docstrings."""
-        docs = self._parameter_docs_by_class(cls)
+        docs = parameter_docs_by_class(cls)
         for name, param in params.items():
             param.doc = docs.get(name, param.doc)
 
-    def _param(
-        self, name: str, annotation: Any, has_default: bool, default: Any
-    ) -> ParamInfo:
+    def _param(self, annotation: Any, has_default: bool, default: Any) -> ParamInfo:
         # JSON can't hold every default, like a contact sensor's infinite max_force. The
         # catalog leaves those defaults out.
         has_json_default = has_default and self._is_json(default)
         return ParamInfo(
-            name=name,
             annotation=annotation,
             required=not has_default,
             default=self._tuples_to_lists(default) if has_json_default else None,
             has_default=has_json_default,
-            ref_kinds=ref_kinds(annotation),
             schema=type_schema(annotation, self._namespace),
         )
 
@@ -718,43 +646,6 @@ class Registry:
         return isinstance(cls, type) and issubclass(cls, BaseManager)
 
     @staticmethod
-    def _first_paragraph(doc: str | None) -> str:
-        if not doc:
-            return ""
-        return inspect.cleandoc(doc).split("\n\n")[0].strip()
-
-    @staticmethod
-    def _tags(doc: str | None) -> list[str]:
-        """
-        The tags in a docstring's last line, like ``Tags: posture, joints``.
-
-        scripts/griffe_tags.py removes this line from the API docs, and has to look for it in
-        the same place.
-        """
-        tags_line = _TAGS_LINE.search(inspect.cleandoc(doc or ""))
-        if tags_line is None:
-            return []
-        tags = [tag.strip() for tag in tags_line.group(1).split(",")]
-        return [tag for tag in tags if tag]
-
-    @staticmethod
-    def _parameter_docs_by_class(cls: type) -> dict[str, str]:
-        """
-        Each parameter's description, from the docstrings of the class and its base classes.
-
-        Base classes are included because Genesis documents the options its sensors share, like
-        ``noise``, on the base class that has them. Some classes document their arguments on
-        ``__init__`` instead, so those docstrings are read too.
-        """
-        docs: dict[str, str] = {}
-        # Base classes come first, so a class's own descriptions replace the ones it inherits
-        for base in reversed(cls.__mro__):
-            docs.update(_parameter_docs(base.__doc__))
-            init = vars(base).get("__init__")
-            docs.update(_parameter_docs(getattr(init, "__doc__", None)))
-        return docs
-
-    @staticmethod
     def _is_json(value: Any) -> bool:
         """Whether JSON can hold the value. It can't hold infinity or NaN."""
         try:
@@ -769,312 +660,3 @@ class Registry:
         if isinstance(value, (tuple, list)):
             return [cls._tuples_to_lists(item) for item in value]
         return value
-
-
-"""
-Types to JSON Schema
-"""
-
-
-def _function_category(cls: type, default: FunctionCategory | None) -> FunctionCategory:
-    """The category of an MDP function: from its base class if it's an event, or ``default``."""
-    if issubclass(cls, DurationEventMdpFn):
-        return "duration_event"
-    if issubclass(cls, EventMdpFn):
-        return "event"
-    return default or "any"
-
-
-def _is_deprecated(doc: str | None) -> bool:
-    """
-    Whether the docstring of a class, parameter or config key says it's deprecated.
-
-    Genesis Forge says so at the start of a paragraph, like "Deprecated. Pass ``entity``
-    instead.", "Deprecated alias of ..." or "(deprecated) The probability ...".
-    """
-    return _DEPRECATED.search(doc or "") is not None
-
-
-def _key_docs(config_class: type) -> dict[str, str]:
-    """
-    The docstrings of a TypedDict's keys. Each is the string on the line after its key. Python
-    doesn't keep these strings, so they're read from the source code.
-    """
-    try:
-        tree = ast.parse(textwrap.dedent(inspect.getsource(config_class)))
-    except (OSError, TypeError, SyntaxError):
-        return {}
-    class_definition = tree.body[0] if tree.body else None
-    if not isinstance(class_definition, ast.ClassDef):
-        return {}
-    docs = {}
-    statements = class_definition.body
-    for statement, next_statement in zip(statements, statements[1:], strict=False):
-        is_key = isinstance(statement, ast.AnnAssign) and isinstance(
-            statement.target, ast.Name
-        )
-        is_docstring = (
-            isinstance(next_statement, ast.Expr)
-            and isinstance(next_statement.value, ast.Constant)
-            and isinstance(next_statement.value.value, str)
-        )
-        if is_key and is_docstring:
-            docs[statement.target.id] = inspect.cleandoc(next_statement.value.value)
-    return docs
-
-
-def _parameter_docs(doc: str | None) -> dict[str, str]:
-    """
-    Each parameter's description in a docstring. Genesis Forge writes them in a Google-style
-    "Args:" section, and Genesis in a numpydoc "Parameters" section.
-    """
-    if not doc:
-        return {}
-    return _google_args(doc) or _numpydoc_parameters(doc)
-
-
-def _google_args(doc: str) -> dict[str, str]:
-    """
-    Each parameter's description in an "Args:" section.
-
-    An entry starts with ``name: text`` or ``name (type): text``. Every entry has the same
-    indent as the first one. A line with any other indent continues the entry above it.
-    """
-    lines = inspect.cleandoc(doc).splitlines()
-    stripped_lines = [line.strip() for line in lines]
-    if "Args:" not in stripped_lines:
-        return {}
-    section_start = stripped_lines.index("Args:") + 1
-
-    descriptions: dict[str, list[str]] = {}
-    name = None
-    entry_indent = None
-    for line in lines[section_start:]:
-        text = line.strip()
-        if not text:
-            continue
-        indent = len(line) - len(line.lstrip())
-        # A line with no indent is after the section, like "Example::"
-        if indent == 0:
-            break
-        entry = _GOOGLE_ENTRY.match(line)
-        if entry and entry_indent in (None, indent):
-            entry_indent = indent
-            name = entry.group(1)
-            descriptions[name] = [entry.group(2)]
-        elif name:
-            descriptions[name].append(text)
-    return {name: " ".join(texts).strip() for name, texts in descriptions.items()}
-
-
-def _numpydoc_parameters(doc: str) -> dict[str, str]:
-    """
-    Each parameter's description in a numpydoc "Parameters" section. The sentence that gives
-    the default is removed, because the studio shows the default separately.
-    """
-    section = _NUMPYDOC_SECTION.search(inspect.cleandoc(doc))
-    if section is None:
-        return {}
-    descriptions: dict[str, list[str]] = {}
-    name = None
-    for line in section.group(1).splitlines():
-        text = line.strip()
-        entry = _NUMPYDOC_ENTRY.match(line)
-        if entry:
-            name = entry.group(1)
-            descriptions[name] = []
-        elif name and text:
-            descriptions[name].append(text)
-
-    docs = {}
-    for name, texts in descriptions.items():
-        description = " ".join(texts)
-        docs[name] = _DEFAULT_SENTENCE.sub("", description).strip()
-    return docs
-
-
-def union_args(annotation: Any) -> tuple[Any, ...] | None:
-    """The types in a union like ``int | None``, or None for any other type."""
-    origin = get_origin(annotation)
-    if origin is Union or origin is types.UnionType:
-        return get_args(annotation)
-    return None
-
-
-def is_typeddict(annotation: Any) -> bool:
-    return (
-        isinstance(annotation, type)
-        and issubclass(annotation, dict)
-        and hasattr(annotation, "__required_keys__")
-    )
-
-
-def is_mapping_type(origin: Any) -> bool:
-    """Whether a type's origin, from ``get_origin``, is a dict or another kind of mapping."""
-    return isinstance(origin, type) and issubclass(origin, Mapping)
-
-
-def ref_kinds(annotation: Any) -> frozenset[str]:
-    """
-    The class names a ``$ref`` may point to, for an argument of this type.
-
-    Classes that are plain JSON values are left out, so ``RigidEntity | list[RigidEntity] |
-    None`` gives ``{"RigidEntity"}``. An empty result means a ``$ref`` may point to anything,
-    as with ``Any``.
-    """
-    if isinstance(annotation, UnresolvedHint):
-        return annotation.class_names
-    # Any is a class to Python, but it isn't the class of anything
-    if annotation is Any:
-        return frozenset()
-    members = union_args(annotation)
-    origin = get_origin(annotation)
-    if members is None and origin is not None and origin is not Literal:
-        members = get_args(annotation)
-    if members is not None:
-        return frozenset().union(*(ref_kinds(member) for member in members))
-
-    # A TypedDict is a dict, so it counts as plain JSON too
-    if not isinstance(annotation, type) or issubclass(annotation, _PLAIN_TYPES):
-        return frozenset()
-    return frozenset({annotation.__name__})
-
-
-def type_schema(
-    annotation: Any, namespace: dict[str, Any], _seen: frozenset = frozenset()
-) -> dict[str, Any]:
-    """
-    A JSON Schema fragment for a Python type.
-
-    Values JSON can't hold are marked with ``x-`` keys the studio understands: ``x-ref`` (class
-    names a $ref may point to), ``x-fn`` (an MDP function of a category), ``x-obj`` (a value
-    class) and ``x-tensor``.
-
-    Args:
-        annotation: The type.
-        namespace: Extra names to resolve a TypedDict's hints with.
-        _seen: The TypedDicts this type is inside of. A TypedDict that contains itself is
-               described only once.
-    """
-    if isinstance(annotation, UnresolvedHint):
-        class_names = annotation.class_names
-        return {"x-ref": sorted(class_names)} if class_names else {}
-    if annotation is None or annotation is Any:
-        return {}
-    if annotation is type(None):
-        return {"type": "null"}
-    if annotation is bool:
-        return {"type": "boolean"}
-    if annotation is int:
-        return {"type": "integer"}
-    if annotation is float:
-        return {"type": "number"}
-    if annotation is str:
-        return {"type": "string"}
-
-    members = union_args(annotation)
-    if members is not None:
-        options = [type_schema(member, namespace, _seen) for member in members]
-        # An empty schema allows anything, so the whole union does too
-        allows_anything = {} in options
-        return {} if allows_anything else {"anyOf": options}
-
-    origin = get_origin(annotation)
-    args = get_args(annotation)
-    if origin is Literal:
-        return {"enum": list(args)}
-    if origin is typing.Annotated:
-        return type_schema(args[0], namespace, _seen)
-    if origin is tuple:
-        # tuple[int, ...] has any number of items, all of the same type
-        if len(args) == 2 and args[1] is Ellipsis:
-            return {"type": "array", "items": type_schema(args[0], namespace, _seen)}
-        return {
-            "type": "array",
-            "prefixItems": [type_schema(arg, namespace, _seen) for arg in args],
-            "minItems": len(args),
-            "maxItems": len(args),
-        }
-    is_sequence = isinstance(origin, type) and issubclass(origin, Sequence)
-    if is_sequence or origin in (set, frozenset):
-        item_schema = type_schema(args[0], namespace, _seen) if args else {}
-        return {"type": "array", "items": item_schema}
-    is_mapping = is_mapping_type(origin)
-    if is_mapping:
-        value_schema = type_schema(args[1], namespace, _seen) if args else {}
-        return {"type": "object", "additionalProperties": value_schema}
-    if origin is Callable:
-        return {"x-fn": "any"}
-
-    if not isinstance(annotation, type):
-        return {}
-    if annotation in (list, tuple, set):
-        return {"type": "array"}
-    if annotation is dict:
-        return {"type": "object"}
-    if issubclass(annotation, MdpFn):
-        return {"x-fn": _function_category(annotation, "any")}
-    # The managers' configs use protocols for the functions they take
-    is_protocol = getattr(annotation, "_is_protocol", False)
-    if is_protocol:
-        return {"x-fn": "any"}
-    if annotation.__name__ in VALUE_CLASSES:
-        return {"x-obj": annotation.__name__}
-    if issubclass(annotation, enum.Enum):
-        # A spec has the name of the member, like "Newton" for Genesis's constraint_solver
-        return {"enum": [member.name for member in annotation]}
-    if annotation.__name__ == "Tensor":
-        return {"x-tensor": True}
-    is_config = is_typeddict(annotation)
-    if is_config:
-        return _typeddict_schema(annotation, namespace, _seen)
-    return {"x-ref": sorted(ref_kinds(annotation))}
-
-
-def _typeddict_schema(
-    config_class: type, namespace: dict[str, Any], _seen: frozenset
-) -> dict[str, Any]:
-    """The schema of a TypedDict, like a RewardConfig, for :func:`type_schema`."""
-    if config_class in _seen:
-        return {"type": "object"}
-    try:
-        hints = typing.get_type_hints(
-            config_class, localns=namespace, include_extras=True
-        )
-    except (NameError, TypeError, SyntaxError) as error:
-        logger.warning(
-            "couldn't read the types in %s: %s", config_class.__name__, error
-        )
-        hints = {}
-
-    # Python's own __required_keys__ is wrong when the hints are strings, because it doesn't
-    # see the NotRequired inside them. The resolved hints have it.
-    required = []
-    properties = {}
-    for name, hint in hints.items():
-        marker = get_origin(hint)
-        value_type = hint
-        is_required = config_class.__total__
-        if marker in (typing.NotRequired, typing.Required):
-            value_type = get_args(hint)[0]
-            is_required = marker is typing.Required
-        if is_required:
-            required.append(name)
-        properties[name] = type_schema(value_type, namespace, _seen | {config_class})
-
-    for name, doc in _key_docs(config_class).items():
-        is_deprecated = _is_deprecated(doc)
-        if is_deprecated and name in properties:
-            properties[name] = {**properties[name], "deprecated": True}
-
-    category = CONFIG_FN_CATEGORIES.get(config_class.__name__)
-    if category and "fn" in properties:
-        properties["fn"] = {"x-fn": category}
-    if category and "when" in properties:
-        properties["when"] = {"x-fn": "any"}
-    return {
-        "type": "object",
-        "title": config_class.__name__,
-        "properties": properties,
-        "required": sorted(required),
-    }

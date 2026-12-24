@@ -53,26 +53,6 @@ FILE_REFERENCE = re.compile(r"\bfile(?:name)?=[\"']([^\"']+)")
 PACKAGE_PREFIX = "package://"
 
 
-def morph_of(path: Path | str) -> str:
-    """The Genesis morph that loads a robot file, by the file's name."""
-    is_urdf = str(path).lower().endswith(".urdf")
-    return "URDF" if is_urdf else "MJCF"
-
-
-def is_robot_file(path: Path) -> bool:
-    """A URDF, or an XML file that's MJCF rather than, say, a launch file."""
-    suffix = path.suffix.lower()
-    if suffix == ".urdf":
-        return True
-    if suffix not in ROBOT_SUFFIXES:
-        return False
-    try:
-        with path.open(errors="replace") as file:
-            return "<mujoco" in file.read(MJCF_TAG_SEARCH_CHARS)
-    except OSError:
-        return False
-
-
 def model_files(file: Path) -> list[Path]:
     """
     A URDF or MJCF file, and the files it's made of: its meshes and textures, and the MJCF files
@@ -123,31 +103,6 @@ def _referenced_files(name: str, folders: set[Path]) -> list[Path]:
     return [path.resolve() for path in candidates if path.is_file()]
 
 
-def built_in_robots() -> list[dict]:
-    """The hand-picked robots, without any this version of Genesis doesn't have."""
-    from genesis.utils.misc import get_assets_dir
-
-    assets = Path(get_assets_dir())
-    return [
-        {**robot, "morph": morph_of(robot["file"])}
-        for robot in BUILT_IN
-        if (assets / robot["file"]).is_file()
-    ]
-
-
-def bundled_robots() -> list[dict]:
-    """The robots that come with the studio. Picking one copies it into the workspace first."""
-    return [
-        {
-            "id": robot["id"],
-            "label": robot["label"],
-            "kind": robot["kind"],
-            "morph": morph_of(robot["file"]),
-        }
-        for robot in BUNDLED
-    ]
-
-
 class RobotFiles:
     """
     Robot model files, and their paths as a spec in ``spec_dir`` would write them.
@@ -160,6 +115,51 @@ class RobotFiles:
     def __init__(self, workspace: Workspace, spec_dir: Path):
         self.workspace = workspace
         self.spec_dir = spec_dir.resolve()
+
+    @staticmethod
+    def morph_of(path: Path | str) -> str:
+        """The Genesis morph that loads a robot file, by the file's name."""
+        is_urdf = str(path).lower().endswith(".urdf")
+        return "URDF" if is_urdf else "MJCF"
+
+    @staticmethod
+    def is_robot_file(path: Path) -> bool:
+        """A URDF, or an XML file that's MJCF rather than, say, a launch file."""
+        suffix = path.suffix.lower()
+        if suffix == ".urdf":
+            return True
+        if suffix not in ROBOT_SUFFIXES:
+            return False
+        try:
+            with path.open(errors="replace") as file:
+                return "<mujoco" in file.read(MJCF_TAG_SEARCH_CHARS)
+        except OSError:
+            return False
+
+    @classmethod
+    def built_in(cls) -> list[dict]:
+        """The hand-picked robots, without any this version of Genesis doesn't have."""
+        from genesis.utils.misc import get_assets_dir
+
+        assets = Path(get_assets_dir())
+        return [
+            {**robot, "morph": cls.morph_of(robot["file"])}
+            for robot in BUILT_IN
+            if (assets / robot["file"]).is_file()
+        ]
+
+    @classmethod
+    def bundled(cls) -> list[dict]:
+        """The robots that come with the studio. Picking one copies it into the workspace first."""
+        return [
+            {
+                "id": robot["id"],
+                "label": robot["label"],
+                "kind": robot["kind"],
+                "morph": cls.morph_of(robot["file"]),
+            }
+            for robot in BUNDLED
+        ]
 
     def spec_path(self, file: Path) -> str:
         """
@@ -181,8 +181,8 @@ class RobotFiles:
     def choices(self) -> dict:
         """Every robot offered for the spec: Genesis's, the studio's and the workspace's."""
         return {
-            "built_in": built_in_robots(),
-            "bundled": bundled_robots(),
+            "built_in": self.built_in(),
+            "bundled": self.bundled(),
             "workspace": self.in_workspace(),
         }
 
@@ -203,7 +203,7 @@ class RobotFiles:
         if not already_copied:
             shutil.copytree(BUNDLED_DIR / robot_id, folder)
         file = folder / robot["file"]
-        return {"file": self.spec_path(file), "morph": morph_of(file)}
+        return {"file": self.spec_path(file), "morph": self.morph_of(file)}
 
     def in_workspace(self) -> list[dict]:
         """The robot files under the workspace's folders, like an example's own URDF."""
@@ -211,14 +211,14 @@ class RobotFiles:
         for root in self.workspace.search_roots:
             for path in walk(root, ROBOT_SEARCH_DEPTH, ROBOT_SUFFIXES):
                 is_new_robot = (
-                    path.is_file() and path not in found and is_robot_file(path)
+                    path.is_file() and path not in found and self.is_robot_file(path)
                 )
                 if is_new_robot:
                     found[path] = {
                         "label": path.name,
                         "where": self.workspace.label(path.parent),
                         "file": self.spec_path(path),
-                        "morph": morph_of(path),
+                        "morph": self.morph_of(path),
                     }
         return sorted(
             found.values(), key=lambda robot: (robot["where"], robot["label"])
@@ -235,9 +235,9 @@ class RobotFiles:
             {
                 "name": child.name,
                 "file": self.spec_path(child),
-                "morph": morph_of(child),
+                "morph": self.morph_of(child),
             }
             for child in children
-            if not child.is_dir() and is_robot_file(child)
+            if not child.is_dir() and self.is_robot_file(child)
         ]
         return {**folder_info(folder, children), "robots": robots}

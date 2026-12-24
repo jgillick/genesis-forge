@@ -3,7 +3,7 @@ import { expect, it, vi } from "vitest";
 import { api } from "./api";
 import { Dialog } from "./Dialog";
 import { ErrorBoundary } from "./ErrorBoundary";
-import { RenameInput } from "../forms/inputs";
+import { RenameInput } from "../forms/RenameInput";
 import { TrustBanner } from "../app/TrustBanner";
 
 it("shows an error in place of what couldn't be drawn", () => {

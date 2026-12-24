@@ -77,7 +77,20 @@ def create_app(
 
     app = FastAPI(title="Genesis Forge Studio", lifespan=lifespan)
     app.state.studio = studio
+    _refuse_other_sites(app, allowed_hosts, any_address)
+    _add_api(app, studio)
+    # The tools for AI assistants, like Claude Code. See mcp_server.py.
+    app.router.routes.extend(mcp_app.routes)
+    _add_tensorboard(app, studio)
+    # Last, since the frontend's route answers every path that no route above takes
+    _add_frontend(app)
+    return app
 
+
+def _refuse_other_sites(
+    app: FastAPI, allowed_hosts: Collection[str], any_address: bool
+) -> None:
+    """Check where every request comes from. See :func:`create_app` for the arguments."""
     # Browsers send host names in lower case
     allowed_names = {name.lower() for name in allowed_hosts}
 
@@ -108,6 +121,10 @@ def create_app(
             return PlainTextResponse("Requests from other sites aren't allowed", 403)
         return await call_next(request)
 
+
+def _add_api(app: FastAPI, studio: Studio) -> None:
+    """Add the routes that the frontend calls."""
+
     def same_workspace(request: Request) -> None:
         """Refuse a request from a page that still shows another workspace."""
         shown_workspace = request.headers.get(WORKSPACE_HEADER)
@@ -126,12 +143,9 @@ def create_app(
         # this is reported as a problem with the request.
         return JSONResponse({"detail": str(error)}, status_code=422)
 
-    # The tools for AI assistants, like Claude Code. See mcp_server.py.
-    app.router.routes.extend(mcp_app.routes)
 
-    """
-    TensorBoard
-    """
+def _add_tensorboard(app: FastAPI, studio: Studio) -> None:
+    """Pass every request under ``/tensorboard/`` on to TensorBoard."""
 
     @app.get(PATH_PREFIX, include_in_schema=False)
     def tensorboard_root():
@@ -145,10 +159,9 @@ def create_app(
     async def tensorboard_proxy(request: Request, path: str):
         return await studio.tensorboard.forward(request, path)
 
-    """
-    The frontend. Its route comes last, since it answers every path that no route above takes.
-    """
 
+def _add_frontend(app: FastAPI) -> None:
+    """Serve the built frontend, or a page that says how to build it."""
     is_frontend_built = (STATIC_DIR / "index.html").exists()
     if is_frontend_built:
         app.mount(
@@ -173,8 +186,6 @@ def create_app(
                 "<code>just studio</code>, or <code>just studio-dev</code> to develop it.</p>",
                 status_code=503,
             )
-
-    return app
 
 
 def _is_ip_address(host: str | None) -> bool:

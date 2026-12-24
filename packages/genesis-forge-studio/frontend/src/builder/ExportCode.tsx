@@ -2,7 +2,7 @@
 // saved spec, so edits have to be saved first.
 import { KeyboardEvent, useEffect, useState } from "react";
 import { api, errorMessage, type ExportResult } from "../shared/api";
-import { NO_AUTOFILL } from "../forms/inputs";
+import { NO_AUTOFILL } from "../forms/autofill";
 
 // Part of the server's error when the folder has a project in it, from studio.py
 const FOLDER_TAKEN = "already has a project";

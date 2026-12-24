@@ -18,6 +18,8 @@ from genesis_forge.spec import (
     manager_order,
     validate,
 )
+from genesis_forge.spec.schema import ObjectSpec
+from genesis_forge.spec.type_hints import ref_kinds
 
 
 def errors_for(data: dict, registry: Registry) -> list[str]:
@@ -150,15 +152,43 @@ def test_registry_lists_the_library(registry):
 
 def test_every_reference_param_knows_what_it_refers_to(registry):
     """Hints the library only imports for type checking must still give a $ref kind."""
-    assert registry.functions["observations.read_imu"].params["imu"].ref_kinds == {
-        "IMUSensor"
+    functions = registry.functions
+    imu = functions["observations.read_imu"].params["imu"]
+    assert ref_kinds(imu.annotation) == {"IMUSensor"}
+    params = functions["rewards.command_tracking_lin_vel"].params
+    assert ref_kinds(params["entity_manager"].annotation) == {"EntityManager"}
+    assert ref_kinds(params["entity"].annotation) == {"RigidEntity"}
+    layout = registry.managers["TerrainManager"].params["layout"]
+    assert ref_kinds(layout.annotation) == {"TerrainLayout"}
+
+
+def test_the_catalog_has_the_defaults_a_spec_gets(registry):
+    catalog = json.loads(json.dumps(registry.to_dict(), allow_nan=False))
+    defaults = catalog["defaults"]
+    # A spec that sets nothing gets the same values
+    robot = {"file": "robot.urdf"}
+    minimal = Spec.from_dict(
+        {"schema_version": 1, "name": "tiny", "scene": {"robot": robot}}
+    ).to_dict()
+    assert defaults["env"] == minimal["env"]
+    assert defaults["camera"] == minimal["scene"]["camera"]
+    assert defaults["training"] == minimal["training"]
+    # to_dict leaves out empty options, a plane's grid, and an object's null position
+    assert defaults["terrain"] == {"type": "plane", "grid": [], "options": {}}
+    assert {**robot, **defaults["robot"]} == {
+        **minimal["scene"]["robot"],
+        "options": {},
     }
-    params = registry.functions["rewards.command_tracking_lin_vel"].params
-    assert params["entity_manager"].ref_kinds == {"EntityManager"}
-    assert params["entity"].ref_kinds == {"RigidEntity"}
-    assert registry.managers["TerrainManager"].params["layout"].ref_kinds == {
-        "TerrainLayout"
-    }
+    # The file is required, so it has no default
+    assert "file" not in defaults["robot"]
+    for shape in catalog["object_shapes"]:
+        written = ObjectSpec.from_dict({"shape": shape["name"]}, "object").to_dict()
+        assert set(shape["sizes"]) < set(written)
+        written.pop("shape")
+        assert written.items() <= defaults["object"].items()
+    assert defaults["object"]["shape"] == "Box"
+    assert defaults["object"]["pos"] is None
+    assert defaults["object"]["colors"] == []
 
 
 def test_registry_reads_genesis_options(registry):

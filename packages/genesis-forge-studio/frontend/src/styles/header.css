@@ -55,7 +55,7 @@
   height: 24px;
   /* The Genesis Forge gear, filled with the studio's accent through a mask */
   background: linear-gradient(135deg, var(--accent), #f4b03c);
-  mask: url("./assets/logo-mask.png") center / contain no-repeat;
+  mask: url("../assets/logo-mask.png") center / contain no-repeat;
   flex: none;
 }
 

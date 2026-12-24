@@ -21,6 +21,8 @@ interface History {
 
 const emptyHistory = (): History => ({ past: [], future: [], lastEditAt: 0 });
 
+export type SpecHistory = ReturnType<typeof useSpecHistory>;
+
 export function useSpecHistory() {
   const [spec, setSpec] = useState<SpecData | null>(null);
   // The same spec in a ref, so an edit can record the spec it replaces. A state updater can't do

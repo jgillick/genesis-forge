@@ -15,7 +15,7 @@ from genesis_forge_studio.metrics import (
 from genesis_forge_studio.server import create_app
 from genesis_forge_studio.settings import Settings
 from genesis_forge_studio.studio import Studio
-from genesis_forge_studio.tensorboard import logdir_spec
+from genesis_forge_studio.tensorboard import TensorBoardProxy
 from genesis_forge_studio.workspace import Workspace
 
 
@@ -100,7 +100,10 @@ def test_experiments_with_the_same_name_are_both_in_tensorboard(tmp_path: Path):
 
 
 def test_logdir_spec():
-    assert logdir_spec({"b": Path("/x/b"), "a": Path("/x/a")}) == "a:/x/a,b:/x/b"
+    assert (
+        TensorBoardProxy.logdir_spec({"b": Path("/x/b"), "a": Path("/x/a")})
+        == "a:/x/a,b:/x/b"
+    )
 
 
 def test_api(workspace: Workspace):

@@ -46,11 +46,6 @@ CONNECTION_HEADERS = {
 }
 
 
-def logdir_spec(log_roots: dict[str, Path]) -> str:
-    """TensorBoard's ``--logdir_spec``: each folder of runs under its own name."""
-    return ",".join(f"{name}:{path}" for name, path in sorted(log_roots.items()))
-
-
 class TensorBoardProxy:
     """
     Runs TensorBoard on a free local port and forwards requests to it.
@@ -101,6 +96,11 @@ class TensorBoardProxy:
     def _is_running(self) -> bool:
         return self._process is not None and self._process.poll() is None
 
+    @staticmethod
+    def logdir_spec(log_roots: dict[str, Path]) -> str:
+        """TensorBoard's ``--logdir_spec``: each folder of runs under its own name."""
+        return ",".join(f"{name}:{path}" for name, path in sorted(log_roots.items()))
+
     async def _launch(self, roots: dict[str, Path]) -> None:
         """Start a TensorBoard process for these folders, and a client that sends to its port."""
         self._roots = roots
@@ -110,7 +110,7 @@ class TensorBoardProxy:
         self._process = subprocess.Popen(
             [
                 sys.executable, "-m", "tensorboard.main",
-                "--logdir_spec", logdir_spec(roots),
+                "--logdir_spec", self.logdir_spec(roots),
                 "--path_prefix", PATH_PREFIX,
                 "--host", "127.0.0.1",
                 "--port", str(self.port),

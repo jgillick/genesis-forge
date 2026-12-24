@@ -26,6 +26,8 @@ interface SpecFileOptions {
   onReplaced: () => void;
 }
 
+export type SpecFile = ReturnType<typeof useSpecFile>;
+
 export function useSpecFile({ experimentId, spec, specRef, reset, edit, onSaved, onReplaced }: SpecFileOptions) {
   // The file's spec, as JSON text
   const [savedText, setSavedText] = useState("");
@@ -179,4 +181,14 @@ export function useSpecFile({ experimentId, spec, specRef, reset, edit, onSaved,
   }, [writeFile]);
 
   return { loadError, dirty, saving, saveError, save, conflict, takeFileVersion, keepMine, missing };
+}
+
+/** Has the browser ask before the page closes with unsaved edits. */
+export function useUnsavedWarning(dirty: boolean) {
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
 }

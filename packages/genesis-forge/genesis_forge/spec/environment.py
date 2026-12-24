@@ -11,9 +11,10 @@ import genesis as gs
 from genesis_forge.managed_env import ManagedEnvironment
 from genesis_forge.terrain import TerrainLayout
 
-from .refs import Resolver, fanned_out, manager_order, object_groups, require_valid
+from .refs import Resolver, fanned_out, manager_order, object_groups
 from .registry import Registry, option_enum
 from .schema import OBJECT_SHAPES, ObjectSpec, SensorSpec, Spec, SpecError, split_type
+from .validation import require_valid
 
 
 class SpecEnvironment(ManagedEnvironment):
@@ -62,65 +63,13 @@ class SpecEnvironment(ManagedEnvironment):
         self.terrain_layout: TerrainLayout | None = None
         self.camera = None
 
-        scene = self.spec.scene
-        self.scene = gs.Scene(
-            show_viewer=not headless,
-            sim_options=self._options(
-                gs.options.SimOptions, {**scene.sim, "dt": self.dt}
-            ),
-            rigid_options=self._options(gs.options.RigidOptions, scene.rigid),
-            vis_options=gs.options.VisOptions(rendered_envs_idx=[0]),
-        )
-
-        if scene.terrain.type == "layout":
-            grid = [
-                [self._subterrain(cell) for cell in row] for row in scene.terrain.grid
-            ]
-            self.terrain_layout = TerrainLayout(
-                self.scene, grid=grid, **scene.terrain.options
-            )
-            self.terrain = self.terrain_layout.entity
-        else:
-            self.terrain = self.scene.add_entity(gs.morphs.Plane())
-
-        morph = getattr(gs.morphs, scene.robot.morph)
-        self.robot = self.scene.add_entity(
-            morph(
-                file=scene.robot.file,
-                pos=scene.robot.pos,
-                quat=scene.robot.quat,
-                **scene.robot.options,
-            )
-        )
-
-        for name, obj in scene.objects.items():
-            self.object_groups[name] = [
-                self.scene.add_entity(
-                    self._object_morph(obj, i), **self._surface(obj, i)
-                )
-                for i in range(obj.count)
-            ]
-
-        # Only read the sites if a sensor uses one, because reading them recompiles the robot's
-        # MJCF
-        uses_sites = any(sensor.site is not None for sensor in scene.sensors.values())
-        sites = self._sites() if uses_sites else {}
-        for name, sensor in scene.sensors.items():
-            self.sensors[name] = self.scene.add_sensor(
-                self._sensor_options(name, sensor, sites)
-            )
-
-        if scene.camera is not None:
-            self.camera = self.scene.add_camera(
-                pos=scene.camera.pos,
-                lookat=scene.camera.lookat,
-                res=scene.camera.res,
-                fov=scene.camera.fov,
-                env_idx=0,
-                debug=True,
-            )
-            if scene.camera.follow_robot:
-                self.camera.follow_entity(self.robot)
+        self.scene = self._create_scene(headless)
+        self._add_terrain()
+        # The sensors and the camera attach to the robot, so it's added before them
+        self._add_robot()
+        self._add_objects()
+        self._add_sensors()
+        self._add_camera()
         if self.scene.viewer is not None:
             self.scene.viewer.follow_entity(self.robot)
 
@@ -192,6 +141,72 @@ class SpecEnvironment(ManagedEnvironment):
                     "fn": dataclasses.replace(item["fn"], entity=entity),
                 }
         return events
+
+    """
+    The scene, in __init__
+    """
+
+    def _create_scene(self, headless: bool) -> gs.Scene:
+        scene = self.spec.scene
+        return gs.Scene(
+            show_viewer=not headless,
+            sim_options=self._options(
+                gs.options.SimOptions, {**scene.sim, "dt": self.dt}
+            ),
+            rigid_options=self._options(gs.options.RigidOptions, scene.rigid),
+            vis_options=gs.options.VisOptions(rendered_envs_idx=[0]),
+        )
+
+    def _add_terrain(self) -> None:
+        terrain = self.spec.scene.terrain
+        if terrain.type != "layout":
+            self.terrain = self.scene.add_entity(gs.morphs.Plane())
+            return
+        grid = [[self._subterrain(cell) for cell in row] for row in terrain.grid]
+        self.terrain_layout = TerrainLayout(self.scene, grid=grid, **terrain.options)
+        self.terrain = self.terrain_layout.entity
+
+    def _add_robot(self) -> None:
+        robot = self.spec.scene.robot
+        morph = getattr(gs.morphs, robot.morph)
+        self.robot = self.scene.add_entity(
+            morph(file=robot.file, pos=robot.pos, quat=robot.quat, **robot.options)
+        )
+
+    def _add_objects(self) -> None:
+        for name, obj in self.spec.scene.objects.items():
+            self.object_groups[name] = [
+                self.scene.add_entity(
+                    self._object_morph(obj, i), **self._surface(obj, i)
+                )
+                for i in range(obj.count)
+            ]
+
+    def _add_sensors(self) -> None:
+        sensors = self.spec.scene.sensors
+        # Only read the sites if a sensor uses one, because reading them recompiles the robot's
+        # MJCF
+        uses_sites = any(sensor.site is not None for sensor in sensors.values())
+        sites = self._sites() if uses_sites else {}
+        for name, sensor in sensors.items():
+            self.sensors[name] = self.scene.add_sensor(
+                self._sensor_options(name, sensor, sites)
+            )
+
+    def _add_camera(self) -> None:
+        camera = self.spec.scene.camera
+        if camera is None:
+            return
+        self.camera = self.scene.add_camera(
+            pos=camera.pos,
+            lookat=camera.lookat,
+            res=camera.res,
+            fov=camera.fov,
+            env_idx=0,
+            debug=True,
+        )
+        if camera.follow_robot:
+            self.camera.follow_entity(self.robot)
 
     def _subterrain(self, cell: dict[str, Any]) -> Any:
         """One cell of the terrain's grid, from ``{"type": "<class>", ...its arguments}``."""

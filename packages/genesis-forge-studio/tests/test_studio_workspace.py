@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from genesis_forge.spec import Registry, Spec, validate
+from genesis_forge.spec.schema import TrainingSpec
 from genesis_forge_studio.workspace import Workspace, spec_json
 
 
@@ -140,3 +141,14 @@ def test_a_spec_that_cant_be_read_is_listed_with_why(
     experiments = {e.id: e for e in workspace.experiments()}
     assert "couldn't be read" in experiments["spec:specs/broken.json"].unsupported
     assert experiments["spec:specs/go2.json"].unsupported is None
+
+
+def test_an_experiment_gets_a_default_for_what_it_leaves_out(tmp_path: Path):
+    spec = tmp_path / "specs" / "walk.json"
+    spec.parent.mkdir()
+    spec.write_text('{"schema_version": 1, "scene": {}, "training": {"num_envs": 8}}')
+    (experiment,) = Workspace(tmp_path).experiments()
+    assert experiment.defaults == {
+        "num_envs": 8,
+        "max_iterations": TrainingSpec.max_iterations,
+    }

@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from genesis_forge_studio.robots import RobotFiles, bundled_robots, is_robot_file
+from genesis_forge_studio.robots import RobotFiles
 from genesis_forge_studio.workspace import Workspace
 
 URDF = '<robot name="r"><link name="base"/></robot>'
@@ -24,9 +24,9 @@ def robots(workspace: Workspace) -> RobotFiles:
 
 def test_only_urdf_and_mjcf_are_robots(robots: RobotFiles):
     models = robots.workspace.root / "walker" / "models"
-    assert is_robot_file(models / "walker.urdf")
-    assert is_robot_file(models / "walker.xml")
-    assert not is_robot_file(models / "launch.xml")
+    assert RobotFiles.is_robot_file(models / "walker.urdf")
+    assert RobotFiles.is_robot_file(models / "walker.xml")
+    assert not RobotFiles.is_robot_file(models / "launch.xml")
 
 
 def test_finds_robots_in_the_workspace(robots: RobotFiles):
@@ -66,7 +66,7 @@ def test_folder_that_isnt_one(robots: RobotFiles):
 
 
 def test_a_bundled_robot_is_copied_into_the_workspace(robots: RobotFiles):
-    for robot in bundled_robots():
+    for robot in RobotFiles.bundled():
         added = robots.add_bundled(robot["id"])
         path = (robots.spec_dir / added["file"]).resolve()
         assert path.is_file()

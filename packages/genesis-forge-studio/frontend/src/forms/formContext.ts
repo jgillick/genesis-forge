@@ -2,7 +2,7 @@
 // problems, the robot's names, and the label of the setting a field is in
 import { createContext, useContext } from "react";
 import type { Registry, SpecProblem } from "../shared/api";
-import type { RefTarget } from "../shared/spec";
+import type { RefTarget } from "../shared/refs";
 import type { CodeRequest } from "../code/templates";
 
 export interface FormContextValue {

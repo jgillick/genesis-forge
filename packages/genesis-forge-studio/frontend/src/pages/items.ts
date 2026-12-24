@@ -1,8 +1,10 @@
 // Reading and making a manager's items, like a reward manager's rewards. A manager keeps them in
 // a dict by name, and each item holds a function.
 import type { ManagerData, Registry, Schema } from "../shared/api";
-import { defaultFor, isPlainObject, RefTarget } from "../shared/spec";
-import { uniqueName } from "../code/templates";
+import { isPlainObject } from "../shared/json";
+import { RefTarget } from "../shared/refs";
+import { defaultFor } from "../shared/schemas";
+import { uniqueName } from "../shared/names";
 
 /** Whether a schema is a dict of items that each hold a function, like rewards or observations. */
 const isItemDict = (schema: Schema) =>
@@ -40,6 +42,12 @@ export function itemGroupsOf(manager: ManagerData | undefined, registry: Registr
     if (!item || (info.deprecated && !isSet)) return [];
     return [{ param, item }];
   });
+}
+
+/** The items in one of a manager's arguments, by name. */
+export function itemsIn(manager: ManagerData, param: string): Record<string, unknown> {
+  const items = manager.args[param];
+  return isPlainObject(items) ? items : {};
 }
 
 /** The group that has the item with this name. */

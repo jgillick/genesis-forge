@@ -83,28 +83,6 @@ class Progress(TypedDict, total=False):
     stage: RunStage
 
 
-def parse_progress(line: str) -> Progress:
-    """
-    The progress a line of training output reports, if any: the iteration, its total, the ETA,
-    or the stage it's reached before the first iteration.
-    """
-    line = ANSI_CODE.sub("", line)
-    iteration = ITERATION_LINE.search(line)
-    if iteration:
-        return {
-            "iteration": int(iteration.group(1)) + 1,
-            "total_iterations": int(iteration.group(2)),
-        }
-    eta = ETA_LINE.search(line)
-    if eta:
-        return {"eta": eta.group(1)}
-    for stage, pattern in STAGE_LINES.items():
-        starts_stage = pattern.search(line)
-        if starts_stage:
-            return {"stage": stage}
-    return {}
-
-
 @dataclass
 class Run:
     """One training run of an experiment, and how far it has got."""
@@ -267,9 +245,8 @@ class RunManager:
     def __init__(self, workspace: Workspace):
         self.workspace = workspace
         self.index_path = workspace.state_dir / "runs.json"
-        #: Where each run's printed output is kept. Run.log_dir is another folder: the one
-        #: training writes to.
-        self.log_dir = workspace.state_dir / "logs"
+        #: Where each run's printed output is kept
+        self.console_log_dir = workspace.state_dir / "logs"
         self.runs: dict[str, Run] = {}
         self.logs: dict[str, RunLog] = {}
         self._queue: asyncio.Queue[str] = asyncio.Queue()
@@ -322,7 +299,7 @@ class RunManager:
 
     def log(self, run_id: str) -> RunLog:
         if run_id not in self.logs:
-            self.logs[run_id] = RunLog(self.log_dir / f"{run_id}.log")
+            self.logs[run_id] = RunLog(self.console_log_dir / f"{run_id}.log")
         return self.logs[run_id]
 
     def create(
@@ -491,6 +468,19 @@ class RunManager:
         run.stage = "loading"
         self._save()
 
+        exit_code = await self._follow(run, process)
+        if run.id in self._stopping:
+            status: RunStatus = "stopped"
+        else:
+            status = "completed" if exit_code == 0 else "failed"
+        log.append(f"[studio] exited with code {exit_code}")
+        self._finish(run, status, exit_code)
+
+    async def _follow(self, run: Run, process: asyncio.subprocess.Process) -> int:
+        """
+        Read a run's output until its training exits, and return the exit code. Nothing that the
+        training started is left running afterwards.
+        """
         reading = asyncio.create_task(self._read_output(run, process))
         exiting = asyncio.create_task(self._wait_for_exit(process))
         try:
@@ -503,19 +493,13 @@ class RunManager:
             # Something training started, like TensorBoard, can still be running and holding the
             # output open. Read what's left for a moment, then stop it, so the next run can start.
             await asyncio.wait({reading}, timeout=LAST_OUTPUT_SEC)
+            return exit_code
         finally:
             # This also runs when the output can't be read, like when a line is over the limit.
             # The run is then marked failed, so its training must not go on.
             self._signal_group(process.pid, signal.SIGKILL)
             reading.cancel()
             exiting.cancel()
-
-        if run.id in self._stopping:
-            status: RunStatus = "stopped"
-        else:
-            status = "completed" if exit_code == 0 else "failed"
-        log.append(f"[studio] exited with code {exit_code}")
-        self._finish(run, status, exit_code)
 
     async def _read_output(self, run: Run, process: asyncio.subprocess.Process) -> None:
         """Log what a run prints, and update its progress from it, until the output ends."""
@@ -527,7 +511,29 @@ class RunManager:
                 return
             text = ANSI_CODE.sub("", line.decode(errors="replace").rstrip())
             log.append(text)
-            self._record_progress(run, parse_progress(text))
+            self._record_progress(run, self.parse_progress(text))
+
+    @staticmethod
+    def parse_progress(line: str) -> Progress:
+        """
+        The progress a line of training output reports, if any: the iteration, its total, the ETA,
+        or the stage it's reached before the first iteration.
+        """
+        line = ANSI_CODE.sub("", line)
+        iteration = ITERATION_LINE.search(line)
+        if iteration:
+            return {
+                "iteration": int(iteration.group(1)) + 1,
+                "total_iterations": int(iteration.group(2)),
+            }
+        eta = ETA_LINE.search(line)
+        if eta:
+            return {"eta": eta.group(1)}
+        for stage, pattern in STAGE_LINES.items():
+            starts_stage = pattern.search(line)
+            if starts_stage:
+                return {"stage": stage}
+        return {}
 
     def _record_progress(self, run: Run, progress: Progress) -> None:
         """Update a run with what a line of its output said."""
@@ -597,7 +603,7 @@ class RunManager:
     def _save(self) -> None:
         data = [run.to_dict() for run in self.list_runs()]
         try:
-            self.log_dir.mkdir(parents=True, exist_ok=True)
+            self.console_log_dir.mkdir(parents=True, exist_ok=True)
             write_text(self.index_path, json.dumps(data, indent=2))
         except OSError as error:
             # The disk may be full. The runs are still in memory, and the next change tries again.

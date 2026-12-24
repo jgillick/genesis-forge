@@ -40,9 +40,14 @@ export function DeployDialog({ run, onClose }: DeployDialogProps) {
         </button>
       </header>
       <form className="deploy-form" onSubmit={onSubmit}>
-        <DeployContentsChoice value={contents} onChange={pickContents} />
+        <DeployContentsChoice value={contents} disabled={busy} onChange={pickContents} />
         {checkpoint && checkpoints && (
-          <CheckpointSelect checkpoints={checkpoints} value={checkpoint} onChange={setPickedCheckpoint} />
+          <CheckpointSelect
+            checkpoints={checkpoints}
+            value={checkpoint}
+            disabled={busy}
+            onChange={setPickedCheckpoint}
+          />
         )}
         {hasNoCheckpoint && <p className="muted small">This run hasn't saved a checkpoint yet.</p>}
         <button className="button primary" type="submit" disabled={busy || !checkpoint}>

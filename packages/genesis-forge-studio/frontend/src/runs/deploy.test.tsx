@@ -1,7 +1,7 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { api } from "../shared/api";
-import type { Run, TrainedWith } from "../shared/api";
+import type { Deployed, Run, TrainedWith } from "../shared/api";
 import { DeployDialog } from "./DeployDialog";
 import { RunHeader } from "./RunHeader";
 
@@ -79,6 +79,22 @@ it("says why an export failed, and downloads nothing", async () => {
   await screen.findByRole("combobox");
   fireEvent.click(screen.getByText("Download"));
   expect((await screen.findByRole("alert")).textContent).toContain("doesn't match");
+  expect(downloaded).toEqual([]);
+});
+
+it("can't change what's being exported, and downloads nothing once it's closed", async () => {
+  haveCheckpoints(CHECKPOINTS);
+  let finish: (deployed: Deployed) => void = () => undefined;
+  vi.spyOn(api, "deployRun").mockReturnValue(new Promise((resolve) => (finish = resolve)));
+  const { unmount } = render(<DeployDialog run={run} onClose={() => undefined} />);
+  const checkpoint = await screen.findByRole<HTMLSelectElement>("combobox");
+  const contents = screen.getByRole<HTMLFieldSetElement>("group");
+  expect([checkpoint.disabled, contents.disabled]).toEqual([false, false]);
+  fireEvent.click(screen.getByText("Download"));
+  expect([checkpoint.disabled, contents.disabled]).toEqual([true, true]);
+
+  unmount();
+  await act(async () => finish({ file: "walk.zip", warnings: [] }));
   expect(downloaded).toEqual([]);
 });
 

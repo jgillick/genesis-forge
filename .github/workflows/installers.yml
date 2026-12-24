@@ -1,0 +1,89 @@
+# Runs the one-line installers on each system, with this checkout's packages in place of PyPI's
+name: Installers
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - docs/install.*
+      - packages/*/pyproject.toml
+      - packages/genesis-forge-studio/genesis_forge_studio/launcher.py
+      - packages/genesis-forge-studio/genesis_forge_studio/shortcut.py
+      - packages/genesis-forge-studio/genesis_forge_studio/running.py
+      - packages/genesis-forge-studio/genesis_forge_studio/processes.py
+      - .github/workflows/installers.yml
+  pull_request:
+    paths: *paths
+
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # The studio's bundled robots are links to the examples' folders
+      - name: Check out links as links
+        run: git config --global core.symlinks true
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # pipx keeps this uv off the PATH, since the installer has to install its own
+      - name: Build the packages
+        run: |
+          for package in genesis-forge genesis-forge-runtime genesis-forge-studio; do
+            pipx run uv build --wheel --package $package -o "$RUNNER_TEMP/wheels"
+          done
+          cd "$RUNNER_TEMP/wheels"
+          python - <<'PY'
+          import os, pathlib
+          wheels = pathlib.Path.cwd()
+          names = {"genesis-forge": "genesis_forge-", "genesis-forge-runtime": "genesis_forge_runtime-"}
+          lines = [
+              f"{name} @ {next(wheels.glob(prefix + '*.whl')).as_uri()}\n"
+              for name, prefix in names.items()
+          ]
+          overrides = wheels.parent / "overrides.txt"
+          overrides.write_text("".join(lines))
+          with open(os.environ["GITHUB_ENV"], "a") as env:
+              env.write(f"UV_OVERRIDE={overrides}\nUV_FIND_LINKS={wheels}\n")
+          PY
+
+      - name: Install
+        if: runner.os != 'Windows'
+        run: cat docs/install.sh | sh
+
+      # Windows PowerShell 5, which is the one that comes with Windows
+      - name: Install (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: Get-Content -Raw docs/install.ps1 | iex
+
+      - name: Open the studio from its shortcut, then quit it
+        run: |
+          case "$RUNNER_OS" in
+            Linux) ~/.local/bin/gf-studio shortcut --open ;;
+            macOS) open "$HOME/Applications/Genesis Forge Studio.app" ;;
+            Windows) powershell -Command "Start-Process (Join-Path ([Environment]::GetFolderPath('Programs')) 'Genesis Forge Studio.lnk')" ;;
+          esac
+          running=~/.config/genesis-forge-studio/running
+          for _ in $(seq 120); do
+            address=$(find "$running" -name main.json 2>/dev/null || true)
+            [ -n "$address" ] && break
+            sleep 1
+          done
+          # Long enough for macOS to stop what the shortcut started, if it's going to
+          sleep 5
+          cat $(find "$running" -name shortcut.log)
+          url=$(grep -o 'http[^"]*' "$address")
+          curl -sSf "$url/api/app"
+          curl -sSf -X POST "$url/api/app/quit"

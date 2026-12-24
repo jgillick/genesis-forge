@@ -6,14 +6,34 @@ Genesis Forge Studio is an app that runs on your computer. You can build an envi
 
 ## Install and start
 
-The studio runs on macOS and Linux. Install it into the same environment as Genesis Forge, then start it:
+On a Mac with Apple silicon, or on Linux:
 
 ```bash
-pip install genesis-forge-studio
-gf-studio
+curl -LsSf https://docs.genesisforge.io/en/latest/install.sh | sh
 ```
 
-It opens in your browser at [http://127.0.0.1:8765](http://127.0.0.1:8765). The first time, it asks you to pick a workspace: the folder where it looks for experiments and keeps its own files. **Choose a folder…** opens your computer's own folder dialog. After that, it opens to the workspace you used last. To change workspaces, open the menu at the top left and click **Switch…**, where the workspaces you've opened before are listed too.
+On Windows, in PowerShell:
+
+```powershell
+irm https://docs.genesisforge.io/en/latest/install.ps1 | iex
+```
+
+This adds the studio to your apps, and you can also start it with `gf-studio`. You don't need Python or a virtual environment first: it installs [uv](https://docs.astral.sh/uv/), which gives the studio its own. To update the studio, quit it and run the same command again. To uninstall it, run `uv tool uninstall genesis-forge-studio` and delete the app.
+
+!!! note "Windows"
+    We haven't tested training on a GPU in Windows yet.
+
+??? note "Install with pip instead"
+    Install the studio into your project's environment if your own reward functions use other packages that you've installed there:
+
+    ```bash
+    pip install genesis-forge-studio
+    gf-studio
+    ```
+
+    `gf-studio shortcut` adds it to your apps. On Windows, pip installs a version of PyTorch that only uses the CPU. To train on an NVIDIA GPU, install the CUDA version with the command from [pytorch.org](https://pytorch.org/get-started/locally/).
+
+It opens in a window of its own if you have Chrome, Edge, Brave or Chromium, and in a browser tab if you don't. The first time, it asks you to pick a workspace: the folder where it looks for experiments and keeps its own files. **Choose a folder…** opens your computer's own folder dialog. After that, it opens to the workspace you used last. To change workspaces, open the menu at the top left and click **Switch…**, where the workspaces you've opened before are listed too.
 
 !!! warning "Workspaces from someone else"
     A workspace can have Python code in it, like your own reward functions, and the studio runs that code when you open, check or train an experiment. The first time you open a workspace that has some, the studio asks if you trust it. If you got the workspace from someone else, look at its `.py` files and specs before you click **Trust**.
@@ -23,19 +43,29 @@ The studio remembers your workspaces in `~/.config/genesis-forge-studio/settings
 | Option | What it does |
 |--------|--------------|
 | `-w`, `--workspace DIR` | Open this folder as the workspace, instead of the last one. |
-| `-p`, `--port PORT` | Serve on another port, if another app already uses 8765, the default. |
-| `--no-browser` | Don't open the browser. |
+| `--browser` | Open in a browser tab, instead of a window of its own. |
+| `--no-browser` | Don't open a window or a tab. |
+| `-p`, `--port PORT` | Serve on this port. The default is 8765, or any free port if another app has that one. |
+| `--separate` | Start another studio while one is running, like for a second GPU. Each needs its own workspace. |
 | `--host HOST` | Serve on another address. See the caution below. |
 | `--allow-host NAME` | With `--host`, another name people reach this computer by, like `studio.example.com`. The studio refuses names it doesn't know. |
 
 !!! warning "Caution"
-    The studio has no login, and it runs code on your computer. Leave `--host` at its default, `127.0.0.1`, which only your own computer can reach. To use the studio on a remote training machine, forward its port over SSH and keep the default address:
+    The studio has no login, and it runs code on your computer. Leave `--host` at its default, `127.0.0.1`, which only your own computer can reach. To use the studio on a remote training machine, start it there with `--no-browser --port 8765`, and forward the port over SSH:
 
     ```bash
     ssh -L 8765:127.0.0.1:8765 my-training-machine
     ```
 
 The studio keeps its run history, logs and checkpoints in a `.studio/` folder in the workspace. You'll probably want to add it to your `.gitignore`.
+
+### Quit the studio
+
+Close the studio's window to quit it. If a run is training, that stops the run, so it asks you first.
+
+In a browser tab, the studio keeps running when you close the tab. To quit it, open the menu at the top left and choose **Quit Studio**, or press Ctrl+C in its terminal.
+
+If the studio is already running, `gf-studio` opens it again instead of starting another.
 
 ### From the repository
 
@@ -78,7 +108,7 @@ The **Build** view has three parts:
 
 A group only shows once it has something in it. Every manager from Genesis Forge is in **+ Add a manager…**, below the groups, with a line about what it does.
 
-Your edits aren't saved until you save them, with **Save** or ⌘S (Ctrl+S on Linux). Undo and redo are next to it. The status beside them shows any problems the studio finds in the spec, such as a reward that's missing a required setting.
+Your edits aren't saved until you save them, with **Save** or ⌘S (Ctrl+S on Linux and Windows). Undo and redo are next to it. The status beside them shows any problems the studio finds in the spec, such as a reward that's missing a required setting.
 
 ### Pick a robot
 
@@ -240,13 +270,21 @@ The exported code doesn't read the spec, so from then on, the code is what you c
 
 The studio has an [MCP](https://modelcontextprotocol.io) server built in, so an AI assistant like Claude Code can help with your environment. It works on the same experiments you see in the studio: it can read and change your specs, look up the built-in functions, write your own, check the build, start and watch training runs, deploy a run to a robot, and export a spec to code.
 
-With the studio running, add it to Claude Code:
+Add it to Claude Code:
+
+```bash
+claude mcp add genesis-forge-studio -- "$(which gf-studio)" mcp
+```
+
+In PowerShell on Windows, use `"$((Get-Command gf-studio).Source)"` in place of `"$(which gf-studio)"`.
+
+Claude uses the studio you have open. If it isn't running, Claude starts it in the background when it needs it, and you can open it with `gf-studio`.
+
+For a studio on a remote training machine, connect over HTTP instead, through the same [SSH tunnel](#install-and-start):
 
 ```bash
 claude mcp add --transport http genesis-forge-studio http://127.0.0.1:8765/mcp
 ```
-
-If you started the studio on another port, use that port here. Other assistants that support MCP over HTTP connect to the same address, and on a remote training machine it works through the same [SSH tunnel](#install-and-start).
 
 Then ask for what you need, like:
 

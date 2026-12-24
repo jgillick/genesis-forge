@@ -7,33 +7,50 @@ whenever you want to.
 
 ## Install
 
-Install it into the same environment as your Genesis Forge project:
+On a Mac with Apple silicon, or on Linux:
 
 ```bash
-pip install genesis-forge-studio
+curl -LsSf https://docs.genesisforge.io/en/latest/install.sh | sh
 ```
 
-Or with uv:
+On Windows, in PowerShell:
+
+```powershell
+irm https://docs.genesisforge.io/en/latest/install.ps1 | iex
+```
+
+This installs the studio with its own Python, and adds it to your apps. Run it again to update.
+
+Or install it into your Genesis Forge project's environment, which lets your own functions use the
+packages installed there:
 
 ```bash
-uv add genesis-forge-studio
+pip install genesis-forge-studio   # or: uv add genesis-forge-studio
+gf-studio shortcut                 # adds it to your apps
 ```
 
-This installs Genesis Forge too, if you don't have it yet. The studio runs on macOS and Linux, and
-you'll need Python 3.10 or newer. The exact versions depend on [Genesis](https://genesis-world.readthedocs.io/en/latest/user_guide/overview/installation.html),
+That installs Genesis Forge too, if you don't have it yet. You'll need Python 3.10 or newer. The
+exact versions depend on [Genesis](https://genesis-world.readthedocs.io/en/latest/user_guide/overview/installation.html),
 and uv or pip will tell you if yours isn't supported. To train code experiments, you'll also need
 [uv](https://docs.astral.sh/uv/), which the studio runs them with.
+
+GPU training on Windows is untested.
 
 To run it from a checkout of the repository instead, see [Developing the frontend](#developing-the-frontend).
 
 ## Start it
 
 ```bash
-gf-studio                     # serves http://127.0.0.1:8765, for the workspace opened last
+gf-studio                     # opens the workspace opened last
 gf-studio --workspace ./my-experiments --port 9000
 ```
 
-The first time, it asks for a workspace in the browser. It remembers the workspaces opened in
+It opens in a window of its own if you have a browser built on Chromium, like Chrome or Edge, and in
+a browser tab if you don't. Closing the window quits the studio, after asking if a run is training.
+Closing a tab leaves it running. There's one studio at a time, so running `gf-studio` again opens the
+one that's running. Use `--separate` to start another.
+
+The first time, it asks for a workspace. It remembers the workspaces opened in
 `$XDG_CONFIG_HOME/genesis-forge-studio/settings.json` (`~/.config` by default), and can switch
 between them while it runs.
 
@@ -59,11 +76,16 @@ Studio state (the run index, logs, and spec runs) is kept in `<workspace>/.studi
 The studio serves an MCP server at `/mcp`, so an assistant like Claude Code can work on the
 same experiments: read and save specs, search the function catalog, write and try your own
 functions, check the build, start and watch runs, deploy a run to a robot, and export a spec to code.
-Connect it while the studio is running:
+Connect it with:
 
 ```bash
-claude mcp add --transport http genesis-forge-studio http://127.0.0.1:8765/mcp
+claude mcp add genesis-forge-studio -- "$(which gf-studio)" mcp
 ```
+
+In PowerShell on Windows, use `"$((Get-Command gf-studio).Source)"` in place of `"$(which gf-studio)"`.
+
+`gf-studio mcp` passes tool calls on to the studio that's running, and starts one in the background
+if there isn't one. For a studio on another computer, connect to its `/mcp` address over HTTP.
 
 The tools are in `genesis_forge_studio/mcp_tools/`. Each calls the same `Studio` methods as
 the routes, and `/mcp` goes through the same host and origin check. An assistant can't trust a

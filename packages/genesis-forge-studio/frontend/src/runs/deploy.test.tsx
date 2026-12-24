@@ -43,7 +43,7 @@ it("downloads the starter kit of the latest checkpoint, and shows its warnings",
   fireEvent.click(screen.getByText("Download"));
   await screen.findByText(warning);
   expect(deploy).toHaveBeenCalledWith("r", "model_100.pt", "starter_kit");
-  expect(downloaded).toEqual(["/api/runs/r/deploy/model_100/walk.zip"]);
+  expect(downloaded).toEqual(["/api/runs/r/deploy/model_100.pt/walk.zip"]);
 });
 
 it("downloads the bundle of the checkpoint you pick", async () => {
@@ -53,7 +53,7 @@ it("downloads the bundle of the checkpoint you pick", async () => {
   fireEvent.change(await screen.findByRole("combobox"), { target: { value: "model_0.pt" } });
   fireEvent.click(screen.getByText("Bundle only"));
   fireEvent.click(screen.getByText("Download"));
-  await waitFor(() => expect(downloaded).toEqual(["/api/runs/r/deploy/model_0/walk.gfb"]));
+  await waitFor(() => expect(downloaded).toEqual(["/api/runs/r/deploy/model_0.pt/walk.gfb"]));
   expect(deploy).toHaveBeenCalledWith("r", "model_0.pt", "bundle");
 });
 
@@ -106,10 +106,12 @@ it("can't export a run without a checkpoint", async () => {
 });
 
 it("offers to deploy a spec's run once it has trained", () => {
-  const { rerender } = render(<RunHeader run={run} onChange={() => undefined} />);
+  const { rerender } = render(<RunHeader run={run} onChange={() => undefined} onDeployOpen={() => undefined} />);
   expect(screen.queryByText("Deploy")).toBeTruthy();
-  rerender(<RunHeader run={{ ...run, iteration: 0 }} onChange={() => undefined} />);
+  rerender(<RunHeader run={{ ...run, iteration: 0 }} onChange={() => undefined} onDeployOpen={() => undefined} />);
   expect(screen.queryByText("Deploy")).toBeNull();
-  rerender(<RunHeader run={{ ...run, experiment_kind: "code" }} onChange={() => undefined} />);
+  rerender(
+    <RunHeader run={{ ...run, experiment_kind: "code" }} onChange={() => undefined} onDeployOpen={() => undefined} />,
+  );
   expect(screen.queryByText("Deploy")).toBeNull();
 });

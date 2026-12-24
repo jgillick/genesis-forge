@@ -130,10 +130,8 @@ export const api = {
     request<Deployed>(`${runPath(runId)}/deploy`, json("POST", { checkpoint, contents })),
 
   /** Where to download what `deployRun` made. */
-  deployedFileUrl: (runId: string, checkpoint: string, file: string) => {
-    const folder = checkpoint.replace(/\.pt$/, "");
-    return `${runPath(runId)}/deploy/${encodeURIComponent(folder)}/${encodeURIComponent(file)}`;
-  },
+  deployedFileUrl: (runId: string, checkpoint: string, file: string) =>
+    `${runPath(runId)}/deploy/${encodeURIComponent(checkpoint)}/${encodeURIComponent(file)}`,
 
   tags: (runId: string) => request<{ training: string[]; groups: TagGroup[] }>(`${runPath(runId)}/tags`),
 

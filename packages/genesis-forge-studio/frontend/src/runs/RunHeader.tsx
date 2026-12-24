@@ -6,10 +6,11 @@ import { DeployButton } from "./DeployButton";
 interface RunHeaderProps {
   run: Run;
   onChange: (run: Run) => void;
+  onDeployOpen: () => void;
 }
 
 /** The run's status and size, with buttons to open TensorBoard, deploy it and stop it. */
-export function RunHeader({ run, onChange }: RunHeaderProps) {
+export function RunHeader({ run, onChange, onDeployOpen }: RunHeaderProps) {
   const [stopping, setStopping] = useState(false);
   const [stopError, setStopError] = useState<string | null>(null);
   // The studio exports specs only. Training saves its first checkpoint in the first iteration.
@@ -47,7 +48,7 @@ export function RunHeader({ run, onChange }: RunHeaderProps) {
         <a className="button secondary" href="/tensorboard/" target="_blank" rel="noreferrer">
           Open TensorBoard ↗
         </a>
-        {canDeploy && <DeployButton run={run} />}
+        {canDeploy && <DeployButton run={run} onOpen={onDeployOpen} />}
         {isActive(run) && (
           <button className="button danger" onClick={stop} disabled={stopping}>
             {stopping ? "Stopping…" : stopLabel}

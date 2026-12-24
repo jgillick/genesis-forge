@@ -18,7 +18,13 @@ export function RunsPage({ experiment, runs, selectedRun, onSelect, onRunChange 
   return (
     <>
       <RunTabs runs={runs} selectedId={selectedRun.id} onSelect={onSelect} />
-      <RunView key={selectedRun.id} initial={selectedRun} onChange={onRunChange} />
+      <RunView
+        key={selectedRun.id}
+        initial={selectedRun}
+        onChange={onRunChange}
+        // Select this run, so a newer one doesn't take its place and close the dialog
+        onDeployOpen={() => onSelect(selectedRun.id)}
+      />
     </>
   );
 }

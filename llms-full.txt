@@ -1160,7 +1160,7 @@ Genesis Forge also works with [skrl](https://skrl.readthedocs.io/en/latest/). Wr
 
 # Genesis Forge Studio
 
-Genesis Forge Studio is a web app that runs on your computer. You can build an environment, train it, and watch it learn, all without writing code. When you'd rather work in code, you can export it as a plain Python project, like the [examples](https://docs.genesisforge.io/en/latest/guide/examples.html).
+Genesis Forge Studio is an app that runs on your computer. You can build an environment, train it, and watch it learn, all without writing code. When you'd rather work in code, you can export it as a plain Python project, like the [examples](https://docs.genesisforge.io/en/latest/guide/examples.html).
 
 ## Install and start
 

@@ -89,7 +89,7 @@ plugins:
           - guide/index.md: What happens in each training step, and what the terms mean
           - guide/environment.md: How to build an environment class, from the scene to the managers
           - guide/training.md: The training script, what gets saved, evaluating, and troubleshooting
-          - guide/studio.md: Build, train and watch environments in a local web app
+          - guide/studio.md: Build, train and watch environments in one app
           - guide/rewards.md: How to choose rewards, read the charts, and fix common problems
           - guide/curriculum.md: Make the task harder as the robot improves
           - guide/recording.md: Record videos, and draw debug arrows and markers

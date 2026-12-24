@@ -1,6 +1,6 @@
 # Genesis Forge Studio
 
-Genesis Forge Studio is a web app that runs on your computer. You can build an environment, train it, and watch it learn, all without writing code. When you'd rather work in code, you can export it as a plain Python project, like the [examples](examples.md).
+Genesis Forge Studio is an app that runs on your computer. You can build an environment, train it, and watch it learn, all without writing code. When you'd rather work in code, you can export it as a plain Python project, like the [examples](examples.md).
 
 ![The studio's builder, with the Go2 robot](../media/studio/builder.jpg)
 

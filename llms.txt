@@ -27,7 +27,7 @@ API reference to look up the exact settings of a class or function.
 - [How It Works](https://docs.genesisforge.io/en/latest/guide/index.md): What happens in each training step, and what the terms mean
 - [Building an Environment](https://docs.genesisforge.io/en/latest/guide/environment.md): How to build an environment class, from the scene to the managers
 - [Training and Evaluating](https://docs.genesisforge.io/en/latest/guide/training.md): The training script, what gets saved, evaluating, and troubleshooting
-- [Genesis Forge Studio](https://docs.genesisforge.io/en/latest/guide/studio.md): Build, train and watch environments in a local web app
+- [Genesis Forge Studio](https://docs.genesisforge.io/en/latest/guide/studio.md): Build, train and watch environments in one app
 - [Designing Rewards](https://docs.genesisforge.io/en/latest/guide/rewards.md): How to choose rewards, read the charts, and fix common problems
 - [Curriculum](https://docs.genesisforge.io/en/latest/guide/curriculum.md): Make the task harder as the robot improves
 - [Videos and Debug Visuals](https://docs.genesisforge.io/en/latest/guide/recording.md): Record videos, and draw debug arrows and markers

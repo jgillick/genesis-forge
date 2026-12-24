@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import platform
 import plistlib
 import shlex
 import subprocess
@@ -59,10 +60,13 @@ def _add_mac_app(folder: Path) -> Path:
     program.parent.mkdir(parents=True, exist_ok=True)
     icon.parent.mkdir(parents=True, exist_ok=True)
     icon.write_bytes((ICONS / "studio.icns").read_bytes())
+    # macOS can't tell which processor a script is for, and may run it as an Intel one. A Python
+    # that's built for both then can't load the studio's packages, which are only for this one.
+    processor = platform.machine()
     program.write_text(
         "#!/bin/sh\n"
         f"cd {shlex.quote(NEUTRAL_FOLDER)}\n"
-        f"exec {shlex.quote(sys.executable)} -m {LAUNCHER}\n",
+        f"exec /usr/bin/arch -{processor} {shlex.quote(sys.executable)} -m {LAUNCHER}\n",
         encoding="utf-8",
     )
     program.chmod(0o755)
@@ -73,6 +77,7 @@ def _add_mac_app(folder: Path) -> Path:
         "CFBundleIconFile": icon.name,
         "CFBundlePackageType": "APPL",
         "CFBundleShortVersionString": __version__,
+        "LSArchitecturePriority": [processor],
         # Without this, macOS stops everything the launcher started as soon as it exits, and
         # that's the studio
         "LSUIElement": True,

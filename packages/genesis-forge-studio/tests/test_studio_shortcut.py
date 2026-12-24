@@ -1,5 +1,6 @@
 """Adding the studio to the computer's apps, and what the shortcut runs."""
 
+import platform
 import plistlib
 import shlex
 import subprocess
@@ -12,7 +13,7 @@ from genesis_forge_studio import launcher, shortcut
 from genesis_forge_studio.running import StudioNotStarted, StudioRegistry
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="runs a shell script")
+@pytest.mark.skipif(sys.platform != "darwin", reason="runs a Mac app's program")
 def test_the_mac_app_runs_the_launcher(tmp_path: Path, monkeypatch):
     # Stands in for Python, in a folder whose name a shell would trip on
     python = tmp_path / "it's a $HOME" / "python"
@@ -41,6 +42,27 @@ def test_the_linux_entry_quotes_the_path(tmp_path: Path, monkeypatch):
     assert f'Exec="/opt/50%% \\\\$new/python" {launched}' in lines
     icon = next(line for line in lines if line.startswith("Icon="))
     assert Path(icon.removeprefix("Icon=")).is_file()
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="runs a Mac app's program")
+def test_the_mac_app_runs_python_for_this_processor(tmp_path: Path, monkeypatch):
+    # Stands in for a Python that's built for both processors
+    python = tmp_path / "python"
+    python.write_text("#!/bin/sh\nuname -m\n")
+    python.chmod(0o755)
+    monkeypatch.setattr(shortcut.sys, "executable", str(python))
+    app = shortcut._add_mac_app(tmp_path)
+    info = plistlib.loads((app / "Contents" / "Info.plist").read_bytes())
+    assert info["LSArchitecturePriority"] == [platform.machine()]
+
+    program = app / "Contents" / "MacOS" / info["CFBundleExecutable"]
+    as_intel = ["/usr/bin/arch", "-x86_64", "/bin/sh"]
+    if subprocess.run([*as_intel, "-c", "true"], capture_output=True).returncode != 0:
+        pytest.skip("needs Rosetta")
+    output = subprocess.run(
+        [*as_intel, program], capture_output=True, text=True, check=True
+    )
+    assert output.stdout.strip() == platform.machine()
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="makes a Windows shortcut")

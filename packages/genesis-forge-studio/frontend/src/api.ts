@@ -276,6 +276,13 @@ export interface Folder {
   robots: { name: string; file: string; morph: "URDF" | "MJCF" }[];
 }
 
+/** A spec as its file has it, and which version of the file that is. */
+export interface SavedSpec {
+  path: string;
+  spec: SpecData;
+  revision: string;
+}
+
 /** An error in your code, and the line it's on when it's on one of yours. */
 export interface CodeProblem {
   message: string;
@@ -284,6 +291,7 @@ export interface CodeProblem {
 
 /** A saved module: the error importing it raised, or the functions in it, by category. */
 export interface CodeSave {
+  revision: string;
   error: CodeProblem | null;
   functions: Record<string, string>;
 }
@@ -319,8 +327,28 @@ const json = (method: string, body: unknown): RequestInit => ({
 
 const specQuery = (experimentId: string) => `?experiment=${encodeURIComponent(experimentId)}`;
 
+/** A request the server refused, with its status, like 409 when a file has changed since. */
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
+// The workspace this page shows. The server refuses requests for one it doesn't have open, since
+// the same experiment id can be another spec there.
+let shownWorkspace: string | null = null;
+
+export function setShownWorkspace(path: string | null) {
+  shownWorkspace = path;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, init);
+  const headers = new Headers(init?.headers);
+  if (shownWorkspace) headers.set("X-Studio-Workspace", encodeURIComponent(shownWorkspace));
+  const response = await fetch(path, { ...init, headers });
   if (!response.ok) {
     let message = `${response.status} ${response.statusText}`;
     try {
@@ -336,7 +364,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     } catch {
       // Not JSON; the status line will do
     }
-    throw new Error(message);
+    throw new ApiError(message, response.status);
   }
   return response.json() as Promise<T>;
 }
@@ -387,10 +415,14 @@ export const api = {
     ),
 
   spec: (experimentId: string) =>
-    request<{ path: string; spec: SpecData }>(`/api/spec${specQuery(experimentId)}`),
+    request<SavedSpec>(`/api/spec${specQuery(experimentId)}`),
 
-  saveSpec: (experimentId: string, spec: SpecData) =>
-    request<{ errors: SpecProblem[] }>(`/api/spec${specQuery(experimentId)}`, json("PUT", spec)),
+  /** Save a spec over the revision it was edited from. Fails with a 409 if the file has changed since. */
+  saveSpec: (experimentId: string, spec: SpecData, basedOn: string) =>
+    request<{ errors: SpecProblem[]; revision: string }>(
+      `/api/spec${specQuery(experimentId)}&based_on=${encodeURIComponent(basedOn)}`,
+      json("PUT", spec),
+    ),
 
   validateSpec: (experimentId: string, spec: SpecData) =>
     request<{ errors: SpecProblem[] }>(`/api/spec/validate${specQuery(experimentId)}`, json("POST", spec)),
@@ -433,12 +465,16 @@ export const api = {
   codeModules: (experimentId: string) => request<{ modules: string[] }>(`/api/code${specQuery(experimentId)}`),
 
   code: (experimentId: string, module: string) =>
-    request<{ module: string; source: string | null }>(
+    request<{ module: string; source: string | null; revision: string | null }>(
       `/api/code/${encodeURIComponent(module)}${specQuery(experimentId)}`,
     ),
 
-  saveCode: (experimentId: string, module: string, source: string) =>
-    request<CodeSave>(`/api/code/${encodeURIComponent(module)}${specQuery(experimentId)}`, json("PUT", { source })),
+  /** Save a module over the revision it was edited from, or null for a new one. Fails with a 409 like saveSpec. */
+  saveCode: (experimentId: string, module: string, source: string, basedOn: string | null) =>
+    request<CodeSave>(
+      `/api/code/${encodeURIComponent(module)}${specQuery(experimentId)}`,
+      json("PUT", { source, based_on: basedOn }),
+    ),
 
   tryFunction: (experimentId: string, spec: SpecData, fn: unknown, joints: Record<string, number>) =>
     request<TryResult>("/api/code/try", json("POST", { experiment_id: experimentId, spec, fn, joints })),

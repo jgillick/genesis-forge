@@ -3,6 +3,7 @@
 import ast
 import importlib.util
 import json
+import re
 
 import pytest
 
@@ -109,6 +110,14 @@ def test_train_py_has_the_spec_training_settings(basic):
     # The studio passes these, so it can run the project as it does an example
     for arg in ("--num_envs", "--max_iterations", "--device", "--exp_name"):
         assert arg in train
+
+
+@pytest.mark.parametrize("name", ["", "..", "../other"])
+def test_train_py_only_clears_a_folder_in_logs(basic, name):
+    basic["name"] = name
+    train = project_files(Spec.from_dict(basic))["train.py"]
+    (experiment_name,) = re.findall(r'^EXPERIMENT_NAME = "(.*)"$', train, re.M)
+    assert re.fullmatch(r"[a-z0-9-]+", experiment_name)
 
 
 def test_a_spec_with_problems_isnt_written(basic):

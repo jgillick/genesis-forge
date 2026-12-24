@@ -1,7 +1,7 @@
 // Building a spec: its managers, scene and sensors, with the robot in 3D
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { api, CheckResult, errorMessage, Experiment, ManagerData, Registry, RobotPreview, SensorData, SpecData } from "./api";
+import { api, CheckResult, errorMessage, Experiment, ManagerData, Registry, RobotPreview, SensorData, SpecData, SpecProblem } from "./api";
 import { actuatorManagers, movableJoints, saveDefaultPose } from "./pose";
 import { JsonView } from "./JsonView";
 import { PosePanel, usePosing } from "./PosePanel";
@@ -19,14 +19,12 @@ import { hasJointPage, Inspector } from "./Inspectors";
 import { groupTitle, itemGroupsOf } from "./items";
 import { DEFAULT_EPISODE_SEC } from "./SceneInspector";
 import { onlyLookedAt, onTheRobot, selectionFor, selectionFromHash, selectionHashItem } from "./selection";
+import { useSpecFile } from "./useSpecFile";
 import { useSpecHistory } from "./useSpecHistory";
 import { LastBuild, useCatalog, useLastBuild, useProblems, useRobotPreview } from "./builderData";
 
 // The editor brings CodeMirror, so it's loaded the first time it's opened
 const CodeEditor = lazy(() => import("./CodeEditor"));
-
-// How often an open spec is compared with its file, which an AI assistant may have changed
-const DISK_CHECK_MS = 2000;
 
 // The pattern a new ray-casting sensor starts with. A lidar sweeps all around.
 // Other sensors look down in a grid, like a height scan, if they support one.
@@ -66,13 +64,13 @@ interface BuilderProps {
   toolbar: HTMLElement | null;
   /** Open another experiment, like the code a spec was exported to */
   onOpen: (experimentId: string) => void;
+  /** The spec was saved, which can change the experiment's name and training defaults */
+  onSaved: () => void;
 }
 
-export function Builder({ experiment, onDirtyChange, onMissingChange, toolbar, onOpen }: BuilderProps) {
-  // The spec, as last saved and as edited, and what the server says about it
+export function Builder({ experiment, onDirtyChange, onMissingChange, toolbar, onOpen, onSaved }: BuilderProps) {
+  // The spec as edited, and what the server says about it
   const { spec, specRef, steps, reset, edit, undo, redo } = useSpecHistory();
-  const [saved, setSaved] = useState("");
-  const [loadError, setLoadError] = useState<string | null>(null);
   const { registry, error: registryError, modules: codeModules, reread: rereadCatalog } = useCatalog(experiment.id, spec);
   const [problems, setProblems] = useProblems(experiment.id, spec);
   const {
@@ -85,9 +83,6 @@ export function Builder({ experiment, onDirtyChange, onMissingChange, toolbar, o
   const { posing, posed } = usePosing(experiment.id, spec, preview, ready, edit);
   const { built, remember: rememberBuild } = useLastBuild(experiment.id);
 
-  // State for saving the spec and running the build check
-  const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
   const [check, setCheck] = useState<CheckResult | "running" | null>(null);
 
   // What's selected, and how the panels around the 3D view are laid out
@@ -118,64 +113,22 @@ export function Builder({ experiment, onDirtyChange, onMissingChange, toolbar, o
   const [showProblems, setShowProblems] = useState(false);
   const [showJson, setShowJson] = useState(false);
 
-  useEffect(() => {
-    api.spec(experiment.id).then(
-      ({ spec }) => {
-        reset(spec);
-        setSaved(JSON.stringify(spec));
-      },
-      (e) => setLoadError(errorMessage(e)),
-    );
-  }, [experiment.id, reset]);
-
-  const text = useMemo(() => (spec ? JSON.stringify(spec) : ""), [spec]);
-  const dirty = Boolean(spec) && text !== saved;
-
-  // The spec's file, when something else changed it while you had edits of your own
-  const [onDisk, setOnDisk] = useState<SpecData | null>(null);
-  // Read by the checks below, which shouldn't start over with every edit
-  const latest = useRef({ text, saved, dirty, saving: false, ignored: "" });
-  latest.current = { ...latest.current, text, saved, dirty };
-
-  /** Take the file's version, as an edit, so undo goes back to what you had. */
-  const takeDisk = useCallback(
-    (next: SpecData) => {
-      edit((draft) => {
-        for (const key of Object.keys(draft)) delete (draft as Record<string, unknown>)[key];
-        Object.assign(draft, structuredClone(next));
-      });
-      setSaved(JSON.stringify(next));
-      setOnDisk(null);
-      rereadCatalog();
+  const specSaved = useCallback(
+    (errors: SpecProblem[]) => {
+      setProblems(errors);
+      onSaved();
     },
-    [edit, rereadCatalog],
+    [setProblems, onSaved],
   );
-
-  // An AI assistant connected to the studio saves specs to their files. A change you
-  // haven't made edits over is taken as it is; otherwise you're asked which to keep.
-  useEffect(() => {
-    const compare = async () => {
-      if (document.visibilityState !== "visible" || latest.current.saving) return;
-      let next: SpecData;
-      try {
-        next = (await api.spec(experiment.id)).spec;
-      } catch {
-        return;
-      }
-      const now = latest.current;
-      const disk = JSON.stringify(next);
-      if (now.saving || disk === now.saved || disk === now.ignored) return;
-      if (disk === now.text) setSaved(disk);
-      else if (!now.dirty) takeDisk(next);
-      else setOnDisk(next);
-    };
-    const timer = window.setInterval(compare, DISK_CHECK_MS);
-    window.addEventListener("focus", compare);
-    return () => {
-      window.clearInterval(timer);
-      window.removeEventListener("focus", compare);
-    };
-  }, [experiment.id, takeDisk]);
+  const { loadError, dirty, saving, saveError, save, conflict, takeFileVersion, keepMine, missing: fileMissing } = useSpecFile({
+    experimentId: experiment.id,
+    spec,
+    specRef,
+    reset,
+    edit,
+    onSaved: specSaved,
+    onReplaced: rereadCatalog,
+  });
   useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
   // Join the list into one string, so the parent is only told when the missing managers change
   const missing = Object.entries(NEEDED_TO_TRAIN)
@@ -257,26 +210,6 @@ export function Builder({ experiment, onDirtyChange, onMissingChange, toolbar, o
     return () => window.removeEventListener("keydown", onKey);
   }, [closeInspector]);
 
-  const save = useCallback(async () => {
-    if (!spec) return;
-    setSaving(true);
-    latest.current.saving = true;
-    setSaveError(null);
-    try {
-      const result = await api.saveSpec(experiment.id, spec);
-      setSaved(JSON.stringify(spec));
-      setOnDisk(null);
-      setProblems(result.errors);
-      return true;
-    } catch (e) {
-      setSaveError(errorMessage(e));
-      return false;
-    } finally {
-      setSaving(false);
-      latest.current.saving = false;
-    }
-  }, [experiment.id, spec, setProblems]);
-
   // It's the saved spec that's built, so the edits are saved first
   const runCheck = async () => {
     if (dirty && !(await save())) return;
@@ -303,6 +236,11 @@ export function Builder({ experiment, onDirtyChange, onMissingChange, toolbar, o
       const key = e.key.toLowerCase();
       if (key === "s") {
         e.preventDefault();
+        // Some fields only change the spec when you leave them, so leave the one being typed in
+        // and come back to it, for the save to have what it shows
+        const field = document.activeElement as HTMLElement | null;
+        field?.blur();
+        field?.focus();
         saveRef.current();
         return;
       }
@@ -484,22 +422,27 @@ export function Builder({ experiment, onDirtyChange, onMissingChange, toolbar, o
                 </ul>
               )}
               {check && check !== "running" && <CheckBanner result={check} onClose={() => setCheck(null)} />}
-              {onDisk && (
+              {fileMissing && (
+                <div className="popover check-banner disk-change" role="alert">
+                  <div>
+                    <strong>The spec's file is gone.</strong> It was moved or deleted, or isn't a spec anymore.
+                    To keep your edits, put the file back and save, or copy them from {"{ }"} JSON.
+                  </div>
+                </div>
+              )}
+              {conflict && !fileMissing && (
                 <div className="popover check-banner disk-change" role="alert">
                   <div>
                     <strong>The spec's file changed</strong> while you had edits that aren't saved, maybe by
                     an AI assistant.
                   </div>
                   <div className="disk-change-actions">
-                    <button className="button secondary" onClick={() => takeDisk(onDisk)} title="Undo takes you back to your edits">
+                    <button className="button secondary" onClick={() => takeFileVersion(conflict)} title="Undo takes you back to your edits">
                       Load it
                     </button>
                     <button
                       className="button ghost"
-                      onClick={() => {
-                        latest.current.ignored = JSON.stringify(onDisk);
-                        setOnDisk(null);
-                      }}
+                      onClick={() => keepMine(conflict)}
                       title="Saving replaces the file with your edits"
                     >
                       Keep mine

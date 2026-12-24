@@ -86,16 +86,29 @@ def test_the_tools_are_listed(studio: Studio):
 
 
 def test_reading_and_saving_a_spec(call, workspace: Workspace):
-    spec = result(call("read_spec", experiment=SPEC_ID))["spec"]
-    spec["name"] = "renamed"
-    assert "errors" in result(call("save_spec", experiment=SPEC_ID, spec=spec))
-    saved = json.loads((workspace.root / "specs" / "go2.json").read_text())
-    assert saved["name"] == "renamed"
+    read = result(call("read_spec", experiment=SPEC_ID))
+    spec = {**read["spec"], "name": "renamed"}
+    save = {"experiment": SPEC_ID, "revision": read["revision"]}
+    saved = result(call("save_spec", spec=spec, **save))
+    assert "errors" in saved
+    file = workspace.root / "specs" / "go2.json"
+    assert json.loads(file.read_text())["name"] == "renamed"
+
+    # The file has changed since read_spec, so another save from that version is refused
+    message = error(call("save_spec", spec={**spec, "name": "older"}, **save))
+    assert "was changed since you opened it" in message
+    assert json.loads(file.read_text())["name"] == "renamed"
+    # The revision the save returned is the one to go on from
+    save["revision"] = saved["revision"]
+    assert "errors" in result(call("save_spec", spec=spec, **save))
 
 
 def test_a_spec_that_cant_be_read_isnt_saved(call, workspace: Workspace):
     before = (workspace.root / "specs" / "go2.json").read_text()
-    message = error(call("save_spec", experiment=SPEC_ID, spec={"scene": 1}))
+    unreadable = {"scene": 1}
+    message = error(
+        call("save_spec", experiment=SPEC_ID, spec=unreadable, revision="any")
+    )
     assert "schema_version" in message
     assert (workspace.root / "specs" / "go2.json").read_text() == before
 
@@ -165,6 +178,7 @@ def test_writing_your_own_function(call):
             "write_code", experiment=SPEC_ID, module="level_rewards", source=MY_REWARDS
         )
     )
+    del written["revision"]
     assert written == {
         "error": None,
         # Not in a module named for one kind, like rewards, so it can be used as any

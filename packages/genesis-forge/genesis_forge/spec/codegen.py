@@ -914,6 +914,16 @@ def _template(name: str) -> Template:
     )
 
 
+def _slug(spec_name: str) -> str:
+    """
+    A spec's name as the project's name and its log folder's.
+
+    train.py deletes its log folder each time it starts, so a name like ".." or an empty one
+    must never be used as it is.
+    """
+    return re.sub(r"[^a-z0-9]+", "-", spec_name.lower()).strip("-") or "experiment"
+
+
 def _train_py(spec: Spec, env_class: str) -> str:
     training = spec.training
     cfg = _wrap_json(training.cfg, 0, len("TRAINING_CFG = "))
@@ -928,7 +938,7 @@ def _train_py(spec: Spec, env_class: str) -> str:
     return _template("train.py.tmpl").substitute(
         env_class=env_class,
         title=_docstring_text(spec.name),
-        name=_literal(spec.name),
+        name=_literal(_slug(spec.name)),
         num_envs=training.num_envs,
         max_iterations=training.max_iterations,
         cfg=cfg,
@@ -939,12 +949,12 @@ def _train_py(spec: Spec, env_class: str) -> str:
 
 def _eval_py(spec: Spec, env_class: str) -> str:
     return _template("eval.py.tmpl").substitute(
-        env_class=env_class, name=_literal(spec.name)
+        env_class=env_class, name=_literal(_slug(spec.name))
     )
 
 
 def _pyproject(spec: Spec, out_dir: Path | None) -> str:
-    slug = re.sub(r"[^a-z0-9]+", "-", spec.name.lower()).strip("-") or "experiment"
+    slug = _slug(spec.name)
     text = _template("pyproject.toml.tmpl").substitute(
         name=slug,
         # A JSON string is a TOML basic string too, with its quotes and backslashes escaped

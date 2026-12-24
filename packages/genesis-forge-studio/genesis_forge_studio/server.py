@@ -5,9 +5,11 @@ from __future__ import annotations
 from collections.abc import Collection
 from contextlib import asynccontextmanager
 from pathlib import Path
-from urllib.parse import urlsplit
+from types import FrameType
+from urllib.parse import unquote, urlsplit
 
-from fastapi import FastAPI, Request
+import uvicorn
+from fastapi import Depends, FastAPI, Request
 from fastapi.responses import (
     FileResponse,
     HTMLResponse,
@@ -27,6 +29,12 @@ from .tensorboard import PATH_PREFIX
 from .workspace import Workspace
 
 STATIC_DIR = Path(__file__).parent / "static"
+
+# Where the page says which workspace it shows. See Studio.check_workspace.
+WORKSPACE_HEADER = "x-studio-workspace"
+
+# How long open connections get to finish when the studio is stopped
+SHUTDOWN_TIMEOUT_SEC = 5
 
 LOOPBACK_HOSTS = ("localhost", "127.0.0.1", "::1")
 
@@ -84,8 +92,14 @@ def create_app(
             return PlainTextResponse(f"Requests from {origin} aren't allowed", 403)
         return await call_next(request)
 
-    for module in (workspaces, runs, specs, robot, code):
-        app.include_router(module.router)
+    def same_workspace(request: Request) -> None:
+        # The page percent-encodes the path, since a header can only hold plain ASCII
+        sent = request.headers.get(WORKSPACE_HEADER)
+        studio.check_workspace(None if sent is None else unquote(sent))
+
+    app.include_router(workspaces.router)
+    for module in (runs, specs, robot, code):
+        app.include_router(module.router, dependencies=[Depends(same_workspace)])
 
     @app.exception_handler(PreviewError)
     async def preview_failed(request: Request, error: PreviewError):
@@ -138,3 +152,29 @@ def create_app(
             )
 
     return app
+
+
+class _Server(uvicorn.Server):
+    """A web server that tells the studio when Ctrl+C is pressed."""
+
+    def handle_exit(self, sig: int, frame: FrameType | None) -> None:
+        if not self.should_exit:
+            print("Stopping the studio, and its run if one is training…")
+        self.config.app.state.studio.closing = True
+        super().handle_exit(sig, frame)
+
+
+def serve(app: FastAPI, host: str, port: int) -> None:
+    """Serve the studio until it's stopped."""
+    config = uvicorn.Config(
+        app,
+        host=host,
+        port=port,
+        log_level="warning",
+        timeout_graceful_shutdown=SHUTDOWN_TIMEOUT_SEC,
+    )
+    try:
+        _Server(config).run()
+    except KeyboardInterrupt:
+        # uvicorn raises Ctrl+C again once it has shut down
+        pass

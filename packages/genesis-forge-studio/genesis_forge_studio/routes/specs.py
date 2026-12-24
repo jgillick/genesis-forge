@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Body, HTTPException, Query
@@ -42,16 +41,19 @@ def get_registry(
 
 @router.get("/spec")
 def get_spec(studio: StudioDep, experiment: str):
-    path = studio.spec_experiment(experiment).path
-    return {"path": str(path), "spec": json.loads(path.read_text())}
+    """A spec and its revision. See :meth:`Studio.read_spec`."""
+    return studio.read_spec(experiment)
 
 
 @router.put("/spec")
 def save_spec(
-    studio: StudioDep, experiment: str, spec: Annotated[dict[str, Any], Body()]
+    studio: StudioDep,
+    experiment: str,
+    based_on: str,
+    spec: Annotated[dict[str, Any], Body()],
 ):
     """Save a spec, and return its problems. See :meth:`Studio.save_spec`."""
-    return {"errors": studio.save_spec(experiment, spec)}
+    return studio.save_spec(experiment, spec, based_on)
 
 
 @router.post("/spec/validate")

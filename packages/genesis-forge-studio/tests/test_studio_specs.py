@@ -3,6 +3,7 @@
 import asyncio
 import json
 from pathlib import Path
+from urllib.parse import quote
 
 import pytest
 from fastapi.testclient import TestClient
@@ -23,6 +24,44 @@ def client(workspace: Workspace):
 @pytest.fixture
 def spec(client: TestClient) -> dict:
     return client.get("/api/spec", params={"experiment": SPEC_ID}).json()["spec"]
+
+
+def save_spec(client: TestClient, spec: dict):
+    """Save the spec over the version that's there now."""
+    revision = client.get("/api/spec", params={"experiment": SPEC_ID}).json()[
+        "revision"
+    ]
+    return client.put(
+        "/api/spec", params={"experiment": SPEC_ID, "based_on": revision}, json=spec
+    )
+
+
+def test_a_spec_changed_since_it_was_opened_isnt_saved_over(
+    client: TestClient, workspace: Workspace, spec: dict
+):
+    opened = client.get("/api/spec", params={"experiment": SPEC_ID}).json()
+    assert save_spec(client, {**spec, "name": "newer"}).status_code == 200
+
+    response = client.put(
+        "/api/spec",
+        params={"experiment": SPEC_ID, "based_on": opened["revision"]},
+        json={**spec, "name": "older"},
+    )
+    assert response.status_code == 409
+    saved = json.loads((workspace.root / "specs" / "go2.json").read_text())
+    assert saved["name"] == "newer"
+
+
+def test_a_page_that_shows_another_workspace_is_refused(
+    client: TestClient, workspace: Workspace
+):
+    def status(shown: str) -> int:
+        headers = {"x-studio-workspace": quote(shown)}
+        params = {"experiment": SPEC_ID}
+        return client.get("/api/spec", params=params, headers=headers).status_code
+
+    assert status(str(workspace.root)) == 200
+    assert status("/another/wörkspace") == 409
 
 
 def test_the_catalog_lists_managers_with_their_bases(client: TestClient):
@@ -84,7 +123,7 @@ def test_a_half_done_spec_is_saved_with_its_problems(
     client: TestClient, workspace: Workspace, spec: dict
 ):
     spec["managers"] = [{"id": "rewards", "class": "RewardManager", "args": {}}]
-    response = client.put("/api/spec", params={"experiment": SPEC_ID}, json=spec)
+    response = save_spec(client, spec)
     assert response.status_code == 200
     assert response.json()["errors"] == [
         {"message": "'cfg' is required", "where": "managers[0] (rewards)"}
@@ -97,9 +136,7 @@ def test_a_spec_that_cant_be_read_is_not_saved(
     client: TestClient, workspace: Workspace
 ):
     before = (workspace.root / "specs" / "go2.json").read_text()
-    response = client.put(
-        "/api/spec", params={"experiment": SPEC_ID}, json={"name": "x"}
-    )
+    response = save_spec(client, {"name": "x"})
     assert response.status_code == 400
     assert response.json()["detail"]["message"] == "'schema_version' is required"
     assert (workspace.root / "specs" / "go2.json").read_text() == before
@@ -168,7 +205,7 @@ def test_a_spec_exports_to_a_code_experiment(client: TestClient, workspace: Work
 
 def test_a_spec_with_problems_doesnt_export(client: TestClient, spec: dict):
     spec["managers"] = [{"id": "nope", "class": "NoSuchManager"}]
-    client.put("/api/spec", params={"experiment": SPEC_ID}, json=spec)
+    save_spec(client, spec)
     response = client.post(
         "/api/spec/export", params={"experiment": SPEC_ID}, json={"folder": "go2"}
     )

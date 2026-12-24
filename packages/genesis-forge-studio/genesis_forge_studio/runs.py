@@ -8,6 +8,7 @@ import logging
 import os
 import re
 import secrets
+import shutil
 import signal
 import sys
 import time
@@ -17,6 +18,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
+from .files import write_text
 from .workspace import Experiment, Workspace
 
 logger = logging.getLogger(__name__)
@@ -34,6 +36,10 @@ LOG_BUFFER_LINES = 5000
 
 # How long a stopped run gets to exit before it's killed
 STOP_TIMEOUT_SEC = 10
+# How often to check whether the training process has exited
+EXIT_CHECK_SEC = 0.1
+# How long to keep reading output after training exits, before stopping what it left running
+LAST_OUTPUT_SEC = 2
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 # rsl_rl prints this at the top of every iteration's summary, counting from 0
@@ -162,14 +168,18 @@ class RunLog:
     def append(self, line: str) -> None:
         self.lines.append(line)
         self.count += 1
-        with self.path.open("a") as f:
-            f.write(line + "\n")
+        try:
+            with self.path.open("a", encoding="utf-8") as f:
+                f.write(line + "\n")
+        except OSError as error:
+            # The disk may be full. The line is still in memory, and training can go on.
+            logger.warning("Couldn't write to %s: %s", self.path, error)
 
     def since(self, after: int, limit: int = 500) -> tuple[list[str], int]:
         """The lines after line number ``after``, at most the last ``limit`` of them, and the new count."""
         if not self.lines and self.path.exists():
             # A run from before the studio restarted: read its file back
-            with self.path.open() as f:
+            with self.path.open(encoding="utf-8", errors="replace") as f:
                 for line in f:
                     self.lines.append(line.rstrip("\n"))
                     self.count += 1
@@ -197,6 +207,8 @@ class RunManager:
         self._process: asyncio.subprocess.Process | None = None
         self._running_id: str | None = None
         self._stopping: set[str] = set()
+        #: True once the studio is closing, so no other run starts
+        self._closing = False
         self._worker: asyncio.Task | None = None
         self._load()
 
@@ -209,8 +221,13 @@ class RunManager:
 
     async def shutdown(self) -> None:
         """Stop the run that's going, so it isn't left training with nothing watching it."""
+        self._closing = True
         if self._running_id is not None:
             await self.stop(self._running_id)
+            # Let the worker record how the run ended
+            deadline = time.monotonic() + LAST_OUTPUT_SEC + 1
+            while self._running_id is not None and time.monotonic() < deadline:
+                await asyncio.sleep(EXIT_CHECK_SEC)
         if self._worker is not None:
             self._worker.cancel()
 
@@ -258,8 +275,13 @@ class RunManager:
             log_dir = (
                 self.workspace.state_dir / "runs" / self._slug(experiment.name) / run_id
             )
+            # Train a copy, so editing the spec while this waits in the queue doesn't change
+            # what it trains
+            spec_copy = log_dir / "spec.json"
+            log_dir.mkdir(parents=True)
+            shutil.copyfile(experiment.path, spec_copy)
             command = [
-                sys.executable, "-m", "genesis_forge_studio.train_spec", str(experiment.path),
+                sys.executable, "-m", "genesis_forge_studio.train_spec", str(spec_copy),
                 "--log_dir", str(log_dir),
                 "--num_envs", str(num_envs),
                 "--max_iterations", str(max_iterations),
@@ -292,7 +314,7 @@ class RunManager:
             process = self._process
             self._signal_group(process.pid, signal.SIGTERM)
             try:
-                await asyncio.wait_for(process.wait(), STOP_TIMEOUT_SEC)
+                await asyncio.wait_for(self._wait_for_exit(process), STOP_TIMEOUT_SEC)
             except asyncio.TimeoutError:
                 self._signal_group(process.pid, signal.SIGKILL)
         return run
@@ -302,7 +324,7 @@ class RunManager:
     """
 
     async def _work(self) -> None:
-        while True:
+        while not self._closing:
             run_id = await self._queue.get()
             run = self.runs.get(run_id)
             if run is None or run.status != "queued":
@@ -310,6 +332,7 @@ class RunManager:
             try:
                 await self._execute(run)
             except Exception as e:  # keep the queue going whatever one run does
+                logger.exception("Run %s failed in the studio", run.id)
                 self.log(run.id).append(f"[studio] the run failed in the studio: {e}")
                 self._finish(run, "failed", None)
 
@@ -356,39 +379,62 @@ class RunManager:
         run.stage = "loading"
         self._save()
 
-        assert process.stdout is not None
+        reading = asyncio.create_task(self._read_output(run, process))
+        exiting = asyncio.create_task(self._wait_for_exit(process))
         try:
-            while line := await process.stdout.readline():
-                text = ANSI_RE.sub("", line.decode(errors="replace").rstrip())
-                log.append(text)
-                progress = parse_progress(text)
-                if "stage" in progress:
-                    # Only before the first iteration, whatever the training prints later
-                    if run.iteration:
-                        del progress["stage"]
-                    else:
-                        run.stage_at = time.time()
-                if "iteration" in progress:
-                    # Its stages are over
-                    progress["stage"] = run.stage_at = None
-                for key, value in progress.items():
-                    setattr(run, key, value)
-                if progress.keys() & {"iteration", "stage"}:
-                    self._save()
-        except BaseException:
-            # Whatever stopped the reading (a line over the limit, a log that can't be
-            # written), the training mustn't go on unwatched after the run is marked failed
+            await asyncio.wait({reading, exiting}, return_when=asyncio.FIRST_COMPLETED)
+            if reading.done():
+                # Raises what stopped the reading, if anything did
+                reading.result()
+            exit_code = await exiting
+            # Something training started, like TensorBoard, can still be running and holding the
+            # output open. Read what's left for a moment, then stop it, so the next run can start.
+            await asyncio.wait({reading}, timeout=LAST_OUTPUT_SEC)
+        finally:
+            # This also runs when the output can't be read, like a line over the limit. Training
+            # must not go on unwatched after the run is marked failed.
             self._signal_group(process.pid, signal.SIGKILL)
-            await process.wait()
-            raise
+            reading.cancel()
+            exiting.cancel()
 
-        exit_code = await process.wait()
         if run.id in self._stopping:
             status: RunStatus = "stopped"
         else:
             status = "completed" if exit_code == 0 else "failed"
         log.append(f"[studio] exited with code {exit_code}")
         self._finish(run, status, exit_code)
+
+    async def _read_output(self, run: Run, process: asyncio.subprocess.Process) -> None:
+        """Log what a run prints, and update its progress from it, until the output ends."""
+        assert process.stdout is not None
+        log = self.log(run.id)
+        while line := await process.stdout.readline():
+            text = ANSI_RE.sub("", line.decode(errors="replace").rstrip())
+            log.append(text)
+            progress = parse_progress(text)
+            if "stage" in progress:
+                # Only before the first iteration, whatever the training prints later
+                if run.iteration:
+                    del progress["stage"]
+                else:
+                    run.stage_at = time.time()
+            if "iteration" in progress:
+                # Its stages are over
+                progress["stage"] = run.stage_at = None
+            for key, value in progress.items():
+                setattr(run, key, value)
+            if progress.keys() & {"iteration", "stage"}:
+                self._save()
+
+    @staticmethod
+    async def _wait_for_exit(process: asyncio.subprocess.Process) -> int:
+        """
+        Wait for the training process itself, and return its exit code. On some versions of
+        Python, ``process.wait()`` also waits for everything the process started.
+        """
+        while process.returncode is None:
+            await asyncio.sleep(EXIT_CHECK_SEC)
+        return process.returncode
 
     def _finish(self, run: Run, status: RunStatus, exit_code: int | None) -> None:
         run.status = status
@@ -425,12 +471,13 @@ class RunManager:
             self.runs[run.id] = run
 
     def _save(self) -> None:
-        self.index_path.parent.mkdir(parents=True, exist_ok=True)
-        self.log_dir.mkdir(parents=True, exist_ok=True)
         data = [run.to_dict() for run in self.list_runs()]
-        tmp = self.index_path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data, indent=2))
-        tmp.replace(self.index_path)
+        try:
+            self.log_dir.mkdir(parents=True, exist_ok=True)
+            write_text(self.index_path, json.dumps(data, indent=2))
+        except OSError as error:
+            # The disk may be full. The runs are still in memory, and the next change tries again.
+            logger.warning("Couldn't save the list of runs: %s", error)
 
     @staticmethod
     def _slug(name: str) -> str:
@@ -438,7 +485,12 @@ class RunManager:
 
     @staticmethod
     def _signal_group(pid: int, sig: signal.Signals) -> None:
+        """
+        Signal a run's process and everything it started. The run is started in a group of its
+        own, whose id is the process's, and the group can outlive the process.
+        """
         try:
-            os.killpg(os.getpgid(pid), sig)
-        except ProcessLookupError:
+            os.killpg(pid, sig)
+        except (ProcessLookupError, PermissionError):
+            # Nothing is left. macOS says "not permitted" when all that's left has exited.
             pass

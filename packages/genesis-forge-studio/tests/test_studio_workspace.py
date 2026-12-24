@@ -115,3 +115,8 @@ def test_specs_keep_short_lists_on_one_line():
     assert '"names": ["a,b", "c"]' in text
     assert '"empty": []' in text
     assert json.loads(text)["rows"] == [[1, 2], [3]]
+
+
+def test_brackets_inside_a_string_are_saved_as_typed():
+    data = {"joint_names": ["joint_[1e5]", "leg_[ab]{2}"], "name": "a [1,2] b"}
+    assert json.loads(spec_json(data)) == data

@@ -1,14 +1,18 @@
 """Running experiments: progress, the run index, and stopping. Commands are faked."""
 
 import asyncio
+import errno
 import json
 import os
 import sys
 import time
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
+from genesis_forge_studio import runs
+from genesis_forge_studio.files import WorkspaceInUseError, WorkspaceLock
 from genesis_forge_studio.runs import Run, RunManager, parse_progress
 from genesis_forge_studio.server import create_app
 from genesis_forge_studio.workspace import Workspace
@@ -313,3 +317,100 @@ def test_what_a_run_trained_with(tmp_path):
         }
     ]
     assert [c["iteration"] for c in trained["checkpoints"]] == [0, 50, 100]
+
+
+def test_a_queued_run_trains_the_spec_as_it_was(workspace: Workspace):
+    spec_file = workspace.root / "specs" / "go2.json"
+    queued = spec_file.read_text()
+
+    async def scenario():
+        experiment = workspace.experiment("spec:specs/go2.json")
+        return RunManager(workspace).create(experiment, 16, 3, "cpu")
+
+    run = asyncio.run(scenario())
+    spec_file.write_text(queued.replace("go2.urdf", "another.urdf"))
+
+    trained_file = Path(run.command[3])
+    assert trained_file.read_text() == queued
+
+
+def test_what_training_leaves_running_doesnt_hold_up_the_queue(workspace: Workspace):
+    pid_file = workspace.root / "pid"
+    # Training that exits, but starts something that goes on and shares its output
+    leaves_a_helper = (
+        "import subprocess, sys; "
+        "helper = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']); "
+        f"open({str(pid_file)!r}, 'w').write(str(helper.pid))"
+    )
+
+    async def scenario():
+        manager = RunManager(workspace)
+        manager.start()
+        run = manager.create(workspace.experiment("code:walker"), 16, 3, "cpu")
+        run.command = [sys.executable, "-c", leaves_a_helper]
+        await wait_until_done(manager, run.id, timeout=20)
+        await manager.shutdown()
+        return run
+
+    run = asyncio.run(scenario())
+    assert (run.status, run.exit_code) == ("completed", 0)
+    helper = int(pid_file.read_text())
+    deadline = time.monotonic() + 5
+    with pytest.raises(ProcessLookupError):
+        while time.monotonic() < deadline:
+            os.kill(helper, 0)
+            time.sleep(0.05)
+
+
+def test_a_full_disk_doesnt_stop_the_queue(
+    workspace: Workspace, monkeypatch: pytest.MonkeyPatch
+):
+    def disk_full(*args, **kwargs):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    async def scenario():
+        manager = RunManager(workspace)
+        manager.start()
+        monkeypatch.setattr(runs, "write_text", disk_full)
+        monkeypatch.setattr(manager, "log_dir", workspace.root / "missing" / "logs")
+        experiment = workspace.experiment("code:walker")
+        first = manager.create(experiment, 16, 3, "cpu")
+        first.command = ["no-such-program"]
+        second = manager.create(experiment, 16, 3, "cpu")
+        second.command = [sys.executable, "-c", "print('hi')"]
+        await wait_until_done(manager, first.id)
+        await wait_until_done(manager, second.id)
+        await manager.shutdown()
+        return first, second
+
+    first, second = asyncio.run(scenario())
+    assert first.status == "failed"
+    assert second.status == "completed"
+
+
+def test_closing_the_studio_starts_no_other_run(workspace: Workspace):
+    async def scenario():
+        manager = RunManager(workspace)
+        manager.start()
+        experiment = workspace.experiment("code:walker")
+        running = manager.create(experiment, 16, 3, "cpu")
+        running.command = [sys.executable, "-c", "import time; time.sleep(60)"]
+        queued = manager.create(experiment, 16, 3, "cpu")
+        while running.status != "running":
+            await asyncio.sleep(0.05)
+        await manager.shutdown()
+        return running, queued
+
+    running, queued = asyncio.run(scenario())
+    assert running.status == "stopped"
+    assert (queued.status, queued.started_at) == ("queued", None)
+
+
+def test_a_workspace_opens_in_one_studio_at_a_time(workspace: Workspace):
+    with TestClient(create_app(workspace), base_url="http://localhost"):
+        with pytest.raises(WorkspaceInUseError):
+            WorkspaceLock(workspace.state_dir).acquire()
+    # It's free again once that studio has closed
+    lock = WorkspaceLock(workspace.state_dir)
+    lock.acquire()
+    lock.release()

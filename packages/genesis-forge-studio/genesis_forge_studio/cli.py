@@ -9,6 +9,7 @@ import threading
 import webbrowser
 from pathlib import Path
 
+from .files import WorkspaceInUseError, WorkspaceLock
 from .settings import Settings
 from .workspace import Workspace
 
@@ -44,14 +45,12 @@ def main() -> None:
             parser.exit(
                 1,
                 f"Port {args.port} is already in use, by another app or another copy of the "
-                "studio. Start the studio on a different one with --port, like "
-                f"--port {args.port + 1}.\n",
+                "studio. If it's the studio, use that one. Otherwise, pick a different port "
+                f"with --port, like --port {args.port + 1}.\n",
             )
 
     # Imported here, so --help doesn't wait for the server's imports
-    import uvicorn
-
-    from .server import LOOPBACK_HOSTS, create_app
+    from .server import LOOPBACK_HOSTS, create_app, serve
 
     settings = Settings()
     root = args.workspace or settings.workspace
@@ -60,6 +59,16 @@ def main() -> None:
         if not root.is_dir():
             parser.error(f"{root} isn't a folder")
         workspace = Workspace.open(root)
+        # The studio takes the lock itself when it starts. Try it here first, to say what's
+        # wrong in one line.
+        lock = WorkspaceLock(workspace.state_dir)
+        try:
+            lock.acquire()
+        except WorkspaceInUseError as error:
+            parser.exit(1, f"{error}. Use that one, or pick another folder with -w.\n")
+        except OSError as error:
+            parser.exit(1, f"Couldn't write to {workspace.root}: {error.strerror}\n")
+        lock.release()
         settings.opened(workspace.root)
 
     allowed_hosts = LOOPBACK_HOSTS
@@ -82,12 +91,7 @@ def main() -> None:
     print(f"Genesis Forge Studio: {url}  ({where})")
     if not args.no_browser:
         threading.Timer(1.0, webbrowser.open, args=[url]).start()
-    uvicorn.run(
-        create_app(workspace, allowed_hosts, settings),
-        host=args.host,
-        port=args.port,
-        log_level="warning",
-    )
+    serve(create_app(workspace, allowed_hosts, settings), args.host, args.port)
 
 
 if __name__ == "__main__":

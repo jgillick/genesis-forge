@@ -9,7 +9,7 @@ import { oneDark } from "@codemirror/theme-one-dark";
 import { EditorView, keymap } from "@codemirror/view";
 import { basicSetup } from "codemirror";
 import { useEffect, useRef, useState } from "react";
-import { api, CodeProblem, errorMessage, SpecData, TryResult } from "./api";
+import { api, ApiError, CodeProblem, CodeSave, errorMessage, SpecData, TryResult } from "./api";
 import { classNames, CodeRequest, FUNCTION_KINDS, HINTS, withNewFunction } from "./templates";
 
 interface CodeEditorProps {
@@ -33,6 +33,8 @@ export default function CodeEditor({ experimentId, request, spec, joints, onSave
   const view = useRef<EditorView | null>(null);
   // What's on disk, or null before the module is first saved
   const [saved, setSaved] = useState<string | null>(null);
+  // Which version of the file that is, for the server to check before replacing it
+  const revision = useRef<string | null>(null);
   const [source, setSource] = useState<string | null>(null);
   const [problem, setProblem] = useState<CodeProblem | null>(null);
   const [busy, setBusy] = useState<"saving" | "trying" | null>(null);
@@ -65,13 +67,32 @@ export default function CodeEditor({ experimentId, request, spec, joints, onSave
     editor.focus();
   };
 
+  /**
+   * Save the module over the version that was opened. If something else has changed the file since,
+   * this asks before replacing it. Returns null if you'd rather not.
+   */
+  const saveOver = async (text: string, basedOn: string | null): Promise<CodeSave | null> => {
+    try {
+      return await api.saveCode(experimentId, module, text, basedOn);
+    } catch (error) {
+      const fileChanged = error instanceof ApiError && error.status === 409;
+      if (!fileChanged) throw error;
+      const current = await api.code(experimentId, module);
+      const question = `${file} was changed by something else since you opened it. Replace it with your version?`;
+      if (!window.confirm(question)) return null;
+      return api.saveCode(experimentId, module, text, current.revision);
+    }
+  };
+
   /** Save the module; true if it imports without an error. */
   const save = async (): Promise<boolean> => {
     const text = view.current?.state.doc.toString();
     if (text === undefined) return false;
     setBusy("saving");
     try {
-      const reply = await api.saveCode(experimentId, module, text);
+      const reply = await saveOver(text, revision.current);
+      if (!reply) return false;
+      revision.current = reply.revision;
       setSaved(text);
       showProblem(reply.error);
       onSaved(module);
@@ -132,8 +153,9 @@ export default function CodeEditor({ experimentId, request, spec, joints, onSave
   useEffect(() => {
     let cancelled = false;
     api.code(experimentId, module).then(
-      ({ source: onDisk }) => {
+      ({ source: onDisk, revision: openedRevision }) => {
         if (cancelled || !host.current) return;
+        revision.current = openedRevision;
         let doc = onDisk ?? "";
         let selection: EditorSelection | undefined;
         if (request.create) {

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, isActive, Run, Scalars, TagGroup, Video } from "./api";
+import { api, errorMessage, isActive, Run, Scalars, TagGroup, Video } from "./api";
 import { Chart } from "./Chart";
 import { Stage, StageList } from "./Stages";
 import { TrainedWith } from "./TrainedWith";
@@ -45,6 +45,7 @@ export function RunView({ initial, onChange }: RunViewProps) {
   const [groups, setGroups] = useState<TagGroup[]>([]);
   const [scalars, setScalars] = useState<Scalars>({});
   const [stopping, setStopping] = useState(false);
+  const [stopError, setStopError] = useState<string | null>(null);
 
   // The event stream sends the run, its output and new videos as they happen
   useEffect(() => {
@@ -92,8 +93,11 @@ export function RunView({ initial, onChange }: RunViewProps) {
 
   const stop = async () => {
     setStopping(true);
+    setStopError(null);
     try {
       onChange(await api.stopRun(run.id));
+    } catch (error) {
+      setStopError(errorMessage(error));
     } finally {
       setStopping(false);
     }
@@ -115,6 +119,11 @@ export function RunView({ initial, onChange }: RunViewProps) {
           </span>
         </div>
         <div className="run-actions">
+          {stopError && (
+            <span className="bad" role="alert">
+              Couldn't stop it: {stopError}
+            </span>
+          )}
           <a className="button secondary" href="/tensorboard/" target="_blank" rel="noreferrer">
             Open TensorBoard ↗
           </a>

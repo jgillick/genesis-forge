@@ -1,5 +1,5 @@
 import { FormEvent, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, errorMessage, Example, Experiment, isActive, Run, WorkspaceInfo } from "./api";
+import { api, errorMessage, Example, Experiment, isActive, Run, setShownWorkspace, WorkspaceInfo } from "./api";
 import { NO_AUTOFILL } from "./inputs";
 import { arrived, hashParams, navigate, setHash, stay } from "./nav";
 import { RunView } from "./RunView";
@@ -85,13 +85,17 @@ export function App() {
   useEffect(() => {
     api
       .workspace()
-      .then(setWorkspaceInfo)
+      .then((info) => {
+        setShownWorkspace(info.workspace);
+        setWorkspaceInfo(info);
+      })
       .catch((e) => setError(errorMessage(e)));
   }, []);
   const workspace = workspaceInfo?.workspace;
+  // This follows workspaceInfo rather than its path, to load again when the same one is reopened
   useEffect(() => {
-    if (workspace) loadExperiments();
-  }, [workspace, loadExperiments]);
+    if (workspaceInfo?.workspace) loadExperiments();
+  }, [workspaceInfo, loadExperiments]);
 
   /** Show another workspace, which has none of this one's experiments or runs. */
   const openedWorkspace = (info: WorkspaceInfo) => {
@@ -105,8 +109,24 @@ export function App() {
     setView("build");
     setError(null);
     navigate();
+    setShownWorkspace(info.workspace);
     setWorkspaceInfo(info);
   };
+  // Another tab or an AI assistant can switch the workspace too
+  useEffect(() => {
+    if (!workspace) return;
+    const check = async () => {
+      const info = await api.workspace().catch(() => null);
+      if (!info || info.workspace === workspace) return;
+      if (dirty.current) {
+        setError(
+          `The studio switched to ${info.workspace}, so your edits here can't be saved. Switch back to ${workspace} to save them.`,
+        );
+      } else openedWorkspace(info);
+    };
+    const timer = setInterval(check, RUNS_REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [workspace]);
   const switchWorkspace = () => {
     if (dirty.current && !confirm("The spec has unsaved changes. Leave it anyway?")) return;
     setSwitching(true);
@@ -262,6 +282,7 @@ export function App() {
                     experiment={experiment}
                     onDirtyChange={onDirtyChange}
                     onMissingChange={setMissing}
+                    onSaved={loadExperiments}
                     toolbar={shownView === "build" ? toolbar : null}
                     onOpen={async (id) => {
                       await loadExperiments();

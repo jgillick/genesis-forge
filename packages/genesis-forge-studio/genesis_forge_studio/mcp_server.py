@@ -169,23 +169,24 @@ def create_mcp_server(studio: Studio) -> MCPServer:
 
     @tool(READ_ONLY)
     def read_spec(experiment: str) -> dict:
-        """A spec experiment's JSON, as saved, and the problems found in it."""
-        path = studio.spec_experiment(experiment).path
-        spec = json.loads(path.read_text())
-        return {
-            "path": str(path),
-            "spec": spec,
-            "errors": studio.spec_errors(spec, experiment),
-        }
+        """
+        A spec experiment's JSON, as saved, and the problems found in it. Pass its "revision"
+        to save_spec.
+        """
+        saved = studio.read_spec(experiment)
+        return {**saved, "errors": studio.spec_errors(saved["spec"], experiment)}
 
     @tool(EDITS)
-    def save_spec(experiment: str, spec: dict[str, Any]) -> dict:
+    def save_spec(experiment: str, spec: dict[str, Any], revision: str) -> dict:
         """
         Replace a spec experiment's JSON with this one, the whole spec. A spec that can't be
         read isn't saved. One with other problems is, and they're returned in "errors",
         each with "where" it is, like "managers[2] (rewards).cfg.height.fn".
+
+        revision is the one read_spec returned, or the last save_spec. If the person has
+        changed the spec since, nothing is saved: read it again and make your change to that.
         """
-        return {"errors": studio.save_spec(experiment, spec)}
+        return studio.save_spec(experiment, spec, revision)
 
     @tool(READ_ONLY)
     async def check_build(experiment: str) -> dict:
@@ -331,10 +332,12 @@ def create_mcp_server(studio: Studio) -> MCPServer:
         files = studio.code_files(experiment)
         if module is None:
             return {"folder": str(files.folder), "modules": files.modules()}
-        return {"module": module, "source": files.read(module)}
+        return studio.read_code(experiment, module)
 
     @tool(EDITS)
-    def write_code(experiment: str, module: str, source: str) -> dict:
+    def write_code(
+        experiment: str, module: str, source: str, revision: str | None = None
+    ) -> dict:
         """
         Write a module next to a spec, and import it. Returns the error importing it raised,
         with its line, or the functions in it by name (like "my_rewards.stay_upright"),
@@ -355,8 +358,11 @@ def create_mcp_server(studio: Studio) -> MCPServer:
 
                 def __call__(self, env: GenesisEnv) -> torch.Tensor:
                     ...  # one value for each env: shape (num_envs,)
+
+        revision is the one read_code returned, or the last write_code. Leave it out for a new
+        module. If the person has changed the module since, nothing is written.
         """
-        return studio.save_code(experiment, module, source)
+        return studio.save_code(experiment, module, source, revision)
 
     @tool(READ_ONLY)
     async def try_function(

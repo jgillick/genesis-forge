@@ -4,10 +4,9 @@ import socket
 import webbrowser
 
 import pytest
-import uvicorn
 from fastapi.testclient import TestClient
 
-from genesis_forge_studio import cli
+from genesis_forge_studio import cli, server
 
 
 def test_a_port_in_use_says_how_to_pick_another(monkeypatch, capsys):
@@ -35,7 +34,7 @@ def serve(monkeypatch):
         socket, "create_server", lambda *args, **kwargs: socket.socket()
     )
     served = []
-    monkeypatch.setattr(uvicorn, "run", lambda app, **options: served.append(app))
+    monkeypatch.setattr(server, "serve", lambda app, host, port: served.append(app))
 
     def serve(*arguments: str) -> TestClient:
         monkeypatch.setattr("sys.argv", ["gf-studio", "--no-browser", *arguments])

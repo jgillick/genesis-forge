@@ -116,9 +116,14 @@ export function JsonView({ spec, file, selection, dirty, note, onClose }: JsonVi
     if (line && body) body.scrollTop = line.offsetTop - body.offsetTop - 3 * line.offsetHeight;
   }, [range?.[0]]);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      // So the builder, which listens on the window, doesn't also close its inspector
+      event.preventDefault();
+      onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
   }, [onClose]);
 
   const copy = async (what: string, text: string) => {

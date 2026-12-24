@@ -6,7 +6,9 @@ import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
+
+from .files import write_text
 
 ExperimentKind = Literal["code", "spec"]
 
@@ -64,14 +66,23 @@ def spec_json(data: dict) -> str:
     kept on one line, so the file stays as readable as one written by hand.
     """
 
-    def one_line(match: re.Match) -> str:
-        try:
-            return json.dumps(json.loads(match.group(0)))
-        except json.JSONDecodeError:
-            # The match stopped at a bracket inside a string, so leave the text unchanged
-            return match.group(0)
+    def formatted(value: Any, indent: str) -> str:
+        inner = indent + "  "
+        if isinstance(value, dict) and value:
+            lines = [
+                f"{inner}{json.dumps(key)}: {formatted(item, inner)}"
+                for key, item in value.items()
+            ]
+            return "{\n" + ",\n".join(lines) + f"\n{indent}}}"
+        nested = isinstance(value, list) and any(
+            isinstance(item, (dict, list)) for item in value
+        )
+        if nested:
+            lines = [inner + formatted(item, inner) for item in value]
+            return "[\n" + ",\n".join(lines) + f"\n{indent}]"
+        return json.dumps(value)
 
-    return re.sub(r"\[[^\[\]{}]*\]", one_line, json.dumps(data, indent=2)) + "\n"
+    return formatted(data, "") + "\n"
 
 
 def find_repo_root(start: Path) -> Path | None:
@@ -172,7 +183,7 @@ class Workspace:
         data = json.loads((source or BLANK_SPEC).read_text())
         data["name"] = name
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(spec_json(data))
+        write_text(path, spec_json(data))
         experiment = self._spec_experiment(path)
         assert experiment is not None
         return experiment

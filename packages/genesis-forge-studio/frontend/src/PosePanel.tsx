@@ -23,6 +23,11 @@ export interface Posing {
   /** Set every joint back to the spec's default_pos */
   loadDefaults: () => void;
   pose: RobotPose | null;
+  /**
+   * The z of the robot's lowest point where the spec places it now. Null if it has no collision
+   * shapes, and undefined until Genesis has measured this robot.
+   */
+  lowest: number | null | undefined;
   error: string | null;
   /** Stand the robot on the ground once Genesis has measured it, as a robot just picked is */
   placeOnGround: () => void;
@@ -64,7 +69,7 @@ export function PosePanel({ spec, preview, posing, edit }: PosePanelProps) {
   const joints = movableJoints(preview);
   const managers = actuatorManagers(spec, joints);
   const currentZ = spec.scene.robot.pos?.[2] ?? 0;
-  const lowest = posing.pose?.lowest ?? null;
+  const lowest = posing.lowest ?? null;
   const height = lowest === null ? null : groundHeight(currentZ, lowest);
   const off = height === null ? null : currentZ - height;
 
@@ -107,7 +112,7 @@ export function PosePanel({ spec, preview, posing, edit }: PosePanelProps) {
       <h4>Height</h4>
       {height === null ? (
         <p className="muted small">
-          {posing.pose ? "The robot has no collision shapes to stand on." : "Measuring the robot…"}
+          {posing.lowest === null ? "The robot has no collision shapes to stand on." : "Measuring the robot…"}
         </p>
       ) : (
         <>
@@ -135,6 +140,24 @@ export function PosePanel({ spec, preview, posing, edit }: PosePanelProps) {
       )}
     </>
   );
+}
+
+type RobotSection = SpecData["scene"]["robot"];
+
+const heightOf = (robot: RobotSection) => robot.pos?.[2] ?? 0;
+
+/**
+ * The z of the robot's lowest point where the spec places it now. Genesis takes a moment to measure
+ * a robot again after it moves, so this adds how far it has moved since the last measurement.
+ *
+ * Returns undefined when the measurement is of another robot, or of this one turned another way.
+ */
+function lowestNow(robot: RobotSection, measuredRobot: string, lowest: number | null): number | null | undefined {
+  const measured = JSON.parse(measuredRobot) as RobotSection;
+  const withoutPos = (section: RobotSection) => JSON.stringify({ ...section, pos: undefined });
+  if (withoutPos(robot) !== withoutPos(measured)) return undefined;
+  if (lowest === null) return null;
+  return lowest + heightOf(robot) - heightOf(measured);
 }
 
 /**
@@ -190,6 +213,7 @@ export function usePosing(
     setJoint: (name, value) => setJoints((current) => ({ ...(current ?? {}), [name]: value })),
     loadDefaults: () => spec && preview && setJoints(defaultPose(spec, movableJoints(preview))),
     pose,
+    lowest: spec && pose && measured ? lowestNow(spec.scene.robot, measured.robot, pose.lowest) : undefined,
     error,
     placeOnGround: () => {
       grounding.current = { from: preview };

@@ -12,6 +12,8 @@ import json
 import os
 from pathlib import Path
 
+from .files import write_text
+
 # How many workspaces the studio offers to go back to
 MAX_RECENT = 10
 
@@ -62,6 +64,5 @@ class Settings:
         path = str(workspace.resolve())
         self.recent = [path, *(p for p in self.recent if p != path)][:MAX_RECENT]
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"recent_workspaces": self.recent}, indent=2) + "\n")
-        tmp.replace(self.path)
+        text = json.dumps({"recent_workspaces": self.recent}, indent=2) + "\n"
+        write_text(self.path, text)

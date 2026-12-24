@@ -1,0 +1,87 @@
+"""Writing the studio's files safely, and telling when something else changed one."""
+
+from __future__ import annotations
+
+import fcntl
+import hashlib
+import os
+import tempfile
+from pathlib import Path
+
+
+class FileChangedError(Exception):
+    """A file isn't the version an edit started from, so saving would undo someone's change."""
+
+
+class WorkspaceInUseError(Exception):
+    """Another copy of the studio has the workspace open."""
+
+
+def write_text(path: Path, text: str) -> None:
+    """
+    Replace a file's contents all at once.
+
+    The text goes to a temporary file first. If the disk fills up or the studio is stopped
+    part way through, the old file is still whole.
+    """
+    # Write through a link, rather than replacing the link with a file
+    path = path.resolve()
+    descriptor, temporary = tempfile.mkstemp(
+        dir=path.parent, prefix=f".{path.name}.", suffix=".tmp"
+    )
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as file:
+            file.write(text)
+        # mkstemp makes files that only you can read. Use the permissions the file had, or
+        # the usual ones for a new file.
+        mode = path.stat().st_mode & 0o777 if path.exists() else 0o644
+        os.chmod(temporary, mode)
+        os.replace(temporary, path)
+    except BaseException:
+        os.unlink(temporary)
+        raise
+
+
+def revision(text: str) -> str:
+    """A short name for this version of a file's text, which changes whenever the text does."""
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+class WorkspaceLock:
+    """
+    Keeps two copies of the studio from opening the same workspace.
+
+    Each copy would write its own list of runs over the other's, and train on the same GPU at
+    the same time. The system lets go of the lock when the studio exits, even if it crashes.
+
+    Args:
+        state_dir: The workspace's ``.studio`` folder.
+    """
+
+    def __init__(self, state_dir: Path):
+        self.path = state_dir / "lock"
+        self._descriptor: int | None = None
+
+    def acquire(self) -> None:
+        """
+        Raises:
+            WorkspaceInUseError: If another copy of the studio has the workspace open.
+        """
+        if self._descriptor is not None:
+            return
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        descriptor = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o644)
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            os.close(descriptor)
+            folder = self.path.parent.parent
+            raise WorkspaceInUseError(
+                f"{folder} is already open in another copy of the studio"
+            ) from None
+        self._descriptor = descriptor
+
+    def release(self) -> None:
+        if self._descriptor is not None:
+            os.close(self._descriptor)
+            self._descriptor = None

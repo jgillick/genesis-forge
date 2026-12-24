@@ -102,7 +102,10 @@ async def run_events(
         last_video = None
         after = log_after
         idle = 0.0
-        while not await request.is_disconnected():
+        while not studio.closing:
+            disconnected = await request.is_disconnected()
+            if disconnected:
+                return
             events = []
             state = run.to_dict()
             if state != last_run:

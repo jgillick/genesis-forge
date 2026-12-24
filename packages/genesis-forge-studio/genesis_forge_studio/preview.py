@@ -33,6 +33,8 @@ import time
 from pathlib import Path
 from typing import Any, Literal, TextIO
 
+from .files import write_text
+
 # Building a robot compiles Genesis's kernels the first time, which can take minutes
 REQUEST_TIMEOUT_SEC = 600
 # Bumped when the GLB or its metadata change, so older cached previews aren't served
@@ -87,7 +89,7 @@ class Previewer:
                 out=str(self.cache_dir / f"{key}.glb"),
             )
             # Written last, so a half-done preview is never taken for a finished one
-            meta_path.write_text(json.dumps(meta))
+            write_text(meta_path, json.dumps(meta))
         return key, json.loads(meta_path.read_text())
 
     async def pose(self, robot: dict, cwd: Path, joints: dict[str, float]) -> dict:

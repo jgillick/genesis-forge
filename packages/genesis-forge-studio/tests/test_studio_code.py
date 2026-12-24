@@ -28,14 +28,38 @@ def client(workspace: Workspace):
         yield client
 
 
+def read(client: TestClient, module: str) -> dict:
+    return client.get(f"/api/code/{module}", params={"experiment": SPEC_ID}).json()
+
+
 def save(client: TestClient, module: str, source: str):
+    """Save a module over the version that's there now."""
+    based_on = read(client, module).get("revision")
     return client.put(
-        f"/api/code/{module}", params={"experiment": SPEC_ID}, json={"source": source}
+        f"/api/code/{module}",
+        params={"experiment": SPEC_ID},
+        json={"source": source, "based_on": based_on},
     )
+
+
+def test_a_module_changed_since_it_was_opened_isnt_saved_over(client: TestClient):
+    save(client, "studio_code_test_d", "x = 1\n")
+    opened = read(client, "studio_code_test_d")
+    save(client, "studio_code_test_d", "x = 2\n")
+
+    reply = client.put(
+        "/api/code/studio_code_test_d",
+        params={"experiment": SPEC_ID},
+        json={"source": "x = 3\n", "based_on": opened["revision"]},
+    )
+    assert reply.status_code == 409
+    assert read(client, "studio_code_test_d")["source"] == "x = 2\n"
 
 
 def test_saving_a_module_lists_its_functions(client: TestClient, workspace: Workspace):
     reply = save(client, "studio_code_test_a", reward_module("upright", 2.0)).json()
+    revision = reply.pop("revision")
+    assert read(client, "studio_code_test_a")["revision"] == revision
     assert reply == {
         "error": None,
         "functions": {"studio_code_test_a.upright": "any"},
@@ -52,7 +76,11 @@ def test_saving_a_module_lists_its_functions(client: TestClient, workspace: Work
 
 def test_a_module_not_written_yet_has_no_source(client: TestClient):
     reply = client.get("/api/code/studio_code_test_new", params={"experiment": SPEC_ID})
-    assert reply.json() == {"module": "studio_code_test_new", "source": None}
+    assert reply.json() == {
+        "module": "studio_code_test_new",
+        "source": None,
+        "revision": None,
+    }
 
 
 def test_saving_again_imports_the_new_code(client: TestClient):
@@ -101,5 +129,10 @@ def test_a_module_cant_be_named_like_a_built_in_one(
 
 def test_a_module_name_has_to_be_one(client: TestClient):
     # A slash never reaches the handler: the router turns it away
-    assert save(client, "../escape", "x = 1\n").status_code in (404, 405)
+    escaping = client.put(
+        "/api/code/../escape",
+        params={"experiment": SPEC_ID},
+        json={"source": "x = 1\n", "based_on": None},
+    )
+    assert escaping.status_code in (404, 405)
     assert save(client, "my-rewards", "x = 1\n").status_code == 400

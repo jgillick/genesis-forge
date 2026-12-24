@@ -16,6 +16,8 @@ from pathlib import Path
 
 from genesis_forge.spec.registry import BUILTIN_FUNCTION_MODULES
 
+from .files import FileChangedError, revision, write_text
+
 MODULE_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
@@ -100,9 +102,18 @@ class CodeFiles:
         path = self.path(module)
         return path.read_text() if path.exists() else None
 
-    def write(self, module: str, source: str) -> None:
+    def write(self, module: str, source: str, based_on: str | None) -> None:
         """
+        Save a module.
+
+        Args:
+            module: The module's name.
+            source: Its new code.
+            based_on: The :func:`~.files.revision` of the code that was edited, or None when
+                the module is new.
+
         Raises:
+            FileChangedError: If the module has changed since ``based_on``.
             CodeError: If ``module`` is named like a built-in MDP module, or is new here but
                 is the name of a module that exists elsewhere, which one of the two would hide.
         """
@@ -121,4 +132,8 @@ class CodeFiles:
                 raise CodeError(
                     f"there's already a module named '{module}'; pick another name"
                 )
-        path.write_text(source)
+        current = self.read(module)
+        current_revision = None if current is None else revision(current)
+        if current_revision != based_on:
+            raise FileChangedError(f"{path.name} was changed since you opened it")
+        write_text(path, source)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
+import threading
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Annotated, Any
@@ -13,6 +14,13 @@ from fastapi import Depends, HTTPException, Request
 from genesis_forge.spec import Registry, Spec, SpecError, export, validate
 
 from .code import CodeError, CodeFiles, error_report, forget_modules
+from .files import (
+    FileChangedError,
+    WorkspaceInUseError,
+    WorkspaceLock,
+    revision,
+    write_text,
+)
 from .metrics import ScalarReader
 from .preview import Previewer
 from .runs import ACTIVE_STATUSES, Run, RunManager
@@ -40,6 +48,11 @@ class Studio:
         self.tensorboard = TensorBoardProxy(self.tensorboard_roots)
         self.readers: dict[str, ScalarReader] = {}
         self.registries: dict[tuple[str, ...], Registry] = {}
+        self._lock = WorkspaceLock(workspace.state_dir) if workspace else None
+        #: True once the studio is stopping, which ends the event streams that pages keep open
+        self.closing = False
+        #: Held while checking that a file hasn't changed and saving it
+        self._saving = threading.Lock()
 
     # Until a workspace is open, these properties raise an error that says to pick one
     @property
@@ -65,16 +78,46 @@ class Studio:
         return HTTPException(409, "No workspace is open. Pick one in the studio first.")
 
     def start(self) -> None:
-        """Start working through the queued runs. Needs the event loop the app runs in."""
+        """
+        Take the workspace, and start working through the queued runs. Needs the event loop the
+        app runs in.
+
+        Raises:
+            WorkspaceInUseError: If another copy of the studio has the workspace open.
+        """
+        if self._lock is not None:
+            self._lock.acquire()
         if self._runs is not None:
             self._runs.start()
 
     async def shutdown(self) -> None:
+        await self._stop_services()
+        if self._lock is not None:
+            self._lock.release()
+
+    async def _stop_services(self) -> None:
+        """Stop the run that's training, the preview worker and TensorBoard."""
         if self._runs is not None:
             await self._runs.shutdown()
         if self._previewer is not None:
             await self._previewer.shutdown()
         await self.tensorboard.shutdown()
+
+    def check_workspace(self, expected: str | None) -> None:
+        """
+        Refuse a request from a page that still shows another workspace.
+
+        An experiment's id is its path in the workspace, so two workspaces can both have a
+        ``specs/walk.json``. Without this, a page left open after a switch would save its spec
+        over the other workspace's.
+
+        Args:
+            expected: The workspace the page shows, or None if the request doesn't say.
+        """
+        if expected is not None and expected != str(self.workspace.root):
+            raise HTTPException(
+                409, "The studio has switched to another workspace. Reload the page."
+            )
 
     def workspace_info(self) -> dict:
         """The workspace that's open, if one is, and the others opened before."""
@@ -112,8 +155,22 @@ class Studio:
             raise HTTPException(
                 409, "A run is training in this workspace. Stop it before switching."
             )
-        await self.shutdown()
         workspace = Workspace.open(folder)
+        reopening = self._workspace is not None and self._workspace.root == folder
+        lock = self._lock if reopening else WorkspaceLock(workspace.state_dir)
+        if not reopening:
+            try:
+                lock.acquire()
+            except WorkspaceInUseError as e:
+                raise HTTPException(409, str(e)) from None
+            except OSError as e:
+                raise HTTPException(
+                    400, f"Couldn't write to {folder}: {e.strerror}"
+                ) from None
+        await self._stop_services()
+        if self._lock is not None and not reopening:
+            self._lock.release()
+        self._lock = lock
         self._workspace = workspace
         self._runs = RunManager(workspace)
         self._previewer = Previewer(workspace.state_dir / "previews")
@@ -184,45 +241,94 @@ class Studio:
         forget_modules(folder)
         self.registries.clear()
 
-    def save_spec(self, experiment_id: str, data: Any) -> list[dict]:
+    def read_spec(self, experiment_id: str) -> dict:
+        """A spec as saved, with its path, and the revision to give :meth:`save_spec`."""
+        path = self.spec_experiment(experiment_id).path
+        text = path.read_text(encoding="utf-8")
+        return {
+            "path": str(path),
+            "spec": json.loads(text),
+            "revision": revision(text),
+        }
+
+    def save_spec(self, experiment_id: str, data: Any, based_on: str) -> dict:
         """
-        Save a spec, and return its problems. One that can't be read isn't saved; one with
-        other problems is, since it may be half done.
+        Save a spec, and return its problems and new revision. One that can't be read isn't
+        saved. One with other problems is, since it may be half done.
+
+        Args:
+            experiment_id: The spec's experiment.
+            data: The whole spec.
+            based_on: The revision that was edited. The save is refused if the file has changed
+                since, because it would undo that change.
         """
         path = self.spec_experiment(experiment_id).path
         try:
             Spec.from_dict(data)
         except SpecError as e:
             raise HTTPException(400, {"message": e.message, "where": e.where}) from None
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(spec_json(data))
-        tmp.replace(path)
-        return self.spec_errors(data, experiment_id)
+        text = spec_json(data)
+        # Two saves at once would otherwise both find the file unchanged
+        with self._saving:
+            if revision(path.read_text(encoding="utf-8")) != based_on:
+                raise HTTPException(409, f"{path.name} was changed since you opened it")
+            write_text(path, text)
+        return {
+            "errors": self.spec_errors(data, experiment_id),
+            "revision": revision(text),
+        }
 
     def code_files(self, experiment_id: str) -> CodeFiles:
         """The modules of your own next to a spec."""
         return CodeFiles(self.spec_folder(experiment_id))
 
-    def save_code(self, experiment_id: str, module: str, source: str) -> dict:
+    def read_code(self, experiment_id: str, module: str) -> dict:
         """
-        Save a module and import it again. Returns the error it raises, if it does, and the
-        functions in it, by category.
+        A module's code, and the revision to give :meth:`save_code`. Both are None when there's
+        no such module yet.
+        """
+        source = self.code_files(experiment_id).read(module)
+        return {
+            "module": module,
+            "source": source,
+            "revision": None if source is None else revision(source),
+        }
+
+    def save_code(
+        self, experiment_id: str, module: str, source: str, based_on: str | None
+    ) -> dict:
+        """
+        Save a module and import it again. Returns its new revision, the error it raises, if it
+        does, and the functions in it, by category.
+
+        Args:
+            experiment_id: The spec the module is next to.
+            module: The module's name.
+            source: Its new code.
+            based_on: The revision that was edited, or None for a new module. The save is
+                refused if the file has changed since, because it would undo that change.
         """
         files = self.code_files(experiment_id)
         try:
-            files.write(module, source)
+            with self._saving:
+                files.write(module, source, based_on)
         except CodeError as e:
             raise HTTPException(400, str(e)) from None
+        except FileChangedError as e:
+            raise HTTPException(409, str(e)) from None
+        saved = {"revision": revision(source)}
         self.forget_code(files.folder)
         try:
             catalog = self.registry([module], experiment_id)
         except Exception as e:  # your code can fail any way at all
             # A failed import is reported as a SpecError; what failed is the cause
             return {
+                **saved,
                 "error": error_report(e.__cause__ or e, files.path(module)),
                 "functions": {},
             }
         return {
+            **saved,
             "error": None,
             "functions": {
                 name: info.category

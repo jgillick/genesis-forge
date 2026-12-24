@@ -15,6 +15,8 @@ router = APIRouter(prefix="/api/code")
 
 class CodeRequest(BaseModel):
     source: str
+    #: The revision that was edited, or None for a new module
+    based_on: str | None
 
 
 class TryRequest(BaseModel):
@@ -42,7 +44,7 @@ async def try_function(studio: StudioDep, body: TryRequest):
 @router.get("/{module}")
 def get_code(studio: StudioDep, experiment: str, module: str):
     try:
-        return {"module": module, "source": studio.code_files(experiment).read(module)}
+        return studio.read_code(experiment, module)
     except CodeError as e:
         raise HTTPException(400, str(e)) from None
 
@@ -50,4 +52,4 @@ def get_code(studio: StudioDep, experiment: str, module: str):
 @router.put("/{module}")
 def save_code(studio: StudioDep, experiment: str, module: str, body: CodeRequest):
     """Save a module and import it again. See :meth:`Studio.save_code`."""
-    return studio.save_code(experiment, module, body.source)
+    return studio.save_code(experiment, module, body.source, body.based_on)

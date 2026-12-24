@@ -34,8 +34,8 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    # Checked before the browser opens, which would otherwise show whatever app has the port.
-    # Anything else wrong with the address is left for the server to report.
+    # Check the port before opening the browser, or the browser could show another app that has
+    # the port. The server reports any other problem with the address.
     family = socket.AF_INET6 if ":" in args.host else socket.AF_INET
     try:
         socket.create_server((args.host, args.port), family=family).close()
@@ -64,7 +64,8 @@ def main() -> None:
 
     allowed_hosts = LOOPBACK_HOSTS
     if args.host not in LOOPBACK_HOSTS:
-        # Served on every address, it's reached by whatever name the machine has
+        # When served on every address, people reach the studio by any of this computer's names,
+        # so allow them all
         everywhere = args.host in ("0.0.0.0", "::")
         allowed_hosts = (*LOOPBACK_HOSTS, "*" if everywhere else args.host)
         print(

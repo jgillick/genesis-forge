@@ -430,9 +430,9 @@ class Resolver:
         tag = tag_of(value)
         if tag == "$ref":
             target = self.objects[value["$ref"]]
-            # A group is a list of objects, and a group of one is that object wherever one
-            # is taken. A larger group given as one only reaches here as an event's entity,
-            # which the environment then runs once for each.
+            # A `$ref` to a group is a list. A group of one becomes the object itself when the
+            # argument takes one object. An event can also be given a larger group, and the
+            # environment runs that event once for each object.
             if (
                 isinstance(target, list)
                 and len(target) == 1
@@ -481,8 +481,8 @@ class Resolver:
             ]
             # JSON has only lists, but some arguments are checked or used as tuples
             return tuple(items) if wants_tuple(annotation) else items
-        # JSON writers like JavaScript's drop the ".0" from 1.0, and a tensor made from
-        # whole numbers is an integer one, which float buffers won't take
+        # JavaScript writes 1.0 as 1. A tensor made from integers is an integer tensor, which
+        # float buffers reject.
         if type(value) is int and wants_float(annotation):
             return float(value)
         return value

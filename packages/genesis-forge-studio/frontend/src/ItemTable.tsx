@@ -17,7 +17,7 @@ const NOT_COLUMNS = new Set(["fn", "params", "weight", "time_out", "description"
 interface ItemTableProps {
   /** What the page is, like "Rewards" */
   title: string;
-  /** The manager's id and class, said quietly beside the title */
+  /** The manager's id and class, in small text beside the title */
   managerId: string;
   managerClass: string;
   /** The schema of one item */
@@ -88,8 +88,8 @@ export function ItemTable({
     .filter((k) => !NOT_COLUMNS.has(k) && keys.some((key) => isPlainObject(items[key]) && k in items[key]))
     .slice(0, SETTING_COLUMNS);
 
-  // Terminations that end an episode as a failure and timeouts that end it without one are told
-  // apart by a flag, which reads better as the group each is in
+  // A termination's time_out flag says whether it ends the episode as a timeout or a failure.
+  // Show the two as separate groups.
   const groups = item.properties?.time_out
     ? [
         { title: "Failures", add: "a termination", keys: keys.filter((k) => !isTimeout(k)), extra: {} },
@@ -366,7 +366,8 @@ function Timeline({
   const [seed, setSeed] = useState(1);
   const timed = Object.entries(items).filter(([, v]) => isPlainObject(v) && ends(v.interval_range_s));
   const lanes = useMemo(() => {
-    // Seeded, so the example only changes when asked to or when the events do
+    // A small random number generator that gives the same numbers for the same seed, so the
+    // example only changes when asked to or when the events do
     let state = seed * 2654435761;
     const random = () => {
       state = (state * 1103515245 + 12345) % 2147483648;

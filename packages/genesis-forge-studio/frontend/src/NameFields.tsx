@@ -121,7 +121,7 @@ export function NamesField({
             className="chip"
             title={matchTitle(p, all)}
             onMouseEnter={() => pointAt?.("hover", { kind, patterns: [p] })}
-            // Back to the whole field's, which the pointer is still over
+            // The pointer is still over the field, so show all of the field's names again
             onMouseLeave={() => pointAt?.("hover", { kind, patterns })}
           >
             <span className="mono">{p === ".*" ? `every ${kind}` : p}</span>
@@ -258,7 +258,7 @@ function NamePicker({
           else return;
           e.preventDefault();
         }}
-        // Leaving it adds nothing: what's typed may have been only a look at what it matches
+        // Close without adding the typed text. You may have typed it only to see which names match.
         onBlur={close}
       />
       {choices.length > 0 && (

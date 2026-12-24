@@ -18,7 +18,7 @@ import {
 } from "./spec";
 import { FUNCTION_KINDS } from "./templates";
 
-// Up to this many settings left unset are shown, dimmed; past it they're tucked away
+// Show up to this many unset settings, dimmed. Hide them if there are more.
 const UNSET_SHOWN = 8;
 
 // Settings nearly never changed, which only crowd the form: left out of it, though a spec that
@@ -52,9 +52,8 @@ interface FieldProps {
 
 /** The field for a value, by its schema; tagged values get theirs whatever the schema says. */
 export function ValueField({ schema, value, onChange, path }: FieldProps) {
-  // What the path or the value's tag says comes before what the schema does, as it's more
-  // particular: a list of strings is joint names only by its name, and a tagged value is what
-  // its tag says whatever type the argument was given
+  // Check the path and the value's tag before the schema, because they say more. Only the path
+  // says a list of strings is joint names. A tagged value is edited as its tag says.
   const tag = tagOf(value);
   const names = namesKindAt(path);
   if (/(^|\.)links_to_keep$/.test(path)) return <KeptLinksField value={value} onChange={onChange} />;
@@ -165,8 +164,8 @@ export function ParamsForm({
     onChange(rest);
   };
   const unknown = Object.keys(args).filter((name) => !(name in params));
-  // An entity, or a DOF index, is only needed where no manager was given for it; with a
-  // manager on offer, that's the one to pick, so the other is shown only once it's set
+  // An entity or DOF index is another way to give what a manager gives. If the class takes a
+  // manager, hide the other argument unless the spec already sets it.
   const replaced = (name: string) => REPLACED_BY[name]?.some((by) => by in params) && !(name in args);
   // A tensor is for code to pass, like a command manager's command, and has no good way to
   // be typed in, so an optional one is only shown once it's set
@@ -240,7 +239,6 @@ export function ParamsForm({
                   )}
                 </button>
               )}
-              {/* What it's for, in a sentence; the name's hover has the rest */}
               <Problems path={`${path}.${name}`} />
             </div>
           </div>
@@ -790,7 +788,7 @@ function Term({
       {open && (
         <div className="term-body">
           {/* The weight is on the line */}
-          <ItemEditor {...{ name, item, value, path, onChange, onRename }} withSection />
+          <ItemEditor {...{ name, item, value, path, onChange, onRename }} />
         </div>
       )}
     </div>
@@ -799,8 +797,8 @@ function Term({
 
 /**
  * Everything about one item that holds a function, like a reward: its name, the function and
- * its arguments, then the item's own settings, like an observation's noise. Its weight, and
- * whether it's a timeout, are rows only when asked for, where they aren't shown elsewhere.
+ * its arguments, then the item's own settings, like an observation's noise. Its weight is
+ * a row only when asked for, where it isn't shown elsewhere.
  */
 export function ItemEditor({
   name,
@@ -810,7 +808,6 @@ export function ItemEditor({
   onChange,
   onRename,
   withWeight = false,
-  withSection = false,
 }: {
   name: string;
   item: Schema;
@@ -819,7 +816,6 @@ export function ItemEditor({
   onChange: (value: unknown) => void;
   onRename: (to: string) => boolean;
   withWeight?: boolean;
-  withSection?: boolean;
 }) {
   const term = isPlainObject(value) ? value : {};
   const timeouts = Boolean(item.properties?.time_out);
@@ -847,7 +843,7 @@ export function ItemEditor({
               <NumberInput value={term.weight} onChange={(w) => onChange({ ...term, weight: w })} />
             </Row>
           )}
-          {withSection && timeouts && (
+          {timeouts && (
             <Row label="section" hint="Whether it ends the episode as a failure, or as a timeout">
               <select
                 className="input"

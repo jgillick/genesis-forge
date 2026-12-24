@@ -28,8 +28,8 @@ const CodeEditor = lazy(() => import("./CodeEditor"));
 // How often an open spec is compared with its file, which an AI assistant may have changed
 const DISK_CHECK_MS = 2000;
 
-// The pattern a new ray-casting sensor starts with, by its type: a lidar sweeps around it, and
-// anything else looks down in a grid, like a height scan, when it can
+// The pattern a new ray-casting sensor starts with. A lidar sweeps all around.
+// Other sensors look down in a grid, like a height scan, if they support one.
 const FIRST_PATTERN: Record<string, string> = { Lidar: "SphericalPattern" };
 const FIRST_PATTERN_ARGS: Record<string, Record<string, unknown>> = {
   GridPattern: { resolution: 0.1, size: [1.0, 1.0], direction: [0, 0, -1] },
@@ -57,8 +57,6 @@ function ContactLinks({ manager, links }: { manager: ManagerData; links: string[
   );
 }
 
-// The managers a run can't do without, by type: it fails without actions or observations, and
-// learns nothing without rewards
 interface BuilderProps {
   experiment: Experiment;
   onDirtyChange: (dirty: boolean) => void;
@@ -87,7 +85,7 @@ export function Builder({ experiment, onDirtyChange, onMissingChange, toolbar, o
   const { posing, posed } = usePosing(experiment.id, spec, preview, ready, edit);
   const { built, remember: rememberBuild } = useLastBuild(experiment.id);
 
-  // Saving it, and building it to check it
+  // State for saving the spec and running the build check
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [check, setCheck] = useState<CheckResult | "running" | null>(null);
@@ -97,12 +95,12 @@ export function Builder({ experiment, onDirtyChange, onMissingChange, toolbar, o
   // The inspector can be closed to give the 3D view the room, and selecting something opens it
   const [inspectorOpen, setInspectorOpen] = useState(true);
   const [poseOpen, setPoseOpen] = useState(false);
-  // The 3D view kept large while something that isn't in it is edited
+  // True when you've expanded the 3D view, to keep it large while editing other settings
   const [pinned, setPinned] = useState(false);
-  // Only for the page it was made large on: another page that isn't on the robot shrinks it
+  // Changing the selection ends that
   useEffect(() => setPinned(false), [selection]);
-  // Whether a page's own settings were asked for, rather than just arrived at: narrow, the
-  // inspector is a sheet over the table, and only opens for them when asked
+  // True once you ask for the page's settings. On a narrow screen the inspector covers the
+  // table, so it only opens when asked.
   const [settingsAsked, setSettingsAsked] = useState(false);
   // Narrower than a phone, one column shows at a time, and the outline is one of them
   const [showOutline, setShowOutline] = useState(false);
@@ -179,7 +177,7 @@ export function Builder({ experiment, onDirtyChange, onMissingChange, toolbar, o
     };
   }, [experiment.id, takeDisk]);
   useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
-  // Joined, so an edit that doesn't add or remove a manager doesn't tell the page again
+  // Join the list into one string, so the parent is only told when the missing managers change
   const missing = Object.entries(NEEDED_TO_TRAIN)
     .filter(([type]) => spec && registry && !spec.managers.some((m) => managerType(registry, m) === type))
     .map(([, what]) => what)
@@ -219,8 +217,8 @@ export function Builder({ experiment, onDirtyChange, onMissingChange, toolbar, o
   // A field that's gone with the selection gets no mouseleave or blur to say so
   useEffect(() => setPointed({ hover: null, focus: null }), [selection]);
 
-  // A link or a site is looked at on the way to something else, so what was open before it is
-  // kept, to go back to when it's closed
+  // Clicking a link or site is usually a quick look. Remember what was open before, and go
+  // back to it when the link or site is closed.
   const beforeLink = useRef<Selection>(null);
   /** Show something in the inspector, opening it if it was closed. */
   const select = useCallback((next: Selection) => {
@@ -371,13 +369,18 @@ export function Builder({ experiment, onDirtyChange, onMissingChange, toolbar, o
   // A command manager's ranges are drawn, and a contact manager's links shown on the robot
   const commandRange = selectedInfo?.type === "command" ? selectedInfo.params.range?.schema : undefined;
   const contactPage = selectedInfo?.type === "contact";
+  // Show the items table when the manager has items, joints or command ranges, unless the 3D
+  // view is expanded
   const itemLayout = (groups.length > 0 || jointPage || Boolean(commandRange)) && !pinned;
-  // Otherwise the robot gets the room only while what's edited is on it, and the settings do
+  // Otherwise, show the 3D view large when it's expanded, the inspector is closed, or the
+  // selection is on the robot, like a contact manager's links. If not, the settings are large.
   const sceneLayout = !itemLayout && (pinned || !inspectorOpen || contactPage || onTheRobot(selection));
   const layout = itemLayout ? "items" : sceneLayout ? "scene" : "editor";
   const switcher = selectedManager && (
     <PageSwitcher spec={spec} registry={registry} current={selectedManager.id} onSelect={(id) => select({ kind: "manager", id })} />
   );
+  // The table is open but no settings were asked for, so a narrow screen keeps the inspector
+  // hidden
   const unasked = layout === "items" && selection?.kind === "manager" && !selection.item && !settingsAsked;
   const showSettings = () => {
     if (!selectedManager) return;

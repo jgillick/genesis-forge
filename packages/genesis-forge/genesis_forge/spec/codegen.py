@@ -2,8 +2,8 @@
 Turning a spec into a project of plain Python, the same as an example's.
 
 The code written doesn't read the spec, or import :mod:`genesis_forge.spec` at all: it builds
-the scene and managers directly, the way it would be written by hand. That's the way out of a
-spec, for whatever JSON can't express, so from then on the code is what gets edited.
+the scene and managers directly, the way you would write it by hand. Use it when you need
+something JSON can't describe. After exporting, you edit the code.
 
     from genesis_forge.spec import Spec, export
 
@@ -922,7 +922,7 @@ def _train_py(spec: Spec, env_class: str) -> str:
         video = _template("video.py.tmpl").substitute(
             every=training.video.every_n_iterations,
             length=_literal(training.video.length_sec),
-            # rsl_rl's runner reads it from the config; the examples all use 24
+            # rsl_rl's runner reads this from the config. Use 24 if the spec doesn't set it.
             steps=training.cfg.get("num_steps_per_env", 24),
         )
     return _template("train.py.tmpl").substitute(

@@ -104,7 +104,7 @@ export function Picker({
       ?.scrollIntoView({ block: "nearest" });
   }, [active, open]);
 
-  // Opened on the one picked now, so the arrows move from it
+  // Open with the current pick highlighted, so the arrow keys start from it
   const start = () => {
     const box = root.current?.getBoundingClientRect();
     if (floating && box) {
@@ -136,7 +136,7 @@ export function Picker({
     onPick(choice.name);
   };
   const onKeyDown = (e: KeyboardEvent) => {
-    // Kept from the page's own keys, like Esc leaving the item or arrows moving between rows
+    // Stop keys here, so the page doesn't also act on Esc or the arrows
     e.stopPropagation();
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
@@ -154,7 +154,8 @@ export function Picker({
   };
 
   const current = choices.find((c) => c.name === value);
-  // Headed by group while browsing, when there's more than one; typing ranks them instead
+  // While browsing, show a heading for each group if there's more than one. While typing, show
+  // one ranked list.
   const headed =
     !query && new Set(shown.filter((c) => !c.extra).map((c) => c.group)).size > 1;
   return (
@@ -194,7 +195,7 @@ export function Picker({
       {open && (
         <div className="fn-picker-pop" style={place}>
           {tags.length > 1 && (
-            // Pressed without taking the focus from the search, so typing carries on
+            // Keep the focus in the search field when a tag is pressed, so you can keep typing
             <div
               className="fn-picker-tags"
               role="group"

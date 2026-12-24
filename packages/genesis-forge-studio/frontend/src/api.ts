@@ -1,4 +1,4 @@
-// The studio API, as served by genesis_forge_studio/server.py
+// The studio API, as served by the routers in genesis_forge_studio/routes/
 
 export type ExperimentKind = "code" | "spec";
 
@@ -241,7 +241,6 @@ export interface RobotPose {
   lowest: number | null;
 }
 
-/** A robot model to pick, with its file as the spec writes it. */
 /** A robot that comes with the studio, which is copied into the workspace when it's picked */
 export interface BundledRobot {
   id: string;
@@ -256,6 +255,7 @@ export interface RobotChoices {
   workspace: RobotChoice[];
 }
 
+/** A robot model to pick, with its file as the spec writes it. */
 export interface RobotChoice {
   label: string;
   file: string;
@@ -362,11 +362,7 @@ export const api = {
     request<Run[]>(`/api/runs${experimentId ? `?experiment=${encodeURIComponent(experimentId)}` : ""}`),
 
   startRun: (body: { experiment_id: string; num_envs: number; max_iterations: number; device: string }) =>
-    request<Run>("/api/runs", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    }),
+    request<Run>("/api/runs", json("POST", body)),
 
   trainedWith: (runId: string) => request<TrainedWith>(`${runPath(runId)}/trained-with`),
 

@@ -46,15 +46,15 @@ export function TrainedWith({ run }: { run: Run }) {
   const [copied, setCopied] = useState<string | null>(null);
 
   useEffect(() => {
-    setData(null);
-    api.trainedWith(run.id).then(setData, () => setData(null));
+    // Keep showing the last reply while this loads, so an open panel stays open
+    api.trainedWith(run.id).then(setData, () => undefined);
     // A spec run is compared with the spec as it's saved now
     if (run.experiment_kind === "spec") api.spec(run.experiment_id).then((r) => setCurrent(r.spec), () => setCurrent(null));
     // Checkpoints are written as it trains
   }, [run.id, run.experiment_id, run.experiment_kind, run.status]);
 
   if (!data) return null;
-  const diff = data.spec && current ? changes(data.spec as SpecData, current) : null;
+  const diff = data.spec && current ? changes(data.spec, current) : null;
   const repo = data.git[0];
   const copy = async (what: string, text: string) => {
     try {
@@ -177,7 +177,7 @@ export function TrainedWith({ run }: { run: Run }) {
 
       {viewing && data.spec && (
         <JsonView
-          spec={data.spec as SpecData}
+          spec={data.spec}
           file={`spec.json, as run ${run.id} trained it`}
           selection={null}
           dirty={false}

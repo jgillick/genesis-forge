@@ -48,12 +48,8 @@ export function RunView({ initial, onChange }: RunViewProps) {
 
   // The event stream sends the run, its output and new videos as they happen
   useEffect(() => {
-    setRun(initial);
-    setLines([]);
-    setVideo(null);
-    setScalars({});
-    setGroups([]);
-    // A reconnecting stream starts the log again, so lines already shown are skipped by number
+    // The server sends the log again after a reconnect. Use the line count to skip lines already
+    // shown.
     let seen = 0;
     const events = new EventSource(api.eventsUrl(initial.id));
     events.addEventListener("run", (e) => {
@@ -174,7 +170,7 @@ export function RunView({ initial, onChange }: RunViewProps) {
       )}
 
       <div className="run-bottom">
-        <VideoPanel key={run.id} runId={run.id} latest={video} />
+        <VideoPanel runId={run.id} latest={video} />
         <LogPanel lines={lines} />
       </div>
     </section>

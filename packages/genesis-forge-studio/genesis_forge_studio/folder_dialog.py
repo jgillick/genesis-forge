@@ -20,7 +20,7 @@ class NoFolderDialog(Exception):
 
 
 def _tk_command(title: str, start: Path) -> list[str]:
-    # In a process of its own, since Tk has to own the main thread, which the server's is not
+    # Run Tk in its own process. Tk needs the main thread, and this isn't running on it.
     script = (
         "import sys, tkinter, tkinter.filedialog as d\n"
         "root = tkinter.Tk(); root.withdraw(); root.attributes('-topmost', True)\n"
@@ -32,7 +32,7 @@ def _tk_command(title: str, start: Path) -> list[str]:
 def _command(title: str, start: Path) -> tuple[list[str], set[int]]:
     """The command that opens the dialog, and the exit codes that mean it was cancelled."""
     if sys.platform == "darwin":
-        # Asked of the app in front, the browser, so the dialog opens over it rather than behind
+        # Ask the front app (the browser) to show the dialog, so it opens over the browser
         script = (
             "on run argv\n"
             "tell application (path to frontmost application as text)\n"
@@ -41,7 +41,7 @@ def _command(title: str, start: Path) -> tuple[list[str], set[int]]:
             "end tell\n"
             "end run"
         )
-        # Cancelling is an error to AppleScript, told apart from others by its number
+        # AppleScript reports Cancel as an error. Its error number tells it apart from real errors.
         return ["osascript", "-e", script, title, str(start)], set()
     if sys.platform.startswith("linux"):
         if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):

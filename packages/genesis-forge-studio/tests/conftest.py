@@ -1,9 +1,11 @@
 """Fixtures for the studio tests, which never train anything: runs are fake commands."""
 
+import sys
 from pathlib import Path
 
 import pytest
 
+from genesis_forge_studio.code import forget_modules
 from genesis_forge_studio.workspace import Workspace
 
 CODE_TRAIN_PY = """
@@ -20,6 +22,21 @@ parser.add_argument("-e", "--exp_name", type=str, default="walk")
 def own_settings(tmp_path_factory, monkeypatch):
     """Settings of the tests' own, so no test changes the workspace a real studio opens."""
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path_factory.mktemp("config")))
+
+
+@pytest.fixture(autouse=True)
+def forget_written_modules(tmp_path_factory):
+    """
+    Forget the modules a test wrote and imported. Otherwise a later test that writes a module of
+    the same name is told there's already one.
+    """
+    yield
+    temporary = tmp_path_factory.getbasetemp()
+    # The studio adds a spec's folder to sys.path to import the modules in it
+    written_in = [f for f in sys.path if Path(f).is_relative_to(temporary)]
+    for folder in written_in:
+        sys.path.remove(folder)
+        forget_modules(Path(folder))
 
 
 @pytest.fixture

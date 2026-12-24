@@ -2,16 +2,17 @@
 import { FormEvent, Fragment, MutableRefObject, useContext, useEffect, useState } from "react";
 import { errorMessage, ParamInfo, Registry, Schema, SpecData } from "./api";
 import { RobotPicker } from "./RobotPicker";
-import { CameraPlacement, ScenePart, ViewHandle } from "./RobotView";
+import { CameraPlacement, ViewHandle } from "./RobotView";
 import { FormContext } from "./formContext";
 import { NO_AUTOFILL, Row } from "./inputs";
 import { FUNCTION_KINDS } from "./templates";
 import type { Posing } from "./PosePanel";
 import { ParamsForm, Problems, ValueField } from "./SchemaForm";
+import type { ScenePart } from "./selection";
 import { vector } from "./spec";
 import type { SpecEdit } from "./useSpecHistory";
 
-// Settings taken as they come, which the server checks
+// Accepts any object. The server checks what's in it.
 const any: Schema = { type: "object" };
 
 /**
@@ -32,7 +33,7 @@ const CAMERA_PARAMS: Record<string, ParamInfo> = {
 /** How long an episode lasts when the spec doesn't say. */
 export const DEFAULT_EPISODE_SEC = 20;
 
-export const ENV_PARAMS: Record<string, ParamInfo> = {
+const ENV_PARAMS: Record<string, ParamInfo> = {
   dt: { required: false, schema: { type: "number" }, default: 0.02 },
   max_episode_length_sec: {
     required: false,
@@ -43,7 +44,7 @@ export const ENV_PARAMS: Record<string, ParamInfo> = {
   max_episode_random_scaling: { required: false, schema: { type: "number" }, default: 0 },
 };
 const TRAINING_PARAMS: Record<string, ParamInfo> = {
-  // The only one there is so far, so it's shown rather than left an unknown key
+  // rsl_rl is the only runner so far. List it so the form shows it as a known setting.
   runner: { required: false, schema: { enum: ["rsl_rl"] }, default: "rsl_rl", doc: "The RL library that trains it. Only rsl_rl, for now." },
   num_envs: { required: false, schema: { type: "integer" }, default: 4096 },
   max_iterations: { required: false, schema: { type: "integer" }, default: 500 },
@@ -114,7 +115,7 @@ export function SceneInspector({ experimentId, spec, registry, edit, posing, par
           {morphInfo ? (
             <ParamsForm params={morphInfo.params} args={options} path="scene.robot.options" onChange={setOptions} />
           ) : (
-            // An older genesis-forge doesn't describe them, so they're keys and values
+            // Without a description of the options, edit them as keys and values
             <ValueField schema={any} value={options} onChange={setOptions} path="scene.robot.options" />
           )}
         </InspectorSection>
@@ -209,7 +210,7 @@ export function SceneInspector({ experimentId, spec, registry, edit, posing, par
                 {options ? (
                   <ParamsForm params={options.params} args={spec.scene[key] ?? {}} path={`scene.${key}`} onChange={set} />
                 ) : (
-                  // An older genesis-forge doesn't describe them, so they're keys and values
+                  // Without a description of the options, edit them as keys and values
                   <ValueField
                     schema={{ type: "object" }}
                     value={spec.scene[key] ?? {}}
@@ -351,13 +352,13 @@ function YourCode({ spec, registry, edit }: { spec: SpecData; registry: Registry
   );
 }
 
-function InspectorSection({ title, doc, children }: { title: string; doc?: string; children: React.ReactNode }) {
+function InspectorSection({ title, doc, children }: { title: string; doc: string; children: React.ReactNode }) {
   return (
     <div className="inspector-body">
       <header className="inspector-head">
         <span className="kind">scene</span>
         <h2>{title}</h2>
-        {doc && <p className="doc">{doc}</p>}
+        <p className="doc">{doc}</p>
       </header>
       {children}
     </div>

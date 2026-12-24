@@ -4,6 +4,7 @@ import { Canvas, ThreeEvent, useFrame, useThree } from "@react-three/fiber";
 import { MutableRefObject, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { api, ObjectData, PreviewStage, Rays, RobotLink, RobotPreview, RobotSite, SensorData } from "./api";
+import type { ScenePart } from "./selection";
 import { isPlainObject } from "./spec";
 import { Stage, StageList } from "./Stages";
 
@@ -71,11 +72,8 @@ export type Selection =
   | { kind: "scene"; part: ScenePart }
   | null;
 
-/** Where a new sensor goes: on a link, at no offset, or on an MJCF site */
-/** Where a sensor goes: a link, where null is the first one, or a site. */
+/** Where to add a sensor: on a link (null means the first link), or on an MJCF site. */
 export type Mount = { link: string | null } | { site: string };
-
-export type ScenePart = "robot" | "terrain" | "camera" | "simulation" | "training" | "imports";
 
 interface RobotViewProps {
   preview: RobotPreview | null;
@@ -94,14 +92,14 @@ interface RobotViewProps {
   /** Links to tint, like the ones a contact manager watches */
   highlight: string[];
   /** Filled in with what can be done with the view's camera */
-  viewRef?: MutableRefObject<ViewHandle | null>;
+  viewRef: MutableRefObject<ViewHandle | null>;
 }
 
 export function RobotView(props: RobotViewProps) {
   const { preview, loading, stage, error, selection, onSelect } = props;
   const [mode, setMode] = useState<"translate" | "rotate">("translate");
   const [showLinks, setShowLinks] = useState(false);
-  // Only how the robot is shown, to get at sensors under a panel; none of it is saved
+  // View settings only, to reach sensors behind a panel. They aren't saved in the spec.
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const [xray, setXray] = useState(false);
   // The spec camera's picture being looked through: its shape, and how wide it sees
@@ -294,7 +292,6 @@ export function RobotView(props: RobotViewProps) {
   );
 }
 
-/** Links in tree order, each with its depth. */
 /** Where each object of a group starts, before an event moves it, as the server's ObjectSpec.start. */
 function objectStarts(obj: ObjectData): [number, number, number][] {
   const { shape, size = [0.1, 0.1, 0.1], radius = 0.05, height = 0.1, count = 1 } = obj;
@@ -358,7 +355,7 @@ function Objects({
                 transparent={(color[3] ?? 1) < 1}
                 opacity={color[3] ?? 1}
                 emissive={selected === name ? SELECTED_COLOR : BLACK}
-                // Faint, so the objects' own colors still show
+                // Keep the highlight faint, so the object's own color still shows
                 emissiveIntensity={0.3}
               />
             </mesh>
@@ -374,6 +371,7 @@ function Objects({
   );
 }
 
+/** The links in tree order, each with its depth. */
 function linkTree(links: RobotLink[]): { link: RobotLink; depth: number }[] {
   const out: { link: RobotLink; depth: number }[] = [];
   const visit = (parent: number, depth: number) => {
@@ -533,7 +531,7 @@ function CameraRig({
   framing,
   onFrame,
 }: {
-  viewRef?: MutableRefObject<ViewHandle | null>;
+  viewRef: MutableRefObject<ViewHandle | null>;
   framing: { aspect: number; fov: number } | null;
   onFrame: (framing: { aspect: number; fov: number }) => void;
 }) {
@@ -542,7 +540,6 @@ function CameraRig({
   const orbit = controls as unknown as (THREE.EventDispatcher<{ start: object }> & { target: THREE.Vector3; update: () => void }) | null;
 
   useEffect(() => {
-    if (!viewRef) return;
     viewRef.current = {
       lookThrough: ({ pos, lookat, fov, res }) => {
         if (!orbit) return;
@@ -592,7 +589,7 @@ function useFitCamera(object: THREE.Object3D, key: string, links: RobotPreview["
     const box = new THREE.Box3().setFromObject(object);
     const center = box.getCenter(new THREE.Vector3());
     const size = box.getSize(new THREE.Vector3()).length();
-    // Moving a joint shifts it a little, which shouldn't swing the camera about
+    // Don't move the camera for small changes, like one joint moving
     const aimed = aimedAt.current;
     if (aimed?.key === key && aimed.center.distanceTo(center) < size * 0.25) return;
     aimedAt.current = { key, center };
@@ -659,7 +656,7 @@ function Sensors({
         );
       })}
       {movable && selectedSensor && selectedObject && sensors[selectedSensor] && (
-        // Local, so the gizmo's axes are the sensor's own, the ones its frame lines draw
+        // Use the sensor's local axes, so the drag arrows line up with its frame lines
         <TransformControls
           ref={keepArrowsOnTheirAxes}
           object={selectedObject}
@@ -844,15 +841,17 @@ function RayLines({ sensor, color }: { sensor: SensorData; color: string }) {
   );
 
   // Where each ray ends depends on where the sensor is in the world, which the gizmo changes
-  // between saves, so it's worked out again whenever that moves
+  // between saves, so it's worked out again whenever that moves. A new pattern has new, empty
+  // geometry, which has to be filled in even if the sensor hasn't moved.
   const segments = useRef<THREE.LineSegments>(null);
-  const placed = useRef("");
+  const placed = useRef<{ geometry: typeof geometry; at: string } | null>(null);
   useFrame(() => {
     const frame = segments.current?.parent;
     if (!rays || !geometry || !frame) return;
     const at = `${frame.matrixWorld.elements.join(",")} ${minRange} ${maxRange}`;
-    if (at === placed.current) return;
-    placed.current = at;
+    const alreadyDrawn = placed.current?.geometry === geometry && placed.current.at === at;
+    if (alreadyDrawn) return;
+    placed.current = { geometry, at };
 
     const toWorld = frame.matrixWorld;
     const line = geometry.lines.getAttribute("position") as THREE.BufferAttribute;
@@ -889,6 +888,7 @@ function RayLines({ sensor, color }: { sensor: SensorData; color: string }) {
   return (
     <>
       <lineSegments ref={segments} geometry={geometry.lines} raycast={() => null}>
+        {/* Fade the rays as their number grows past CLEAR_RAYS */}
         <lineBasicMaterial color={color} transparent opacity={0.35 * Math.min(1, Math.sqrt(CLEAR_RAYS / rays!.starts.length))} />
       </lineSegments>
       <points geometry={geometry.hits} raycast={() => null}>

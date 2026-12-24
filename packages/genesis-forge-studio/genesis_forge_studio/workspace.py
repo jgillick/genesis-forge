@@ -26,8 +26,9 @@ SKIP_DIRS = {
 CODE_TRAIN_ARGS = ("--num_envs", "--max_iterations", "--device", "--exp_name")
 
 TEMPLATES = Path(__file__).parent / "templates"
-# A new spec with nothing filled in: Genesis's Go2 on a plane, and the managers every environment
-# has, empty, except for the actions, which are the first thing to pick
+# A new spec to fill in: Genesis's Go2 on a plane. The actuators drive every joint, and each reset
+# puts the robot back where it started. It has no action manager, and its observations, rewards
+# and terminations are empty.
 BLANK_SPEC = TEMPLATES / "blank.json"
 # Specs a new one can start from that train as they are, each named by its own "name"
 EXAMPLES_DIR = TEMPLATES / "examples"
@@ -67,7 +68,7 @@ def spec_json(data: dict) -> str:
         try:
             return json.dumps(json.loads(match.group(0)))
         except json.JSONDecodeError:
-            # A bracket inside a string made the match end early; leave that one be
+            # The match stopped at a bracket inside a string, so leave the text unchanged
             return match.group(0)
 
     return re.sub(r"\[[^\[\]{}]*\]", one_line, json.dumps(data, indent=2)) + "\n"
@@ -218,7 +219,7 @@ class Workspace:
         source = (folder / "train.py").read_text(errors="replace")
         missing = [arg for arg in CODE_TRAIN_ARGS if arg not in source]
         defaults = {}
-        # Show the example's own defaults in the launch form, when they're plain numbers
+        # Fill the launch form with the defaults in the project's train.py, if they're plain numbers
         for arg, key in (
             ("--num_envs", "num_envs"),
             ("--max_iterations", "max_iterations"),

@@ -55,13 +55,12 @@ export function JointSlider({ joint, posing }: { joint: RobotJoint; posing: Posi
 
 interface PosePanelProps {
   spec: SpecData;
-  preview: RobotPreview | null;
+  preview: RobotPreview;
   posing: Posing;
   edit: SpecEdit;
 }
 
 export function PosePanel({ spec, preview, posing, edit }: PosePanelProps) {
-  if (!preview) return <p className="muted">The joints show once the robot is built.</p>;
   const joints = movableJoints(preview);
   const managers = actuatorManagers(spec, joints);
   const currentZ = spec.scene.robot.pos?.[2] ?? 0;
@@ -163,8 +162,8 @@ export function usePosing(
 
   const { pose, measured, error } = usePose(experimentId, spec?.scene.robot, joints, ready);
 
-  // The preview shown when a robot was picked, to wait for the new robot's own. Until it comes,
-  // poses are of the new robot in the last one's joints, not in its own default_pos.
+  // Set when a robot is picked, to put it on the ground once its preview arrives. `from` is the
+  // old preview, so we can wait for the new one.
   const grounding = useRef<{ from: RobotPreview | null } | null>(null);
   useEffect(() => {
     if (!grounding.current || !spec || !pose || !measured || preview === grounding.current.from) return;
@@ -218,7 +217,7 @@ function usePose(
   const busy = useRef(false);
   const waiting = useRef<{ robot: unknown; joints: Record<string, number> } | null>(null);
 
-  // By its contents: every edit to the spec copies it, robot section and all
+  // Compare the robot section as JSON, because every spec edit makes a new object
   const robotJson = JSON.stringify(robot ?? null);
   const body = useMemo(
     () => (ready && robot && joints ? { robot: JSON.parse(robotJson), joints } : null),

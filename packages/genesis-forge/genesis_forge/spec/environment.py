@@ -106,7 +106,8 @@ class SpecEnvironment(ManagedEnvironment):
                 for i in range(obj.count)
             ]
 
-        # Read once, and only when a sensor needs them: it recompiles the robot's MJCF
+        # Only read the sites if a sensor uses one, because reading them recompiles the robot's
+        # MJCF
         sites = (
             self._sites()
             if any(sensor.site is not None for sensor in scene.sensors.values())

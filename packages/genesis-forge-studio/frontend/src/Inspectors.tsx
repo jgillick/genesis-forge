@@ -132,7 +132,7 @@ function ManagerInspector({ spec, registry, edit, onSelect, id, drawn }: Inspect
           </span>
         )}
       </Row>
-      {/* ParamsForm lists them itself, so only without one, for a class the catalog lacks */}
+      {/* ParamsForm shows these problems. Show them here only when the class isn't in the catalog. */}
       {!info && <Problems path={path} />}
       {info ? (
         <ParamsForm
@@ -176,7 +176,7 @@ function ItemInspector({ spec, registry, edit, onSelect, id, item: key }: Inspec
     edit((d) => {
       d.managers[index].args[items.param] = next;
     });
-  // Renamed in place, so it keeps its row
+  // Rename the item without moving its row
   const rename = (to: string) => {
     if (!to || to === key || to in all) return false;
     setAll(Object.fromEntries(Object.entries(all).map(([k, v]) => [k === key ? to : k, v])));
@@ -206,7 +206,6 @@ function ItemInspector({ spec, registry, edit, onSelect, id, item: key }: Inspec
         onChange={(next) => setAll({ ...all, [key]: next })}
         onRename={rename}
         withWeight
-        withSection
       />
       <div className="inspector-foot">
         <button className="button danger" onClick={remove}>
@@ -238,7 +237,8 @@ function SensorInspector({ spec, registry, preview, edit, onSelect, name }: Insp
   const refs = spec.managers.reduce((n, m) => n + countRefs(m.args, `sensors.${name}`), 0);
   const sites = preview?.sites ?? [];
   const site = sites.find((s) => s.name === sensor.site);
-  // One picker for both, as "link:<name>" or "site:<name>", and "" for the first link
+  // One dropdown picks a link or a site. Its value is "link:<name>", "site:<name>", or "" for
+  // the first link.
   const mount = sensor.site ? `site:${sensor.site}` : sensor.link ? `link:${sensor.link}` : "";
   const links = preview?.links ?? [];
   const setMount = (to: string) =>

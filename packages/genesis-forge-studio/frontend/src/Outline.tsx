@@ -1,9 +1,9 @@
 // The builder's outline: the spec's managers, grouped by what they're for, and the scene
 import { type ManagerData, OBJECT_SHAPES, type ObjectShape, type Registry, type SpecData, type SpecProblem } from "./api";
 import { type Choice, Picker } from "./FnPicker";
-import { QUICK_SENSORS, type ScenePart, type Selection } from "./RobotView";
+import { QUICK_SENSORS, type Selection } from "./RobotView";
 import { aboutOf, groupBy, managerPath, managerType, objectsLabel } from "./spec";
-import { selectionFor } from "./selection";
+import { type ScenePart, selectionFor } from "./selection";
 
 /**
  * Managers by what they're for, in about the order an environment is put together, with what
@@ -20,7 +20,10 @@ const PURPOSES: { title: string; icon: string; types: Record<string, string> }[]
   { title: "During episodes", icon: "↻", types: { event: "Events" } },
   { title: "Watching", icon: "◔", types: { monitor: "Monitors" } },
 ];
-/** The managers an environment can't train without, as Train's warning words them. */
+/**
+ * The managers needed to train, with the text of Train's warning. Training fails without actions
+ * or observations, and learns nothing without rewards.
+ */
 export const NEEDED_TO_TRAIN: Record<string, string> = {
   action: "Actions, for what the policy controls",
   observation: "Observations, for what the policy sees",
@@ -90,7 +93,7 @@ export function Outline({
     return item({ kind: "manager", id: m.id }, title, plain ? m.id : undefined, problems.some((p) => p.where.startsWith(path)));
   };
   const byPurpose = groupBy(spec.managers, (m) => String(purposeOf(managerType(registry, m))));
-  // A manager it can't train without, which it has none of, is a box in its place, which adds one
+  // If a manager needed for training is missing, show a box in its place that adds it
   const needed = (i: number) =>
     Object.keys(NEEDED_TO_TRAIN)
       .filter((type) => type in (PURPOSES[i]?.types ?? {}))
@@ -110,8 +113,8 @@ export function Outline({
     ...(byPurpose.find(([k]) => k === String(i))?.[1] ?? []).map(managerItem),
     ...needed(i),
   ];
-  // Every manager there is, under the group the outline would put it in, found by its name,
-  // by what the outline calls it (like "Resets"), or by what it does
+  // The list of managers you can add, under the outline's groups.
+  // You can search by class name, outline title (like "Rewards") or description.
   const addable: Choice[] = Object.entries(registry?.managers ?? {})
     .filter(([, info]) => !info.deprecated)
     .map(([name, info]) => {

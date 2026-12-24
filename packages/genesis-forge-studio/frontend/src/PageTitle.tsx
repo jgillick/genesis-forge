@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 
 interface PageTitleProps {
   title: string;
-  /** How many it has, said quietly after it, like "12 joints" */
+  /** The item count, in small text after the title, like "12 joints" */
   count?: ReactNode;
   managerId: string;
   managerClass: string;
@@ -32,7 +32,7 @@ export function PageTitle({ title, count, managerId, managerClass, selected, onS
           ))}
         </span>
       </button>
-      {/* Narrow, the inspector only opens when asked, so the settings get a button of their own */}
+      {/* On a narrow screen the inspector only opens when asked, so show a settings button */}
       <button className="icon-button settings-button" onClick={onSettings} aria-label="Its own settings" title={`${managerClass}'s own settings`}>
         ⚙{"\uFE0E"}
       </button>

@@ -44,7 +44,8 @@ def list_runs(studio: StudioDep, experiment: str | None = None):
     return [run.to_dict() for run in studio.runs.list_runs(experiment)]
 
 
-# Async, like the log endpoint below: the run manager's queue and buffers belong to the event loop
+# This is async, like the log endpoint below, because the run queue and log buffers may only be
+# used from the event loop
 @router.post("/runs")
 async def create_run(studio: StudioDep, body: RunRequest):
     experiment = studio.experiment(body.experiment_id)
@@ -158,7 +159,7 @@ def run_videos(studio: StudioDep, run_id: str):
 def run_video(studio: StudioDep, run_id: str, name: str):
     folder = (Path(studio.run(run_id).log_dir) / "videos").resolve()
     path = (folder / name).resolve()
-    # Only files directly in the run's videos folder
+    # Only serve .mp4 files that are directly in the run's videos folder
     if path.parent != folder or path.suffix != ".mp4" or not path.is_file():
         raise HTTPException(404, f"no video '{name}'")
     return FileResponse(path, media_type="video/mp4")

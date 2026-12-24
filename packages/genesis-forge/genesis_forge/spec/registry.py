@@ -87,7 +87,7 @@ CONFIG_FN_CATEGORIES: dict[str, FunctionCategory] = {
     "StartupEventConfig": "startup",
     "ResetEventConfig": "reset",
     "IntervalEventConfig": "event",
-    # The deprecated EntityManager's, which a spec still using one is edited with
+    # For the deprecated EntityManager, so specs that still use it can be edited
     "EntityResetConfig": "reset",
     "MonitorConfig": "any",
 }
@@ -181,8 +181,8 @@ class ParamInfo:
                 json.dumps(self.default, allow_nan=False)
                 data["default"] = self.default
             except ValueError:
-                # JSON has no infinity, so an unlimited default, like a contact sensor's
-                # max_force, goes unsaid; the option is still optional
+                # JSON has no infinity, so leave out an infinite default, like a contact
+                # sensor's max_force
                 pass
         if self.doc:
             data["doc"] = self.doc

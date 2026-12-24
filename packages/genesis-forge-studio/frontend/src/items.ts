@@ -13,7 +13,7 @@ const isFnMap = (schema: Schema) =>
  * The schema of one item, where a param is a dict of items that each hold a function, like a
  * reward manager's cfg or an event manager's on_reset, which may also be None.
  */
-export function fnMapItem(schema: Schema): Schema | null {
+function fnMapItem(schema: Schema): Schema | null {
   const map = [schema, ...(schema.anyOf ?? [])].find(isFnMap);
   return map && typeof map.additionalProperties === "object" ? map.additionalProperties : null;
 }

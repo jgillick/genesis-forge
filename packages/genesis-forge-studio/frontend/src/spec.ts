@@ -183,11 +183,11 @@ export function variantLabel(schema: Schema): string {
 /** The problems found at exactly this path. */
 export const problemsAt = (problems: SpecProblem[], path: string) => problems.filter((p) => p.where === path);
 
-/** Where a manager's problems are reported, as the server's validate() writes it. */
 /** A manager's type, like "reward", as the catalog has it, or "unknown" before it's read. */
 export const managerType = (registry: Registry | null, manager: ManagerData) =>
   registry?.managers[manager.class]?.type ?? "unknown";
 
+/** Where a manager's problems are reported, as the server's validate() writes it. */
 export const managerPath = (index: number, id: string) => `managers[${index}] (${id})`;
 
 /**

@@ -1,8 +1,11 @@
 // What the builder has selected: found from where a problem is, and kept in the URL
 import type { SpecData } from "./api";
 import { hashParams } from "./nav";
-import type { ScenePart, Selection } from "./RobotView";
+import type { Selection } from "./RobotView";
 import { isPlainObject } from "./spec";
+
+const SCENE_PARTS = ["robot", "terrain", "camera", "simulation", "training", "imports"] as const;
+export type ScenePart = (typeof SCENE_PARTS)[number];
 
 /** What to show for a problem, from where the server says it is. */
 export function selectionFor(where: string, spec: SpecData): Selection {
@@ -60,7 +63,11 @@ export function selectionFromHash(experimentId: string): Selection | undefined {
     return cut < 0 ? { kind, id: name } : { kind, id: name.slice(0, cut), item: name.slice(cut + 1) };
   }
   if (kind === "link" || kind === "site" || kind === "sensor" || kind === "object") return { kind, name };
-  if (kind === "scene") return { kind, part: name as ScenePart };
+  if (kind === "scene") {
+    // The URL can say anything, so only accept a part there is
+    const part = SCENE_PARTS.find((known) => known === name);
+    return part && { kind, part };
+  }
   return undefined;
 }
 

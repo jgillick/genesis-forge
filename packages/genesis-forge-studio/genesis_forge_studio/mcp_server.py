@@ -13,15 +13,17 @@ import functools
 import inspect
 import json
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import HTTPException
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
+from pydantic import Field
 
 from .code import CodeError
 from .metrics import TRAINING_TAGS, group_tags
+from .preview import PreviewError
 from .studio import Studio
 
 INSTRUCTIONS = """
@@ -73,8 +75,9 @@ def create_mcp_server(studio: Studio) -> MCPServer:
 
     def tool(annotations: ToolAnnotations):
         """
-        Register a tool. The studio reports what went wrong as an HTTPException or a
-        CodeError, which MCP would hide behind a generic error, so the message is passed on.
+        Register a tool. The studio reports what went wrong as an HTTPException, a CodeError
+        or a PreviewError. MCP would hide these behind a generic error, so the message is
+        passed on.
         """
 
         def _message(error: Exception) -> str:
@@ -87,7 +90,7 @@ def create_mcp_server(studio: Studio) -> MCPServer:
                 async def wrapper(*args, **kwargs):
                     try:
                         return await fn(*args, **kwargs)
-                    except (HTTPException, CodeError) as e:
+                    except (HTTPException, CodeError, PreviewError) as e:
                         raise ToolError(_message(e)) from e
 
             else:
@@ -96,7 +99,7 @@ def create_mcp_server(studio: Studio) -> MCPServer:
                 def wrapper(*args, **kwargs):
                     try:
                         return fn(*args, **kwargs)
-                    except (HTTPException, CodeError) as e:
+                    except (HTTPException, CodeError, PreviewError) as e:
                         raise ToolError(_message(e)) from e
 
             return mcp.tool(annotations=annotations)(wrapper)
@@ -148,8 +151,9 @@ def create_mcp_server(studio: Studio) -> MCPServer:
     def new_spec(name: str, start_from: str | None = None) -> dict:
         """
         Start a new spec in the workspace's specs/ folder. start_from is one of:
-        - "blank" (the default): Genesis's Go2 robot on a plane, with empty actuators,
-          observations, rewards and terminations, and no actions yet.
+        - "blank" (the default): Genesis's Go2 robot on a plane, with actuators for every
+          joint and a position reset. Its observations, rewards and terminations are empty,
+          and it has no actions yet.
         - an example's id, from list_experiments' "examples", which trains as it is.
         - a spec experiment's id, to copy it.
         """
@@ -179,7 +183,7 @@ def create_mcp_server(studio: Studio) -> MCPServer:
         """
         Replace a spec experiment's JSON with this one, the whole spec. A spec that can't be
         read isn't saved. One with other problems is, and they're returned in "errors",
-        each with "where" it is, like "managers[2].args.cfg.height.fn".
+        each with "where" it is, like "managers[2] (rewards).cfg.height.fn".
         """
         return {"errors": studio.save_spec(experiment, spec)}
 
@@ -280,16 +284,14 @@ def create_mcp_server(studio: Studio) -> MCPServer:
             for name, info in catalog.functions.items()
             if not info.deprecated
         ]
-        # A function of yours that isn't in a module named for its kind, like rewards, can
-        # be used as any kind, so it's found in each
-        kinds = {category, "any"} - {"manager"} if category else None
+        # Your own rewards, terminations and observations can't be told apart, so their
+        # category is "any". They're found under all three.
+        kinds = {category}
+        if category in ("reward", "termination", "observation"):
+            kinds.add("any")
         found = []
         for entry in entries:
-            if (
-                category
-                and entry["category"] != category
-                and entry["category"] not in kinds
-            ):
+            if category and entry["category"] not in kinds:
                 continue
             text = " ".join(
                 [entry["name"], entry["doc"], *entry.get("tags", [])]
@@ -371,8 +373,8 @@ def create_mcp_server(studio: Studio) -> MCPServer:
         """
         spec_experiment = studio.spec_experiment(experiment)
         spec = json.loads(spec_experiment.path.read_text())
-        # A function is usually tried before the spec uses it, so its module may not be
-        # imported yet. It is for the try, as the studio's own Try it does.
+        # You can try a function before the spec imports its module, so add the import for
+        # this run, as the studio's Try it button does.
         module = str(fn.get("$fn", "")).rpartition(".")[0]
         imports = spec.get("imports", [])
         if module in studio.code_files(experiment).modules() and module not in imports:
@@ -388,8 +390,8 @@ def create_mcp_server(studio: Studio) -> MCPServer:
     @tool(EDITS)
     async def start_run(
         experiment: str,
-        num_envs: int | None = None,
-        max_iterations: int | None = None,
+        num_envs: Annotated[int, Field(gt=0)] | None = None,
+        max_iterations: Annotated[int, Field(gt=0)] | None = None,
         device: Literal["gpu", "cpu"] = "gpu",
     ) -> dict:
         """

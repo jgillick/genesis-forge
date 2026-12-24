@@ -71,6 +71,30 @@ def test_switching_workspaces(workspace: Workspace, tmp_path_factory):
         assert client.get("/api/workspace").json()["workspace"] == str(other.resolve())
 
 
+def test_switching_is_refused_while_a_run_is_training(
+    workspace: Workspace, tmp_path_factory
+):
+    other = tmp_path_factory.mktemp("other")
+    # Outside a `with`, the app's startup doesn't run, so the run waits in the queue
+    client = TestClient(create_app(workspace), base_url="http://localhost")
+    settings = {
+        "experiment_id": "spec:specs/go2.json",
+        "num_envs": 1,
+        "max_iterations": 1,
+    }
+    run = client.post("/api/runs", json=settings).json()
+    experiments = client.get("/api/experiments").json()
+
+    response = client.post("/api/workspace", json={"path": str(other)})
+    assert response.status_code == 409
+    assert "Stop it before switching" in response.json()["detail"]
+
+    # Nothing changed, and the run is still waiting
+    assert client.get("/api/experiments").json() == experiments
+    assert client.get("/api/runs").json() == [run]
+    assert run["status"] == "queued"
+
+
 def test_browsing_folders(workspace: Workspace):
     (workspace.root / ".hidden").mkdir()
     with TestClient(create_app(workspace), base_url="http://localhost") as client:

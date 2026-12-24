@@ -41,8 +41,7 @@ class Studio:
         self.readers: dict[str, ScalarReader] = {}
         self.registries: dict[tuple[str, ...], Registry] = {}
 
-    # These need a workspace, which the studio may not have yet. A request for one before
-    # then is told to pick one.
+    # Until a workspace is open, these properties raise an error that says to pick one
     @property
     def workspace(self) -> Workspace:
         if self._workspace is None:
@@ -300,6 +299,6 @@ def _studio(request: Request) -> Studio:
     return request.app.state.studio
 
 
-#: A route's parameter for the app's Studio. The routers are made at import, before any
-#: app, so they can't hold one; each app keeps its own in ``app.state``.
+#: Gives a route the app's Studio. Routers are made before the app exists, so each app keeps
+#: its Studio in ``app.state``.
 StudioDep = Annotated[Studio, Depends(_studio)]

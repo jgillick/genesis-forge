@@ -18,22 +18,32 @@ export function useCatalog(experimentId: string, spec: SpecData | null) {
   const [modules, setModules] = useState<string[]>([]);
   const [saves, setSaves] = useState(0);
   const loaded = spec !== null;
-  // By its contents: every edit copies the spec, imports and all
+  // Compare the imports as JSON, because every spec edit makes a new list
   const imports = JSON.stringify(spec?.imports ?? []);
 
   useEffect(() => {
     if (!loaded) return;
+    // A slow reply for older imports or code must be ignored, or it could replace the newer one
+    let current = true;
     api.registry(experimentId, JSON.parse(imports)).then(
       (r) => {
+        if (!current) return;
         setRegistry(r);
         setError(null);
       },
-      (e) => setError(errorMessage(e)),
+      (e) => current && setError(errorMessage(e)),
     );
+    return () => {
+      current = false;
+    };
   }, [experimentId, imports, saves, loaded]);
 
   useEffect(() => {
-    api.codeModules(experimentId).then((r) => setModules(r.modules), () => undefined);
+    let current = true;
+    api.codeModules(experimentId).then((r) => current && setModules(r.modules), () => undefined);
+    return () => {
+      current = false;
+    };
   }, [experimentId, saves]);
 
   const reread = useCallback(() => setSaves((n) => n + 1), []);
@@ -45,8 +55,8 @@ export function useProblems(experimentId: string, spec: SpecData | null) {
   const [problems, setProblems] = useState<SpecProblem[]>([]);
   useEffect(() => {
     if (!spec) return;
-    // An answer for a spec that's since changed, like one an undo stepped past, would otherwise
-    // land after the current one's and leave its problems showing
+    // A slow reply for an older version of the spec must be ignored. Otherwise it could arrive
+    // last and show problems that are already fixed.
     let current = true;
     const timer = setTimeout(() => {
       api.validateSpec(experimentId, spec).then((r) => current && setProblems(r.errors), () => undefined);
@@ -131,7 +141,7 @@ export interface LastBuild {
  */
 export function useLastBuild(experimentId: string) {
   const key = `gf-studio:built:${experimentId}`;
-  // Read once: the app mounts a new builder for each experiment
+  // Read storage once. The app makes a new builder for each experiment.
   const [built, setBuilt] = useState<LastBuild | null>(() => {
     try {
       return JSON.parse(sessionStorage.getItem(key) ?? "null");

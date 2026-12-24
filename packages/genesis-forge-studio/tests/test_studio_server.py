@@ -44,6 +44,35 @@ def test_another_sites_requests_are_refused(client: TestClient):
     assert response.status_code == 403
 
 
+def test_a_page_with_no_origin_of_its_own_is_refused(client: TestClient):
+    # What a sandboxed frame or a local file sends
+    response = client.get("/api/experiments", headers={"origin": "null"})
+    assert response.status_code == 403
+
+
+@pytest.mark.parametrize(
+    ("method", "path"), [("GET", "/tensorboard/"), ("POST", "/api/runs")]
+)
+def test_tensorboard_and_training_are_refused_to_others(
+    client: TestClient, method: str, path: str
+):
+    other_host = client.request(method, path, headers={"host": "evil.example:8765"})
+    assert other_host.status_code == 400
+    other_site = client.request(
+        method, path, headers={"origin": "https://evil.example"}
+    )
+    assert other_site.status_code == 403
+
+
+def test_other_sites_are_refused_when_any_host_is_answered(workspace: Workspace):
+    app = create_app(workspace, ("localhost", "*"))
+    with TestClient(app, base_url="http://studio.lan:8765") as client:
+        response = client.get(
+            "/api/experiments", headers={"origin": "https://evil.example"}
+        )
+        assert response.status_code == 403
+
+
 def test_a_preview_genesis_cant_build_is_reported(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ):

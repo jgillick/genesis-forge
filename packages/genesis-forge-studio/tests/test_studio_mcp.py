@@ -10,6 +10,7 @@ from mcp.client import Client
 from test_studio_metrics import write_events
 
 from genesis_forge_studio.mcp_server import create_mcp_server
+from genesis_forge_studio.preview import PreviewError
 from genesis_forge_studio.server import create_app
 from genesis_forge_studio.settings import Settings
 from genesis_forge_studio.studio import Studio
@@ -106,6 +107,30 @@ def test_the_studios_errors_reach_the_assistant(call):
     assert "isn't a spec" in error(call("read_spec", experiment="code:walker"))
 
 
+def test_genesiss_error_reaches_the_assistant(
+    call, studio: Studio, monkeypatch: pytest.MonkeyPatch
+):
+    async def fail(robot, cwd):
+        raise PreviewError("Genesis can't read go2.urdf")
+
+    monkeypatch.setattr(studio.previewer, "robot", fail)
+    message = error(call("describe_robot", experiment=SPEC_ID))
+    assert "Genesis can't read go2.urdf" in message
+
+
+def test_the_workspace_isnt_switched_while_a_run_is_training(
+    call, workspace: Workspace, tmp_path_factory
+):
+    other = tmp_path_factory.mktemp("other")
+    # The run manager isn't started here, so the run waits in the queue
+    run = result(call("start_run", experiment=SPEC_ID))
+    message = error(call("open_workspace", path=str(other)))
+    assert "Stop it before switching" in message
+    listed = result(call("list_experiments"))
+    assert listed["workspace"] == str(workspace.root)
+    assert result(call("get_run", run_id=run["id"]))["status"] == "queued"
+
+
 def test_exporting_a_spec_to_code(call, workspace: Workspace):
     # Left out, the folder is named after the spec, beside its folder
     exported = result(call("export_to_code", experiment=SPEC_ID))
@@ -145,11 +170,21 @@ def test_writing_your_own_function(call):
         # Not in a module named for one kind, like rewards, so it can be used as any
         "functions": {"level_rewards.stay_upright": "any"},
     }
-    # The spec's own modules are in its catalog, found by their tags, and in every kind
-    found = result(
-        call("search_catalog", query="posture", category="reward", experiment=SPEC_ID)
-    )
-    assert "level_rewards.stay_upright" in [entry["name"] for entry in found]
+
+    # The spec's own modules are in its catalog, found by their tags. A function in one can be
+    # a reward, but never a manager or an event.
+    for category, is_found in [("reward", True), ("manager", False), ("event", False)]:
+        found = result(
+            call(
+                "search_catalog",
+                query="posture",
+                category=category,
+                experiment=SPEC_ID,
+            )
+        )
+        names = [entry["name"] for entry in found]
+        assert ("level_rewards.stay_upright" in names) == is_found
+
     assert result(call("read_code", experiment=SPEC_ID))["modules"] == ["level_rewards"]
 
 
@@ -177,6 +212,14 @@ def test_starting_and_stopping_a_run(call):
     assert [r["id"] for r in result(call("list_runs"))] == [run["id"]]
     assert result(call("stop_run", run_id=run["id"]))["status"] == "stopped"
     assert "no run" in error(call("get_run", run_id="nope"))
+
+
+@pytest.mark.parametrize("setting", ["num_envs", "max_iterations"])
+@pytest.mark.parametrize("value", [0, -1])
+def test_a_run_needs_positive_counts(call, setting: str, value: int):
+    message = error(call("start_run", experiment=SPEC_ID, **{setting: value}))
+    assert "greater than 0" in message
+    assert result(call("list_runs")) == []
 
 
 def test_a_runs_metrics_are_summarized(call, studio: Studio):

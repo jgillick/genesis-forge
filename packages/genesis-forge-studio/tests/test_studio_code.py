@@ -1,7 +1,5 @@
 """Writing your own MDP functions in modules next to a spec."""
 
-import sys
-
 import pytest
 from fastapi.testclient import TestClient
 
@@ -28,9 +26,6 @@ def reward_module(name: str, scale: float) -> str:
 def client(workspace: Workspace):
     with TestClient(create_app(workspace), base_url="http://localhost") as client:
         yield client
-    # Modules the tests wrote are imported by name; a later test's workspace has its own
-    for name in [n for n in sys.modules if n.startswith("studio_code_test")]:
-        del sys.modules[name]
 
 
 def save(client: TestClient, module: str, source: str):

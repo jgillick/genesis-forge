@@ -88,7 +88,7 @@ export default function CodeEditor({ experimentId, request, spec, joints, onSave
   saveRef.current = save;
 
   const tryIt = async () => {
-    // An old value next to a new error would read as the new code's
+    // Clear the last result, so it isn't read as the result of the new code
     setResult(null);
     if (!current || !(await save())) return;
     setBusy("trying");

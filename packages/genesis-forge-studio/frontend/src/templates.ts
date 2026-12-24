@@ -160,7 +160,7 @@ export const FUNCTION_KINDS: Record<string, FunctionKind> = {
 };
 
 /** What a new module starts with. */
-export const MODULE_HEADER = `"""
+const MODULE_HEADER = `"""
 Your own MDP functions for this spec. Every class here can be picked in the studio, and its
 fields are the settings shown there.
 """

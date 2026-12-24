@@ -88,9 +88,6 @@ h4 {
   font-family: var(--font-mono);
   font-size: 12px;
 }
-.pad {
-  padding: 0 16px;
-}
 
 /* Layout */
 
@@ -272,8 +269,6 @@ h4 {
   text-overflow: ellipsis;
 }
 
-/* The launch form */
-
 .kind {
   align-self: flex-start;
   font-size: 10px;
@@ -290,6 +285,7 @@ h4 {
   color: var(--accent);
 }
 
+/* The launch form */
 .launch {
   position: relative;
 }
@@ -376,7 +372,7 @@ h4 {
 .button.ghost:hover:not(:disabled) {
   background: var(--surface-2);
 }
-/* Removing is rarely what's wanted, so it doesn't draw the eye until it's pointed at */
+/* The delete button stays subtle until the pointer is over it */
 .button.danger {
   background: none;
   color: var(--bad);
@@ -404,11 +400,6 @@ h4 {
 .banner.error {
   background: var(--bad-soft);
   color: var(--bad);
-}
-.banner.warning {
-  background: var(--warn-soft);
-  color: var(--warn);
-  margin: 0;
 }
 
 /* Runs */
@@ -660,7 +651,6 @@ h4 {
 
 /* Video and output */
 
-/* rsl_rl right-aligns its output to a wide column, so the log gets the full width */
 /* What a run trained with, folded into one line until it's opened */
 .trained-with {
   margin: 4px 0 14px;
@@ -779,6 +769,7 @@ h4 {
   color: var(--text-muted);
   background: var(--surface-2);
 }
+/* rsl_rl right-aligns its output to a wide column, so the log gets the full width */
 .log-panel pre {
   margin: 0;
   max-height: 420px;
@@ -1184,11 +1175,6 @@ select.input {
   grid-column: 2;
   grid-row: 1;
 }
-.outline-empty {
-  font-size: 12px;
-  color: var(--text-muted);
-  margin: 2px 8px 4px;
-}
 .add-manager .fn-picker-button {
   width: 100%;
   text-align: left;
@@ -1238,8 +1224,8 @@ select.input {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
-  /* Shrinking happens at once: animated, the large view covers the form being opened, and
-     the canvas re-rendering at every size made it lag for up to a second */
+  /* No transition when the view shrinks. An animated shrink covers the form being opened, and
+     redraws the 3D view at every size. */
   transition: none;
 }
 /* The preview shows the robot and nothing to work with */
@@ -1829,7 +1815,6 @@ select.input {
 .input.number {
   font-variant-numeric: tabular-nums;
 }
-/* A vector's box, with which axis it is inside it on the left */
 /* A reference, and going to what it points to */
 .ref-field {
   display: flex;
@@ -1840,6 +1825,7 @@ select.input {
   flex: 1;
   min-width: 0;
 }
+/* One box of a vector, with its axis letter inside on the left */
 .tuple-cell {
   position: relative;
   min-width: 0;
@@ -2559,7 +2545,7 @@ select.input {
   text-decoration: underline;
 }
 
-/* Settings left at their default, shown quietly */
+/* Settings left at their default, dimmed */
 .param.unset {
   padding: 0;
 }
@@ -3089,7 +3075,7 @@ select.input {
     width: 236px;
     box-shadow: 8px 0 24px rgb(0 0 0 / 0.25);
   }
-  .outline:not(:hover, :has(:focus-visible), :has(.fn-picker-search)) :is(.outline-item, .outline-heading-text, .outline-empty, .outline-adds) {
+  .outline:not(:hover, :has(:focus-visible), :has(.fn-picker-search)) :is(.outline-item, .outline-heading-text, .outline-adds) {
     display: none;
   }
   .outline:not(:hover, :has(:focus-visible), :has(.fn-picker-search)) .outline-group {

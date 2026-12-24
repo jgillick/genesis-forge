@@ -2,10 +2,7 @@
 import { ReactNode, useEffect, useState } from "react";
 import { humanize, isPlainObject, tagOf } from "./spec";
 
-/**
- * For a text field in a form. The studio has no sign-ins, but password managers like
- * 1Password still offer to save what's typed into a form, so they're told to stay away.
- */
+/** Turns off autofill on a form field. Password managers like 1Password otherwise offer to save what you type. */
 export const NO_AUTOFILL = { autoComplete: "off", "data-1p-ignore": "", "data-lpignore": "true" } as const;
 
 /** Low and high, as clip and limit take them. */
@@ -161,10 +158,10 @@ export function AnyInput({ value, onChange }: { value: unknown; onChange: (v: un
  * A docstring, as a paragraph: its line breaks are only where the source wrapped, and
  * `backticks` mark code.
  */
-export function DocText({ text, className = "doc" }: { text: string; className?: string }) {
+export function DocText({ text }: { text: string }) {
   const parts = text.replace(/\s*\n\s*/g, " ").split(/`+([^`]+)`+/);
   return (
-    <p className={className}>
+    <p className="doc">
       {parts.map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part))}
     </p>
   );

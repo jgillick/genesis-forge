@@ -37,7 +37,8 @@ from typing import Any, Literal, TextIO
 REQUEST_TIMEOUT_SEC = 600
 # Bumped when the GLB or its metadata change, so older cached previews aren't served
 PREVIEW_FORMAT = 4
-# Where the robot is placed is applied by posing it, so moving it doesn't build it again
+# The preview is built without these and then posed with them, so moving the robot doesn't
+# rebuild it
 PLACEMENT_KEYS = ("pos", "quat")
 
 # What the worker is doing: loading Genesis, building a robot's scene, or writing its meshes
@@ -143,8 +144,8 @@ class Previewer:
         if pose["lowest"] is None:
             return None
         z = robot.get("pos", (0, 0, 0))[2]
-        # Genesis measures in float32, so a robot already placed measures a hair either side
-        # of its height: the micrometre of slack keeps that from rounding up a millimetre
+        # Genesis measures in float32, so a robot that's already on the ground can measure a tiny
+        # bit off. Subtract a micrometre so that doesn't round the height up by a millimetre.
         return math.ceil((z - pose["lowest"]) * 1000 - 1e-3) / 1000
 
     @staticmethod
@@ -242,7 +243,7 @@ class Previewer:
             process.kill()
             return {"ok": False, "error": "building the environment timed out"}
         lines = output.decode(errors="replace").splitlines()
-        # The result is the last line; everything before it is Genesis talking
+        # The result is the last line. The lines before it are Genesis's log output.
         try:
             return json.loads(lines[-1])
         except (IndexError, json.JSONDecodeError):
@@ -650,7 +651,7 @@ def try_function(spec: dict, cwd: str, fn: dict, joints: dict[str, float]) -> di
     elif isinstance(value, torch.Tensor):
         result["shape"] = list(value.shape)
         result["dtype"] = str(value.dtype).removeprefix("torch.")
-        # The one env's value, which is what the shape's first dimension counts
+        # The first dimension is the number of envs. There's only one, so return its value.
         first = value[0] if value.dim() else value
         result["value"] = first.detach().cpu().tolist()
         if value.is_floating_point() and not torch.isfinite(first).all():

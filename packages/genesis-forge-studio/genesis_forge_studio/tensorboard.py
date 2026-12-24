@@ -102,7 +102,7 @@ class TensorBoardProxy:
                     return
                 except httpx.TransportError:
                     await asyncio.sleep(0.5)
-            # Stopped, so the next request starts it again rather than finding it running
+            # Stop TensorBoard and forget the process, so the next request starts a new one
             self._process.terminate()
             self._process = None
             raise RuntimeError(

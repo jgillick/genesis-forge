@@ -35,8 +35,9 @@ function writeHash(experiment?: string, run?: string, view?: View) {
     params.set("view", view);
     if (run) params.set("run", run);
   }
-  // What the builder has open, which it writes itself. It's kept while the runs are shown, so
-  // going back opens it again, and dropped with the experiment, as it's another spec's.
+  // The builder writes `item` to the URL to record what's open. Keep it while the runs are
+  // shown, so the builder reopens it. Drop it when the experiment changes, because the item
+  // belongs to the old spec.
   const item = old.get("item");
   if (item && old.get("experiment") === experiment) params.set("item", item);
   setHash(params);
@@ -54,7 +55,7 @@ export function App() {
   const [selectedRunId, setSelectedRunId] = useState<string | undefined>(readHash().run);
   const [view, setView] = useState<View>(readHash().view ?? "build");
   const [error, setError] = useState<string | null>(null);
-  // Where the builder puts its own controls, in the top bar, so there's one bar and not two
+  // An element in the top bar where the builder draws its buttons
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
   // The builder's unsaved edits, which leaving the experiment would lose
   const dirty = useRef(false);
@@ -141,23 +142,27 @@ export function App() {
     return () => window.removeEventListener("popstate", onPop);
   }, [selectedId]);
 
-  const loadRuns = useCallback(async () => {
-    if (!selectedId || !workspace) return;
-    try {
-      const loaded = await api.runs(selectedId);
-      // Another experiment may have been picked while these were loading
-      setRuns(loaded.filter((r) => r.experiment_id === selectedId));
-    } catch (e) {
-      setError(errorMessage(e));
-    }
-  }, [selectedId, workspace]);
-
   useEffect(() => {
     setRuns([]);
+    if (!selectedId || !workspace) return;
+    // A reply that comes after another experiment is picked must be ignored, or it would
+    // replace that experiment's runs
+    let current = true;
+    const loadRuns = async () => {
+      try {
+        const loadedRuns = await api.runs(selectedId);
+        if (current) setRuns(loadedRuns);
+      } catch (e) {
+        if (current) setError(errorMessage(e));
+      }
+    };
     loadRuns();
     const timer = setInterval(loadRuns, RUNS_REFRESH_MS);
-    return () => clearInterval(timer);
-  }, [loadRuns]);
+    return () => {
+      current = false;
+      clearInterval(timer);
+    };
+  }, [selectedId, workspace]);
 
   // Show the newest run unless one was picked, and keep the URL in step. The list can still
   // hold the last experiment's runs for a moment after another is picked.

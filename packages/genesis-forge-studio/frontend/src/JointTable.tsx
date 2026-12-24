@@ -20,7 +20,7 @@ export function perJointParams(params: Record<string, ParamInfo>): string[] {
 const patternsIn = (raw: unknown) => (Array.isArray(raw) ? raw : [raw]).filter((p): p is string => typeof p === "string");
 
 /** The joints an actuator manager drives, of the robot's movable ones, by its joint_names. */
-export function managedJoints(manager: ManagerData, joints: RobotJoint[]): RobotJoint[] {
+function managedJoints(manager: ManagerData, joints: RobotJoint[]): RobotJoint[] {
   const patterns = patternsIn(manager.args.joint_names ?? ".*");
   return joints.filter((j) => patterns.some((p) => nameMatches(p, j.name)));
 }
@@ -45,7 +45,7 @@ function actuatorsOf(manager: ManagerData, spec: SpecData): ManagerData | undefi
 }
 
 /** What an action manager's actions become, by the class it is or extends. */
-export function actionKind(manager: ManagerData, registry: Registry | null): "within limits" | "position" | "velocity" | "torque" | null {
+function actionKind(manager: ManagerData, registry: Registry | null): "within limits" | "position" | "velocity" | "torque" | null {
   const kinds = registry?.managers[manager.class]?.kinds ?? [];
   if (kinds.includes("PositionWithinLimitsActionManager")) return "within limits";
   if (kinds.includes("PositionActionManager")) return "position";
@@ -63,7 +63,7 @@ export function actionKind(manager: ManagerData, registry: Registry | null): "wi
  *   either about its middle by soft_limit_scale_factor. A torque manager without a clip keeps
  *   to its actuators' max_force.
  */
-export function actionRange(
+function actionRange(
   manager: ManagerData,
   spec: SpecData,
   registry: Registry | null,
@@ -124,7 +124,7 @@ interface Claim {
 }
 
 /** What a setting gives a joint. As assign_by_pattern does it, the first pattern to match wins. */
-export function claimFor(value: unknown, joint: string): Claim | null {
+function claimFor(value: unknown, joint: string): Claim | null {
   if (value === undefined || value === null) return null;
   if (!isPerJoint(value)) return { pattern: null, value };
   const found = Object.entries(value).find(([pattern]) => nameMatches(pattern, joint));
@@ -132,7 +132,7 @@ export function claimFor(value: unknown, joint: string): Claim | null {
 }
 
 /** A value in a few characters, like "20", "20 ±0.02" or "−1 – 1". */
-export function jointSettingText(value: unknown): string {
+function jointSettingText(value: unknown): string {
   const num = (v: unknown) => (typeof v === "number" ? String(Number(v.toPrecision(4))).replace("-", "−") : "…");
   if (typeof value === "number") return num(value);
   if (Array.isArray(value) && value.length === 2) return `${num(value[0])} – ${num(value[1])}`;
@@ -199,19 +199,22 @@ interface JointTableProps {
   joints: RobotJoint[] | null;
   /** What it's called when there are none, like "Its joint names match none of the robot's joints." */
   empty: string;
-  derived?: DerivedColumn[];
+  derived: DerivedColumn[];
   switcher?: ReactNode;
   selected: string | null;
   onSelect: (joint: string | null) => void;
 }
 
-export function JointTable({ title, manager, params, joints, empty, derived = [], switcher, selected, onSelect }: JointTableProps) {
+export function JointTable({ title, manager, params, joints, empty, derived, switcher, selected, onSelect }: JointTableProps) {
   const managed = joints ?? [];
   const columns = perJointParams(params).filter((name) => ALWAYS_SHOWN.has(name) || name in manager.args);
   const colours = patternColours(manager, columns);
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    // The page switcher is a <select>, which uses the arrows itself
+    const field = (e.target as HTMLElement).closest("select, input");
+    if (field) return;
     e.preventDefault();
     const names = managed.map((j) => j.name);
     const at = selected ? names.indexOf(selected) : -1;

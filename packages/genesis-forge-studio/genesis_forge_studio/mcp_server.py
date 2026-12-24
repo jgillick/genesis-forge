@@ -24,6 +24,9 @@ def create_mcp_server(studio: Studio) -> MCPServer:
         "genesis-forge-studio",
         title="Genesis Forge Studio",
         instructions=INSTRUCTIONS.strip(),
+        # This sets the level for the whole process, not only MCP. At the default of INFO,
+        # TensorBoard logs a line every time the studio reads a run's metrics.
+        log_level="WARNING",
     )
     for tool_group in TOOL_GROUPS:
         tool_group(studio).register(mcp)

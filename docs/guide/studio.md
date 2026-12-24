@@ -195,6 +195,21 @@ The **Runs** view shows each run of the experiment, newest first. For the one yo
 
 **Open TensorBoard** opens TensorBoard for all your runs, if you want to compare them side by side.
 
+### Log to Weights & Biases
+
+The studio can also send a spec's runs to [Weights & Biases](https://wandb.ai), with their metrics, videos and checkpoints. Install wandb with the studio, and log in once:
+
+```bash
+pip install "genesis-forge-studio[wandb]"
+wandb login
+```
+
+Then enter a project name under **wandb_project** in the spec's **Training** settings. The studio's own charts and TensorBoard work the same as before.
+
+!!! note
+
+    rsl_rl also uploads a copy of your uncommitted code changes, so each run can be reproduced. Check who can see the project before you use it with private code.
+
 ## Deploy to a robot
 
 When a policy is ready for a real robot, choose **Deploy** on the run's page. Pick a checkpoint, and what to download:

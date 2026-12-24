@@ -68,4 +68,10 @@ export const TRAINING_PARAMS: Record<string, ParamInfo> = {
       ],
     },
   },
+  // TrainingSettings keeps this in the runner config, where rsl_rl reads it
+  wandb_project: {
+    required: false,
+    schema: { type: "string" },
+    doc: "Also log runs to this Weights & Biases project. Leave it empty to not use wandb. It needs the wandb package, and `wandb login` run once in a terminal.",
+  },
 };

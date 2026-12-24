@@ -207,6 +207,21 @@ def test_an_emoji_in_the_name(basic):
     assert "Trains robot 🤖," in files["pyproject.toml"]
 
 
+@pytest.mark.parametrize(
+    "logger", ["wandb", {"class_name": "WandbLogWriter", "project_name": "go2"}]
+)
+def test_a_project_that_logs_to_wandb_depends_on_it(basic, logger):
+    tomllib = pytest.importorskip("tomllib")
+
+    def dependencies() -> list[str]:
+        files = project_files(Spec.from_dict(basic))
+        return tomllib.loads(files["pyproject.toml"])["project"]["dependencies"]
+
+    assert "wandb" not in dependencies()
+    basic["training"]["cfg"]["logger"] = logger
+    assert "wandb" in dependencies()
+
+
 def test_export_brings_the_modules_yours_import(basic, tmp_path, monkeypatch):
     specs = tmp_path / "specs"
     specs.mkdir()

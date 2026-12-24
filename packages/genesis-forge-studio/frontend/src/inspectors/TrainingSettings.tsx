@@ -2,13 +2,17 @@ import { useEffect, useState } from "react";
 import { useBuilder } from "../builder/BuilderContext";
 import { ParamsForm } from "../forms/ParamsForm";
 import { errorMessage } from "../shared/api";
+import { isPlainObject } from "../shared/json";
 import { InspectorSection } from "./InspectorSection";
 import { TRAINING_PARAMS, withDefaults } from "./sceneParams";
+import { wandbProject, withWandbProject } from "./wandbConfig";
 
 /** How a spec trains: the runner's settings, and the runner's own config as JSON. */
 export function TrainingSettings() {
   const { spec, registry, edit } = useBuilder();
   const { cfg, ...settings } = spec.training ?? {};
+  const runnerConfig = isPlainObject(cfg) ? cfg : {};
+  const project = wandbProject(runnerConfig);
   const savedConfig = JSON.stringify(cfg ?? {}, null, 2);
   const [configText, setConfigText] = useState(savedConfig);
   const [error, setError] = useState<string | null>(null);
@@ -38,11 +42,13 @@ export function TrainingSettings() {
     >
       <ParamsForm
         params={withDefaults(TRAINING_PARAMS, registry?.defaults.training)}
-        args={settings}
+        args={project === undefined ? settings : { ...settings, wandb_project: project }}
         path="training"
-        onChange={(next) =>
+        onChange={({ wandb_project: nextProject, ...next }) =>
           edit((draft) => {
-            draft.training = cfg === undefined ? next : { ...next, cfg };
+            const nextConfig = withWandbProject(runnerConfig, nextProject as string | undefined);
+            const hasConfig = cfg !== undefined || Object.keys(nextConfig).length > 0;
+            draft.training = hasConfig ? { ...next, cfg: nextConfig } : next;
           })
         }
       />

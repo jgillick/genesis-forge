@@ -31,6 +31,10 @@ classifiers = [
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 
+[project.optional-dependencies]
+# For specs that log to Weights & Biases
+wandb = ["wandb>=0.19"]
+
 [project.scripts]
 gf-studio = "genesis_forge_studio.cli:main"
 

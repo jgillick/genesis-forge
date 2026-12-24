@@ -256,10 +256,16 @@ def _pyproject(spec: Spec, out_dir: Path | None) -> str:
     description = json.dumps(
         f"Trains {spec.name}, written from its Genesis Forge spec.", ensure_ascii=False
     )
+    # The two ways rsl_rl can be told to log to wandb
+    logger = spec.training.cfg.get("logger")
+    if isinstance(logger, dict):
+        logger = logger.get("class_name")
+    logs_to_wandb = logger in ("wandb", "WandbLogWriter")
     text = _template("pyproject.toml.tmpl").substitute(
         name=_slug(spec.name),
         description=description,
         version=importlib.metadata.version("genesis-forge"),
+        wandb='    "wandb",\n' if logs_to_wandb else "",
     )
     if out_dir is None:
         return text

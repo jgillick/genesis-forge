@@ -1,6 +1,9 @@
 # Genesis Forge Studio
 
-A local web app for running and watching [Genesis Forge](https://github.com/jgillick/genesis-forge) experiments.
+Build, train and watch your robot learn, all in one place. Genesis Forge Studio is an app for
+[Genesis Forge](https://github.com/jgillick/genesis-forge) that runs on your computer. You can put
+together a whole training environment without writing code, and export it as a plain Python project
+whenever you want to.
 
 ## Install
 

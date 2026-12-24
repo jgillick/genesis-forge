@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 name = "genesis-forge-studio"
 version = "0.1.0"
 authors = [{ name = "Jeremy Gillick" }]
-description = "A local web app for running and watching Genesis Forge experiments."
+description = "Build, train and watch your robot learn, all in one place. An app for Genesis Forge."
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [

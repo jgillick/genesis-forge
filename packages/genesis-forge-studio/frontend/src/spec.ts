@@ -1,41 +1,54 @@
 // Reading and changing a spec as plain JSON
 import type { ManagerData, ObjectData, Registry, Schema, SpecData, SpecProblem } from "./api";
 
-export type Tag = "$ref" | "$fn" | "$obj" | "$tensor" | "$code";
+type Tag = "$ref" | "$fn" | "$obj" | "$tensor" | "$code";
 const TAGS: Tag[] = ["$ref", "$fn", "$obj", "$tensor", "$code"];
 
 export const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+/** A copy of a dict with only the keys that `keep` accepts. */
+export const filterKeys = <T>(dict: Record<string, T>, keep: (key: string) => boolean): Record<string, T> =>
+  Object.fromEntries(Object.entries(dict).filter(([key]) => keep(key)));
+
+/** A copy of a dict with one key renamed, in the same order. */
+export function renameKey<T>(dict: Record<string, T>, from: string, to: string): Record<string, T> {
+  const renamed = Object.entries(dict).map(([key, value]) => [key === from ? to : key, value]);
+  return Object.fromEntries(renamed);
+}
+
 /** The tag of a tagged value, like {"$ref": "actuators"}, or null for plain JSON. */
 export function tagOf(value: unknown): Tag | null {
-  if (!isPlainObject(value)) return null;
+  const isObject = isPlainObject(value);
+  if (!isObject) return null;
   return TAGS.find((tag) => tag in value) ?? null;
 }
 
-/** Something a $ref can point to, and the class names that make it fit an argument. */
+/** Something a $ref can point to. */
 export interface RefTarget {
   id: string;
+  /** Its class and base classes. It fits an argument that takes any of them. */
   kinds: string[];
-  /** What it is, when the id doesn't say */
+  /** What the target is, when its id doesn't say */
   about?: string;
 }
 
-/** Everything in the spec a $ref can point to, the same as the server's scene_ref_kinds. */
+/** Everything in the spec a $ref can point to. The scene's part matches the server's scene_ref_kinds. */
 export function refTargets(spec: SpecData, registry: Registry | null): RefTarget[] {
   const targets: RefTarget[] = [
     { id: "robot", kinds: ["RigidEntity"], about: "the robot" },
-    // The ground is an entity too, so it fits wherever the robot does; it's rarely what's meant
+    // The ground is an entity too, so it's offered wherever the robot is. Its label says it isn't the robot.
     { id: "terrain", kinds: ["RigidEntity"], about: "the ground, not the robot" },
   ];
   if (spec.scene.terrain.type === "layout") targets.push({ id: "terrain_layout", kinds: ["TerrainLayout"] });
   for (const [name, sensor] of Object.entries(spec.scene.sensors ?? {})) {
-    // The class Genesis gives the built sensor, as SensorSpec.kind names it
-    const kind = sensor.type.endsWith("Sensor") ? sensor.type : `${sensor.type}Sensor`;
+    // The class of the sensor Genesis builds, the same as the server's SensorSpec.kind
+    const isFullName = sensor.type.endsWith("Sensor");
+    const kind = isFullName ? sensor.type : `${sensor.type}Sensor`;
     targets.push({ id: `sensors.${name}`, kinds: [kind] });
   }
-  for (const [name, obj] of Object.entries(spec.scene.objects ?? {})) {
-    targets.push({ id: `objects.${name}`, kinds: ["RigidEntity"], about: objectsLabel(obj) });
+  for (const [name, objects] of Object.entries(spec.scene.objects ?? {})) {
+    targets.push({ id: `objects.${name}`, kinds: ["RigidEntity"], about: objectsLabel(objects) });
   }
   for (const manager of spec.managers) {
     targets.push({ id: manager.id, kinds: registry?.managers[manager.class]?.kinds ?? [] });
@@ -44,47 +57,55 @@ export function refTargets(spec: SpecData, registry: Registry | null): RefTarget
 }
 
 /** A group of objects as words, like "30 Boxes" or "a Sphere". */
-export function objectsLabel(obj: ObjectData): string {
-  const count = obj.count ?? 1;
-  if (count === 1) return `a ${obj.shape}`;
-  return `${count} ${obj.shape}${obj.shape === "Box" ? "es" : "s"}`;
+export function objectsLabel(objects: ObjectData): string {
+  const { shape, count = 1 } = objects;
+  if (count === 1) return `a ${shape}`;
+  const plural = shape === "Box" ? "es" : "s";
+  return `${count} ${shape}${plural}`;
 }
 
-export const fitsRef = (target: RefTarget, allowed: string[]) =>
-  !allowed.length || !target.kinds.length || target.kinds.some((k) => allowed.includes(k));
+/** Whether a target can go where these classes are allowed. True when either side doesn't say its classes. */
+export function fitsRef(target: RefTarget, allowed: string[]): boolean {
+  if (!allowed.length || !target.kinds.length) return true;
+  return target.kinds.some((kind) => allowed.includes(kind));
+}
 
-/** What a docstring says something does: its first sentence, as plain text without the full stop. */
+/** The first sentence of a docstring, as plain text without the full stop. */
 export function aboutOf(doc: string | null | undefined): string {
-  return (doc ?? "")
-    .split(/\n\s*\n/)[0]
-    .replace(/:\w+:`~?([^`]+)`/g, "$1")
-    .replace(/\s+/g, " ")
-    .replace(/`/g, "")
-    .trim()
-    .split(/(?<=\.)\s/)[0]
-    .replace(/\.$/, "");
+  const firstParagraph = (doc ?? "").split(/\n\s*\n/)[0];
+  // A role like :class:`~module.Name` becomes module.Name
+  const withoutRoles = firstParagraph.replace(/:\w+:`~?([^`]+)`/g, "$1");
+  const plainText = withoutRoles.replace(/\s+/g, " ").replace(/`/g, "").trim();
+  const firstSentence = plainText.split(/(?<=\.)\s/)[0];
+  return firstSentence.replace(/\.$/, "");
 }
 
-/** Whether an MDP function of ``category`` can go where ``wanted`` is asked for. */
+/** The module in a function's full name, like "rewards" in "rewards.base_height". Empty if it has none. */
+export function moduleOf(functionName: string): string {
+  const lastDot = functionName.lastIndexOf(".");
+  return lastDot === -1 ? "" : functionName.slice(0, lastDot);
+}
+
+/** Whether an MDP function of category `category` can go in a field that asks for category `wanted`. */
 export function fitsCategory(category: string, wanted: string): boolean {
   if (wanted === "any") return true;
-  // An interval event can last or not; a startup or reset event happens all at once
+  // An interval event can be instant or last a while. Startup and reset events are always instant.
   if (wanted === "event") return category === "event" || category === "duration_event";
   if (wanted === "startup" || wanted === "reset") return category === "event";
-  // Your own functions can't be told apart as rewards, observations or terminations (they share
-  // MdpFn), so they're offered for all three; events have bases of their own
+  // Your own rewards, observations and terminations all subclass MdpFn, so the server can't tell
+  // which is which. Offer them for all three. Events have base classes of their own.
   if (category === "any") return wanted === "reward" || wanted === "observation" || wanted === "termination";
   return category === wanted;
 }
 
-/** Whether a value is one a schema describes, for picking which of anyOf's variants it is. */
+/** Whether a schema describes a value. Used to find which variant of an anyOf a value is. */
 export function matches(schema: Schema, value: unknown): boolean {
   const tag = tagOf(value);
   if (schema["x-ref"]) return tag === "$ref";
   if (schema["x-fn"]) return tag === "$fn" || tag === "$code";
   if (schema["x-obj"]) return tag === "$obj";
   if (schema["x-tensor"]) return tag === "$tensor";
-  if (schema.anyOf) return schema.anyOf.some((s) => matches(s, value));
+  if (schema.anyOf) return schema.anyOf.some((variant) => matches(variant, value));
   if (schema.enum) return schema.enum.includes(value);
   switch (schema.type) {
     case "null":
@@ -106,22 +127,23 @@ export function matches(schema: Schema, value: unknown): boolean {
   }
 }
 
-/** A new value for a schema, for when a field is set or a list item added. */
+/** The value a field or a new list item starts with. */
 export function defaultFor(schema: Schema, registry: Registry | null, targets: RefTarget[]): unknown {
-  if (schema["x-ref"]) {
-    const target = targets.find((t) => fitsRef(t, schema["x-ref"]!));
-    return { $ref: target?.id ?? "" };
+  const allowedRefs = schema["x-ref"];
+  if (allowedRefs) {
+    const firstFit = targets.find((target) => fitsRef(target, allowedRefs));
+    return { $ref: firstFit?.id ?? "" };
   }
-  if (schema["x-fn"]) {
-    const name = Object.entries(registry?.functions ?? {}).find(([, f]) =>
-      fitsCategory(f.category, schema["x-fn"]!),
-    )?.[0];
-    return { $fn: name ?? "" };
+  const wantedCategory = schema["x-fn"];
+  if (wantedCategory) {
+    const functions = Object.entries(registry?.functions ?? {});
+    const firstFit = functions.find(([, info]) => fitsCategory(info.category, wantedCategory));
+    return { $fn: firstFit?.[0] ?? "" };
   }
   if (schema["x-obj"]) return { $obj: schema["x-obj"], args: {} };
   if (schema["x-tensor"]) return { $tensor: [0], per_env: false };
   if (schema.anyOf) {
-    const variant = schema.anyOf.find((s) => s.type !== "null") ?? schema.anyOf[0];
+    const variant = schema.anyOf.find((option) => option.type !== "null") ?? schema.anyOf[0];
     return defaultFor(variant, registry, targets);
   }
   if (schema.enum) return schema.enum[0];
@@ -149,11 +171,11 @@ export function defaultFor(schema: Schema, registry: Registry | null, targets: R
   }
 }
 
-/** A short name for one of anyOf's variants, for the picker. */
+/** A short name for one variant of an anyOf, for the menu that picks between them. */
 export function variantLabel(schema: Schema): string {
   if (schema["x-ref"]) return "reference";
   if (schema["x-fn"]) return "function";
-  // A value with random noise added on each reset, which is what NoisyValue is for
+  // A NoisyValue is a number with random noise added on each reset
   if (schema["x-obj"] === "NoisyValue") return "with noise";
   if (schema["x-obj"]) return schema["x-obj"];
   if (schema["x-tensor"]) return "tensor";
@@ -173,7 +195,7 @@ export function variantLabel(schema: Schema): string {
     case "array":
       return schema.prefixItems ? `${schema.prefixItems.length} values` : "list";
     case "object":
-      // A dict keyed by joint, link or term name, or by a pattern matching them
+      // Without fixed keys, a dict's keys are joint, link or item names, or patterns that match them
       return schema.title ?? (schema.properties ? "settings" : "per name");
     default:
       return "value";
@@ -181,18 +203,19 @@ export function variantLabel(schema: Schema): string {
 }
 
 /** The problems found at exactly this path. */
-export const problemsAt = (problems: SpecProblem[], path: string) => problems.filter((p) => p.where === path);
+export const problemsAt = (problems: SpecProblem[], path: string) =>
+  problems.filter((problem) => problem.where === path);
 
-/** A manager's type, like "reward", as the catalog has it, or "unknown" before it's read. */
+/** A manager's type, like "reward". It's "unknown" until the catalog loads, or if the class isn't in it. */
 export const managerType = (registry: Registry | null, manager: ManagerData) =>
   registry?.managers[manager.class]?.type ?? "unknown";
 
-/** Where a manager's problems are reported, as the server's validate() writes it. */
+/** The path of a manager in the server's problems, as its validate() writes it. */
 export const managerPath = (index: number, id: string) => `managers[${index}] (${id})`;
 
 /**
- * Which of a manager's arguments holds the item of this name, like "cfg" for a reward: a dict
- * whose items each hold a function.
+ * The name of the manager argument that holds an item, like "cfg" for a reward. The argument is
+ * a dict of items that each hold a function.
  */
 export function itemParam(manager: ManagerData, key: string): string | undefined {
   return Object.keys(manager.args).find((param) => {
@@ -201,48 +224,58 @@ export function itemParam(manager: ManagerData, key: string): string | undefined
   });
 }
 
-/** Each $ref in a value, for finding what points at a manager. */
+/** How many times a value refers to an id with a $ref, at any depth. */
 export function countRefs(value: unknown, id: string): number {
-  if (Array.isArray(value)) return value.reduce<number>((n, item) => n + countRefs(item, id), 0);
-  if (!isPlainObject(value)) return 0;
-  if (tagOf(value) === "$ref") return value.$ref === id ? 1 : 0;
-  return Object.values(value).reduce<number>((n, item) => n + countRefs(item, id), 0);
+  const countIn = (items: unknown[]) => items.reduce<number>((total, item) => total + countRefs(item, id), 0);
+  const isList = Array.isArray(value);
+  if (isList) return countIn(value);
+  const isObject = isPlainObject(value);
+  if (!isObject) return 0;
+  const isRef = tagOf(value) === "$ref";
+  if (isRef) return value.$ref === id ? 1 : 0;
+  return countIn(Object.values(value));
 }
 
-/** A copy of a value with each $ref to ``from`` pointing to ``to`` instead. */
+/** A copy of a value where each $ref to `from` points to `to` instead. */
 export function renameRefs<T>(value: T, from: string, to: string): T {
-  if (Array.isArray(value)) return value.map((item) => renameRefs(item, from, to)) as T;
-  if (!isPlainObject(value)) return value;
-  if (tagOf(value) === "$ref") return (value.$ref === from ? { ...value, $ref: to } : value) as T;
-  return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, renameRefs(v, from, to)])) as T;
+  const isList = Array.isArray(value);
+  if (isList) return value.map((item) => renameRefs(item, from, to)) as T;
+  const isObject = isPlainObject(value);
+  if (!isObject) return value;
+  const isRef = tagOf(value) === "$ref";
+  if (isRef) return (value.$ref === from ? { ...value, $ref: to } : value) as T;
+  const renamed = Object.entries(value).map(([key, item]) => [key, renameRefs(item, from, to)]);
+  return Object.fromEntries(renamed) as T;
 }
 
-/** Names a $ref already uses for part of the scene, so a manager can't have one. The server refuses them too. */
+/** Names a $ref uses for parts of the scene, so no manager can have them. The server refuses them too. */
 const RESERVED_IDS = ["robot", "terrain", "terrain_layout", "sensors", "camera", "objects"];
 
-/** Why something can't be renamed to `name`, or null if it can. */
+/** The reason something can't be named `name`, or null if it can. */
 export function nameProblem(name: string, taken: string[]): string | null {
-  if (taken.includes(name)) return `'${name}' is already taken.`;
-  // It's an attribute's name in exported code
+  const isTaken = taken.includes(name);
+  if (isTaken) return `'${name}' is already taken.`;
+  // Exported code uses the name for a Python attribute
   const isIdentifier = /^[A-Za-z_]\w*$/.test(name);
   return isIdentifier ? null : "Use letters, digits and _, and don't start with a digit.";
 }
 
-/** Why a manager can't have this id, or null if it can. */
+/** The reason a manager can't have this id, or null if it can. */
 export function managerIdProblem(id: string, taken: string[]): string | null {
-  if (RESERVED_IDS.includes(id)) return `'${id}' already means part of the scene.`;
+  const isReserved = RESERVED_IDS.includes(id);
+  if (isReserved) return `'${id}' already means part of the scene.`;
   return nameProblem(id, taken);
 }
 
-/** An id like "reward_manager" for a new RewardManager, not already taken. */
-export function newManagerId(cls: string, taken: string[]): string {
-  const base = cls.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
+/** An id for a new manager, like "reward_manager" for a RewardManager, with a number at the end if it's taken. */
+export function newManagerId(className: string, taken: string[]): string {
+  const base = className.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
   let id = base;
-  for (let n = 2; taken.includes(id); n++) id = `${base}_${n}`;
+  for (let suffix = 2; taken.includes(id); suffix++) id = `${base}_${suffix}`;
   return id;
 }
 
-/** Whether a joint or link name matches a pattern in full, as Genesis Forge's re.fullmatch does. */
+/** Whether a pattern matches all of a joint or link name, like Python's re.fullmatch. False for a broken pattern. */
 export function fullMatch(pattern: string, name: string): boolean {
   try {
     return new RegExp(`^(?:${pattern})$`).test(name);
@@ -251,31 +284,35 @@ export function fullMatch(pattern: string, name: string): boolean {
   }
 }
 
-/** Like genesis_forge.utils.name_matches: the exact name, or a regex matching all of it. */
+/** Whether a pattern is the exact name, or a regex that matches all of it. Same as genesis_forge.utils.name_matches. */
 export const nameMatches = (pattern: string, name: string) => pattern === name || fullMatch(pattern, name);
 
-/** A name as a pattern that matches just it, for names with dots and the like in them. */
+/** A pattern that matches only this name. Escapes characters like dots, which mean something in a regex. */
 export const exactPattern = (name: string) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
- * Patterns for the groups names fall into, like ".*_hip_joint" for every hip or "FL_.*" for one
- * leg, read off the names' first word and the rest of them. Only those matching more than one.
+ * Patterns for groups of similar names, like ".*_hip_joint" for every hip or "FL_.*" for one leg.
+ * Each name is split at its first underscore. A pattern is kept if it matches more than one name,
+ * but not all of them.
  */
 export function groupPatterns(names: string[]): { pattern: string; count: number }[] {
   const candidates = new Set<string>();
   for (const name of names) {
-    const cut = name.indexOf("_");
-    if (cut <= 0 || cut === name.length - 1) continue;
-    candidates.add(`${exactPattern(name.slice(0, cut))}_.*`);
-    candidates.add(`.*_${exactPattern(name.slice(cut + 1))}`);
+    const split = name.indexOf("_");
+    const hasTwoParts = split > 0 && split < name.length - 1;
+    if (!hasTwoParts) continue;
+    candidates.add(`${exactPattern(name.slice(0, split))}_.*`);
+    candidates.add(`.*_${exactPattern(name.slice(split + 1))}`);
   }
-  return [...candidates]
-    .map((pattern) => ({ pattern, count: names.filter((n) => fullMatch(pattern, n)).length }))
-    .filter((g) => g.count > 1 && g.count < names.length)
-    .sort((a, b) => a.pattern.localeCompare(b.pattern));
+  const counted = [...candidates].map((pattern) => {
+    const matched = names.filter((name) => fullMatch(pattern, name));
+    return { pattern, count: matched.length };
+  });
+  const groups = counted.filter(({ count }) => count > 1 && count < names.length);
+  return groups.sort((first, second) => first.pattern.localeCompare(second.pattern));
 }
 
-// Words in argument names that read better spelled out, and units that go in brackets at the end
+// Words in argument names that read better spelled out
 const WORDS: Record<string, string> = {
   pos: "position",
   quat: "rotation",
@@ -300,34 +337,52 @@ const WORDS: Record<string, string> = {
   obs: "observations",
   len: "length",
 };
+// Units at the end of an argument's name, which a label shows in brackets
 const UNITS: Record<string, string> = { sec: "s", s: "s", m: "m", rad: "rad", deg: "°", hz: "Hz" };
+
+/** Text with its first letter in upper case. */
+export const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** A noun with "a" or "an" before it. */
+export function withArticle(noun: string): string {
+  const startsWithVowel = /^[aeiou]/.test(noun);
+  return `${startsWithVowel ? "an" : "a"} ${noun}`;
+}
 
 /**
  * An argument's name as a label, like "Max episode length (s)" for max_episode_length_sec. The
- * name itself is still what the code, the docs and the spec call it, so it's shown on hover.
+ * forms show the name itself on hover, since the code, the docs and the spec use it.
  */
 export function humanize(name: string): string {
-  const words = name.split("_").filter(Boolean);
-  const unit = words.length > 1 ? UNITS[words[words.length - 1].toLowerCase()] : undefined;
+  const words = name
+    .split("_")
+    .filter(Boolean)
+    .map((word) => word.toLowerCase());
+  // A name that is only a unit, like "s", is the argument's name and not its unit
+  const unit = words.length > 1 ? UNITS[words[words.length - 1]] : undefined;
   if (unit) words.pop();
-  // A num at the end is the count of what comes before it, like decimate_face_num
-  const last = words.length - 1;
-  const text = words
-    .map((w, i) => (i > 0 && i === last && w === "num" ? "count" : (WORDS[w.toLowerCase()] ?? w.toLowerCase())))
-    .join(" ");
-  const label = text.charAt(0).toUpperCase() + text.slice(1);
+
+  const spelledOut = words.map((word, index) => {
+    // At the end, "num" is the count of what comes before it, like decimate_face_num
+    const isCount = word === "num" && index > 0 && index === words.length - 1;
+    return isCount ? "count" : (WORDS[word] ?? word);
+  });
+  const label = capitalize(spelledOut.join(" "));
   return unit ? `${label} (${unit})` : label;
 }
 
-/** Group a list by a key, keeping the order things were first seen in. */
-export function groupBy<T>(items: T[], key: (item: T) => string): [string, T[]][] {
+/** Items grouped by a key. Groups and their items keep the order they first appear in. */
+export function groupBy<T>(items: T[], keyOf: (item: T) => string): [string, T[]][] {
   const groups = new Map<string, T[]>();
   for (const item of items) {
-    const k = key(item);
-    groups.set(k, [...(groups.get(k) ?? []), item]);
+    const key = keyOf(item);
+    groups.set(key, [...(groups.get(key) ?? []), item]);
   }
   return [...groups.entries()];
 }
 
-/** The schema of a list of n numbers, like a position or a quaternion. */
-export const vector = (n: number): Schema => ({ type: "array", prefixItems: Array(n).fill({ type: "number" }) });
+/** The schema of a list of `length` numbers, like a position or a quaternion. */
+export const vector = (length: number): Schema => ({
+  type: "array",
+  prefixItems: Array(length).fill({ type: "number" }),
+});

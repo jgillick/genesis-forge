@@ -3,6 +3,9 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { testSpec } from "./testSpec";
 import { useSpecHistory } from "./useSpecHistory";
 
+// Long enough that the next edit is a step of its own to undo
+const PAUSE_BETWEEN_EDITS_MS = 1000;
+
 beforeEach(() => {
   vi.useFakeTimers();
 });
@@ -10,14 +13,19 @@ beforeEach(() => {
 function openSpec() {
   const { result } = renderHook(() => useSpecHistory());
   act(() => result.current.reset(testSpec()));
-  const rename = (name: string) => act(() => result.current.edit((draft) => void (draft.name = name)));
+  const rename = (name: string) =>
+    act(() => {
+      result.current.edit((draft) => {
+        draft.name = name;
+      });
+    });
   return { result, rename };
 }
 
 it("undoes and redoes edits", () => {
   const { result, rename } = openSpec();
   rename("run");
-  vi.advanceTimersByTime(1000);
+  vi.advanceTimersByTime(PAUSE_BETWEEN_EDITS_MS);
   rename("jump");
   act(() => result.current.undo());
   expect(result.current.spec?.name).toBe("run");

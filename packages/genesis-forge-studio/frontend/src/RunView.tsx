@@ -1,11 +1,15 @@
-import { useEffect, useRef, useState } from "react";
-import { api, errorMessage, isActive, Run, Scalars, TagGroup, Video } from "./api";
+// The page of one training run
+import { UIEvent, useEffect, useRef, useState } from "react";
+import { api, errorMessage, fromEpochSeconds, isActive, Run, Scalars, TagGroup, Video } from "./api";
 import { Chart } from "./Chart";
 import { Stage, StageList } from "./Stages";
 import { TrainedWith } from "./TrainedWith";
 
 // How many lines of output the log panel keeps
-const LOG_LINES = 1000;
+const MAX_LOG_LINES = 1000;
+// Follow new output while the log is scrolled to within this distance of its end
+const LOG_FOLLOW_SLACK_PX = 24;
+const SMALL_CHART_HEIGHT_PX = 140;
 
 // Short names for the two charts shown by default
 const TRAINING_TITLES: Record<string, string> = {
@@ -13,7 +17,7 @@ const TRAINING_TITLES: Record<string, string> = {
   "Train/mean_episode_length": "Mean episode length",
 };
 
-/** What a run does before its first iteration, which can take minutes. */
+/** The stages a run goes through before its first iteration, which can take minutes. */
 function runStages(run: Run): Stage[] {
   return [
     { id: "loading", label: "Loading Genesis and PyTorch" },
@@ -30,12 +34,19 @@ function runStages(run: Run): Stage[] {
   ];
 }
 
+/** Lines of a run's output. `count` is how many the run has printed, up to the last line here. */
+interface LogMessage {
+  lines: string[];
+  count: number;
+}
+
 interface RunViewProps {
+  /** The run as it is when the view opens. The event stream updates it from there. */
   initial: Run;
   onChange: (run: Run) => void;
 }
 
-/** One run: its progress, charts, latest video and output, kept live while it trains. */
+/** One run: its progress, charts, latest video and output. They update while it trains. */
 export function RunView({ initial, onChange }: RunViewProps) {
   const [run, setRun] = useState(initial);
   const [lines, setLines] = useState<string[]>([]);
@@ -49,42 +60,47 @@ export function RunView({ initial, onChange }: RunViewProps) {
 
   // The event stream sends the run, its output and new videos as they happen
   useEffect(() => {
-    // The server sends the log again after a reconnect. Use the line count to skip lines already
-    // shown.
+    // How many lines of the log are on the page. The server sends the log again after a
+    // reconnect, so this is used to skip lines already shown.
     let seen = 0;
     const events = new EventSource(api.eventsUrl(initial.id));
-    events.addEventListener("run", (e) => {
-      const next = JSON.parse((e as MessageEvent).data) as Run;
+    events.addEventListener("run", (event) => {
+      const next = JSON.parse(event.data) as Run;
       setRun(next);
       onChange(next);
     });
-    events.addEventListener("log", (e) => {
-      const { lines: sent, count } = JSON.parse((e as MessageEvent).data) as { lines: string[]; count: number };
-      // The lines sent are the last ones up to line number `count`
-      const added = sent.slice(Math.max(0, seen - (count - sent.length)));
+    events.addEventListener("log", (event) => {
+      const { lines: sent, count } = JSON.parse(event.data) as LogMessage;
+      const countBeforeSent = count - sent.length;
+      const alreadyShown = Math.max(0, seen - countBeforeSent);
+      const added = sent.slice(alreadyShown);
       seen = Math.max(seen, count);
-      setLines((current) => [...current, ...added].slice(-LOG_LINES));
+      setLines((current) => [...current, ...added].slice(-MAX_LOG_LINES));
     });
-    events.addEventListener("video", (e) => setVideo(JSON.parse((e as MessageEvent).data) as Video));
+    events.addEventListener("video", (event) => setVideo(JSON.parse(event.data) as Video));
     return () => events.close();
   }, [initial.id, onChange]);
 
-  // Scalars are read again whenever an iteration finishes, and once more when the run ends
+  // Load the scalars again whenever an iteration finishes, and once more when the run ends
   useEffect(() => {
     let cancelled = false;
-    (async () => {
+    const loadScalars = async () => {
       try {
         const tags = await api.tags(run.id);
         if (cancelled) return;
         setTrainingTags(tags.training);
         setGroups(tags.groups);
-        const wanted = showAll ? undefined : tags.training;
-        const values = await api.scalars(run.id, wanted);
-        if (!cancelled) setScalars((current) => (showAll ? values : { ...current, ...values }));
+        // Without a list of tags, the server sends every scalar
+        const wantedTags = showAll ? undefined : tags.training;
+        const values = await api.scalars(run.id, wantedTags);
+        if (cancelled) return;
+        // Keep the other metrics' scalars, so they show at once if the user turns them on again
+        setScalars((current) => (showAll ? values : { ...current, ...values }));
       } catch {
         // The run may not have written any events yet
       }
-    })();
+    };
+    loadScalars();
     return () => {
       cancelled = true;
     };
@@ -94,7 +110,8 @@ export function RunView({ initial, onChange }: RunViewProps) {
     setStopping(true);
     setStopError(null);
     try {
-      onChange(await api.stopRun(run.id));
+      const stopped = await api.stopRun(run.id);
+      onChange(stopped);
     } catch (error) {
       setStopError(errorMessage(error));
     } finally {
@@ -104,7 +121,8 @@ export function RunView({ initial, onChange }: RunViewProps) {
 
   const total = run.total_iterations ?? run.max_iterations;
   const fraction = total ? Math.min(run.iteration / total, 1) : 0;
-  const metricCount = groups.reduce((n, g) => n + g.tags.length, 0);
+  const metricCount = groups.reduce((count, group) => count + group.tags.length, 0);
+  const stopLabel = run.status === "queued" ? "Cancel" : "Stop";
   const stage = run.status === "running" ? run.stage : null;
 
   return (
@@ -128,7 +146,7 @@ export function RunView({ initial, onChange }: RunViewProps) {
           </a>
           {isActive(run) && (
             <button className="button danger" onClick={stop} disabled={stopping}>
-              {stopping ? "Stopping…" : run.status === "queued" ? "Cancel" : "Stop"}
+              {stopping ? "Stopping…" : stopLabel}
             </button>
           )}
         </div>
@@ -137,6 +155,7 @@ export function RunView({ initial, onChange }: RunViewProps) {
       <div
         className={`progress${stage ? " waiting" : ""}`}
         role="progressbar"
+        aria-label="Iterations"
         aria-valuemin={0}
         aria-valuemax={total}
         aria-valuenow={run.iteration}
@@ -155,26 +174,13 @@ export function RunView({ initial, onChange }: RunViewProps) {
       <div className="section-bar">
         <h3>{showAll ? "All metrics" : "Training"}</h3>
         <label className="toggle">
-          <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} />
+          <input type="checkbox" checked={showAll} onChange={(event) => setShowAll(event.target.checked)} />
           Show all metrics{metricCount ? ` (${metricCount})` : ""}
         </label>
       </div>
 
       {showAll ? (
-        groups.length ? (
-          groups.map((group) => (
-            <div key={group.name} className="metric-group">
-              <h4>{group.name}</h4>
-              <div className="chart-grid small">
-                {group.tags.map((tag) => (
-                  <Chart key={tag} title={shortTag(tag, group.name)} points={scalars[tag]} height={140} />
-                ))}
-              </div>
-            </div>
-          ))
-        ) : (
-          <p className="muted">No metrics yet. They appear after the first iteration.</p>
-        )
+        <AllMetrics groups={groups} scalars={scalars} />
       ) : (
         <div className="chart-grid">
           {trainingTags.map((tag) => (
@@ -191,17 +197,38 @@ export function RunView({ initial, onChange }: RunViewProps) {
   );
 }
 
+/** A chart for every metric the run logs, in groups. */
+function AllMetrics({ groups, scalars }: { groups: TagGroup[]; scalars: Scalars }) {
+  if (!groups.length) return <p className="muted">No metrics yet. They appear after the first iteration.</p>;
+  return (
+    <>
+      {groups.map((group) => (
+        <div key={group.name} className="metric-group">
+          <h4>{group.name}</h4>
+          <div className="chart-grid small">
+            {group.tags.map((tag) => (
+              <Chart key={tag} title={shortTag(tag, group.name)} points={scalars[tag]} height={SMALL_CHART_HEIGHT_PX} />
+            ))}
+          </div>
+        </div>
+      ))}
+    </>
+  );
+}
+
 function StatusPill({ run }: { run: Run }) {
   return <span className={`pill status-${run.status}`}>{run.status}</span>;
 }
 
+/** What the run is doing or how it ended, in a few words. */
 function progressNote(run: Run): string {
   switch (run.status) {
     case "queued":
       return "Waiting for the run before it to finish";
     case "running":
-      // Before the first iteration, its stages are listed below instead
-      return run.eta ? `ETA ${run.eta}` : run.stage ? "" : "Starting…";
+      if (run.eta) return `ETA ${run.eta}`;
+      // During a stage, the list of stages says what the run is doing
+      return run.stage ? "" : "Starting…";
     case "completed":
       return `Finished in ${duration(run)}`;
     case "failed":
@@ -213,41 +240,52 @@ function progressNote(run: Run): string {
   }
 }
 
+/** How long a finished run took, like "1h 5m" or "40s". */
 function duration(run: Run): string {
   if (!run.started_at || !run.ended_at) return "—";
   const seconds = Math.round(run.ended_at - run.started_at);
-  const h = Math.floor(seconds / 3600);
-  const m = Math.floor((seconds % 3600) / 60);
-  const s = seconds % 60;
-  return h ? `${h}h ${m}m` : m ? `${m}m ${s}s` : `${s}s`;
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  const secondsLeft = seconds % 60;
+  if (hours) return `${hours}h ${minutes}m`;
+  if (minutes) return `${minutes}m ${secondsLeft}s`;
+  return `${secondsLeft}s`;
 }
 
-/** "Rewards / height_target" in the Rewards group shows as "height_target". */
+/** A tag without its group, like "height_target" for "Rewards / height_target". */
 function shortTag(tag: string, group: string): string {
-  const rest = tag.slice(tag.indexOf("/") + 1).trim();
-  return group === "Other" ? tag : rest || tag;
+  // The server puts tags that have no group of their own in "Other"
+  if (group === "Other") return tag;
+  const name = tag.slice(tag.indexOf("/") + 1).trim();
+  return name || tag;
 }
 
-/** The newest video as it's saved, or an earlier one picked from the list. */
+/**
+ * A video's name and when it was saved. The name is an iteration, step or episode, depending on
+ * how the run triggers its videos.
+ */
+const videoLabel = (video: Video) => `${video.name} · ${fromEpochSeconds(video.mtime).toLocaleTimeString()}`;
+
+/** Plays the newest video, or an earlier one picked from the list. */
 function VideoPanel({ runId, latest }: { runId: string; latest: Video | null }) {
   const [videos, setVideos] = useState<Video[]>([]);
-  // null follows the newest video; a name stays on that video while new ones arrive
+  // The name of the video the user picked. Null shows the newest one, and changes as new ones arrive.
   const [picked, setPicked] = useState<string | null>(null);
 
   useEffect(() => {
     let current = true;
     api.videos(runId).then(
-      (list) => current && setVideos(list),
-      () => {},
+      (list) => {
+        if (current) setVideos(list);
+      },
+      () => undefined,
     );
     return () => {
       current = false;
     };
   }, [runId, latest?.name]);
 
-  const video = videos.find((v) => v.name === picked) ?? videos[0] ?? latest;
-  // The name is an iteration, step or episode depending on how the run triggers videos, so it's shown as is
-  const label = (v: Video) => `${v.name} · ${new Date(v.mtime * 1000).toLocaleTimeString()}`;
+  const video = videos.find(({ name }) => name === picked) ?? videos[0] ?? latest;
 
   return (
     <div className="panel video-panel">
@@ -258,21 +296,21 @@ function VideoPanel({ runId, latest }: { runId: string; latest: Video | null }) 
             className="input video-picker"
             aria-label="Video"
             value={picked ?? ""}
-            onChange={(e) => setPicked(e.target.value || null)}
+            onChange={(event) => setPicked(event.target.value || null)}
           >
-            <option value="">Latest · {label(videos[0])}</option>
-            {videos.slice(1).map((v) => (
-              <option key={v.name} value={v.name}>
-                {label(v)}
+            <option value="">Latest · {videoLabel(videos[0])}</option>
+            {videos.slice(1).map((earlier) => (
+              <option key={earlier.name} value={earlier.name}>
+                {videoLabel(earlier)}
               </option>
             ))}
           </select>
         ) : (
-          video && <span className="muted">{label(video)}</span>
+          video && <span className="muted">{videoLabel(video)}</span>
         )}
       </div>
       {video ? (
-        // The key makes the player load each new video, rather than keep playing the old one
+        // The key makes a new player for each video. Otherwise it would keep playing the old one.
         <video key={video.name} src={api.videoUrl(runId, video.name)} controls autoPlay muted loop playsInline />
       ) : (
         <div className="video-empty">No video yet. One is saved as training reaches each recording.</div>
@@ -281,16 +319,24 @@ function VideoPanel({ runId, latest }: { runId: string; latest: Video | null }) 
   );
 }
 
+/** The run's output, closed until the user opens it. */
 function LogPanel({ lines }: { lines: string[] }) {
   const [open, setOpen] = useState(false);
   const pre = useRef<HTMLPreElement>(null);
+  // Whether the log is scrolled to its end, so it should follow new output
   const following = useRef(true);
 
-  // Keep the newest output in view, unless the reader has scrolled up to look at something
+  // Keep the newest output in view, unless the user has scrolled up
   useEffect(() => {
     const element = pre.current;
     if (element && following.current) element.scrollTop = element.scrollHeight;
   }, [lines, open]);
+
+  const onScroll = (event: UIEvent<HTMLPreElement>) => {
+    const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
+    const distanceFromEnd = scrollHeight - scrollTop - clientHeight;
+    following.current = distanceFromEnd < LOG_FOLLOW_SLACK_PX;
+  };
 
   return (
     <div className="panel log-panel">
@@ -299,13 +345,7 @@ function LogPanel({ lines }: { lines: string[] }) {
         <span className="muted">{open ? "Hide" : `Show (${lines.length} lines)`}</span>
       </button>
       {open && (
-        <pre
-          ref={pre}
-          onScroll={(e) => {
-            const el = e.currentTarget;
-            following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
-          }}
-        >
+        <pre ref={pre} onScroll={onScroll}>
           {lines.join("\n") || "No output yet."}
         </pre>
       )}

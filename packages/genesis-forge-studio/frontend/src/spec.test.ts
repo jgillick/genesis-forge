@@ -15,6 +15,7 @@ import {
   newManagerId,
   objectsLabel,
   refTargets,
+  renameKey,
   renameRefs,
 } from "./spec";
 import { testSpec } from "./testSpec";
@@ -33,6 +34,15 @@ describe("references", () => {
 });
 
 describe("names", () => {
+  it("renames a key without moving it", () => {
+    const renamed = renameKey({ height: 1, speed: 2, energy: 3 }, "speed", "velocity");
+    expect(Object.entries(renamed)).toEqual([
+      ["height", 1],
+      ["velocity", 2],
+      ["energy", 3],
+    ]);
+  });
+
   it("refuses an id that's taken, means part of the scene, or isn't a Python name", () => {
     expect(managerIdProblem("rewards", ["rewards"])).toMatch("already taken");
     expect(managerIdProblem("robot", [])).toMatch("part of the scene");

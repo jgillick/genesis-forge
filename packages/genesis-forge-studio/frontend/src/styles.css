@@ -1573,11 +1573,13 @@ select.input {
   flex: none;
   font: 11px var(--font-sans);
   color: var(--text-muted);
-  visibility: hidden;
+  /* Not display or visibility, which would keep the keyboard from reaching it */
+  opacity: 0;
 }
 .link-tree li:hover .link-visibility,
+.link-tree li:focus-within .link-visibility,
 .link-tree li.hidden-link .link-visibility {
-  visibility: visible;
+  opacity: 1;
 }
 .link-tree li.hidden-link button:first-child {
   color: var(--text-muted);
@@ -3010,11 +3012,13 @@ select.input {
   vertical-align: middle !important;
 }
 .item-remove .icon-button {
-  visibility: hidden;
+  /* Not display or visibility, which would keep the keyboard from reaching it */
+  opacity: 0;
 }
+.item-remove .icon-button:focus-visible,
 .item-table tr:hover .item-remove .icon-button,
 .item-table tr.selected .item-remove .icon-button {
-  visibility: visible;
+  opacity: 1;
 }
 .badge.yours {
   display: inline-block;

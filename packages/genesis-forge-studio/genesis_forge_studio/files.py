@@ -13,6 +13,14 @@ from pathlib import Path
 # it's started in first, so in someone else's folder, a file named like a library would run.
 NEUTRAL_FOLDER = sys.prefix
 
+# The part of a file's mode that holds its permissions
+PERMISSION_BITS = 0o777
+# The usual permissions of a new file: you can write to it, and everyone can read it
+NEW_FILE_PERMISSIONS = 0o644
+
+# How many characters of the hash to keep, which is enough to tell versions of a file apart
+REVISION_LENGTH = 16
+
 
 class FileChangedError(Exception):
     """A file isn't the version an edit started from, so saving would undo someone's change."""
@@ -26,8 +34,8 @@ def write_text(path: Path, text: str) -> None:
     """
     Replace a file's contents all at once.
 
-    The text goes to a temporary file first. If the disk fills up or the studio is stopped
-    part way through, the old file is still whole.
+    The text goes to a temporary file first, which then replaces the old file. If the disk fills
+    up or the studio is stopped part way through, the old file is still whole.
     """
     # Write through a link, rather than replacing the link with a file
     path = path.resolve()
@@ -39,8 +47,11 @@ def write_text(path: Path, text: str) -> None:
             file.write(text)
         # mkstemp makes files that only you can read. Use the permissions the file had, or
         # the usual ones for a new file.
-        mode = path.stat().st_mode & 0o777 if path.exists() else 0o644
-        os.chmod(temporary, mode)
+        permissions = NEW_FILE_PERMISSIONS
+        exists = path.exists()
+        if exists:
+            permissions = path.stat().st_mode & PERMISSION_BITS
+        os.chmod(temporary, permissions)
         os.replace(temporary, path)
     except BaseException:
         os.unlink(temporary)
@@ -49,7 +60,7 @@ def write_text(path: Path, text: str) -> None:
 
 def revision(text: str) -> str:
     """A short name for this version of a file's text, which changes whenever the text does."""
-    return hashlib.sha256(text.encode()).hexdigest()[:16]
+    return hashlib.sha256(text.encode()).hexdigest()[:REVISION_LENGTH]
 
 
 class WorkspaceLock:
@@ -75,7 +86,7 @@ class WorkspaceLock:
         if self._descriptor is not None:
             return
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        descriptor = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o644)
+        descriptor = os.open(self.path, os.O_RDWR | os.O_CREAT, NEW_FILE_PERMISSIONS)
         try:
             fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:

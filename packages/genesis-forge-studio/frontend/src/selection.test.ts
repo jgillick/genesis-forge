@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { Selection } from "./RobotView";
-import { selectionFor, selectionFromHash, selectionHashItem } from "./selection";
+import { selectionFor, selectionForRef, selectionFromHash, selectionHashItem } from "./selection";
 import { testSpec } from "./testSpec";
 
 const openHash = (item: string, experiment = "spec:a") =>
@@ -15,7 +15,7 @@ describe("the selection in the URL", () => {
     { kind: "link", name: "base" },
     { kind: "scene", part: "terrain" },
   ])("opens again as it was: %o", (selection) => {
-    openHash(selectionHashItem(selection)!);
+    openHash(selectionHashItem(selection) ?? "");
     expect(selectionFromHash("spec:a")).toEqual(selection);
   });
 
@@ -34,4 +34,11 @@ it("opens what a problem is about", () => {
   expect(selectionFor("managers[0] (actuators).kp", spec)).toEqual({ kind: "manager", id: "actuators" });
   expect(selectionFor("scene.sensors.imu.link", spec)).toEqual({ kind: "sensor", name: "imu" });
   expect(selectionFor("training.cfg", spec)).toEqual({ kind: "scene", part: "training" });
+});
+
+it("opens what a $ref points to", () => {
+  expect(selectionForRef("terrain_layout")).toEqual({ kind: "scene", part: "terrain" });
+  expect(selectionForRef("sensors.imu")).toEqual({ kind: "sensor", name: "imu" });
+  expect(selectionForRef("objects.boxes")).toEqual({ kind: "object", name: "boxes" });
+  expect(selectionForRef("actuators")).toEqual({ kind: "manager", id: "actuators" });
 });

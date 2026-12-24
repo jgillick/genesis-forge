@@ -30,7 +30,7 @@ from .files import (
 )
 from .metrics import ScalarReader
 from .preview import Previewer
-from .runs import ACTIVE_STATUSES, Run, RunManager
+from .runs import ACTIVE_STATUSES, Device, Run, RunManager
 from .settings import Settings
 from .tensorboard import TensorBoardProxy
 from .workspace import Experiment, Workspace, spec_json
@@ -47,24 +47,34 @@ class Studio:
 
     def __init__(self, workspace: Workspace | None, settings: Settings):
         self.settings = settings
-        self._workspace = workspace
-        self._runs = RunManager(workspace) if workspace else None
-        self._previewer = (
-            Previewer(workspace.state_dir / "previews") if workspace else None
-        )
+        self._workspace: Workspace | None = None
+        self._runs: RunManager | None = None
+        self._previewer: Previewer | None = None
+        #: Keeps other copies of the studio out of the open workspace
+        self._lock: WorkspaceLock | None = None
+        if workspace is not None:
+            self._use_workspace(workspace)
+            self._lock = WorkspaceLock(workspace.state_dir)
         self.tensorboard = TensorBoardProxy(self.tensorboard_roots)
+        #: The metrics readers in use, by run id
         self.readers: dict[str, ScalarReader] = {}
+        #: The catalogs read so far, by the modules they import
         self.registries: dict[tuple[str, ...], Registry] = {}
-        #: The spec folder the modules imported now came from, and when its files last changed
+        #: The spec folder that modules are imported from now
         self._code_folder: Path | None = None
-        self._code_times: tuple = ()
+        #: When each file in that folder last changed, from module_times
+        self._code_times: tuple[tuple[str, int], ...] = ()
         #: Held while importing. Python's modules are shared by every request.
         self._importing = threading.RLock()
-        self._lock = WorkspaceLock(workspace.state_dir) if workspace else None
         #: True once the studio is stopping, which ends the event streams that pages keep open
         self.closing = False
         #: Held while checking that a file hasn't changed and saving it
         self._saving = threading.Lock()
+
+    def _use_workspace(self, workspace: Workspace) -> None:
+        self._workspace = workspace
+        self._runs = RunManager(workspace)
+        self._previewer = Previewer(workspace.state_dir / "previews")
 
     # Until a workspace is open, these properties raise an error that says to pick one
     @property
@@ -126,7 +136,10 @@ class Studio:
         Args:
             expected: The workspace the page shows, or None if the request doesn't say.
         """
-        if expected is not None and expected != str(self.workspace.root):
+        if expected is None:
+            return
+        current = str(self.workspace.root)
+        if expected != current:
             raise HTTPException(
                 409, "The studio has switched to another workspace. Reload the page."
             )
@@ -140,13 +153,17 @@ class Studio:
 
     def needs_trust(self) -> bool:
         """Whether the open workspace has code that the person hasn't said may run."""
-        if self._workspace is None or self.settings.trusts(self._workspace.root):
+        if self._workspace is None:
+            return False
+        is_trusted = self.settings.trusts(self._workspace.root)
+        if is_trusted:
             return False
         return self._workspace.runs_code()
 
     def require_trust(self) -> None:
         """Refuse to go on when that would run code the person hasn't said may run."""
-        if self.needs_trust():
+        needs_trust = self.needs_trust()
+        if needs_trust:
             raise HTTPException(
                 403,
                 f"{self.workspace.root} has Python code that the studio won't run until "
@@ -159,8 +176,8 @@ class Studio:
         Let the studio run the open workspace's code, from now on.
 
         Args:
-            path: The workspace the person was asked about. It's refused if another one has been
-                opened since.
+            path: The workspace the person was asked about. The request is refused if another
+                workspace has been opened since.
         """
         self.check_workspace(path)
         self.settings.trust(self.workspace.root)
@@ -185,10 +202,22 @@ class Studio:
         code, and the others opened before.
         """
         current = str(self._workspace.root) if self._workspace else None
+        recent = self.settings.recent_workspaces()
         return {
             "workspace": current,
             "needs_trust": self.needs_trust(),
-            "recent": [p for p in self.settings.recent_workspaces() if p != current],
+            "recent": [path for path in recent if path != current],
+        }
+
+    def experiments_info(self) -> dict:
+        """The open workspace's experiments, and the examples a new spec can start from."""
+        workspace = self.workspace
+        return {
+            "workspace": str(workspace.root),
+            "experiments": [
+                experiment.to_dict() for experiment in workspace.experiments()
+            ],
+            "examples": workspace.examples(),
         }
 
     async def open_workspace(self, folder: Path, create: bool = False) -> None:
@@ -200,44 +229,48 @@ class Studio:
             create: Make the folder if it isn't there.
 
         Raises:
-            HTTPException: If the folder isn't there, or a run is training in this workspace,
-                which switching would stop.
+            HTTPException: If the folder can't be used, or if the workspace open now has a run
+                that's training or queued, which switching would stop.
         """
         folder = folder.expanduser().resolve()
         if create:
             try:
                 folder.mkdir(parents=True, exist_ok=True)
-            except OSError as e:
+            except OSError as error:
                 raise HTTPException(
-                    400, f"Couldn't make {folder}: {e.strerror}"
+                    400, f"Couldn't make {folder}: {error.strerror}"
                 ) from None
-        if not folder.is_dir():
+        is_folder = folder.is_dir()
+        if not is_folder:
             raise HTTPException(400, f"{folder} isn't a folder")
-        if self._runs is not None and any(
+        has_active_run = self._runs is not None and any(
             run.status in ACTIVE_STATUSES for run in self._runs.list_runs()
-        ):
+        )
+        if has_active_run:
             raise HTTPException(
                 409, "A run is training in this workspace. Stop it before switching."
             )
         workspace = Workspace.open(folder)
-        reopening = self._workspace is not None and self._workspace.root == folder
-        lock = self._lock if reopening else WorkspaceLock(workspace.state_dir)
-        if not reopening:
+        is_reopening = self._workspace is not None and self._workspace.root == folder
+        # Reopening the same workspace keeps the lock the studio already has. For another one,
+        # take its lock before stopping anything here, in case it can't be opened.
+        new_lock = None
+        if not is_reopening:
+            new_lock = WorkspaceLock(workspace.state_dir)
             try:
-                lock.acquire()
-            except WorkspaceInUseError as e:
-                raise HTTPException(409, str(e)) from None
-            except OSError as e:
+                new_lock.acquire()
+            except WorkspaceInUseError as error:
+                raise HTTPException(409, str(error)) from None
+            except OSError as error:
                 raise HTTPException(
-                    400, f"Couldn't write to {folder}: {e.strerror}"
+                    400, f"Couldn't write to {folder}: {error.strerror}"
                 ) from None
         await self._stop_services()
-        if self._lock is not None and not reopening:
-            self._lock.release()
-        self._lock = lock
-        self._workspace = workspace
-        self._runs = RunManager(workspace)
-        self._previewer = Previewer(workspace.state_dir / "previews")
+        if new_lock is not None:
+            if self._lock is not None:
+                self._lock.release()
+            self._lock = new_lock
+        self._use_workspace(workspace)
         self.readers.clear()
         self._forget_code()
         self._runs.start()
@@ -261,16 +294,20 @@ class Studio:
         """A name without the commas and colons that separate folders in ``--logdir_spec``."""
         return re.sub(r"[,:]", "-", name)
 
+    """
+    Runs, experiments, and trying a spec out
+    """
+
     def start_run(
-        self, experiment_id: str, num_envs: int, max_iterations: int, device: str
+        self, experiment_id: str, num_envs: int, max_iterations: int, device: Device
     ) -> Run:
         """Queue a training run of an experiment, as it's saved."""
         experiment = self.experiment(experiment_id)
         self.require_trust()
         try:
             return self.runs.create(experiment, num_envs, max_iterations, device)
-        except ValueError as e:
-            raise HTTPException(400, str(e)) from None
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from None
 
     async def check_build(self, experiment_id: str) -> dict:
         """Build a saved spec's environment. See :meth:`Previewer.check`."""
@@ -293,7 +330,10 @@ class Studio:
             raise HTTPException(404, f"no run '{run_id}'") from None
 
     def reader(self, run: Run) -> ScalarReader:
-        """A run's metrics, kept so its event files are only read again when they change."""
+        """
+        The reader of a run's metrics. It's kept, so later requests only read what the run has
+        logged since.
+        """
         if run.id not in self.readers:
             self.readers[run.id] = ScalarReader(Path(run.log_dir))
         return self.readers[run.id]
@@ -314,26 +354,33 @@ class Studio:
         """The spec's folder, where its own modules and its robot's files are."""
         return self.spec_experiment(experiment_id).path.parent.resolve()
 
+    """
+    The catalog of functions, and the modules it imports
+    """
+
     def registry(
-        self, imports: Sequence[str], experiment: str | None = None
+        self, imports: Sequence[str], experiment_id: str | None = None
     ) -> Registry:
         """
-        The catalog for these imports. Reading it imports them, so it's kept.
+        The catalog of everything a spec with these imports can use.
 
-        A spec's own modules sit next to it, where its training finds them (it runs in that
-        folder), so the catalog looks there first.
+        Args:
+            imports: The modules to add to the built-in catalog.
+            experiment_id: The spec the catalog is for. Its folder is searched for the modules
+                first, as it is when the spec is trained.
         """
-        key = tuple(imports)
-        if experiment is None or not key:
-            return self._read_registry(key)
-        folder = self.spec_folder(experiment)
+        modules = tuple(imports)
+        if experiment_id is None or not modules:
+            return self._read_registry(modules)
+        folder = self.spec_folder(experiment_id)
         self.require_trust()
         with self._importing:
             self._use_code(folder)
             with importing_from(folder):
-                return self._read_registry(key)
+                return self._read_registry(modules)
 
     def _read_registry(self, imports: tuple[str, ...]) -> Registry:
+        """The catalog for these imports. It's kept, since making one imports the modules."""
         with self._importing:
             if imports not in self.registries:
                 self.registries[imports] = Registry(imports)
@@ -343,9 +390,9 @@ class Studio:
         """
         Make ``folder`` the one that modules are imported from.
 
-        Python keeps one module of each name, and two specs can each have a ``my_rewards``
-        beside them. The modules of the folder used before are forgotten, and so are this
-        folder's own if a file has changed since they were imported.
+        Python keeps one module of each name, but two specs can each have their own
+        ``my_rewards``. So the modules from the folder used before are forgotten. This folder's
+        own modules are forgotten too if a file has changed since they were imported.
         """
         times = module_times(folder)
         if folder == self._code_folder and times == self._code_times:
@@ -363,20 +410,25 @@ class Studio:
             self._code_folder = None
             self.registries.clear()
 
+    """
+    Specs and their code
+    """
+
     def read_spec(self, experiment_id: str) -> dict:
         """A spec as saved, with its path, and the revision to give :meth:`save_spec`."""
         path = self.spec_experiment(experiment_id).path
         try:
             text = path.read_text(encoding="utf-8")
             data = json.loads(text)
-        except ValueError as e:  # not JSON, or not UTF-8 text
-            raise HTTPException(400, f"{path} couldn't be read: {e}") from None
+        except ValueError as error:
+            # It isn't JSON, or isn't UTF-8 text
+            raise HTTPException(400, f"{path} couldn't be read: {error}") from None
         return {"path": str(path), "spec": data, "revision": revision(text)}
 
     def save_spec(self, experiment_id: str, data: Any, based_on: str) -> dict:
         """
-        Save a spec, and return its problems and new revision. One that can't be read isn't
-        saved. One with other problems is, since it may be half done.
+        Save a spec, and return its problems and new revision. Data that can't be read as a spec
+        isn't saved. A spec with other problems is saved, since it may be half done.
 
         Args:
             experiment_id: The spec's experiment.
@@ -387,12 +439,14 @@ class Studio:
         path = self.spec_experiment(experiment_id).path
         try:
             Spec.from_dict(data)
-        except SpecError as e:
-            raise HTTPException(400, {"message": e.message, "where": e.where}) from None
+        except SpecError as error:
+            problem = {"message": error.message, "where": error.where}
+            raise HTTPException(400, problem) from None
         text = spec_json(data)
-        # Two saves at once would otherwise both find the file unchanged
+        # Without the lock, two saves at once could both find the file unchanged
         with self._saving:
-            if revision(path.read_text(encoding="utf-8")) != based_on:
+            current_revision = revision(path.read_text(encoding="utf-8"))
+            if current_revision != based_on:
                 raise HTTPException(409, f"{path.name} was changed since you opened it")
             write_text(path, text)
         return {
@@ -401,7 +455,7 @@ class Studio:
         }
 
     def code_files(self, experiment_id: str) -> CodeFiles:
-        """The modules of your own next to a spec."""
+        """Your own Python modules in a spec's folder."""
         return CodeFiles(self.spec_folder(experiment_id))
 
     def read_code(self, experiment_id: str, module: str) -> dict:
@@ -433,34 +487,33 @@ class Studio:
         files = self.code_files(experiment_id)
         self._trust_own_code()
         with self._importing:
-            # Another spec's module of the same name would look like one that's taken
+            # Forget other specs' modules first. One with this name would make files.write
+            # refuse the name as taken.
             self._use_code(files.folder)
         try:
             with self._saving:
                 files.write(module, source, based_on)
-        except CodeError as e:
-            raise HTTPException(400, str(e)) from None
-        except FileChangedError as e:
-            raise HTTPException(409, str(e)) from None
-        saved = {"revision": revision(source)}
+        except CodeError as error:
+            raise HTTPException(400, str(error)) from None
+        except FileChangedError as error:
+            raise HTTPException(409, str(error)) from None
+        new_revision = revision(source)
         try:
             catalog = self.registry([module], experiment_id)
-        except Exception as e:  # your code can fail any way at all
-            # A failed import is reported as a SpecError; what failed is the cause
+        except Exception as error:
+            # Your code can raise anything when it's imported. The catalog raises a SpecError,
+            # with your code's own error as its cause.
             return {
-                **saved,
-                "error": error_report(e.__cause__ or e, files.path(module)),
+                "revision": new_revision,
+                "error": error_report(error.__cause__ or error, files.path(module)),
                 "functions": {},
             }
-        return {
-            **saved,
-            "error": None,
-            "functions": {
-                name: info.category
-                for name, info in catalog.functions.items()
-                if name.startswith(f"{module}.")
-            },
+        functions = {
+            name: info.category
+            for name, info in catalog.functions.items()
+            if name.startswith(f"{module}.")
         }
+        return {"revision": new_revision, "error": None, "functions": functions}
 
     def export_folder(self, experiment_id: str) -> Path:
         """Where a spec's code goes by default: see :meth:`Workspace.code_folder`."""
@@ -476,58 +529,61 @@ class Studio:
         of its own, if it's in a folder the studio looks in.
 
         Args:
-            folder: Relative to the workspace, unless it's absolute. Leave it out for
-                :meth:`export_folder`.
+            experiment_id: The spec's experiment.
+            folder: Where to write the project. It's relative to the workspace, unless it's
+                absolute. Leave it out to use :meth:`export_folder`.
             overwrite: Replace the project already in the folder.
         """
         workspace = self.workspace
         path = self.spec_experiment(experiment_id).path
-        target = (
-            workspace.typed_path(folder)
-            if folder
-            else self.export_folder(experiment_id)
-        )
+        if folder:
+            target = workspace.typed_path(folder)
+        else:
+            target = self.export_folder(experiment_id)
         self._trust_own_code()
         try:
             spec = Spec.from_file(path)
             catalog = self.registry(spec.imports, experiment_id)
             written = export(spec, path, target, overwrite=overwrite, registry=catalog)
-        except SpecError as e:
-            raise HTTPException(400, str(e)) from None
+        except SpecError as error:
+            raise HTTPException(400, str(error)) from None
         except FileExistsError:
             raise HTTPException(
                 409, f"{workspace.shown_path(target)} already has a project in it"
             ) from None
-        except Exception as e:  # the spec's own modules can fail any way at all
-            raise HTTPException(400, f"{type(e).__name__}: {e}") from e
-        found = next(
-            (
-                e.id
-                for e in workspace.experiments()
-                if e.kind == "code" and e.path.resolve() == target
-            ),
-            None,
-        )
+        except Exception as error:
+            # The spec's own modules can raise anything when they're imported
+            raise HTTPException(400, f"{type(error).__name__}: {error}") from error
+        exported_ids = [
+            experiment.id
+            for experiment in workspace.experiments()
+            if experiment.kind == "code" and experiment.path.resolve() == target
+        ]
         return {
             "folder": workspace.shown_path(target),
-            "files": sorted(p.name for p in written),
-            "experiment_id": found,
+            "files": sorted(file.name for file in written),
+            # The studio doesn't find a project exported to a folder it doesn't look in
+            "experiment_id": exported_ids[0] if exported_ids else None,
         }
 
-    def spec_errors(self, data: Any, experiment: str | None = None) -> list[dict]:
+    def spec_errors(self, data: Any, experiment_id: str | None = None) -> list[dict]:
         """Everything wrong with a spec that can be found without building it."""
         try:
             spec = Spec.from_dict(data)
-        except SpecError as e:
-            return [{"message": e.message, "where": e.where}]
+        except SpecError as error:
+            return [{"message": error.message, "where": error.where}]
         try:
-            catalog = self.registry(spec.imports, experiment)
-        except HTTPException as e:  # the workspace isn't trusted
-            return [{"message": e.detail, "where": "imports"}]
-        except Exception as e:  # an import that fails can fail any way at all
-            return [{"message": f"{type(e).__name__}: {e}", "where": "imports"}]
+            catalog = self.registry(spec.imports, experiment_id)
+        except HTTPException as error:
+            # The workspace isn't trusted
+            return [{"message": error.detail, "where": "imports"}]
+        except Exception as error:
+            # The spec's own modules can raise anything when they're imported
+            message = f"{type(error).__name__}: {error}"
+            return [{"message": message, "where": "imports"}]
         return [
-            {"message": e.message, "where": e.where} for e in validate(spec, catalog)
+            {"message": error.message, "where": error.where}
+            for error in validate(spec, catalog)
         ]
 
 

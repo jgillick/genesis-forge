@@ -1,30 +1,32 @@
 // Starting points for writing your own MDP functions, one per kind the builder can pick
 
 export interface FunctionKind {
-  /** What it's called in the builder, like "reward" */
+  /** What the builder calls this kind, like "reward" */
   noun: string;
-  /** The module it's written in, next to the spec */
+  /** The module next to the spec that new functions of this kind go in */
   module: string;
+  /** The class it extends */
   base: "MdpFn" | "EventMdpFn";
-  /** The class name a new one gets, before you rename it */
+  /** The class name a new function gets, before you rename it */
   name: string;
-  /** What it returns, said plainly, for the editor's help */
+  /** What it returns, for the editor's help */
   returns: string;
+  /** The Python code under the class line */
   body: string;
 }
 
-/** Opening the code editor on one of your modules, from a field that picks a function. */
+/** What to open the code editor with, from a field that picks a function. */
 export interface CodeRequest {
   module: string;
   /** The kind of function the field takes, a key of FUNCTION_KINDS */
   category: string;
   /** Add a new function from the kind's template */
   create?: boolean;
-  /** The function the field has, by its full name, to try first */
+  /** The full name of the function the field has now, which the editor picks to try */
   fn?: string;
-  /** Its arguments in the field, to try it with */
+  /** The arguments the field has for that function, to try it with */
   args?: Record<string, unknown>;
-  /** Put a function, by its full name, in the field */
+  /** Puts a function in the field, by its full name */
   onUse?: (fn: string) => void;
 }
 
@@ -176,14 +178,14 @@ from genesis_forge.genesis_env import GenesisEnv
 from genesis_forge.managers.config import EventMdpFn, MdpFn
 `;
 
-/** The classes a module defines, by name, in the order they're written. */
+/** The names of the classes a module defines, in the order they're written. */
 export function classNames(source: string): string[] {
-  return [...source.matchAll(/^class\s+([A-Za-z_]\w*)\s*\(/gm)].map((m) => m[1]);
+  return [...source.matchAll(/^class\s+([A-Za-z_]\w*)\s*\(/gm)].map(([, name]) => name);
 }
 
 /**
- * The two methods every kind of function can have, before its __call__. They're written out,
- * doing nothing, so you can see where keeping something between steps goes.
+ * The two optional methods every kind of function can have, added before its __call__. They do
+ * nothing yet. They show you where to keep something between steps.
  */
 const LIFECYCLE = `    def build(self):
         # Runs once before training starts, and again whenever a setting above changes.
@@ -199,18 +201,23 @@ const LIFECYCLE = `    def build(self):
 
 `;
 
-/** A new function of ``kind`` added to the end of ``source``, with a name not already taken. */
-export function withNewFunction(source: string | null, kind: FunctionKind): { source: string; name: string } {
-  const start = source ?? MODULE_HEADER;
-  const taken = new Set(classNames(start));
-  let name = kind.name;
-  for (let n = 2; taken.has(name); n++) name = `${kind.name}_${n}`;
-  const body = kind.body.replace("    def __call__", `${LIFECYCLE}    def __call__`);
-  const code = `@dataclass(kw_only=True, eq=False)\nclass ${name}(${kind.base}):\n${body}`;
-  return { source: `${start.trimEnd()}\n\n\n${code}`, name };
+/** The base name, or the base with a number after it, like "imu_2", if the base is taken. */
+export function uniqueName(base: string, taken: string[]): string {
+  let name = base;
+  for (let suffix = 2; taken.includes(name); suffix++) name = `${base}_${suffix}`;
+  return name;
 }
 
-/** Things worth knowing how to write, offered as you type. */
+/** Adds a new function of ``kind`` to the end of ``source``, or to a new module if it's null. */
+export function withNewFunction(source: string | null, kind: FunctionKind): { source: string; name: string } {
+  const module = source ?? MODULE_HEADER;
+  const name = uniqueName(kind.name, classNames(module));
+  const body = kind.body.replace("    def __call__", `${LIFECYCLE}    def __call__`);
+  const code = `@dataclass(kw_only=True, eq=False)\nclass ${name}(${kind.base}):\n${body}`;
+  return { source: `${module.trimEnd()}\n\n\n${code}`, name };
+}
+
+/** Common code for these functions. The editor lists it, and suggests it as you type. */
 export const HINTS: { label: string; detail: string }[] = [
   { label: "env.robot.get_pos()", detail: "base position, (num_envs, 3)" },
   { label: "env.robot.get_quat()", detail: "base orientation w, x, y, z, (num_envs, 4)" },

@@ -1,26 +1,37 @@
-// Writing your own MDP functions: a Python editor on a module next to the spec, which saves,
-// reports the line an error is on, and tries a function on the robot as it's posed
+// Where you write your own MDP functions: a Python editor for a module next to the spec. It saves
+// the module, shows the line an error is on, and can run a function on the robot as you've posed it.
 import { completeFromList } from "@codemirror/autocomplete";
 import { python, pythonLanguage } from "@codemirror/lang-python";
 import { indentUnit } from "@codemirror/language";
-import { lintGutter, setDiagnostics } from "@codemirror/lint";
+import { type Diagnostic, lintGutter, setDiagnostics } from "@codemirror/lint";
 import { EditorSelection, EditorState } from "@codemirror/state";
 import { oneDark } from "@codemirror/theme-one-dark";
 import { EditorView, keymap } from "@codemirror/view";
 import { basicSetup } from "codemirror";
 import { useEffect, useRef, useState } from "react";
-import { api, ApiError, CodeProblem, CodeSave, errorMessage, SpecData, TryResult } from "./api";
+import { api, ApiError, errorMessage } from "./api";
+import type { CodeProblem, CodeSave, SpecData, TryResult } from "./api";
 import { Dialog } from "./Dialog";
-import { classNames, CodeRequest, FUNCTION_KINDS, HINTS, withNewFunction } from "./templates";
+import { classNames, FUNCTION_KINDS, HINTS, withNewFunction } from "./templates";
+import type { CodeRequest } from "./templates";
+
+// The server's status for a save over a file that something else has changed
+const HTTP_CONFLICT = 409;
+// Python code is indented by this many spaces, in the templates too
+const INDENT_SPACES = 4;
+// How many digits a tried function's value is shown with
+const VALUE_DIGITS = 4;
+// How many decimals the robot's position is shown with: a millimetre
+const POSITION_DECIMALS = 3;
 
 interface CodeEditorProps {
   experimentId: string;
   request: CodeRequest;
-  /** The spec as edited, which a try builds its environment from */
+  /** The spec with its unsaved edits. Trying a function builds this spec's environment. */
   spec: SpecData;
-  /** The robot's pose in the builder, which a try puts it in */
+  /** The joint positions set in the builder. Trying a function puts the robot in this pose. */
   joints: Record<string, number> | null;
-  /** The module was saved: the builder imports it and reads the catalog again */
+  /** Called after a save, so the builder can import the module and read the catalog again */
   onSaved: (module: string) => void;
   onClose: () => void;
 }
@@ -32,60 +43,76 @@ export default function CodeEditor({ experimentId, request, spec, joints, onSave
 
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
-  // What's on disk, or null before the module is first saved
+  // The code in the file, or null if the module has no file yet
   const [saved, setSaved] = useState<string | null>(null);
-  // Which version of the file that is, for the server to check before replacing it
+  // The version of the file. The server checks it before a save replaces the file.
   const revision = useRef<string | null>(null);
+  // The code in the editor, or null until the module is loaded
   const [source, setSource] = useState<string | null>(null);
   const [problem, setProblem] = useState<CodeProblem | null>(null);
   const [busy, setBusy] = useState<"saving" | "trying" | null>(null);
   const [result, setResult] = useState<TryResult | null>(null);
+  // The class picked in the "Function to try" list
   const [picked, setPicked] = useState(request.fn?.slice(module.length + 1) ?? "");
-  // What the editor opened with, so closing a new function you haven't touched doesn't ask
+  // The code the editor opened with. If you haven't changed it, closing the editor doesn't ask.
   const [opened, setOpened] = useState<string | null>(null);
 
   const classes = source === null ? [] : classNames(source);
-  const current = classes.includes(picked) ? picked : (classes[classes.length - 1] ?? "");
+  // If the picked class was renamed or removed, use the last one in the module
+  const className = classes.includes(picked) ? picked : (classes[classes.length - 1] ?? "");
+  const fullName = `${module}.${className}`;
   const dirty = source !== null && source !== saved;
+  const unsaved = dirty || saved === null;
 
+  let statusColor = "ok";
+  if (unsaved) statusColor = "warn";
+  if (problem) statusColor = "bad";
+
+  let statusText = "Saved";
+  if (unsaved) statusText = "Unsaved";
+  if (problem) statusText = "Has an error";
+  if (busy === "saving") statusText = "Saving…";
+
+  /** Show a problem beside the editor, and mark its line. Null clears the last one. */
   const showProblem = (next: CodeProblem | null) => {
     setProblem(next);
     const editor = view.current;
     if (!editor) return;
-    const diagnostics = [];
+    const diagnostics: Diagnostic[] = [];
     if (next?.line && next.line <= editor.state.doc.lines) {
       const line = editor.state.doc.line(next.line);
-      diagnostics.push({ from: line.from, to: line.to, severity: "error" as const, message: next.message });
+      diagnostics.push({ from: line.from, to: line.to, severity: "error", message: next.message });
     }
     editor.dispatch(setDiagnostics(editor.state, diagnostics));
   };
 
-  const goToLine = (n: number) => {
+  const goToLine = (lineNumber: number) => {
     const editor = view.current;
-    if (!editor || n > editor.state.doc.lines) return;
-    const line = editor.state.doc.line(n);
+    if (!editor || lineNumber > editor.state.doc.lines) return;
+    const line = editor.state.doc.line(lineNumber);
     editor.dispatch({ selection: { anchor: line.from }, scrollIntoView: true });
     editor.focus();
   };
 
   /**
    * Save the module over the version that was opened. If something else has changed the file since,
-   * this asks before replacing it. Returns null if you'd rather not.
+   * ask before replacing it. Returns null if you say no.
    */
   const saveOver = async (text: string, basedOn: string | null): Promise<CodeSave | null> => {
     try {
       return await api.saveCode(experimentId, module, text, basedOn);
     } catch (error) {
-      const fileChanged = error instanceof ApiError && error.status === 409;
+      const fileChanged = error instanceof ApiError && error.status === HTTP_CONFLICT;
       if (!fileChanged) throw error;
-      const current = await api.code(experimentId, module);
+      const newest = await api.code(experimentId, module);
       const question = `${file} was changed by something else since you opened it. Replace it with your version?`;
-      if (!window.confirm(question)) return null;
-      return api.saveCode(experimentId, module, text, current.revision);
+      const replaceIt = window.confirm(question);
+      if (!replaceIt) return null;
+      return api.saveCode(experimentId, module, text, newest.revision);
     }
   };
 
-  /** Save the module; true if it imports without an error. */
+  /** Save the module. Resolves to true if it was saved and imports without an error. */
   const save = async (): Promise<boolean> => {
     const text = view.current?.state.doc.toString();
     if (text === undefined) return false;
@@ -98,52 +125,66 @@ export default function CodeEditor({ experimentId, request, spec, joints, onSave
       showProblem(reply.error);
       onSaved(module);
       return reply.error === null;
-    } catch (e) {
-      showProblem({ message: errorMessage(e), line: null });
+    } catch (error) {
+      showProblem({ message: errorMessage(error), line: null });
       return false;
     } finally {
       setBusy(null);
     }
   };
-  // The editor's keymap is made once, so it calls the latest save through this
+  // The editor's keymap is only made once, so it calls the latest save through a ref
   const saveRef = useRef(save);
   saveRef.current = save;
 
+  /** Save the module, then run the picked function on the robot. */
   const tryIt = async () => {
     // Clear the last result, so it isn't read as the result of the new code
     setResult(null);
-    if (!current || !(await save())) return;
+    if (!className) return;
+    const didSave = await save();
+    if (!didSave) return;
     setBusy("trying");
-    const name = `${module}.${current}`;
-    const args = request.fn === name ? request.args : undefined;
+    // The field's arguments only fit the function the field has
+    const args = request.fn === fullName ? (request.args ?? {}) : {};
+    const hasArgs = Object.keys(args).length > 0;
     const imports = spec.imports ?? [];
+    const allImports = imports.includes(module) ? imports : [...imports, module];
     try {
       const reply = await api.tryFunction(
         experimentId,
-        { ...spec, imports: imports.includes(module) ? imports : [...imports, module] },
-        args && Object.keys(args).length ? { $fn: name, args } : { $fn: name },
+        { ...spec, imports: allImports },
+        hasArgs ? { $fn: fullName, args } : { $fn: fullName },
         joints ?? {},
       );
       setResult(reply);
       if (!reply.ok && reply.stage === "function") showProblem(reply.error ?? null);
-    } catch (e) {
-      setResult({ ok: false, error: { message: errorMessage(e), line: null } });
+    } catch (error) {
+      setResult({ ok: false, error: { message: errorMessage(error), line: null } });
     } finally {
       setBusy(null);
     }
   };
 
+  /** Put the picked function in the field that opened the editor. */
   const use = async () => {
-    if (dirty && !(await save())) return;
-    request.onUse?.(`${module}.${current}`);
+    if (dirty) {
+      const didSave = await save();
+      if (!didSave) return;
+    }
+    request.onUse?.(fullName);
     onClose();
   };
 
   const close = () => {
-    if (dirty && source !== opened && !window.confirm(`Your changes to ${file} aren't saved. Close anyway?`)) return;
+    const hasUnsavedChanges = dirty && source !== opened;
+    if (hasUnsavedChanges) {
+      const closeAnyway = window.confirm(`Your changes to ${file} aren't saved. Close anyway?`);
+      if (!closeAnyway) return;
+    }
     onClose();
   };
 
+  /** Put text where the cursor is. */
   const insert = (text: string) => {
     const editor = view.current;
     if (!editor) return;
@@ -151,6 +192,7 @@ export default function CodeEditor({ experimentId, request, spec, joints, onSave
     editor.focus();
   };
 
+  // Load the module and make the editor on it
   useEffect(() => {
     let cancelled = false;
     api.code(experimentId, module).then(
@@ -163,10 +205,11 @@ export default function CodeEditor({ experimentId, request, spec, joints, onSave
           const added = withNewFunction(onDisk, kind);
           doc = added.source;
           setPicked(added.name);
-          // The new class's name, selected, since naming it is the first thing to do
-          const at = doc.lastIndexOf(`class ${added.name}(`) + "class ".length;
-          selection = EditorSelection.single(at, at + added.name.length);
+          // Select the new class's name, because naming it is the first thing to do
+          const nameStart = doc.lastIndexOf(`class ${added.name}(`) + "class ".length;
+          selection = EditorSelection.single(nameStart, nameStart + added.name.length);
         }
+        const suggestions = completeFromList(HINTS.map((hint) => ({ ...hint, type: "text" })));
         const dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
         view.current = new EditorView({
           parent: host.current,
@@ -175,10 +218,10 @@ export default function CodeEditor({ experimentId, request, spec, joints, onSave
           extensions: [
             basicSetup,
             python(),
-            // Python's own style, which the templates and most code are written in
-            indentUnit.of("    "),
-            EditorState.tabSize.of(4),
-            pythonLanguage.data.of({ autocomplete: completeFromList(HINTS.map((h) => ({ ...h, type: "text" }))) }),
+            EditorView.contentAttributes.of({ "aria-label": `The code in ${file}` }),
+            indentUnit.of(" ".repeat(INDENT_SPACES)),
+            EditorState.tabSize.of(INDENT_SPACES),
+            pythonLanguage.data.of({ autocomplete: suggestions }),
             lintGutter(),
             keymap.of([
               {
@@ -196,8 +239,8 @@ export default function CodeEditor({ experimentId, request, spec, joints, onSave
             ...(dark ? [oneDark] : []),
           ],
         });
-        // Esc closes the dialog, but not while you're typing code. It closes suggestions there, and
-        // it's easy to press it once too often.
+        // Don't let Esc close the dialog while you're typing code. Esc also closes suggestions there,
+        // and it's easy to press it once too often.
         host.current.addEventListener("keydown", (event) => {
           if (event.key === "Escape") event.preventDefault();
         });
@@ -207,25 +250,25 @@ export default function CodeEditor({ experimentId, request, spec, joints, onSave
         setSource(doc);
         setOpened(doc);
       },
-      (e) => setProblem({ message: errorMessage(e), line: null }),
+      (error) => setProblem({ message: errorMessage(error), line: null }),
     );
     return () => {
       cancelled = true;
       view.current?.destroy();
       view.current = null;
     };
-    // Opened once per request
+    // The builder makes a new editor for each request, so this only runs once
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const problemLine = problem?.line;
 
   return (
     <Dialog label={`Editing ${file}`} className="code-editor" onClose={close}>
       <header className="modal-head">
         <div className="code-title">
           <h3 className="mono">{file}</h3>
-          <span className={`pill ${problem ? "bad" : dirty || saved === null ? "warn" : "ok"}`}>
-            {busy === "saving" ? "Saving…" : problem ? "Has an error" : dirty || saved === null ? "Unsaved" : "Saved"}
-          </span>
+          <span className={`pill ${statusColor}`}>{statusText}</span>
         </div>
         <div className="code-actions">
           <button className="button secondary" disabled={busy !== null} onClick={() => save()} title="Save (⌘S)">
@@ -248,35 +291,35 @@ export default function CodeEditor({ experimentId, request, spec, joints, onSave
             <div className="try-row">
               <select
                 className="input mono"
-                value={current}
-                onChange={(e) => setPicked(e.target.value)}
+                value={className}
+                onChange={(event) => setPicked(event.target.value)}
                 aria-label="Function to try"
                 disabled={!classes.length}
               >
-                {classes.map((c) => (
-                  <option key={c}>{c}</option>
+                {classes.map((name) => (
+                  <option key={name}>{name}</option>
                 ))}
               </select>
-              <button className="button" disabled={!current || busy !== null} onClick={tryIt}>
+              <button className="button" disabled={!className || busy !== null} onClick={tryIt}>
                 {busy === "trying" ? "Running…" : "Try it"}
               </button>
             </div>
             {problem && (
               <div className="code-problem">
                 <p className="bad">{problem.message}</p>
-                {problem.line && (
-                  <button className="link-button" onClick={() => goToLine(problem.line!)}>
-                    Go to line {problem.line}
+                {problemLine && (
+                  <button className="link-button" onClick={() => goToLine(problemLine)}>
+                    Go to line {problemLine}
                   </button>
                 )}
               </div>
             )}
-            {result && <TryOutcome result={result} kind={request.category} />}
+            {result && <TryOutcome result={result} category={request.category} />}
           </section>
           {request.onUse && (
             <section>
-              <button className="button" disabled={!current || busy !== null} onClick={use}>
-                Use {current || "it"} here
+              <button className="button" disabled={!className || busy !== null} onClick={use}>
+                Use {className || "it"} here
               </button>
             </section>
           )}
@@ -288,11 +331,11 @@ export default function CodeEditor({ experimentId, request, spec, joints, onSave
               environment, since thousands train at once.
             </p>
             <ul className="hints">
-              {HINTS.map((h) => (
-                <li key={h.label}>
-                  <button onClick={() => insert(h.label)} title="Put it where the cursor is">
-                    <code>{h.label}</code>
-                    <span className="muted small">{h.detail}</span>
+              {HINTS.map((hint) => (
+                <li key={hint.label}>
+                  <button onClick={() => insert(hint.label)} title="Put it where the cursor is">
+                    <code>{hint.label}</code>
+                    <span className="muted small">{hint.detail}</span>
                   </button>
                 </li>
               ))}
@@ -304,25 +347,11 @@ export default function CodeEditor({ experimentId, request, spec, joints, onSave
   );
 }
 
-/** What a try found, said for the kind of function it is. */
-function TryOutcome({ result, kind }: { result: TryResult; kind: string }) {
-  if (!result.ok) {
-    return (
-      <div className="try-outcome bad">
-        {result.stage === "build" ? (
-          <p>
-            The environment couldn't be built, so the function wasn't run:{" "}
-            <span className="mono">{result.error?.message}</span>
-          </p>
-        ) : (
-          !result.error?.line && <p className="mono">{result.error?.message}</p>
-        )}
-        <Printed text={result.printed} />
-      </div>
-    );
-  }
+/** What happened when a function was tried: an error, where the robot ended up, or the value it gave. */
+function TryOutcome({ result, category }: { result: TryResult; category: string }) {
+  if (!result.ok) return <FailedTry result={result} />;
   if (result.robot) {
-    const [x, y, z] = result.robot.pos.map((v) => v.toFixed(3));
+    const [x, y, z] = result.robot.pos.map((coordinate) => coordinate.toFixed(POSITION_DECIMALS));
     return (
       <div className="try-outcome ok">
         <p>
@@ -332,28 +361,50 @@ function TryOutcome({ result, kind }: { result: TryResult; kind: string }) {
       </div>
     );
   }
+  return <ReturnedValue result={result} category={category} />;
+}
+
+function FailedTry({ result }: { result: TryResult }) {
+  const message = result.error?.message;
+  const environmentFailed = result.stage === "build";
+  // An error with a line is shown above already, with a button that goes to the line
+  const showMessage = !environmentFailed && !result.error?.line;
+  return (
+    <div className="try-outcome bad">
+      {environmentFailed && (
+        <p>
+          The environment couldn't be built, so the function wasn't run: <span className="mono">{message}</span>
+        </p>
+      )}
+      {showMessage && <p className="mono">{message}</p>}
+      <Printed text={result.printed} />
+    </div>
+  );
+}
+
+/** The value a function returned, with warnings if training couldn't use it. */
+function ReturnedValue({ result, category }: { result: TryResult; category: string }) {
   const shape = result.shape ?? [];
-  // What the shape should be: rewards and terminations give a number per env, observations a row
-  const expected = kind === "observation" ? 2 : 1;
-  const wrongShape =
-    (kind === "reward" || kind === "termination" || kind === "observation") && shape.length !== expected;
+  // Rewards and terminations give one number per environment. Observations give a row of them.
+  const isObservation = category === "observation";
+  const givesNumber = category === "reward" || category === "termination";
+  const expectedDimensions = isObservation ? 2 : 1;
+  const wrongShape = (isObservation || givesNumber) && shape.length !== expectedDimensions;
+  const lostColumn = isObservation && shape.length === 1;
   return (
     <div className="try-outcome ok">
       <p className="try-value mono">{formatValue(result.value)}</p>
       {result.non_finite && <p className="warn small">It gave NaN or infinity, which would break training.</p>}
-      {kind === "termination" && typeof result.value === "boolean" && (
+      {category === "termination" && typeof result.value === "boolean" && (
         <p className="small">{result.value ? "The episode would end here." : "The episode would keep going."}</p>
       )}
       <p className="muted small">
-        {result.dtype}, shape ({shape.join(", ")}
-        {shape.length === 1 ? "," : ""}) with one environment
+        {result.dtype}, shape {formatShape(shape)} with one environment
       </p>
       {wrongShape && (
         <p className="warn small">
-          A {kind} should have shape {kind === "observation" ? "(num_envs, N)" : "(num_envs,)"}.
-          {kind === "observation" &&
-            shape.length === 1 &&
-            " Index with [:, i:i+1] rather than [:, i] to keep the column."}
+          A {category} should have shape {isObservation ? "(num_envs, N)" : "(num_envs,)"}.
+          {lostColumn && " Index with [:, i:i+1] rather than [:, i] to keep the column."}
         </p>
       )}
       <Printed text={result.printed} />
@@ -371,8 +422,14 @@ function Printed({ text }: { text?: string }) {
   );
 }
 
+/** A shape the way Python writes a tuple, like "(1, 3)" or "(1,)". */
+function formatShape(shape: number[]): string {
+  const sizes = shape.join(", ");
+  return shape.length === 1 ? `(${sizes},)` : `(${sizes})`;
+}
+
 function formatValue(value: unknown): string {
-  const round = (v: unknown) => (typeof v === "number" ? Number(v.toPrecision(4)).toString() : String(v));
-  if (Array.isArray(value)) return `[${value.map(round).join(", ")}]`;
-  return round(value);
+  const formatOne = (single: unknown) =>
+    typeof single === "number" ? Number(single.toPrecision(VALUE_DIGITS)).toString() : String(single);
+  return Array.isArray(value) ? `[${value.map(formatOne).join(", ")}]` : formatOne(value);
 }

@@ -5,6 +5,10 @@ from __future__ import annotations
 import math
 import threading
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
 
 # The two charts shown by default
 TRAINING_TAGS = ("Train/mean_reward", "Train/mean_episode_length")
@@ -20,7 +24,9 @@ def tag_group(tag: str) -> str:
     rsl_rl writes ``Train/mean_reward``, and the managers write ``Rewards / height_target``,
     so both separators are handled the same way.
     """
-    return tag.split("/", 1)[0].strip() if "/" in tag else "Other"
+    if "/" not in tag:
+        return "Other"
+    return tag.split("/", 1)[0].strip()
 
 
 def group_tags(tags: list[str]) -> list[dict]:
@@ -28,8 +34,9 @@ def group_tags(tags: list[str]) -> list[dict]:
     groups: dict[str, list[str]] = {}
     for tag in sorted(tags):
         groups.setdefault(tag_group(tag), []).append(tag)
-    order = {name: i for i, name in enumerate(GROUP_ORDER)}
-    names = sorted(groups, key=lambda name: (order.get(name, len(order)), name.lower()))
+    positions = {name: position for position, name in enumerate(GROUP_ORDER)}
+    last = len(GROUP_ORDER)
+    names = sorted(groups, key=lambda name: (positions.get(name, last), name.lower()))
     return [{"name": name, "tags": groups[name]} for name in names]
 
 
@@ -37,18 +44,23 @@ class ScalarReader:
     """
     Reads a run's TensorBoard scalars, picking up new events each time it's asked.
 
-    The accumulator loads incrementally, so it's kept between requests; the lock covers
-    requests for the same run arriving together.
+    TensorBoard's accumulator only reads what was added since the last time, so it's kept
+    between requests. The lock keeps two requests for the same run from using it at once.
+
+    Args:
+        log_dir: The run's folder, which holds its event files.
     """
 
     def __init__(self, log_dir: Path):
         self.log_dir = log_dir
-        self._accumulator = None
+        self._accumulator: EventAccumulator | None = None
         self._lock = threading.Lock()
 
-    def _reload(self):
+    def _reload(self) -> EventAccumulator | None:
+        """The accumulator with the latest events, or None if the run hasn't logged any yet."""
         if self._accumulator is None:
-            if not any(self.log_dir.glob("events.out.tfevents.*")):
+            has_events = any(self.log_dir.glob("events.out.tfevents.*"))
+            if not has_events:
                 return None
             # Imported here, since TensorBoard is slow to import and the studio starts without it
             from tensorboard.backend.event_processing.event_accumulator import (
@@ -65,7 +77,9 @@ class ScalarReader:
     def tags(self) -> list[str]:
         with self._lock:
             accumulator = self._reload()
-            return list(accumulator.Tags().get("scalars", [])) if accumulator else []
+            if accumulator is None:
+                return []
+            return list(accumulator.Tags().get("scalars", []))
 
     def scalars(
         self, tags: list[str] | None = None, since_step: int = -1
@@ -85,11 +99,16 @@ class ScalarReader:
                     result[tag] = []
                     continue
                 result[tag] = [
-                    [event.step, event.value if math.isfinite(event.value) else None]
+                    [event.step, self._finite(event.value)]
                     for event in accumulator.Scalars(tag)
                     if event.step > since_step
                 ]
             return result
+
+    @staticmethod
+    def _finite(value: float) -> float | None:
+        is_finite = math.isfinite(value)
+        return value if is_finite else None
 
 
 def list_videos(log_dir: Path) -> list[dict]:
@@ -98,13 +117,14 @@ def list_videos(log_dir: Path) -> list[dict]:
 
     VideoWrapper moves a video into ``videos/`` only once it's finished, so every file there
     can be played. They're ordered by time, since their names count episodes, steps or
-    iterations depending on how the recording was triggered.
+    iterations, depending on what the recording was triggered by.
     """
     folder = log_dir / "videos"
-    if not folder.is_dir():
+    has_videos = folder.is_dir()
+    if not has_videos:
         return []
     videos = []
     for path in folder.glob("*.mp4"):
         stat = path.stat()
         videos.append({"name": path.name, "mtime": stat.st_mtime, "size": stat.st_size})
-    return sorted(videos, key=lambda v: v["mtime"], reverse=True)
+    return sorted(videos, key=lambda video: video["mtime"], reverse=True)

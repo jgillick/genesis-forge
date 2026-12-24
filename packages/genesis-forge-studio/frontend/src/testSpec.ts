@@ -1,4 +1,4 @@
-// A small spec, the way the server sends one, for the tests to change
+// A small spec for the tests, in the form the server sends
 import type { SpecData } from "./api";
 
 export function testSpec(): SpecData {
@@ -27,5 +27,5 @@ export function testSpec(): SpecData {
       },
     ],
     training: { num_envs: 4096, max_iterations: 500, cfg: {} },
-  } as unknown as SpecData;
+  };
 }

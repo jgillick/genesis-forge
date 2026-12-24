@@ -9,7 +9,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from ..robots import RobotFiles, built_in_robots, bundled_robots
+from ..robots import RobotFiles
 from ..studio import StudioDep
 
 router = APIRouter(prefix="/api")
@@ -39,8 +39,8 @@ class RaysRequest(BaseModel):
 @router.post("/preview/robot")
 async def preview_robot(studio: StudioDep, body: RobotPreviewRequest):
     folder = studio.spec_folder(body.experiment_id)
-    key, meta = await studio.previewer.robot(body.robot, folder)
-    return {"key": key, **meta}
+    key, metadata = await studio.previewer.robot(body.robot, folder)
+    return {"key": key, **metadata}
 
 
 @router.get("/preview/stage")
@@ -73,11 +73,7 @@ async def preview_rays(studio: StudioDep, body: RaysRequest):
 def robots(studio: StudioDep, experiment: str):
     """Robots to pick for a spec: Genesis's own, the studio's, and the ones in the workspace."""
     files = RobotFiles(studio.workspace, studio.spec_folder(experiment))
-    return {
-        "built_in": built_in_robots(),
-        "bundled": bundled_robots(),
-        "workspace": files.in_workspace(),
-    }
+    return files.choices()
 
 
 @router.post("/robots/bundled")
@@ -86,8 +82,8 @@ def add_bundled_robot(studio: StudioDep, body: AddRobotRequest):
     files = RobotFiles(studio.workspace, studio.spec_folder(body.experiment_id))
     try:
         return files.add_bundled(body.robot_id)
-    except KeyError as e:
-        raise HTTPException(404, e.args[0]) from None
+    except KeyError as error:
+        raise HTTPException(404, error.args[0]) from None
 
 
 @router.get("/files")
@@ -96,5 +92,5 @@ def browse(studio: StudioDep, experiment: str, path: str | None = None):
     files = RobotFiles(studio.workspace, studio.spec_folder(experiment))
     try:
         return files.folder(Path(path) if path else None)
-    except OSError as e:
-        raise HTTPException(400, str(e)) from None
+    except OSError as error:
+        raise HTTPException(400, str(error)) from None

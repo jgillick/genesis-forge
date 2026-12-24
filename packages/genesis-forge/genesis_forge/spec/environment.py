@@ -1,3 +1,5 @@
+"""Builds a Genesis Forge environment directly from a spec."""
+
 from __future__ import annotations
 
 import dataclasses
@@ -9,20 +11,23 @@ import genesis as gs
 from genesis_forge.managed_env import ManagedEnvironment
 from genesis_forge.terrain import TerrainLayout
 
-from .refs import Resolver, fanned_out, manager_order, object_groups, validate
+from .refs import Resolver, fanned_out, manager_order, object_groups, require_valid
 from .registry import Registry, option_enum
-from .schema import OBJECT_SHAPES, ObjectSpec, Spec, SpecError
+from .schema import OBJECT_SHAPES, ObjectSpec, SensorSpec, Spec, SpecError, split_type
 
 
 class SpecEnvironment(ManagedEnvironment):
     """
-    An environment built from a :class:`~genesis_forge.spec.Spec`, with no Python of its own.
+    An environment built from a :class:`~genesis_forge.spec.Spec`, with no Python to write.
 
-    The scene is set up here, before the env is built, and the managers in :meth:`config`,
-    after, when the robot, terrain and sensors their arguments refer to exist. Managers are
-    built in dependency order, and each one is available afterwards by its spec id in
-    :attr:`managers_by_id`. Each group of objects is a list of entities in
-    :attr:`object_groups`, by its name.
+    The constructor sets up the scene. :meth:`config` then makes the managers, because their
+    arguments refer to the robot, terrain and sensors in the scene. Each manager is made after
+    the managers it refers to.
+
+    Attributes:
+        managers_by_id: The managers, by their id in the spec.
+        sensors: The sensors, by their name in the spec.
+        object_groups: The entities of each group of objects, by the group's name.
 
     Args:
         spec: The spec, or its JSON as a dict.
@@ -43,11 +48,7 @@ class SpecEnvironment(ManagedEnvironment):
     ):
         self.spec = spec if isinstance(spec, Spec) else Spec.from_dict(spec)
         self.registry = Registry(self.spec.imports)
-        errors = validate(self.spec, self.registry)
-        if errors:
-            raise SpecError(
-                "the spec has problems:\n" + "\n".join(f"  - {e}" for e in errors)
-            )
+        require_valid(self.spec, self.registry)
 
         super().__init__(
             num_envs=num_envs,
@@ -73,13 +74,7 @@ class SpecEnvironment(ManagedEnvironment):
 
         if scene.terrain.type == "layout":
             grid = [
-                [
-                    self.registry.subterrain(cell["type"]).cls(
-                        **{k: v for k, v in cell.items() if k != "type"}
-                    )
-                    for cell in row
-                ]
-                for row in scene.terrain.grid
+                [self._subterrain(cell) for cell in row] for row in scene.terrain.grid
             ]
             self.terrain_layout = TerrainLayout(
                 self.scene, grid=grid, **scene.terrain.options
@@ -108,11 +103,8 @@ class SpecEnvironment(ManagedEnvironment):
 
         # Only read the sites if a sensor uses one, because reading them recompiles the robot's
         # MJCF
-        sites = (
-            self._sites()
-            if any(sensor.site is not None for sensor in scene.sensors.values())
-            else {}
-        )
+        uses_sites = any(sensor.site is not None for sensor in scene.sensors.values())
+        sites = self._sites() if uses_sites else {}
         for name, sensor in scene.sensors.items():
             self.sensors[name] = self.scene.add_sensor(
                 self._sensor_options(name, sensor, sites)
@@ -139,46 +131,59 @@ class SpecEnvironment(ManagedEnvironment):
 
     def ref_targets(self) -> dict[str, Any]:
         """
-        What a ``$ref`` in the spec can point to, by its name: the robot, the terrain, the
-        sensors and the groups of objects, then each manager once it's built.
+        Everything a ``$ref`` in the spec can point to, by its ``$ref`` name: the robot, the
+        terrain, the sensors, the groups of objects, and the managers built so far.
         """
-        objects: dict[str, Any] = {"robot": self.robot, "terrain": self.terrain}
+        targets: dict[str, Any] = {"robot": self.robot, "terrain": self.terrain}
         if self.terrain_layout is not None:
-            objects["terrain_layout"] = self.terrain_layout
+            targets["terrain_layout"] = self.terrain_layout
         for name, sensor in self.sensors.items():
-            objects[f"sensors.{name}"] = sensor
+            targets[f"sensors.{name}"] = sensor
         for name, group in self.object_groups.items():
-            objects[f"objects.{name}"] = group
-        objects.update(self.managers_by_id)
-        return objects
+            targets[f"objects.{name}"] = group
+        targets.update(self.managers_by_id)
+        return targets
 
     def config(self):
-        objects = self.ref_targets()
-        resolver = Resolver(self.registry, objects, self.num_envs)
+        targets = self.ref_targets()
+        # The resolver keeps this dict, so each manager added to it below can be a $ref target
+        resolver = Resolver(self.registry, targets, self.num_envs)
         groups = object_groups(self.spec)
         for manager_id in manager_order(self.spec):
             manager = self.spec.manager(manager_id)
             info = self.registry.manager(manager.cls)
             kwargs = resolver.args(manager.args, info.params, f"managers.{manager_id}")
             if info.type == "event":
-                for mode, cfg in manager.args.items():
-                    if isinstance(cfg, dict) and isinstance(kwargs.get(mode), dict):
-                        kwargs[mode] = self._one_each(kwargs[mode], cfg, groups)
+                for mode, events in manager.args.items():
+                    decoded_events = kwargs[mode]
+                    if isinstance(events, dict) and isinstance(decoded_events, dict):
+                        kwargs[mode] = self._one_event_per_object(
+                            decoded_events, events, groups
+                        )
             instance = info.cls(self, **kwargs)
-            objects[manager_id] = instance
+            targets[manager_id] = instance
             self.managers_by_id[manager_id] = instance
 
     @staticmethod
-    def _one_each(
-        decoded: dict[str, Any], cfg: dict[str, Any], groups: dict[str, int]
+    def _one_event_per_object(
+        decoded_events: dict[str, Any],
+        spec_events: dict[str, Any],
+        groups: dict[str, int],
     ) -> dict[str, Any]:
         """
-        An event config with each event given a group as its entity run once per object of
-        it, as ``<event>_<i>``. Its function is copied for each, since one holds per-env state.
+        Replace each event whose entity is a group of objects with one event per object, named
+        ``<event>_<i>``. Each event gets its own copy of the function, because a function holds
+        state for its entity.
+
+        Args:
+            decoded_events: One of an EventManager's arguments, like ``on_reset``, decoded.
+            spec_events: The same argument, as the spec has it.
+            groups: How many objects each group has, by its ``$ref`` name.
         """
         events: dict[str, Any] = {}
-        for name, item in decoded.items():
-            if not fanned_out(cfg[name], groups):
+        for name, item in decoded_events.items():
+            group = fanned_out(spec_events[name], groups)
+            if group is None:
                 events[name] = item
                 continue
             for i, entity in enumerate(item["fn"].entity):
@@ -188,9 +193,14 @@ class SpecEnvironment(ManagedEnvironment):
                 }
         return events
 
+    def _subterrain(self, cell: dict[str, Any]) -> Any:
+        """One cell of the terrain's grid, from ``{"type": "<class>", ...its arguments}``."""
+        class_name, args = split_type(cell)
+        return self.registry.subterrain(class_name).cls(**args)
+
     @staticmethod
     def _object_morph(obj: ObjectSpec, index: int) -> Any:
-        """The ``gs.morphs`` shape of one object of a group, where it starts."""
+        """The ``gs.morphs`` shape of one object in a group, at its starting position."""
         args = {name: getattr(obj, name) for name in OBJECT_SHAPES[obj.shape]}
         args["pos"] = obj.start(index)
         if obj.fixed:
@@ -199,37 +209,38 @@ class SpecEnvironment(ManagedEnvironment):
 
     @staticmethod
     def _surface(obj: ObjectSpec, index: int) -> dict[str, Any]:
-        """The ``surface`` argument giving one object of a group its color, if it has one."""
+        """The ``surface`` argument with an object's color. Empty if its group has no colors."""
         if not obj.colors:
             return {}
-        return {"surface": gs.surfaces.Rough(color=obj.colors[index % len(obj.colors)])}
+        color = obj.colors[index % len(obj.colors)]
+        return {"surface": gs.surfaces.Rough(color=color)}
 
     @staticmethod
     def _options(cls: type, values: dict[str, Any]) -> Any:
         """
-        One of Genesis's option classes, from the spec's values for it. JSON names Genesis's
-        enums by member, like ``"Newton"`` for ``gs.constraint_solver.Newton``.
+        One of Genesis's option classes, with the spec's values. An enum's value is the name of
+        its member in the spec, like ``"Newton"`` for ``gs.constraint_solver.Newton``.
         """
-        resolved = {}
+        options = {}
         for name, value in values.items():
-            enum_cls = option_enum(cls, name)
-            resolved[name] = (
-                enum_cls[value] if enum_cls and isinstance(value, str) else value
-            )
-        return cls(**resolved)
+            enum_class = option_enum(cls, name)
+            is_member_name = enum_class is not None and isinstance(value, str)
+            options[name] = enum_class[value] if is_member_name else value
+        return cls(**options)
 
     def _sites(self) -> dict[str, Any]:
         """The robot's MJCF sites, by name."""
-        # Imported here, since it compiles the model with MuJoCo, which only a spec with a
-        # sensor on a site needs
+        # mjcf_sites needs MuJoCo, so import it only for a spec with a sensor on a site
         from genesis_forge.mjcf import mjcf_sites
 
         try:
             return mjcf_sites(self.robot)
-        except ValueError as e:
-            raise SpecError(str(e), "scene.robot") from e
+        except ValueError as error:
+            raise SpecError(str(error), "scene.robot") from error
 
-    def _sensor_options(self, name: str, sensor, sites: dict[str, Any]) -> Any:
+    def _sensor_options(
+        self, name: str, sensor: SensorSpec, sites: dict[str, Any]
+    ) -> Any:
         """
         The ``gs.sensors`` options for a sensor in the spec, attached to its robot link or
         its site.
@@ -237,14 +248,15 @@ class SpecEnvironment(ManagedEnvironment):
         options = dict(sensor.options)
         pattern = options.get("pattern")
         if isinstance(pattern, dict):
-            pattern = dict(pattern)
-            options["pattern"] = getattr(gs.sensors, pattern.pop("type"))(**pattern)
+            pattern_name, pattern_args = split_type(pattern)
+            pattern_class = getattr(gs.sensors, pattern_name)
+            options["pattern"] = pattern_class(**pattern_args)
         try:
-            sensor_cls = getattr(gs.sensors, sensor.type)
-        except AttributeError as e:
+            sensor_class = getattr(gs.sensors, sensor.type)
+        except AttributeError as error:
             raise SpecError(
                 f"unknown sensor type '{sensor.type}'", f"scene.sensors.{name}"
-            ) from e
+            ) from error
         if sensor.site is not None:
             where = f"scene.sensors.{name}.site"
             if sensor.site not in sites:
@@ -255,17 +267,18 @@ class SpecEnvironment(ManagedEnvironment):
                 )
             try:
                 placement = sites[sensor.site].as_sensor_kwargs()
-            except ValueError as e:
-                raise SpecError(str(e), where) from e
-            return sensor_cls(**placement, **options)
+            except ValueError as error:
+                raise SpecError(str(error), where) from error
+            return sensor_class(**placement, **options)
         if sensor.link is not None:
+            # Genesis raises its own exception class for a link the robot doesn't have
             try:
                 options["link_idx_local"] = self.robot.get_link(sensor.link).idx_local
-            except Exception as e:
+            except Exception as error:
                 raise SpecError(
                     f"the robot has no link '{sensor.link}'", f"scene.sensors.{name}"
-                ) from e
-        return sensor_cls(
+                ) from error
+        return sensor_class(
             entity_idx=self.robot.idx,
             pos_offset=sensor.pos_offset,
             euler_offset=sensor.euler_offset,

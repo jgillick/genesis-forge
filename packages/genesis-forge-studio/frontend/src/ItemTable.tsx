@@ -1,5 +1,5 @@
-// A manager's items, like its rewards, as a table that fills the middle of the page: one row
-// each, to read and compare, with the selected one edited in the inspector beside it
+// A table of a manager's items, like its rewards, in the middle of the page. The inspector beside
+// it edits the selected item.
 import { KeyboardEvent, ReactNode, useContext, useMemo, useState } from "react";
 import type { Schema } from "./api";
 import { FormContext, WRITE_YOUR_OWN } from "./formContext";
@@ -9,10 +9,13 @@ import { aboutOf, humanize, isPlainObject, tagOf } from "./spec";
 import { FUNCTION_KINDS } from "./templates";
 import { PageTitle } from "./PageTitle";
 
-// Item settings past this many are left to the inspector, so the table stays readable
-const SETTING_COLUMNS = 3;
-// Keys that aren't settings of their own: the function, and what has a column or a group
-const NOT_COLUMNS = new Set([
+// Only this many settings get a column, so the table stays readable. The inspector shows them all.
+const MAX_SETTING_COLUMNS = 3;
+const WEIGHT_DIGITS = 4;
+// The Name, What it does and Remove columns, which every table has
+const FIXED_COLUMNS = 3;
+// Item keys that don't get a settings column. The table shows most of these in another way.
+const NOT_SETTING_COLUMNS = new Set([
   "fn",
   "params",
   "weight",
@@ -23,43 +26,76 @@ const NOT_COLUMNS = new Set([
   "duration_range_s",
 ]);
 
+/** Each observation's size, or null where it's unknown because the item is new or has changed. */
+type ItemSizes = Record<string, number | null>;
+
 interface ItemTableProps {
-  /** What the page is, like "Rewards" */
+  /** The page's title, like "Rewards" */
   title: string;
-  /** The manager's id and class, in small text beside the title */
   managerId: string;
   managerClass: string;
   /** The schema of one item */
   item: Schema;
+  /** The items, by name */
   value: unknown;
-  /** Where the server reports the items' problems, like "managers[4] (rewards).cfg" */
+  /** The path the server uses for the items' problems, like "managers[4] (rewards).cfg" */
   path: string;
+  /** The name of the selected item. Null means the manager's own settings are selected. */
   selected: string | null;
   onSelect: (key: string | null) => void;
   onChange: (items: Record<string, unknown>) => void;
-  /**
-   * For observations: each item's size from the last build check, or null where it's
-   * unknown, because the item is new or changed since
-   */
-  sizes?: Record<string, number | null>;
-  /** How many steps of observations the policy sees at once */
+  /** For observations: the items' sizes, from the last build check */
+  sizes?: ItemSizes;
+  /** For observations: how many steps of them the policy sees at once */
   history?: number;
-  /** Runs the build check, to learn the sizes */
+  /** For observations: run the build check, which finds the sizes */
   onCheck?: () => void;
   checking?: boolean;
-  /** For events: how long an episode lasts, for the example timeline */
+  /** For events: how long an episode lasts, in seconds. Null means episodes have no limit. */
   episodeSec?: number | null;
+  /** A menu of the other managers, for the title */
   switcher?: ReactNode;
   /**
-   * Where a manager's items are in more than one argument, like an event manager's on_reset
-   * and on_interval: this table's section of the page, which only the first under the title
+   * For a manager with items in more than one argument, like an event manager's on_reset and
+   * on_interval. Each argument gets a table in its own section of the page.
    */
   section?: {
     title: string;
+    /** Whether this is the first section, which shows the page's title */
     first: boolean;
     /** How many items the manager has in all its sections */
     total: number;
   };
+}
+
+/** Rows that go together in the table, with their own button to add to them. */
+interface RowGroup {
+  /** Null when the table has only one group, which needs no heading */
+  title: string | null;
+  /** What the button adds, like "a termination" */
+  adds: string;
+  keys: string[];
+  /** The keys a new item in this group starts with */
+  extra: Record<string, unknown>;
+}
+
+const withArticle = (noun: string) => `${/^[aeiou]/.test(noun) ? "an" : "a"} ${noun}`;
+
+/** The size of all the observations together, or null if any item's size is unknown. */
+function totalSize(keys: string[], sizes: ItemSizes): number | null {
+  let total = 0;
+  for (const key of keys) {
+    const size = sizes[key];
+    if (size == null) return null;
+    total += size;
+  }
+  return total;
+}
+
+/** The class for a weight's color. A negative weight is a penalty. */
+function weightClass(weight: number | null): string {
+  if (weight === null) return "item-weight";
+  return weight < 0 ? "item-weight penalty" : "item-weight reward";
 }
 
 export function ItemTable({
@@ -86,27 +122,36 @@ export function ItemTable({
   const category = item.properties?.fn?.["x-fn"] ?? "any";
   const noun = FUNCTION_KINDS[category]?.noun ?? "item";
   const weighted = Boolean(item.properties?.weight);
-  const isTimeout = (key: string) => isPlainObject(items[key]) && items[key].time_out === true;
-  // An event's timing is its own setting, read as a sentence rather than two ranges
+  // Events that run on a timer have a When column, which puts their two time ranges in words
   const timed = Boolean(item.properties?.interval_range_s);
-  const known = sizes ? keys.map((k) => sizes[k]).filter((n): n is number => n != null) : [];
-  const total = known.length === keys.length ? known.reduce((a, b) => a + b, 0) : null;
 
-  // A column for each of the items' own settings that one of them sets, like an observation's noise
+  // A setting gets a column if any item sets it, like an observation's noise
+  const isSetByAnItem = (setting: string) => keys.some((key) => isPlainObject(items[key]) && setting in items[key]);
   const columns = Object.keys(item.properties ?? {})
-    .filter((k) => !NOT_COLUMNS.has(k) && keys.some((key) => isPlainObject(items[key]) && k in items[key]))
-    .slice(0, SETTING_COLUMNS);
+    .filter((setting) => !NOT_SETTING_COLUMNS.has(setting) && isSetByAnItem(setting))
+    .slice(0, MAX_SETTING_COLUMNS);
+  const columnCount = FIXED_COLUMNS + columns.length + (weighted ? 1 : 0) + (sizes ? 1 : 0) + (timed ? 1 : 0);
 
   // A termination's time_out flag says whether it ends the episode as a timeout or a failure.
   // Show the two as separate groups.
-  const groups = item.properties?.time_out
+  const isTimeout = (key: string) => isPlainObject(items[key]) && items[key].time_out === true;
+  const failures = keys.filter((key) => !isTimeout(key));
+  const timeouts = keys.filter(isTimeout);
+  const groups: RowGroup[] = item.properties?.time_out
     ? [
-        { title: "Failures", add: "a termination", keys: keys.filter((k) => !isTimeout(k)), extra: {} },
-        { title: "Timeouts", add: "a timeout", keys: keys.filter(isTimeout), extra: { time_out: true } },
+        { title: "Failures", adds: "a termination", keys: failures, extra: {} },
+        { title: "Timeouts", adds: "a timeout", keys: timeouts, extra: { time_out: true } },
       ]
-    : [{ title: null, add: `${/^[aeiou]/.test(noun) ? "an" : "a"} ${noun}`, keys, extra: {} }];
-  // In the order the rows are shown, for stepping through them
-  const ordered = groups.flatMap((g) => g.keys);
+    : [{ title: null, adds: withArticle(noun), keys, extra: {} }];
+  const keysInRowOrder = groups.flatMap((group) => group.keys);
+
+  let count = String(keys.length);
+  if (section) {
+    count = String(section.total);
+  } else if (sizes) {
+    const total = totalSize(keys, sizes);
+    if (total !== null) count = `${total * history} values`;
+  }
 
   const add = (fn: string, extra: Record<string, unknown>) => {
     const [key, added] = newItem(keys, item, fn, extra, registry, targets);
@@ -114,7 +159,10 @@ export function ItemTable({
     onSelect(key);
   };
   const pickToAdd = (choice: string, extra: Record<string, unknown>) => {
-    if (choice !== WRITE_YOUR_OWN) return add(choice, extra);
+    if (choice !== WRITE_YOUR_OWN) {
+      add(choice, extra);
+      return;
+    }
     const kind = FUNCTION_KINDS[category];
     if (kind) code?.open({ module: kind.module, category, create: true, onUse: (fn) => add(fn, extra) });
   };
@@ -124,27 +172,29 @@ export function ItemTable({
     if (selected === key) onSelect(null);
   };
 
-  // ↑ and ↓ step through the rows, with the inspector following
-  const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-    if ((e.target as HTMLElement).closest("select, input")) return;
-    e.preventDefault();
-    const at = selected ? ordered.indexOf(selected) : -1;
-    const next = e.key === "ArrowDown" ? Math.min(at + 1, ordered.length - 1) : Math.max(at - 1, 0);
-    if (ordered[next]) onSelect(ordered[next]);
+  // The up and down arrow keys select the row above or below
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    event.preventDefault();
+    const index = selected ? keysInRowOrder.indexOf(selected) : -1;
+    const lastIndex = keysInRowOrder.length - 1;
+    const nextIndex = event.key === "ArrowDown" ? Math.min(index + 1, lastIndex) : Math.max(index - 1, 0);
+    const nextKey = keysInRowOrder[nextIndex];
+    if (nextKey) onSelect(nextKey);
   };
 
-  const row = (key: string) => {
+  const renderRow = (key: string) => {
     const term = isPlainObject(items[key]) ? items[key] : {};
     const { fn, short, summary } = itemFunction(term);
     const module = fn.includes(".") ? fn.slice(0, fn.lastIndexOf(".")) : "";
-    const yours = Boolean(code?.modules.includes(module));
-    const isCode = isPlainObject(term.fn) && tagOf(term.fn) === "$code";
-    // What it does is its docstring's first sentence
+    // Whether the function is from one of the user's own modules
+    const isYours = Boolean(code?.modules.includes(module));
+    const isCode = tagOf(term.fn) === "$code";
     const doc = registry?.functions[fn]?.doc ?? "";
     const about = isCode ? "Python the builder can't edit" : aboutOf(doc);
-    const bad = problems.some((p) => p.where.startsWith(`${path}.${key}`));
+    const hasProblems = problems.some((problem) => problem.where.startsWith(`${path}.${key}`));
     const weight = typeof term.weight === "number" ? term.weight : null;
+    const size = sizes?.[key];
     return (
       <tr
         key={key}
@@ -155,49 +205,53 @@ export function ItemTable({
         <td className="item-name">
           <span className="item-key">
             {key}
-            {bad && <span className="dot status-failed" title="Has problems" />}
+            {hasProblems && (
+              <span className="dot status-failed" role="img" aria-label="Has problems" title="Has problems" />
+            )}
           </span>
           {short && short !== key && <span className="item-fn">{short}</span>}
-          {yours && (
+          {isYours && (
             <span className="badge yours" title={`Your function, in ${module}.py`}>
               yours
             </span>
           )}
-          {/* Where there's no room for its column, what it does goes under its name */}
+          {/* On a narrow screen, styles.css shows this in place of the What it does column */}
           {about && <span className="item-about-folded">{about}</span>}
         </td>
         <td className="item-about">
-          {about || <span className="muted">{fn ? fn : "No function yet"}</span>}
+          {about || <span className="muted">{fn || "No function yet"}</span>}
           {summary && <span className="item-args">{summary}</span>}
         </td>
         {sizes && (
           <td className="item-size">
-            {sizes[key] != null ? (
-              sizes[key]
-            ) : (
+            {size ?? (
               <span className="faint" title="Check the build to learn it">
                 ?
               </span>
             )}
           </td>
         )}
-        {timed && <td className="item-when">{when(term)}</td>}
-        {columns.map((c) => (
-          <td key={c} className="item-setting">
-            {c in term ? itemSettingText(term[c]) : <span className="faint">—</span>}
+        {timed && (
+          <td className="item-when">
+            <EventTiming event={term} />
+          </td>
+        )}
+        {columns.map((setting) => (
+          <td key={setting} className="item-setting">
+            {setting in term ? itemSettingText(term[setting]) : <span className="faint">—</span>}
           </td>
         ))}
         {weighted && (
-          <td className={`item-weight${weight == null ? "" : weight < 0 ? " penalty" : " reward"}`}>
-            {weight == null ? "—" : Number(weight.toPrecision(4))}
-          </td>
+          <td className={weightClass(weight)}>{weight === null ? "—" : Number(weight.toPrecision(WEIGHT_DIGITS))}</td>
         )}
         <td className="item-remove">
           <button
             className="icon-button"
             title={`Remove ${key}`}
-            onClick={(e) => {
-              e.stopPropagation();
+            aria-label={`Remove ${key}`}
+            onClick={(event) => {
+              // Stops the row from selecting the item that's being removed
+              event.stopPropagation();
               remove(key);
             }}
           >
@@ -210,32 +264,25 @@ export function ItemTable({
 
   const adders = (
     <div className="item-adds">
-      {groups.map((g) => (
+      {groups.map((group) => (
         <FnPicker
-          key={g.add}
+          key={group.adds}
           className="add-item"
           category={category}
-          placeholder={`+ Add ${g.add}…`}
-          onPick={(fn) => pickToAdd(fn, g.extra)}
+          placeholder={`+ Add ${group.adds}…`}
+          onPick={(choice) => pickToAdd(choice, group.extra)}
         />
       ))}
     </div>
   );
 
-  const width = 3 + columns.length + (weighted ? 1 : 0) + (sizes ? 1 : 0) + (timed ? 1 : 0);
   return (
     <div className="item-page">
       {(!section || section.first) && (
         <header className="item-page-head">
           <PageTitle
             title={title}
-            count={
-              section
-                ? String(section.total)
-                : sizes && total != null
-                  ? `${total * history} values`
-                  : String(keys.length)
-            }
+            count={count}
             managerId={managerId}
             managerClass={managerClass}
             selected={!selected}
@@ -272,23 +319,23 @@ export function ItemTable({
               <th className="item-about">What it does</th>
               {sizes && <th className="item-size">Size</th>}
               {timed && <th>When</th>}
-              {columns.map((c) => (
-                <th key={c}>{humanize(c)}</th>
+              {columns.map((setting) => (
+                <th key={setting}>{humanize(setting)}</th>
               ))}
               {weighted && <th className="item-weight">Weight</th>}
               <th aria-label="Remove" />
             </tr>
           </thead>
-          {groups.map((g) => (
-            <tbody key={g.add}>
-              {g.title && (
+          {groups.map((group) => (
+            <tbody key={group.adds}>
+              {group.title && (
                 <tr className="item-group">
-                  <td colSpan={width}>
-                    {g.title} <span className="faint">{g.keys.length}</span>
+                  <td colSpan={columnCount}>
+                    {group.title} <span className="faint">{group.keys.length}</span>
                   </td>
                 </tr>
               )}
-              {g.keys.map(row)}
+              {group.keys.map(renderRow)}
             </tbody>
           ))}
         </table>
@@ -302,52 +349,66 @@ export function ItemTable({
   );
 }
 
-/**
- * Where each observation sits in what the policy is given, as a bar of segments sized by how
- * many values each adds, which is what has to line up with a policy trained before.
- */
-function SizeBar({
-  keys,
-  sizes,
-  history,
-  selected,
-  onSelect,
-  onCheck,
-  checking,
-}: {
+interface SizeSegment {
+  key: string;
+  size: number | null;
+  /** Which of the policy's values the observation fills, like "values 3–5" */
+  span: string;
+}
+
+/** Each observation's place in what the policy sees. Places after an unknown size are unknown too. */
+function sizeSegments(keys: string[], sizes: ItemSizes): SizeSegment[] {
+  const segments: SizeSegment[] = [];
+  let start: number | null = 0;
+  for (const key of keys) {
+    const size: number | null = sizes[key] ?? null;
+    if (start === null || size === null) {
+      segments.push({ key, size, span: "size unknown" });
+      start = null;
+      continue;
+    }
+    const span = size === 1 ? `value ${start}` : `values ${start}–${start + size - 1}`;
+    segments.push({ key, size, span });
+    start += size;
+  }
+  return segments;
+}
+
+interface SizeBarProps {
   keys: string[];
-  sizes: Record<string, number | null>;
+  sizes: ItemSizes;
   history: number;
   selected: string | null;
   onSelect: (key: string) => void;
   onCheck?: () => void;
   checking?: boolean;
-}) {
-  const unknown = keys.filter((k) => sizes[k] == null);
-  // Offsets are only certain up to the first item whose size isn't known
-  let offset: number | null = 0;
+}
+
+/**
+ * A bar that shows the order of the observations the policy sees, and how many values each adds.
+ * To load a policy trained before, these have to be the same as when it was trained.
+ */
+function SizeBar({ keys, sizes, history, selected, onSelect, onCheck, checking }: SizeBarProps) {
+  const unknown = keys.filter((key) => sizes[key] == null);
+  const unknownNote =
+    unknown.length === keys.length
+      ? "Sizes come from building it. "
+      : `${unknown.join(", ")} changed since the last build check. `;
   return (
     <div className="size-bar-wrap">
       <div className="size-bar" role="group" aria-label="Where each observation sits">
-        {keys.map((k) => {
-          const size = sizes[k];
-          const start = offset;
-          offset = offset != null && size != null ? offset + size : null;
-          const span =
-            start != null && size != null
-              ? size === 1
-                ? `value ${start}`
-                : `values ${start}–${start + size - 1}`
-              : "size unknown";
+        {sizeSegments(keys, sizes).map(({ key, size, span }) => {
+          const isSelected = key === selected;
           return (
             <button
-              key={k}
-              className={`size-seg${k === selected ? " selected" : ""}${size == null ? " unknown" : ""}`}
+              key={key}
+              className={`size-seg${isSelected ? " selected" : ""}${size === null ? " unknown" : ""}`}
+              aria-pressed={isSelected}
               style={{ flexGrow: size ?? 1 }}
-              title={`${k}: ${span}`}
-              onClick={() => onSelect(k)}
+              title={`${key}: ${span}`}
+              onClick={() => onSelect(key)}
             >
-              <span>{k}</span>
+              <span>{key}</span>
             </button>
           );
         })}
@@ -356,9 +417,7 @@ function SizeBar({
         {history > 1 && <>The policy sees the last {history} steps of these, one after another. </>}
         {unknown.length > 0 && (
           <>
-            {unknown.length === keys.length
-              ? "Sizes come from building it. "
-              : `${unknown.join(", ")} changed since the last build check. `}
+            {unknownNote}
             {onCheck && (
               <button className="link" onClick={onCheck} disabled={checking}>
                 {checking ? "Building…" : "Check build"}
@@ -371,12 +430,17 @@ function SizeBar({
   );
 }
 
-/** An event's timing as a sentence, like "every 4–8 s, for 0.1–0.3 s". */
-function when(term: Record<string, unknown>) {
-  const interval = term.interval_range_s;
+/** A time range's low and high ends, in seconds. */
+type TimeRange = [low: number, high: number];
+
+/** When an event happens, in words, like "every 4–8 s, for 0.1–0.3 s". */
+function EventTiming({ event }: { event: Record<string, unknown> }) {
+  const interval = event.interval_range_s;
+  const duration = event.duration_range_s;
+  // An event without an interval only happens when code triggers it
   if (interval == null) return <span className="faint">on trigger</span>;
-  const duration = term.duration_range_s;
-  if (ends(interval)?.[1] === 0 && duration == null) return <>every step</>;
+  const longestInterval = timeRange(interval)?.[1];
+  if (longestInterval === 0 && duration == null) return <>every step</>;
   return (
     <>
       every {itemSettingText(interval)} s{duration != null && <>, for {itemSettingText(duration)} s</>}
@@ -384,64 +448,100 @@ function when(term: Record<string, unknown>) {
   );
 }
 
-/** A time range's two ends; a single number is both. */
-function ends(value: unknown): [number, number] | null {
+/** A setting as a time range, or null if it isn't one. A single number is both ends. */
+function timeRange(value: unknown): TimeRange | null {
   if (typeof value === "number") return [value, value];
-  if (Array.isArray(value) && value.length === 2 && value.every((n) => typeof n === "number"))
-    return value as [number, number];
-  return null;
+  const isPair = Array.isArray(value) && value.length === 2 && value.every((end) => typeof end === "number");
+  return isPair ? (value as TimeRange) : null;
 }
 
 // The example episode's length when episodes have no limit
 const OPEN_EPISODE_SEC = 20;
+// Only draw this many of each event, in case it happens very often
+const MAX_EXAMPLE_EVENTS = 200;
+// The shortest time from one event to the next
+const MIN_EVENT_GAP_SEC = 0.01;
+
+/** An event that happens at random intervals. */
+interface TimedEvent {
+  key: string;
+  interval: TimeRange;
+  /** Null for an event that happens all at once */
+  duration: TimeRange | null;
+}
+
+/** When one event happens in the example episode. */
+interface TimelineLane {
+  key: string;
+  /** Each time it happens, as its start and end in seconds */
+  spans: [start: number, end: number][];
+  everyStep: boolean;
+}
+
+function timedEvents(items: Record<string, unknown>): TimedEvent[] {
+  return Object.entries(items).flatMap(([key, item]) => {
+    const isItem = isPlainObject(item);
+    if (!isItem) return [];
+    const interval = timeRange(item.interval_range_s);
+    const duration = timeRange(item.duration_range_s);
+    return interval ? [{ key, interval, duration }] : [];
+  });
+}
 
 /**
- * One example episode: when each event happens, drawn from its ranges the way the event manager
- * draws them, so how often they overlap and how much of an episode they fill can be seen.
+ * A small random number generator, for numbers from 0 to 1. The same seed always gives the same
+ * numbers. The constants are the usual ones for a linear congruential generator.
  */
-function Timeline({
-  items,
-  episodeSec,
-  selected,
-  onSelect,
-}: {
+function seededRandom(seed: number): () => number {
+  const modulus = 2 ** 31;
+  // Spreads out seeds that are close together, like 1 and 2
+  let state = seed * 2654435761;
+  return () => {
+    state = (state * 1103515245 + 12345) % modulus;
+    return state / modulus;
+  };
+}
+
+/** Pick when each event happens in one episode, from its ranges, as the event manager does. */
+function exampleLanes(events: TimedEvent[], episodeSec: number, seed: number): TimelineLane[] {
+  const random = seededRandom(seed);
+  const pickFrom = ([low, high]: TimeRange) => low + random() * (high - low);
+  return events.map(({ key, interval, duration }) => {
+    const longestInterval = interval[1];
+    // With no wait and no duration, the event happens every step, so draw it as a solid line
+    if (longestInterval <= 0 && !duration) return { key, spans: [[0, episodeSec]], everyStep: true };
+    const spans: TimelineLane["spans"] = [];
+    let start = pickFrom(interval);
+    while (start < episodeSec && spans.length < MAX_EXAMPLE_EVENTS) {
+      const lasts = duration ? pickFrom(duration) : 0;
+      const end = start + lasts;
+      spans.push([start, Math.min(end, episodeSec)]);
+      // The wait for the next one starts when this one ends
+      start = end + Math.max(pickFrom(interval), MIN_EVENT_GAP_SEC);
+    }
+    return { key, spans, everyStep: false };
+  });
+}
+
+interface TimelineProps {
   items: Record<string, unknown>;
   episodeSec: number | null;
   selected: string | null;
   onSelect: (key: string) => void;
-}) {
-  const length = episodeSec ?? OPEN_EPISODE_SEC;
+}
+
+/**
+ * An example episode that shows when each event happens. It helps to see how often events
+ * overlap, and how much of an episode they fill.
+ */
+function Timeline({ items, episodeSec, selected, onSelect }: TimelineProps) {
+  const shownSec = episodeSec ?? OPEN_EPISODE_SEC;
   const [seed, setSeed] = useState(1);
-  const timed = Object.entries(items).filter(([, v]) => isPlainObject(v) && ends(v.interval_range_s));
-  const lanes = useMemo(() => {
-    // A small random number generator that gives the same numbers for the same seed, so the
-    // example only changes when asked to or when the events do
-    let state = seed * 2654435761;
-    const random = () => {
-      state = (state * 1103515245 + 12345) % 2147483648;
-      return state / 2147483648;
-    };
-    const draw = ([low, high]: [number, number]) => low + random() * (high - low);
-    return timed.map(([key, v]) => {
-      const term = v as Record<string, unknown>;
-      const interval = ends(term.interval_range_s)!;
-      const duration = ends(term.duration_range_s);
-      // With no wait it happens every step, which is a solid line rather than marks
-      if (interval[1] <= 0 && !duration) return { key, spans: [[0, length]] as [number, number][], everyStep: true };
-      const spans: [number, number][] = [];
-      // Each wait is counted from the reset or the end of the event before
-      let t = draw(interval);
-      while (t < length && spans.length < 200) {
-        const lasts = duration ? draw(duration) : 0;
-        spans.push([t, Math.min(t + lasts, length)]);
-        t += lasts + Math.max(draw(interval), 0.01);
-      }
-      return { key, spans, everyStep: false };
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [seed, length, JSON.stringify(timed)]);
+  // Compare the events as JSON, because every render makes a new list
+  const eventsJson = JSON.stringify(timedEvents(items));
+  const lanes = useMemo(() => exampleLanes(JSON.parse(eventsJson), shownSec, seed), [eventsJson, shownSec, seed]);
   if (!lanes.length) return null;
-  const at = (t: number) => `${(t / length) * 100}%`;
+  const percent = (seconds: number) => `${(seconds / shownSec) * 100}%`;
   return (
     <section className="timeline">
       <header className="timeline-head">
@@ -459,42 +559,57 @@ function Timeline({
         <button
           key={key}
           className={`timeline-lane${key === selected ? " selected" : ""}`}
+          aria-pressed={key === selected}
           onClick={() => onSelect(key)}
         >
           <span className="timeline-name">{key}</span>
           <span className="timeline-track">
-            {spans.map(([start, end], i) => (
-              <span
-                key={i}
-                className={`timeline-mark${end > start ? " lasting" : ""}`}
-                style={{ left: at(start), width: end > start ? `max(3px, ${at(end - start)})` : undefined }}
-                title={end > start ? `${start.toFixed(1)}–${end.toFixed(1)} s` : `${start.toFixed(1)} s`}
-              />
-            ))}
+            {spans.map(([start, end], index) => {
+              const isLasting = end > start;
+              return (
+                <span
+                  key={index}
+                  className={`timeline-mark${isLasting ? " lasting" : ""}`}
+                  // At least 3px wide, so a short event can still be seen
+                  style={{ left: percent(start), width: isLasting ? `max(3px, ${percent(end - start)})` : undefined }}
+                  title={isLasting ? `${start.toFixed(1)}–${end.toFixed(1)} s` : `${start.toFixed(1)} s`}
+                />
+              );
+            })}
           </span>
           <span className="timeline-count muted">{everyStep ? "all" : `${spans.length}×`}</span>
         </button>
       ))}
       <div className="timeline-axis">
         <span>0 s</span>
-        <span>{length} s</span>
+        <span>{shownSec} s</span>
       </div>
     </section>
   );
 }
 
+const SETTING_DIGITS = 3;
+
+const numberText = (value: unknown) =>
+  typeof value === "number" ? String(Number(value.toPrecision(SETTING_DIGITS))) : JSON.stringify(value);
+
 /** A setting in a few characters, like "0.1" or "0.5 – 1.2". */
 function itemSettingText(value: unknown): string {
-  const num = (v: unknown) => (typeof v === "number" ? String(Number(v.toPrecision(3))) : JSON.stringify(v));
   if (value === null) return "none";
   if (typeof value === "boolean") return value ? "yes" : "no";
-  if (typeof value === "number") return num(value);
+  if (typeof value === "number") return numberText(value);
   if (typeof value === "string") return value;
-  if (Array.isArray(value))
-    return value.length === 2 ? `${num(value[0])} – ${num(value[1])}` : value.map(num).join(", ");
-  if (isPlainObject(value)) {
-    if (tagOf(value) === "$ref") return `→ ${String(value.$ref)}`;
-    if (tagOf(value) === "$obj" && isPlainObject(value.args)) return Object.values(value.args).map(num).join(" ± ");
+  const isList = Array.isArray(value);
+  if (isList) {
+    const parts = value.map(numberText);
+    return parts.length === 2 ? parts.join(" – ") : parts.join(", ");
   }
+  const tagged = isPlainObject(value) ? value : {};
+  const tag = tagOf(tagged);
+  if (tag === "$ref") return `→ ${String(tagged.$ref)}`;
+  const args = tagged.args;
+  const hasArgs = tag === "$obj" && isPlainObject(args);
+  // A NoisyValue's arguments are its value and noise, like "0.5 ± 0.1"
+  if (hasArgs) return Object.values(args).map(numberText).join(" ± ");
   return "…";
 }

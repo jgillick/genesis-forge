@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 
 from ..folder_dialog import NoFolderDialog, choose_folder
 from ..studio import StudioDep
-from ..workspace import SKIP_DIRS
+from ..workspace import folder_info, visible_children
 
 router = APIRouter(prefix="/api")
 
@@ -53,10 +53,10 @@ async def choose_workspace(studio: StudioDep):
     current = studio.workspace_info()["workspace"]
     start = Path(current) if current else Path.home()
     try:
-        # It waits for the person, so it's kept off the event loop
+        # The dialog waits for the person, so run it in a thread to keep the server answering
         path = await asyncio.to_thread(choose_folder, "Pick a workspace folder", start)
-    except NoFolderDialog as e:
-        raise HTTPException(501, f"Couldn't open a folder dialog: {e}") from None
+    except NoFolderDialog as error:
+        raise HTTPException(501, f"Couldn't open a folder dialog: {error}") from None
     return {"path": str(path) if path else None}
 
 
@@ -69,18 +69,7 @@ def folders(studio: StudioDep, path: str | None = None):
         current = studio.workspace_info()["workspace"]
         folder = Path(current) if current else Path.home()
     try:
-        children = sorted(folder.iterdir(), key=lambda p: p.name.lower())
-    except OSError as e:
-        raise HTTPException(400, f"Couldn't open {folder}: {e.strerror}") from None
-    return {
-        "path": str(folder),
-        "parent": str(folder.parent) if folder.parent != folder else None,
-        "home": str(Path.home()),
-        "folders": [
-            child.name
-            for child in children
-            if child.is_dir()
-            and not child.name.startswith(".")
-            and child.name not in SKIP_DIRS
-        ],
-    }
+        children = visible_children(folder)
+    except OSError as error:
+        raise HTTPException(400, f"Couldn't open {folder}: {error.strerror}") from None
+    return folder_info(folder, children)

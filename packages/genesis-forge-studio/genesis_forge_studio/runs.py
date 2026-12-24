@@ -16,12 +16,12 @@ from collections import deque
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Literal
+from typing import Literal, TypedDict
 
 from genesis_forge.spec import SpecError
 
 from .files import write_text
-from .workspace import Experiment, Workspace, complete_spec
+from .workspace import Experiment, ExperimentKind, Workspace, complete_spec
 
 logger = logging.getLogger(__name__)
 
@@ -30,11 +30,18 @@ RunStatus = Literal[
 ]
 ACTIVE_STATUSES = ("queued", "running")
 
+# What a run trains on
+Device = Literal["gpu", "cpu"]
+
 # What a running run is doing before its first iteration, which can take minutes
 RunStage = Literal["loading", "building", "first_iteration"]
 
 # How many lines of output each run keeps in memory; the whole log is also written to a file
 LOG_BUFFER_LINES = 5000
+# How many of them a reader gets at a time, unless it asks for another number
+DEFAULT_LOG_LINES = 500
+# The longest line of output the studio can read. Reading fails on a longer one.
+MAX_LINE_BYTES = 2**20
 
 # How long a stopped run gets to exit before it's killed
 STOP_TIMEOUT_SEC = 10
@@ -42,51 +49,75 @@ STOP_TIMEOUT_SEC = 10
 EXIT_CHECK_SEC = 0.1
 # How long to keep reading output after training exits, before stopping what it left running
 LAST_OUTPUT_SEC = 2
+# How long the studio waits, when it closes, for a stopped run's result to be recorded
+SHUTDOWN_RECORD_SEC = LAST_OUTPUT_SEC + 1
 
-ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+# The codes that color text in a terminal
+ANSI_CODE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 # rsl_rl prints this at the top of every iteration's summary, counting from 0
-ITERATION_RE = re.compile(r"Learning iteration (\d+)/(\d+)")
-ETA_RE = re.compile(r"ETA:\s*([0-9:.]+)")
+ITERATION_LINE = re.compile(r"Learning iteration (\d+)/(\d+)")
+ETA_LINE = re.compile(r"ETA:\s*([0-9:.]+)")
 # rsl_rl's checkpoints, by the iteration they were saved at
-CHECKPOINT_RE = re.compile(r"model_(\d+)\.pt")
+CHECKPOINT_FILE = re.compile(r"model_(\d+)\.pt")
 # The lines that start each stage. The examples' train.py and the studio's both print where
 # they log to before building the environment, and rsl_rl describes its models once it's built.
-# "Actor MLP" is how rsl_rl before 3.0 says it.
-STAGE_RES: dict[RunStage, re.Pattern] = {
+# rsl_rl before 3.0 prints "Actor MLP".
+STAGE_LINES: dict[RunStage, re.Pattern] = {
     "building": re.compile(r"^Logging to:"),
     "first_iteration": re.compile(r"Resolved observation sets|Actor Model|Actor MLP"),
 }
+# One section of the file rsl_rl writes about a git repository: a "--- git status ---" heading,
+# then the text up to the next heading or the end
+GIT_SECTION = re.compile(
+    r"^--- git (\w+) ---\n(.*?)(?=^--- git \w+ ---$|\Z)", re.MULTILINE | re.DOTALL
+)
+GIT_BRANCH = re.compile(r"^On branch (.+)$", re.MULTILINE)
 
 
-def parse_progress(line: str) -> dict:
+class Progress(TypedDict, total=False):
+    """What one line of output says about a run. Lines that say nothing give an empty one."""
+
+    iteration: int
+    total_iterations: int
+    eta: str
+    stage: RunStage
+
+
+def parse_progress(line: str) -> Progress:
     """
     The progress a line of training output reports, if any: the iteration, its total, the ETA,
     or the stage it's reached before the first iteration.
     """
-    line = ANSI_RE.sub("", line)
-    if match := ITERATION_RE.search(line):
+    line = ANSI_CODE.sub("", line)
+    iteration = ITERATION_LINE.search(line)
+    if iteration:
         return {
-            "iteration": int(match.group(1)) + 1,
-            "total_iterations": int(match.group(2)),
+            "iteration": int(iteration.group(1)) + 1,
+            "total_iterations": int(iteration.group(2)),
         }
-    if match := ETA_RE.search(line):
-        return {"eta": match.group(1)}
-    for stage, pattern in STAGE_RES.items():
-        if pattern.search(line):
+    eta = ETA_LINE.search(line)
+    if eta:
+        return {"eta": eta.group(1)}
+    for stage, pattern in STAGE_LINES.items():
+        starts_stage = pattern.search(line)
+        if starts_stage:
             return {"stage": stage}
     return {}
 
 
 @dataclass
 class Run:
+    """One training run of an experiment, and how far it has got."""
+
     id: str
     experiment_id: str
-    experiment_kind: str
+    experiment_kind: ExperimentKind
     name: str
+    #: The folder training writes its metrics, videos and checkpoints to
     log_dir: str
     num_envs: int
     max_iterations: int
-    device: str
+    device: Device
     status: RunStatus = "queued"
     command: list[str] = field(default_factory=list)
     created_at: float = field(default_factory=time.time)
@@ -96,8 +127,9 @@ class Run:
     iteration: int = 0
     total_iterations: int | None = None
     eta: str | None = None
-    #: Until the first iteration, and when it got there, so the page can say how long it's taken
+    #: What the run is doing before its first iteration, and None after that
     stage: RunStage | None = None
+    #: When the stage started, so the page can show how long it has taken
     stage_at: float | None = None
 
     def to_dict(self) -> dict:
@@ -112,57 +144,65 @@ class Run:
         spec_file = log_dir / "spec.json"
         spec = None
         seed = None
-        if spec_file.is_file():
+        has_spec = spec_file.is_file()
+        if has_spec:
             spec = json.loads(spec_file.read_text(encoding="utf-8"))
             try:
                 spec = complete_spec(spec)
                 seed = spec["training"]["cfg"].get("seed")
             except SpecError:
-                # From another version of Genesis Forge. It's still worth showing.
+                # The spec is from another version of Genesis Forge. Show it as it was saved.
                 pass
-
-        # rsl_rl writes one file per repository: its commit, `git status`, then `git diff`
-        repos = []
-        for diff in sorted((log_dir / "git").glob("*.diff")):
-            text = diff.read_text(errors="replace")
-            sections = dict(
-                re.findall(
-                    r"^--- git (\w+) ---\n(.*?)(?=^--- git \w+ ---$|\Z)",
-                    text,
-                    re.M | re.S,
-                )
-            )
-            status = sections.get("status", "")
-            branch = re.search(r"^On branch (.+)$", status, re.M)
-            repos.append(
-                {
-                    "name": diff.stem,
-                    "commit": sections.get("commit", "").strip() or None,
-                    "branch": branch.group(1) if branch else None,
-                    # Changed or new files mean the commit alone doesn't reproduce it
-                    "changed": [
-                        line.split(":", 1)[-1].strip()
-                        for line in status.splitlines()
-                        if line.startswith("\t")
-                    ],
-                }
-            )
-
-        checkpoints = sorted(
-            (int(m.group(1)), path.name)
-            for path in log_dir.glob("model_*.pt")
-            if (m := CHECKPOINT_RE.fullmatch(path.name))
-        )
         return {
             "log_dir": str(log_dir),
             "spec": spec,
             "seed": seed,
-            "git": repos,
-            "checkpoints": [{"iteration": i, "file": name} for i, name in checkpoints],
+            "git": self._repositories(log_dir),
+            "checkpoints": self._checkpoints(log_dir),
         }
+
+    @staticmethod
+    def _repositories(log_dir: Path) -> list[dict]:
+        """
+        The state each git repository was in when the run started. rsl_rl writes one file for
+        each, with its commit, ``git status`` and ``git diff``.
+        """
+        repositories = []
+        for diff in sorted((log_dir / "git").glob("*.diff")):
+            sections = dict(GIT_SECTION.findall(diff.read_text(errors="replace")))
+            status = sections.get("status", "")
+            branch = GIT_BRANCH.search(status)
+            # git status indents each file with a tab, like "\tmodified:   train.py"
+            file_lines = [line for line in status.splitlines() if line.startswith("\t")]
+            repositories.append(
+                {
+                    "name": diff.stem,
+                    "commit": sections.get("commit", "").strip() or None,
+                    "branch": branch.group(1) if branch else None,
+                    # With changed or new files, the commit alone doesn't reproduce the run
+                    "changed": [line.split(":", 1)[-1].strip() for line in file_lines],
+                }
+            )
+        return repositories
+
+    @staticmethod
+    def _checkpoints(log_dir: Path) -> list[dict]:
+        """The checkpoints saved so far, the latest last."""
+        checkpoints = []
+        for path in log_dir.glob("model_*.pt"):
+            match = CHECKPOINT_FILE.fullmatch(path.name)
+            if match:
+                checkpoints.append(
+                    {"iteration": int(match.group(1)), "file": path.name}
+                )
+        return sorted(
+            checkpoints,
+            key=lambda checkpoint: (checkpoint["iteration"], checkpoint["file"]),
+        )
 
     @classmethod
     def from_dict(cls, data: dict) -> Run:
+        """A run from the saved index. Fields this version doesn't have are left out."""
         fields = cls.__dataclass_fields__
         return cls(**{key: value for key, value in data.items() if key in fields})
 
@@ -173,30 +213,44 @@ class RunLog:
     def __init__(self, path: Path):
         self.path = path
         self.lines: deque[str] = deque(maxlen=LOG_BUFFER_LINES)
+        #: How many lines the run has printed, with the ones no longer in memory
         self.count = 0
 
     def append(self, line: str) -> None:
         self.lines.append(line)
         self.count += 1
         try:
-            with self.path.open("a", encoding="utf-8") as f:
-                f.write(line + "\n")
+            with self.path.open("a", encoding="utf-8") as file:
+                file.write(line + "\n")
         except OSError as error:
             # The disk may be full. The line is still in memory, and training can go on.
             logger.warning("Couldn't write to %s: %s", self.path, error)
 
-    def since(self, after: int, limit: int = 500) -> tuple[list[str], int]:
-        """The lines after line number ``after``, at most the last ``limit`` of them, and the new count."""
-        if not self.lines and self.path.exists():
-            # A run from before the studio restarted: read its file back
-            with self.path.open(encoding="utf-8", errors="replace") as f:
-                for line in f:
+    def since(
+        self, after: int, limit: int = DEFAULT_LOG_LINES
+    ) -> tuple[list[str], int]:
+        """
+        The lines printed since a reader last asked.
+
+        Args:
+            after: How many lines the reader has been given already.
+            limit: The most lines to return. When there are more, the latest ones are returned.
+
+        Returns:
+            The lines, and the count to pass as ``after`` next time.
+        """
+        is_on_disk_only = not self.lines and self.path.exists()
+        if is_on_disk_only:
+            # The run is from before the studio restarted
+            with self.path.open(encoding="utf-8", errors="replace") as file:
+                for line in file:
                     self.lines.append(line.rstrip("\n"))
                     self.count += 1
-        new = min(self.count - after, len(self.lines))
-        if new <= 0:
+        new_count = min(self.count - after, len(self.lines))
+        if new_count <= 0:
             return [], self.count
-        return list(self.lines)[-min(new, limit) :], self.count
+        returned_count = min(new_count, limit)
+        return list(self.lines)[-returned_count:], self.count
 
 
 class RunManager:
@@ -204,18 +258,24 @@ class RunManager:
     Runs experiments one at a time, since they share one GPU, and queues the rest.
 
     The run index is saved in ``<workspace>/.studio/runs.json``, so runs are listed again after
-    the studio restarts. A run that was going when it stopped is marked ``interrupted``.
+    the studio restarts. A run that was going when the studio stopped is marked ``interrupted``.
+
+    Args:
+        workspace: The workspace whose experiments are run.
     """
 
     def __init__(self, workspace: Workspace):
         self.workspace = workspace
         self.index_path = workspace.state_dir / "runs.json"
+        #: Where each run's printed output is kept. Run.log_dir is another folder: the one
+        #: training writes to.
         self.log_dir = workspace.state_dir / "logs"
         self.runs: dict[str, Run] = {}
         self.logs: dict[str, RunLog] = {}
         self._queue: asyncio.Queue[str] = asyncio.Queue()
         self._process: asyncio.subprocess.Process | None = None
         self._running_id: str | None = None
+        #: The ids of the runs being stopped, which end as "stopped" rather than "failed"
         self._stopping: set[str] = set()
         #: True once the studio is closing, so no other run starts
         self._closing = False
@@ -235,8 +295,11 @@ class RunManager:
         if self._running_id is not None:
             await self.stop(self._running_id)
             # Let the worker record how the run ended
-            deadline = time.monotonic() + LAST_OUTPUT_SEC + 1
-            while self._running_id is not None and time.monotonic() < deadline:
+            deadline = time.monotonic() + SHUTDOWN_RECORD_SEC
+            while self._running_id is not None:
+                is_out_of_time = time.monotonic() >= deadline
+                if is_out_of_time:
+                    break
                 await asyncio.sleep(EXIT_CHECK_SEC)
         if self._worker is not None:
             self._worker.cancel()
@@ -246,10 +309,13 @@ class RunManager:
     """
 
     def list_runs(self, experiment_id: str | None = None) -> list[Run]:
+        """The runs of one experiment, or of all of them, newest first."""
         runs = [
-            r for r in self.runs.values() if experiment_id in (None, r.experiment_id)
+            run
+            for run in self.runs.values()
+            if experiment_id is None or run.experiment_id == experiment_id
         ]
-        return sorted(runs, key=lambda r: r.created_at, reverse=True)
+        return sorted(runs, key=lambda run: run.created_at, reverse=True)
 
     def get(self, run_id: str) -> Run:
         return self.runs[run_id]
@@ -260,48 +326,28 @@ class RunManager:
         return self.logs[run_id]
 
     def create(
-        self, experiment: Experiment, num_envs: int, max_iterations: int, device: str
+        self, experiment: Experiment, num_envs: int, max_iterations: int, device: Device
     ) -> Run:
+        """
+        Put a new run in the queue.
+
+        Raises:
+            ValueError: If the experiment can't be run, or it needs uv and uv isn't installed.
+        """
         if experiment.unsupported:
             raise ValueError(
                 f"{experiment.name} can't be run: {experiment.unsupported}"
             )
         run_id = f"{datetime.now():%Y%m%d-%H%M%S}-{secrets.token_hex(2)}"
+        options = [
+            "--num_envs", str(num_envs),
+            "--max_iterations", str(max_iterations),
+            "--device", device,
+        ]  # fmt: skip
         if experiment.kind == "code":
-            if shutil.which("uv") is None:
-                raise ValueError(
-                    "Training a code experiment needs uv, which runs it with its own "
-                    "packages. Install it from https://docs.astral.sh/uv/"
-                )
-            # train.py clears logs/<exp_name> when it starts, so every run gets its own name
-            exp_name = f"studio-{run_id}"
-            log_dir = experiment.path / "logs" / exp_name
-            # An exported project has no lock file until it's first synced
-            frozen = ["--frozen"] if (experiment.path / "uv.lock").exists() else []
-            command = [
-                "uv", "run", *frozen, "--directory", str(experiment.path),
-                "python", "train.py",
-                "--num_envs", str(num_envs),
-                "--max_iterations", str(max_iterations),
-                "--device", device,
-                "--exp_name", exp_name,
-            ]  # fmt: skip
+            log_dir, command = self._code_command(experiment, run_id, options)
         else:
-            log_dir = (
-                self.workspace.state_dir / "runs" / self._slug(experiment.name) / run_id
-            )
-            # Train a copy, so editing the spec while this waits in the queue doesn't change
-            # what it trains
-            spec_copy = log_dir / "spec.json"
-            log_dir.mkdir(parents=True)
-            shutil.copyfile(experiment.path, spec_copy)
-            command = [
-                sys.executable, "-m", "genesis_forge_studio.train_spec", str(spec_copy),
-                "--log_dir", str(log_dir),
-                "--num_envs", str(num_envs),
-                "--max_iterations", str(max_iterations),
-                "--device", device,
-            ]  # fmt: skip
+            log_dir, command = self._spec_command(experiment, run_id, options)
         run = Run(
             id=run_id,
             experiment_id=experiment.id,
@@ -319,7 +365,49 @@ class RunManager:
         self._queue.put_nowait(run_id)
         return run
 
+    @staticmethod
+    def _code_command(
+        experiment: Experiment, run_id: str, options: list[str]
+    ) -> tuple[Path, list[str]]:
+        """The folder a code experiment's run logs to, and the command that trains it."""
+        uv = shutil.which("uv")
+        if uv is None:
+            raise ValueError(
+                "Training a code experiment needs uv, which runs it with its own "
+                "packages. Install it from https://docs.astral.sh/uv/"
+            )
+        # train.py clears logs/<exp_name> when it starts, so every run gets its own name
+        exp_name = f"studio-{run_id}"
+        # An exported project has no lock file until it's first synced
+        has_lock_file = (experiment.path / "uv.lock").exists()
+        frozen = ["--frozen"] if has_lock_file else []
+        command = [
+            "uv", "run", *frozen, "--directory", str(experiment.path),
+            "python", "train.py", *options,
+            "--exp_name", exp_name,
+        ]  # fmt: skip
+        return experiment.path / "logs" / exp_name, command
+
+    def _spec_command(
+        self, experiment: Experiment, run_id: str, options: list[str]
+    ) -> tuple[Path, list[str]]:
+        """
+        The folder a spec's run logs to, and the command that trains it. The run trains a copy of
+        the spec, so editing the spec while the run is queued doesn't change what it trains.
+        """
+        runs_dir = self.workspace.state_dir / "runs"
+        log_dir = runs_dir / self._slug(experiment.name) / run_id
+        log_dir.mkdir(parents=True)
+        spec_copy = log_dir / "spec.json"
+        shutil.copyfile(experiment.path, spec_copy)
+        command = [
+            sys.executable, "-m", "genesis_forge_studio.train_spec", str(spec_copy),
+            "--log_dir", str(log_dir), *options,
+        ]  # fmt: skip
+        return log_dir, command
+
     async def stop(self, run_id: str) -> Run:
+        """Stop a run, or take it out of the queue. A run that has ended is left as it is."""
         run = self.runs[run_id]
         if run.status == "queued":
             # The worker skips it when it comes up in the queue
@@ -339,6 +427,7 @@ class RunManager:
     """
 
     async def _work(self) -> None:
+        """Train the queued runs, one after another, until the studio closes."""
         while not self._closing:
             run_id = await self._queue.get()
             run = self.runs.get(run_id)
@@ -346,46 +435,52 @@ class RunManager:
                 continue
             try:
                 await self._execute(run)
-            except Exception as e:  # keep the queue going whatever one run does
+            except Exception as error:
+                # Whatever goes wrong in one run, the queue goes on to the next
                 logger.exception("Run %s failed in the studio", run.id)
                 self.log(run.id).append(
-                    f"[studio] the run failed in the studio: {type(e).__name__}: {e}"
+                    f"[studio] the run failed in the studio: "
+                    f"{type(error).__name__}: {error}"
                 )
                 self._finish(run, "failed", None)
 
-    async def _execute(self, run: Run) -> None:
-        experiment = self.workspace.experiment(run.experiment_id)
-        log = self.log(run.id)
+    def _environment(self, experiment: Experiment) -> dict[str, str]:
+        """The environment variables an experiment is trained with."""
         env = {**os.environ, "PYTHONUNBUFFERED": "1"}
         if experiment.kind == "code":
-            # The studio's own venv; a code experiment uses the one in its folder
+            # This points at the studio's own venv. A code experiment uses the one in its folder.
             env.pop("VIRTUAL_ENV", None)
-        repo = self.workspace.repo_root
-        if repo is not None:
-            # Each example's venv holds its own non-editable copy of genesis-forge, so put this
-            # checkout's packages first, the same as scripts/smoke_examples.py does
-            env["PYTHONPATH"] = os.pathsep.join(
-                [
-                    str(repo / "packages" / "genesis-forge"),
-                    str(repo / "packages" / "genesis-forge-runtime"),
-                    env.get("PYTHONPATH", ""),
-                ]
-            )
+        repo_root = self.workspace.repo_root
+        if repo_root is not None:
+            # Each example's venv holds its own copy of genesis-forge. Put this checkout's
+            # packages first, so the example trains with the code in the checkout.
+            python_path = [
+                str(repo_root / "packages" / "genesis-forge"),
+                str(repo_root / "packages" / "genesis-forge-runtime"),
+                env.get("PYTHONPATH", ""),
+            ]
+            env["PYTHONPATH"] = os.pathsep.join(python_path)
+        return env
+
+    async def _execute(self, run: Run) -> None:
+        """Train one run, from starting its process to recording how it ended."""
+        experiment = self.workspace.experiment(run.experiment_id)
+        log = self.log(run.id)
         cwd = experiment.path if experiment.kind == "code" else experiment.path.parent
 
         log.append(f"[studio] $ {' '.join(run.command)}")
         process = await asyncio.create_subprocess_exec(
             *run.command,
             cwd=cwd,
-            env=env,
+            env=self._environment(experiment),
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT,
             # Its own process group, so stopping it also stops what uv starts
             start_new_session=True,
-            limit=2**20,
+            limit=MAX_LINE_BYTES,
         )
         if run.status != "queued":
-            # It was stopped while it was starting, and is already marked as such
+            # The run was stopped while its process was starting, and is already marked stopped
             self._signal_group(process.pid, signal.SIGKILL)
             await process.wait()
             return
@@ -400,16 +495,17 @@ class RunManager:
         exiting = asyncio.create_task(self._wait_for_exit(process))
         try:
             await asyncio.wait({reading, exiting}, return_when=asyncio.FIRST_COMPLETED)
-            if reading.done():
-                # Raises what stopped the reading, if anything did
+            has_read_all = reading.done()
+            if has_read_all:
+                # This raises the error that stopped the reading, if there was one
                 reading.result()
             exit_code = await exiting
             # Something training started, like TensorBoard, can still be running and holding the
             # output open. Read what's left for a moment, then stop it, so the next run can start.
             await asyncio.wait({reading}, timeout=LAST_OUTPUT_SEC)
         finally:
-            # This also runs when the output can't be read, like a line over the limit. Training
-            # must not go on unwatched after the run is marked failed.
+            # This also runs when the output can't be read, like when a line is over the limit.
+            # The run is then marked failed, so its training must not go on.
             self._signal_group(process.pid, signal.SIGKILL)
             reading.cancel()
             exiting.cancel()
@@ -425,23 +521,29 @@ class RunManager:
         """Log what a run prints, and update its progress from it, until the output ends."""
         assert process.stdout is not None
         log = self.log(run.id)
-        while line := await process.stdout.readline():
-            text = ANSI_RE.sub("", line.decode(errors="replace").rstrip())
+        while True:
+            line = await process.stdout.readline()
+            if not line:
+                return
+            text = ANSI_CODE.sub("", line.decode(errors="replace").rstrip())
             log.append(text)
-            progress = parse_progress(text)
-            if "stage" in progress:
-                # Only before the first iteration, whatever the training prints later
-                if run.iteration:
-                    del progress["stage"]
-                else:
-                    run.stage_at = time.time()
-            if "iteration" in progress:
-                # Its stages are over
-                progress["stage"] = run.stage_at = None
-            for key, value in progress.items():
-                setattr(run, key, value)
-            if progress.keys() & {"iteration", "stage"}:
-                self._save()
+            self._record_progress(run, parse_progress(text))
+
+    def _record_progress(self, run: Run, progress: Progress) -> None:
+        """Update a run with what a line of its output said."""
+        if "eta" in progress:
+            run.eta = progress["eta"]
+        elif "iteration" in progress:
+            run.iteration = progress["iteration"]
+            run.total_iterations = progress["total_iterations"]
+            # The stages are over once training iterates
+            run.stage = None
+            run.stage_at = None
+            self._save()
+        elif "stage" in progress and run.iteration == 0:
+            run.stage = progress["stage"]
+            run.stage_at = time.time()
+            self._save()
 
     @staticmethod
     async def _wait_for_exit(process: asyncio.subprocess.Process) -> int:
@@ -454,6 +556,7 @@ class RunManager:
         return process.returncode
 
     def _finish(self, run: Run, status: RunStatus, exit_code: int | None) -> None:
+        """Record how a run ended, and free the studio for the next one."""
         run.status = status
         run.exit_code = exit_code
         run.ended_at = time.time()
@@ -468,18 +571,22 @@ class RunManager:
     """
 
     def _load(self) -> None:
-        if not self.index_path.exists():
+        """Read the runs from the last time the studio was open."""
+        has_index = self.index_path.exists()
+        if not has_index:
             return
         try:
-            runs = [
-                Run.from_dict(data) for data in json.loads(self.index_path.read_text())
-            ]
-        except (ValueError, TypeError, AttributeError) as e:
-            # A broken index shouldn't keep the studio from starting; it's kept to look at
-            bad = self.index_path.with_suffix(".json.bad")
-            self.index_path.replace(bad)
+            saved_runs = json.loads(self.index_path.read_text())
+            runs = [Run.from_dict(saved_run) for saved_run in saved_runs]
+        except (ValueError, TypeError, AttributeError) as error:
+            # Move a broken index aside, so the studio can start and you can still look at it
+            broken_path = self.index_path.with_suffix(".json.bad")
+            self.index_path.replace(broken_path)
             logger.warning(
-                "Couldn't read %s (%s); it was moved to %s", self.index_path, e, bad
+                "Couldn't read %s (%s); it was moved to %s",
+                self.index_path,
+                error,
+                broken_path,
             )
             return
         for run in runs:
@@ -498,16 +605,17 @@ class RunManager:
 
     @staticmethod
     def _slug(name: str) -> str:
+        """An experiment's name as a folder name."""
         return re.sub(r"[^A-Za-z0-9_.-]+", "-", name).strip("-") or "spec"
 
     @staticmethod
-    def _signal_group(pid: int, sig: signal.Signals) -> None:
+    def _signal_group(pid: int, signal_number: signal.Signals) -> None:
         """
         Signal a run's process and everything it started. The run is started in a group of its
         own, whose id is the process's, and the group can outlive the process.
         """
         try:
-            os.killpg(pid, sig)
+            os.killpg(pid, signal_number)
         except (ProcessLookupError, PermissionError):
-            # Nothing is left. macOS says "not permitted" when all that's left has exited.
+            # Everything has exited. macOS reports that as "not permitted".
             pass

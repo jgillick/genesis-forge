@@ -1,5 +1,15 @@
-import { FormEvent, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, errorMessage, Example, Experiment, isActive, Run, setShownWorkspace, WorkspaceInfo } from "./api";
+import { FormEvent, lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import {
+  api,
+  errorMessage,
+  Example,
+  Experiment,
+  fromEpochSeconds,
+  isActive,
+  Run,
+  setShownWorkspace,
+  WorkspaceInfo,
+} from "./api";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { NO_AUTOFILL } from "./inputs";
 import { arrived, hashParams, navigate, setHash, stay } from "./nav";
@@ -7,18 +17,25 @@ import { RunView } from "./RunView";
 import { TrustBanner } from "./TrustBanner";
 import { WorkspacePicker } from "./Workspaces";
 
-// three.js is most of the builder's weight, so it's loaded only once a spec is opened
-const Builder = lazy(() => import("./Builder").then((m) => ({ default: m.Builder })));
+// Load the builder only when a spec is opened, because it brings in three.js, which is large
+const Builder = lazy(() => import("./Builder").then((module) => ({ default: module.Builder })));
 
-// The arguments the studio passes a code experiment's train.py, as workspace.py checks for them
+// The arguments the studio passes to a code experiment's train.py. Keep this the same as
+// CODE_TRAIN_ARGS in workspace.py, which checks that train.py accepts them.
 const CODE_TRAIN_ARGS = "--num_envs, --max_iterations, --device and --exp_name";
 
-// How often the run list is refreshed, to catch runs started or finished elsewhere
-const RUNS_REFRESH_MS = 5000;
+// What Train starts with when an experiment doesn't set its own, the same as TrainingSpec in
+// genesis_forge/spec/schema.py
+const DEFAULT_NUM_ENVS = 4096;
+const DEFAULT_MAX_ITERATIONS = 500;
+
+// How often to ask the server for the runs and the open workspace, which can change outside this page
+const REFRESH_MS = 5000;
 
 type View = "build" | "runs";
+const VIEWS: View[] = ["build", "runs"];
 
-/** The selection lives in the URL hash, so a reload or a shared link opens the same run. */
+/** What the URL hash says is open, so a reload or a shared link opens the same run. */
 function readHash(): { experiment?: string; run?: string; view?: View } {
   const params = hashParams();
   return {
@@ -29,10 +46,10 @@ function readHash(): { experiment?: string; run?: string; view?: View } {
 }
 
 function writeHash(experiment?: string, run?: string, view?: View) {
-  const old = hashParams();
+  const oldParams = hashParams();
   const params = new URLSearchParams();
   if (experiment) params.set("experiment", experiment);
-  // A spec opens in the builder, so only its runs are written
+  // The builder is the default view, so only the runs view is written
   if (experiment && view === "runs") {
     params.set("view", view);
     if (run) params.set("run", run);
@@ -40,66 +57,79 @@ function writeHash(experiment?: string, run?: string, view?: View) {
   // The builder writes `item` to the URL to record what's open. Keep it while the runs are
   // shown, so the builder reopens it. Drop it when the experiment changes, because the item
   // belongs to the old spec.
-  const item = old.get("item");
-  if (item && old.get("experiment") === experiment) params.set("item", item);
+  const item = oldParams.get("item");
+  const sameExperiment = oldParams.get("experiment") === experiment;
+  if (item && sameExperiment) params.set("item", item);
   setHash(params);
 }
 
+/** The whole page: the top bar, and the open experiment's builder or runs. */
 export function App() {
-  // The workspace, which there's none of the first time, until one is picked
+  // Null until the server replies. Its `workspace` is null until the user picks a folder.
   const [workspaceInfo, setWorkspaceInfo] = useState<WorkspaceInfo | null>(null);
   const [switching, setSwitching] = useState(false);
   const [experiments, setExperiments] = useState<Experiment[]>([]);
   const [examples, setExamples] = useState<Example[]>([]);
   const [loaded, setLoaded] = useState(false);
-  const [selectedId, setSelectedId] = useState<string | undefined>(readHash().experiment);
+  const [selectedId, setSelectedId] = useState(() => readHash().experiment);
   const [runs, setRuns] = useState<Run[]>([]);
-  const [selectedRunId, setSelectedRunId] = useState<string | undefined>(readHash().run);
-  const [view, setView] = useState<View>(readHash().view ?? "build");
+  const [selectedRunId, setSelectedRunId] = useState(() => readHash().run);
+  const [view, setView] = useState<View>(() => readHash().view ?? "build");
   const [error, setError] = useState<string | null>(null);
   // An element in the top bar where the builder draws its buttons
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
-  // The builder's unsaved edits, which leaving the experiment would lose
-  const dirty = useRef(false);
-  const onDirtyChange = useCallback((value: boolean) => {
-    dirty.current = value;
+  // Whether the builder has unsaved edits, which leaving the experiment would lose
+  const hasUnsavedEdits = useRef(false);
+  const onDirtyChange = useCallback((dirty: boolean) => {
+    hasUnsavedEdits.current = dirty;
   }, []);
-  // The managers the builder's spec can't train without, for Train to warn of
-  const [missing, setMissing] = useState<string[]>([]);
+  // The managers the builder's spec needs to train and doesn't have. The Train form warns about them.
+  const [missingManagers, setMissingManagers] = useState<string[]>([]);
 
-  const loadExperiments = useCallback(
-    () =>
-      api
-        .experiments()
-        .then((data) => {
-          setExperiments(data.experiments);
-          setExamples(data.examples);
-          setLoaded(true);
-          // Otherwise the first spec, or none, so a workspace of only code starts on a new spec
-          const first = data.experiments.find((e) => e.kind === "spec");
-          setSelectedId((current) => (current && data.experiments.some((e) => e.id === current) ? current : first?.id));
-        })
-        .catch((e) => setError(errorMessage(e))),
-    [],
-  );
+  /** Ask before losing unsaved edits. Returns true when there are none, or the user accepts. */
+  const confirmLeave = () => !hasUnsavedEdits.current || confirm("The spec has unsaved changes. Leave it anyway?");
+
+  const loadExperiments = useCallback(async () => {
+    try {
+      const listing = await api.experiments();
+      setExperiments(listing.experiments);
+      setExamples(listing.examples);
+      setLoaded(true);
+      // Keep the selected experiment if it still exists. Otherwise select the first spec. A
+      // workspace with only code selects nothing, which shows the form for a first spec.
+      const firstSpec = listing.experiments.find(({ kind }) => kind === "spec");
+      setSelectedId((current) => {
+        const stillExists = listing.experiments.some(({ id }) => id === current);
+        return stillExists ? current : firstSpec?.id;
+      });
+    } catch (error) {
+      setError(errorMessage(error));
+    }
+  }, []);
+
   useEffect(() => {
-    api
-      .workspace()
-      .then((info) => {
+    const loadWorkspace = async () => {
+      try {
+        const info = await api.workspace();
         setShownWorkspace(info.workspace);
         setWorkspaceInfo(info);
-      })
-      .catch((e) => setError(errorMessage(e)));
+      } catch (error) {
+        setError(errorMessage(error));
+      }
+    };
+    loadWorkspace();
   }, []);
+
   const workspace = workspaceInfo?.workspace;
-  // This follows workspaceInfo rather than its path, to load again when the same one is reopened
+  // This depends on workspaceInfo and not only its path, so that opening the same workspace
+  // again reloads its experiments
   useEffect(() => {
     if (workspaceInfo?.workspace) loadExperiments();
   }, [workspaceInfo, loadExperiments]);
 
-  /** Show another workspace, which has none of this one's experiments or runs. */
+  /** Show another workspace. It has none of this one's experiments or runs, so clear them. */
   const openedWorkspace = (info: WorkspaceInfo) => {
-    dirty.current = false;
+    hasUnsavedEdits.current = false;
     setSwitching(false);
     setLoaded(false);
     setExperiments([]);
@@ -112,59 +142,68 @@ export function App() {
     setShownWorkspace(info.workspace);
     setWorkspaceInfo(info);
   };
+
   // Another tab or an AI assistant can switch the workspace too
   useEffect(() => {
     if (!workspace) return;
-    const check = async () => {
+    const checkWorkspace = async () => {
       const info = await api.workspace().catch(() => null);
       if (!info) return;
       if (info.workspace === workspace) {
-        // Code can be added to the workspace, or trusted in another tab
+        // needs_trust changes when code is added to the workspace, or trusted in another tab
         setWorkspaceInfo((shown) => (shown?.needs_trust === info.needs_trust ? shown : info));
         return;
       }
-      if (dirty.current) {
+      if (hasUnsavedEdits.current) {
         setError(
           `The studio switched to ${info.workspace}, so your edits here can't be saved. Switch back to ${workspace} to save them.`,
         );
-      } else openedWorkspace(info);
+        return;
+      }
+      openedWorkspace(info);
     };
-    const timer = setInterval(check, RUNS_REFRESH_MS);
+    const timer = setInterval(checkWorkspace, REFRESH_MS);
     return () => clearInterval(timer);
   }, [workspace]);
+
   const switchWorkspace = () => {
-    if (dirty.current && !confirm("The spec has unsaved changes. Leave it anyway?")) return;
-    setSwitching(true);
+    const mayLeave = confirmLeave();
+    if (mayLeave) setSwitching(true);
   };
 
-  const experiment = experiments.find((e) => e.id === selectedId);
+  const experiment = experiments.find(({ id }) => id === selectedId);
+  const hasSpecs = experiments.some(({ kind }) => kind === "spec");
+  // Only a spec has a builder
   const shownView: View = experiment?.kind === "spec" ? view : "runs";
 
-  const select = (id: string, nextView?: View) => {
-    if (id !== selectedId && dirty.current && !confirm("The spec has unsaved changes. Leave it anyway?")) return;
-    dirty.current = false;
+  const selectExperiment = (id: string, nextView?: View) => {
+    const mayLeave = id === selectedId || confirmLeave();
+    if (!mayLeave) return;
+    hasUnsavedEdits.current = false;
     navigate();
     setSelectedId(id);
     setSelectedRunId(undefined);
     if (nextView) setView(nextView);
   };
 
-  // Back and Forward show what the URL they went to holds
+  // Back and Forward change the URL, so show what the new URL says
   useEffect(() => {
-    const onPop = () => {
-      const { experiment: id, run, view: nextView } = readHash();
-      if (id !== selectedId && dirty.current && !confirm("The spec has unsaved changes. Leave it anyway?")) {
+    const onPopState = () => {
+      const next = readHash();
+      const isSameExperiment = next.experiment === selectedId;
+      const mayLeave = isSameExperiment || confirmLeave();
+      if (!mayLeave) {
         stay();
         return;
       }
-      if (id !== selectedId) dirty.current = false;
+      if (!isSameExperiment) hasUnsavedEdits.current = false;
       arrived();
-      setSelectedId(id);
-      setSelectedRunId(run);
-      setView(nextView ?? "build");
+      setSelectedId(next.experiment);
+      setSelectedRunId(next.run);
+      setView(next.view ?? "build");
     };
-    window.addEventListener("popstate", onPop);
-    return () => window.removeEventListener("popstate", onPop);
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
   }, [selectedId]);
 
   useEffect(() => {
@@ -177,38 +216,34 @@ export function App() {
       try {
         const loadedRuns = await api.runs(selectedId);
         if (current) setRuns(loadedRuns);
-      } catch (e) {
-        if (current) setError(errorMessage(e));
+      } catch (error) {
+        if (current) setError(errorMessage(error));
       }
     };
     loadRuns();
-    const timer = setInterval(loadRuns, RUNS_REFRESH_MS);
+    const timer = setInterval(loadRuns, REFRESH_MS);
     return () => {
       current = false;
       clearInterval(timer);
     };
   }, [selectedId, workspace]);
 
-  // Show the newest run unless one was picked, and keep the URL in step. The list can still
-  // hold the last experiment's runs for a moment after another is picked.
-  const experimentRuns = runs.filter((r) => r.experiment_id === selectedId);
-  const selectedRun = experimentRuns.find((r) => r.id === selectedRunId) ?? experimentRuns[0];
+  // Just after another experiment is picked, the list still holds the last one's runs
+  const experimentRuns = runs.filter((run) => run.experiment_id === selectedId);
+  // Show the newest run unless the user picked one
+  const selectedRun = experimentRuns.find((run) => run.id === selectedRunId) ?? experimentRuns[0];
   useEffect(() => writeHash(selectedId, selectedRun?.id, shownView), [selectedId, selectedRun?.id, shownView]);
 
   const updateRun = useCallback((run: Run) => {
-    setRuns((current) => current.map((r) => (r.id === run.id ? run : r)));
+    setRuns((current) => current.map((other) => (other.id === run.id ? run : other)));
   }, []);
 
-  const grouped = useMemo(() => {
-    return (["spec", "code"] as const).map((kind) => ({
-      kind,
-      items: experiments.filter((e) => e.kind === kind),
-    }));
-  }, [experiments]);
+  const runsLabel = experimentRuns.length ? `Runs (${experimentRuns.length})` : "Runs";
+  const viewLabels: Record<View, string> = { build: "Build", runs: runsLabel };
 
-  const created = async (spec: Experiment) => {
+  const showNewSpec = async (created: Experiment) => {
     await loadExperiments();
-    select(spec.id, "build");
+    selectExperiment(created.id, "build");
   };
 
   if (!workspaceInfo) {
@@ -225,28 +260,27 @@ export function App() {
         <span className="brand-mark" title="Genesis Forge Studio" aria-hidden />
         <ExperimentPicker
           workspace={workspace}
-          groups={grouped}
+          experiments={experiments}
           examples={examples}
           selected={experiment}
           searching={!loaded && !error}
-          onSelect={(id) => select(id)}
-          onCreated={created}
+          onSelect={(id) => selectExperiment(id)}
+          onCreated={showNewSpec}
           onSwitchWorkspace={switchWorkspace}
         />
         {experiment?.kind === "spec" && (
-          <div className="view-tabs" role="tablist" aria-label="View">
-            {(["build", "runs"] as const).map((v) => (
+          <div className="view-tabs" role="group" aria-label="View">
+            {VIEWS.map((choice) => (
               <button
-                key={v}
-                role="tab"
-                aria-selected={shownView === v}
-                className={`view-tab${shownView === v ? " selected" : ""}`}
+                key={choice}
+                aria-pressed={shownView === choice}
+                className={`view-tab${shownView === choice ? " selected" : ""}`}
                 onClick={() => {
                   navigate();
-                  setView(v);
+                  setView(choice);
                 }}
               >
-                {v === "build" ? "Build" : `Runs${experimentRuns.length ? ` (${experimentRuns.length})` : ""}`}
+                {viewLabels[choice]}
               </button>
             ))}
           </div>
@@ -255,7 +289,7 @@ export function App() {
         {experiment && (
           <LaunchForm
             experiment={experiment}
-            missing={experiment.kind === "spec" ? missing : []}
+            missingManagers={experiment.kind === "spec" ? missingManagers : []}
             onStarted={(run) => {
               setRuns((current) => [run, ...current]);
               navigate();
@@ -277,24 +311,24 @@ export function App() {
             </button>
           </div>
         )}
-        {experiment ? (
+        {experiment && (
           <>
-            {/* Kept while the runs are shown, so its edits and 3D view stay as they were */}
+            {/* The builder stays on the page, hidden, while the runs are shown. That keeps its
+                edits and 3D view as they were. */}
             {experiment.kind === "spec" && (
               <div className="builder-host" hidden={shownView !== "build"}>
                 <ErrorBoundary key={experiment.id}>
                   <Suspense fallback={<p className="muted">Loading the builder…</p>}>
                     <Builder
-                      key={experiment.id}
                       experiment={experiment}
                       codeAllowed={!workspaceInfo.needs_trust}
                       onDirtyChange={onDirtyChange}
-                      onMissingChange={setMissing}
+                      onMissingChange={setMissingManagers}
                       onSaved={loadExperiments}
                       toolbar={shownView === "build" ? toolbar : null}
                       onOpen={async (id) => {
                         await loadExperiments();
-                        select(id);
+                        selectExperiment(id);
                       }}
                     />
                   </Suspense>
@@ -326,7 +360,8 @@ export function App() {
               </>
             )}
           </>
-        ) : loaded && !experiments.some((e) => e.kind === "spec") ? (
+        )}
+        {!experiment && loaded && !hasSpecs && (
           <div className="empty welcome">
             <h2>Start your first spec</h2>
             <p className="muted">
@@ -334,70 +369,94 @@ export function App() {
               for.
             </p>
             <div className="welcome-form">
-              <NewSpecForm specs={[]} examples={examples} onCreated={created} />
+              <NewSpecForm specs={[]} examples={examples} onCreated={showNewSpec} />
             </div>
           </div>
-        ) : (
-          loaded && <div className="empty">Pick an experiment.</div>
         )}
+        {!experiment && loaded && hasSpecs && <div className="empty">Pick an experiment.</div>}
       </main>
     </div>
   );
 }
 
-/** The experiment shown, and a menu of the others: the workspace's specs, then its code experiments. */
+/**
+ * Whether a menu that hangs from a button is open. A click outside it closes it. So does Esc,
+ * which also puts the focus back on the button.
+ */
+function usePopover() {
+  const [open, setOpen] = useState(false);
+  // The element that holds the button and the menu
+  const container = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onMouseDown = (event: MouseEvent) => {
+      const isInside = container.current?.contains(event.target as Node);
+      if (!isInside) setOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      // Stops the builder from closing its inspector as well
+      event.preventDefault();
+      setOpen(false);
+      button.current?.focus();
+    };
+    document.addEventListener("mousedown", onMouseDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onMouseDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
+  return { open, setOpen, container, button };
+}
+
+interface ExperimentPickerProps {
+  workspace: string;
+  experiments: Experiment[];
+  examples: Example[];
+  selected?: Experiment;
+  /** Whether the experiments are still loading */
+  searching: boolean;
+  onSelect: (id: string) => void;
+  onCreated: (experiment: Experiment) => void;
+  onSwitchWorkspace: () => void;
+}
+
+/** The open experiment's name, and a menu to open another, make a new spec or switch workspace. */
 function ExperimentPicker({
   workspace,
-  groups,
+  experiments,
   examples,
   selected,
   searching,
   onSelect,
   onCreated,
   onSwitchWorkspace,
-}: {
-  workspace: string;
-  groups: { kind: "spec" | "code"; items: Experiment[] }[];
-  examples: Example[];
-  selected?: Experiment;
-  searching: boolean;
-  onSelect: (id: string) => void;
-  onCreated: (experiment: Experiment) => void;
-  onSwitchWorkspace: () => void;
-}) {
-  const [open, setOpen] = useState(false);
+}: ExperimentPickerProps) {
+  const { open, setOpen, container, button } = usePopover();
   const [creating, setCreating] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
+  const specs = experiments.filter(({ kind }) => kind === "spec");
+  const codeExperiments = experiments.filter(({ kind }) => kind === "code");
+  const emptyLabel = searching ? "Looking for experiments…" : "Pick an experiment";
 
-  useEffect(() => {
-    if (!open) {
-      setCreating(false);
-      return;
-    }
-    const onClick = (e: MouseEvent) => {
-      if (!root.current?.contains(e.target as Node)) setOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      // So the builder doesn't also close its inspector
-      e.preventDefault();
-      setOpen(false);
-    };
-    document.addEventListener("mousedown", onClick);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onClick);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
+  const toggle = () => {
+    // The menu always opens on the list, not on a form left open last time
+    setCreating(false);
+    setOpen(!open);
+  };
+  const pick = (id: string) => {
+    setOpen(false);
+    onSelect(id);
+  };
 
   return (
-    <div className="picker" ref={root}>
-      <button className="picker-button" onClick={() => setOpen(!open)} aria-expanded={open} title={selected?.path}>
+    <div className="picker" ref={container}>
+      <button ref={button} className="picker-button" onClick={toggle} aria-expanded={open} title={selected?.path}>
         {selected && <span className={`kind kind-${selected.kind}`}>{selected.kind}</span>}
-        <span className="picker-name">
-          {selected?.name ?? (searching ? "Looking for experiments…" : "Pick an experiment")}
-        </span>
+        <span className="picker-name">{selected?.name ?? emptyLabel}</span>
         <span className="picker-caret" aria-hidden>
           ▾
         </span>
@@ -420,33 +479,18 @@ function ExperimentPicker({
             {workspace}
           </div>
           <nav>
-            {groups.map(
-              ({ kind, items }) =>
-                items.length > 0 && (
-                  <div key={kind} className="nav-group">
-                    <div className="nav-heading">{kind === "spec" ? "Spec experiments" : "Code experiments"}</div>
-                    {items.map((e) => (
-                      <button
-                        key={e.id}
-                        className={`nav-item${e.id === selected?.id ? " selected" : ""}${e.unsupported ? " disabled" : ""}`}
-                        title={e.unsupported ?? e.path}
-                        onClick={() => {
-                          setOpen(false);
-                          onSelect(e.id);
-                        }}
-                      >
-                        <span className="nav-name">{e.name}</span>
-                        <span className="nav-path">{e.id.slice(e.id.indexOf(":") + 1)}</span>
-                      </button>
-                    ))}
-                  </div>
-                ),
-            )}
+            <ExperimentList heading="Spec experiments" experiments={specs} selectedId={selected?.id} onPick={pick} />
+            <ExperimentList
+              heading="Code experiments"
+              experiments={codeExperiments}
+              selectedId={selected?.id}
+              onPick={pick}
+            />
           </nav>
           <div className="picker-foot">
             {creating ? (
               <NewSpecForm
-                specs={groups.find((g) => g.kind === "spec")?.items ?? []}
+                specs={specs}
                 examples={examples}
                 onCancel={() => setCreating(false)}
                 onCreated={(created) => {
@@ -466,62 +510,78 @@ function ExperimentPicker({
   );
 }
 
-/**
- * Train, the page's one main button. It opens how many environments and iterations to run,
- * on which device: settings changed now and then, so they're kept out of the bar.
- */
-function LaunchForm({
-  experiment,
-  missing,
-  onStarted,
-  onError,
-}: {
+interface ExperimentListProps {
+  heading: string;
+  experiments: Experiment[];
+  selectedId?: string;
+  onPick: (id: string) => void;
+}
+
+/** One kind of experiment in the picker's menu. Shows nothing when there are none. */
+function ExperimentList({ heading, experiments, selectedId, onPick }: ExperimentListProps) {
+  if (!experiments.length) return null;
+  return (
+    <div className="nav-group">
+      <div className="nav-heading">{heading}</div>
+      {experiments.map((experiment) => {
+        const isSelected = experiment.id === selectedId;
+        // An id is the experiment's kind and its path in the workspace, like "spec:specs/go2-walk"
+        const relativePath = experiment.id.slice(experiment.id.indexOf(":") + 1);
+        return (
+          <button
+            key={experiment.id}
+            className={`nav-item${isSelected ? " selected" : ""}${experiment.unsupported ? " disabled" : ""}`}
+            aria-current={isSelected || undefined}
+            title={experiment.unsupported ?? experiment.path}
+            onClick={() => onPick(experiment.id)}
+          >
+            <span className="nav-name">{experiment.name}</span>
+            <span className="nav-path">{relativePath}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+interface LaunchFormProps {
   experiment: Experiment;
-  missing: string[];
+  /** The managers a spec needs to train and doesn't have, to warn about */
+  missingManagers: string[];
   onStarted: (run: Run) => void;
   onError: (message: string) => void;
-}) {
-  const [numEnvs, setNumEnvs] = useState(experiment.defaults.num_envs ?? 4096);
-  const [iterations, setIterations] = useState(experiment.defaults.max_iterations ?? 500);
+}
+
+/** The Train button. It opens a form that starts a run, with how much to train and on which device. */
+function LaunchForm({ experiment, missingManagers, onStarted, onError }: LaunchFormProps) {
+  const defaultNumEnvs = experiment.defaults.num_envs ?? DEFAULT_NUM_ENVS;
+  const defaultIterations = experiment.defaults.max_iterations ?? DEFAULT_MAX_ITERATIONS;
+  const [numEnvs, setNumEnvs] = useState(defaultNumEnvs);
+  const [iterations, setIterations] = useState(defaultIterations);
   const [device, setDevice] = useState("gpu");
   const [starting, setStarting] = useState(false);
-  const [open, setOpen] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
+  const { open, setOpen, container, button } = usePopover();
 
+  // Go back to the defaults when another experiment is picked, or a saved spec changes its own
   useEffect(() => {
-    setNumEnvs(experiment.defaults.num_envs ?? 4096);
-    setIterations(experiment.defaults.max_iterations ?? 500);
-  }, [experiment.id, experiment.defaults.num_envs, experiment.defaults.max_iterations]);
+    setNumEnvs(defaultNumEnvs);
+    setIterations(defaultIterations);
+  }, [experiment.id, defaultNumEnvs, defaultIterations]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onClick = (e: MouseEvent) => {
-      if (!root.current?.contains(e.target as Node)) setOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      // So the builder doesn't also close its inspector
-      e.preventDefault();
-      setOpen(false);
-    };
-    document.addEventListener("mousedown", onClick);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onClick);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
-
-  const start = async (e: FormEvent) => {
-    e.preventDefault();
+  const start = async (event: FormEvent) => {
+    event.preventDefault();
     setStarting(true);
     try {
-      onStarted(
-        await api.startRun({ experiment_id: experiment.id, num_envs: numEnvs, max_iterations: iterations, device }),
-      );
+      const run = await api.startRun({
+        experiment_id: experiment.id,
+        num_envs: numEnvs,
+        max_iterations: iterations,
+        device,
+      });
+      onStarted(run);
       setOpen(false);
-    } catch (err) {
-      onError(errorMessage(err));
+    } catch (error) {
+      onError(errorMessage(error));
     } finally {
       setStarting(false);
     }
@@ -531,8 +591,8 @@ function LaunchForm({
     return <span className="launch-warning">The studio can't run this experiment: {experiment.unsupported}.</span>;
   }
   return (
-    <div className="launch" ref={root}>
-      <button className="button primary" onClick={() => setOpen(!open)} aria-expanded={open}>
+    <div className="launch" ref={container}>
+      <button ref={button} className="button primary" onClick={() => setOpen(!open)} aria-expanded={open}>
         Train <span aria-hidden>▾</span>
       </button>
       {open && (
@@ -544,7 +604,7 @@ function LaunchForm({
               type="number"
               min={1}
               value={numEnvs}
-              onChange={(e) => setNumEnvs(Number(e.target.value))}
+              onChange={(event) => setNumEnvs(Number(event.target.value))}
               required
               autoFocus
             />
@@ -556,23 +616,23 @@ function LaunchForm({
               type="number"
               min={1}
               value={iterations}
-              onChange={(e) => setIterations(Number(e.target.value))}
+              onChange={(event) => setIterations(Number(event.target.value))}
               required
             />
           </label>
           <label>
             Device
-            <select className="input" value={device} onChange={(e) => setDevice(e.target.value)}>
+            <select className="input" value={device} onChange={(event) => setDevice(event.target.value)}>
               <option value="gpu">GPU</option>
               <option value="cpu">CPU</option>
             </select>
           </label>
-          {missing.length > 0 && (
+          {missingManagers.length > 0 && (
             <div className="launch-missing" role="alert">
               Add these managers first, or the run will fail or learn nothing:
               <ul>
-                {missing.map((what) => (
-                  <li key={what}>{what}</li>
+                {missingManagers.map((manager) => (
+                  <li key={manager}>{manager}</li>
                 ))}
               </ul>
             </div>
@@ -586,28 +646,28 @@ function LaunchForm({
   );
 }
 
-function NewSpecForm({
-  specs,
-  examples,
-  onCreated,
-  onCancel,
-}: {
+interface NewSpecFormProps {
+  /** The workspace's own specs, which a new one can copy */
   specs: Experiment[];
   examples: Example[];
   onCreated: (experiment: Experiment) => void;
-  /** Left out where there's nothing to go back to */
+  /** Shows a Cancel button. Leave it out where there's nothing to go back to. */
   onCancel?: () => void;
-}) {
+}
+
+function NewSpecForm({ specs, examples, onCreated, onCancel }: NewSpecFormProps) {
   const [name, setName] = useState("");
+  // "blank", an example's id or a spec's id, as api.newSpec takes it
   const [startFrom, setStartFrom] = useState("blank");
   const [error, setError] = useState<string | null>(null);
 
-  const create = async (e: FormEvent) => {
-    e.preventDefault();
+  const create = async (event: FormEvent) => {
+    event.preventDefault();
     try {
-      onCreated(await api.newSpec(name.trim(), startFrom));
-    } catch (err) {
-      setError(errorMessage(err));
+      const created = await api.newSpec(name.trim(), startFrom);
+      onCreated(created);
+    } catch (error) {
+      setError(errorMessage(error));
     }
   };
 
@@ -618,7 +678,7 @@ function NewSpecForm({
         <input
           className="input"
           value={name}
-          onChange={(e) => setName(e.target.value)}
+          onChange={(event) => setName(event.target.value)}
           autoFocus
           required
           placeholder="go2-walk"
@@ -627,7 +687,7 @@ function NewSpecForm({
       </label>
       <label>
         Start from
-        <select className="input" value={startFrom} onChange={(e) => setStartFrom(e.target.value)}>
+        <select className="input" value={startFrom} onChange={(event) => setStartFrom(event.target.value)}>
           <option value="blank">Blank template</option>
           {examples.length > 0 && (
             <optgroup label="Examples">
@@ -640,9 +700,9 @@ function NewSpecForm({
           )}
           {specs.length > 0 && (
             <optgroup label="In this workspace">
-              {specs.map((s) => (
-                <option key={s.id} value={s.id}>
-                  A copy of {s.name}
+              {specs.map((spec) => (
+                <option key={spec.id} value={spec.id}>
+                  A copy of {spec.name}
                 </option>
               ))}
             </optgroup>
@@ -665,26 +725,42 @@ function NewSpecForm({
   );
 }
 
-function RunTabs({ runs, selectedId, onSelect }: { runs: Run[]; selectedId?: string; onSelect: (id: string) => void }) {
+interface RunTabsProps {
+  runs: Run[];
+  selectedId?: string;
+  onSelect: (id: string) => void;
+}
+
+/** A button for each of the experiment's runs, with when it was started and how far it is. */
+function RunTabs({ runs, selectedId, onSelect }: RunTabsProps) {
   return (
-    <div className="run-tabs" role="tablist" aria-label="Runs">
-      {runs.map((run) => (
-        <button
-          key={run.id}
-          role="tab"
-          aria-selected={run.id === selectedId}
-          className={`run-tab${run.id === selectedId ? " selected" : ""}`}
-          onClick={() => onSelect(run.id)}
-        >
-          <span className={`dot status-${run.status}${isActive(run) ? " pulse" : ""}`} aria-hidden />
-          <span>
-            {new Date(run.created_at * 1000).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })}
-          </span>
-          <span className="muted">
-            {run.iteration}/{run.total_iterations ?? run.max_iterations}
-          </span>
-        </button>
-      ))}
+    <div className="run-tabs" role="group" aria-label="Runs">
+      {runs.map((run) => {
+        const isSelected = run.id === selectedId;
+        const created = fromEpochSeconds(run.created_at).toLocaleString(undefined, {
+          dateStyle: "short",
+          timeStyle: "short",
+        });
+        return (
+          <button
+            key={run.id}
+            aria-pressed={isSelected}
+            className={`run-tab${isSelected ? " selected" : ""}`}
+            onClick={() => onSelect(run.id)}
+          >
+            <span
+              className={`dot status-${run.status}${isActive(run) ? " pulse" : ""}`}
+              role="img"
+              aria-label={run.status}
+              title={run.status}
+            />
+            <span>{created}</span>
+            <span className="muted">
+              {run.iteration}/{run.total_iterations ?? run.max_iterations}
+            </span>
+          </button>
+        );
+      })}
     </div>
   );
 }

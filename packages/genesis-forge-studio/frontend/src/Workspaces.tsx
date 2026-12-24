@@ -1,83 +1,99 @@
-// Picking the workspace: the folder a studio keeps its specs, code and runs in
+// Picking the workspace: the folder that holds the studio's specs, code and runs
 import { FormEvent, useEffect, useState } from "react";
 import { api, errorMessage, FolderListing, WorkspaceInfo } from "./api";
 import { Dialog } from "./Dialog";
 import { NO_AUTOFILL } from "./inputs";
+import { useLatestRequest } from "./useLatestRequest";
 
-/**
- * Pick a workspace: with the system's folder dialog, one opened before, or any folder browsed to
- * or typed here, for when there's no dialog. A folder that isn't there yet can be made. Shown on
- * its own the first time, and over the studio to switch.
- */
-export function WorkspacePicker({
-  info,
-  onOpened,
-  onCancel,
-}: {
+// How the server's error ends when a path isn't a folder, from open_workspace in studio.py
+const NOT_A_FOLDER = "isn't a folder";
+
+const folderName = (path: string) => path.split("/").pop();
+
+interface WorkspacePickerProps {
   info: WorkspaceInfo;
   onOpened: (info: WorkspaceInfo) => void;
-  /** Leave it as it was. Left out the first time, when there's no workspace to go back to. */
+  /** Keep the open workspace. Leave this out when there's no workspace to go back to. */
   onCancel?: () => void;
-}) {
+}
+
+/**
+ * Picks a workspace. There are three ways: the system's folder dialog, a workspace opened before,
+ * or a folder typed or browsed to on the page. The first time, the picker fills the page. After
+ * that, it opens in a dialog to switch workspaces.
+ */
+export function WorkspacePicker({ info, onOpened, onCancel }: WorkspacePickerProps) {
   const [listing, setListing] = useState<FolderListing | null>(null);
   const [typed, setTyped] = useState("");
   const [error, setError] = useState<string | null>(null);
-  // The folder typed isn't there, so opening it offers to make it
+  // Whether the typed folder doesn't exist. The error then has a button to make it.
   const [missing, setMissing] = useState(false);
   const [opening, setOpening] = useState(false);
-  // The system's dialog is open, and the studio waits for it
+  // Whether the system's folder dialog is open
   const [choosing, setChoosing] = useState(false);
-  // Typing or browsing to a folder in the page: in the switcher, or the first time only when
-  // the system's dialog couldn't open, as there's no other way then
+  // Whether to show the field and folder list on the page. The first time, they only show if the
+  // system's dialog couldn't open.
   const [browsing, setBrowsing] = useState(Boolean(onCancel));
 
+  const startRequest = useLatestRequest();
   const browse = async (path?: string) => {
+    const isLatest = startRequest();
     try {
       const next = await api.folders(path);
+      const isStale = !isLatest();
+      if (isStale) return;
       setListing(next);
       setTyped(next.path);
       setError(null);
       setMissing(false);
-    } catch (e) {
-      setError(errorMessage(e));
+    } catch (error) {
+      const stillWanted = isLatest();
+      if (stillWanted) setError(errorMessage(error));
     }
   };
   useEffect(() => {
     browse();
+    // Only when the picker first shows. After that, it opens the folders you click.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const open = async (path: string, create = false) => {
+  const typedPath = typed.trim();
+
+  const open = async (path: string, { create = false } = {}) => {
     setOpening(true);
     try {
-      onOpened(await api.openWorkspace(path, create));
-    } catch (e) {
-      const message = errorMessage(e);
-      setMissing(message.endsWith("isn't a folder"));
+      const opened = await api.openWorkspace(path, create);
+      onOpened(opened);
+    } catch (error) {
+      const message = errorMessage(error);
+      setMissing(message.endsWith(NOT_A_FOLDER));
       setError(message);
     } finally {
       setOpening(false);
     }
   };
 
-  const choose = async () => {
+  const chooseWithDialog = async () => {
     setChoosing(true);
     setError(null);
     try {
       const { path } = await api.chooseFolder();
       if (path) await open(path);
-    } catch (e) {
-      // Like on a machine with no display: the folders below still work
-      setError(errorMessage(e));
+    } catch (error) {
+      // A machine with no display can't open the dialog, so offer the folders on the page
+      setError(errorMessage(error));
       setBrowsing(true);
     } finally {
       setChoosing(false);
     }
   };
 
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    if (typed.trim()) open(typed.trim());
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (typedPath) open(typedPath);
   };
+
+  const parent = listing?.parent;
 
   const picker = (
     <>
@@ -88,7 +104,12 @@ export function WorkspacePicker({
         </p>
       </header>
 
-      <button className="button primary workspace-choose" onClick={choose} disabled={choosing || opening} autoFocus>
+      <button
+        className="button primary workspace-choose"
+        onClick={chooseWithDialog}
+        disabled={choosing || opening}
+        autoFocus
+      >
         {choosing ? "Waiting for the folder dialog…" : "Choose a folder…"}
       </button>
 
@@ -97,7 +118,7 @@ export function WorkspacePicker({
           <div className="nav-heading">Opened before</div>
           {info.recent.map((path) => (
             <button key={path} className="nav-item workspace-recent" disabled={opening} onClick={() => open(path)}>
-              <span className="nav-name">{path.split("/").pop()}</span>
+              <span className="nav-name">{folderName(path)}</span>
               <span className="nav-path">{path}</span>
             </button>
           ))}
@@ -111,22 +132,22 @@ export function WorkspacePicker({
             <input
               className="input mono"
               value={typed}
-              onChange={(e) => {
-                setTyped(e.target.value);
+              onChange={(event) => {
+                setTyped(event.target.value);
                 setMissing(false);
               }}
               aria-label="Folder"
               {...NO_AUTOFILL}
             />
-            <button className="button secondary" type="submit" disabled={opening || !typed.trim()}>
+            <button className="button secondary" type="submit" disabled={opening || !typedPath}>
               Open
             </button>
           </div>
           {listing && (
             <ul className="folder-list">
-              {listing.parent && (
+              {parent && (
                 <li>
-                  <button type="button" onClick={() => browse(listing.parent!)}>
+                  <button type="button" onClick={() => browse(parent)}>
                     ‹ Up
                   </button>
                 </li>
@@ -150,7 +171,7 @@ export function WorkspacePicker({
           {missing && (
             <>
               {" "}
-              <button className="link" onClick={() => open(typed.trim(), true)}>
+              <button className="link" onClick={() => open(typedPath, { create: true })}>
                 Make it and open it
               </button>
             </>
@@ -166,6 +187,7 @@ export function WorkspacePicker({
       )}
     </>
   );
+
   if (!onCancel) {
     return (
       <div className="workspace-page">

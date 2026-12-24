@@ -1,6 +1,6 @@
-// What every field of a form can reach: the catalog, what a $ref can point to, the spec's
-// problems, and the robot's names. Its own module so the pickers and the form can share it.
-import { createContext } from "react";
+// What the fields of a form share: the class catalog, what a $ref can point to, the spec's
+// problems, the robot's names, and the label of the setting a field is in
+import { createContext, useContext } from "react";
 import type { Registry, SpecProblem } from "./api";
 import type { RefTarget } from "./spec";
 import type { CodeRequest } from "./templates";
@@ -9,14 +9,14 @@ export interface FormContextValue {
   registry: Registry | null;
   targets: RefTarget[];
   problems: SpecProblem[];
-  /** Your own modules next to the spec, and opening one in the code editor */
+  /** Your own modules next to the spec, and a function that opens one in the code editor */
   code?: { modules: string[]; open: (request: CodeRequest) => void };
   /**
-   * The robot's movable joints and its links by name, for picking them rather than typing,
-   * and the links its file has that were merged into their parents
+   * The names of the robot's movable joints and links, for the name pickers. `merged` has the
+   * links in the robot's file that were merged into their parents.
    */
   names?: { joint: string[]; link: string[]; merged: string[] };
-  /** Show these joints or links on the robot, while a field naming them is hovered or in use */
+  /** Highlight joints or links on the robot while a field that names them is hovered or focused */
   pointAt?: (how: "hover" | "focus", target: NameTarget | null) => void;
   /** Go to what a $ref points to, like a manager by its id */
   open?: (ref: string) => void;
@@ -29,8 +29,8 @@ export interface NameTarget {
 }
 
 /**
- * Handlers that show a field's joints or links on the robot while the field is hovered, or
- * while something in it has focus, so a pattern's joints can be seen as it's written.
+ * Event handlers that highlight a field's joints or links on the robot, while the field is
+ * hovered or something in it has the focus.
  */
 export function pointing(pointAt: FormContextValue["pointAt"], target: NameTarget) {
   return {
@@ -43,5 +43,17 @@ export function pointing(pointAt: FormContextValue["pointAt"], target: NameTarge
 
 export const FormContext = createContext<FormContextValue>({ registry: null, targets: [], problems: [] });
 
-// Picking it in a function's list opens the editor on a new one instead
+/** The label of the setting around a field. Screen readers read it as the field's name. */
+export const FieldLabelContext = createContext<string | undefined>(undefined);
+
+/** The name to give a field for screen readers: its own label, or else the label of the setting it's in. */
+export function useFieldLabel(ownLabel?: string): string | undefined {
+  const settingLabel = useContext(FieldLabelContext);
+  return ownLabel ?? settingLabel;
+}
+
+/** The name of one part of a setting, like "Position x". */
+export const partLabel = (label: string | undefined, part: string | number) => (label ? `${label} ${part}` : `${part}`);
+
+/** The choice in a list of functions that opens the code editor on a new function. */
 export const WRITE_YOUR_OWN = "__write__";

@@ -2,8 +2,8 @@
 Your own MDP functions, written in the studio: Python modules next to a spec.
 
 A spec's training runs in its folder, so a module there is imported by name, the same as one
-listed in the spec's ``imports``. Python keeps a module once it's imported, so after a module
-changes, it's forgotten wherever it was imported, and the next import reads the file again.
+listed in the spec's ``imports``. Python keeps a module once it's imported. After a module's file
+changes, the studio removes the module from Python's list, so the next import reads the file again.
 """
 
 from __future__ import annotations
@@ -28,13 +28,10 @@ class CodeError(Exception):
     """A module that can't be written, like one named after a module that exists elsewhere."""
 
 
-def forget_modules(folder: Path) -> list[str]:
+def forget_modules(folder: Path) -> None:
     """
     Forget the modules and packages imported from ``folder``, so importing them again reads
     their files.
-
-    Returns:
-        The names of the modules forgotten.
     """
     folder = folder.resolve()
     top_level = {
@@ -42,11 +39,11 @@ def forget_modules(folder: Path) -> list[str]:
         for name, module in sys.modules.items()
         if "." not in name and _imported_from(module, folder)
     }
+    # A package's modules, like my_package.rewards, go with the package
     forgotten = [name for name in sys.modules if name.partition(".")[0] in top_level]
     for name in forgotten:
         del sys.modules[name]
     importlib.invalidate_caches()
-    return forgotten
 
 
 def _imported_from(module: ModuleType, folder: Path) -> bool:
@@ -56,7 +53,9 @@ def _imported_from(module: ModuleType, folder: Path) -> bool:
         return False
     path = Path(file).resolve()
     is_package = path.name == "__init__.py"
-    return (path.parent.parent if is_package else path.parent) == folder
+    # A package's file is inside the package's own folder
+    module_folder = path.parent.parent if is_package else path.parent
+    return module_folder == folder
 
 
 def module_times(folder: Path) -> tuple[tuple[str, int], ...]:
@@ -86,25 +85,33 @@ def error_report(error: BaseException, file: Path) -> dict:
     An error in a module, as the editor shows it: the message, and the line in ``file`` it
     happened on, when it happened there.
     """
-    line = None
-    if (
-        isinstance(error, SyntaxError)
-        and error.filename
-        and Path(error.filename) == file
-    ):
-        line = error.lineno
+    if isinstance(error, SyntaxError):
+        message = f"SyntaxError: {error.msg}"
     else:
-        # The innermost frame in the module, since an error raised in Genesis or torch is
-        # still caused by a line of yours
-        for frame in traceback.extract_tb(error.__traceback__):
-            if Path(frame.filename).resolve() == file.resolve():
-                line = frame.lineno
-    message = (
-        f"SyntaxError: {error.msg}"
-        if isinstance(error, SyntaxError)
-        else f"{type(error).__name__}: {error}"
-    )
-    return {"message": message, "line": line}
+        message = f"{type(error).__name__}: {error}"
+    return {"message": message, "line": _error_line(error, file)}
+
+
+def _error_line(error: BaseException, file: Path) -> int | None:
+    """The line in ``file`` that caused an error, or None if no line there did."""
+    if isinstance(error, SyntaxError) and error.filename:
+        is_in_file = Path(error.filename) == file
+        if is_in_file:
+            return error.lineno
+    # An error raised inside Genesis or torch is still caused by a line of yours. Frames go from
+    # the outermost call to the innermost, so keep the last one that's in the file.
+    line = None
+    for frame in traceback.extract_tb(error.__traceback__):
+        is_in_file = Path(frame.filename).resolve() == file.resolve()
+        if is_in_file:
+            line = frame.lineno
+    return line
+
+
+def function_module(function: dict) -> str:
+    """The module in a function's tag: ``my_rewards`` for ``{"$fn": "my_rewards.stay_upright"}``."""
+    name = str(function.get("$fn", ""))
+    return name.rpartition(".")[0]
 
 
 class CodeFiles:
@@ -130,15 +137,18 @@ class CodeFiles:
         Raises:
             CodeError: If ``module`` isn't a plain module name.
         """
-        if not MODULE_NAME.fullmatch(module):
+        is_module_name = MODULE_NAME.fullmatch(module) is not None
+        if not is_module_name:
             raise CodeError(
                 f"'{module}' isn't a module name: use letters, digits and _"
             )
         return self.folder / f"{module}.py"
 
     def read(self, module: str) -> str | None:
+        """A module's code, or None if there's no such module yet."""
         path = self.path(module)
-        return path.read_text() if path.exists() else None
+        exists = path.exists()
+        return path.read_text() if exists else None
 
     def write(self, module: str, source: str, based_on: str | None) -> None:
         """
@@ -152,16 +162,17 @@ class CodeFiles:
 
         Raises:
             FileChangedError: If the module has changed since ``based_on``.
-            CodeError: If ``module`` is named like a built-in MDP module, or is new here but
-                is the name of a module that exists elsewhere, which one of the two would hide.
+            CodeError: If ``module`` is named like a built-in MDP module, or if it's new and
+                Python can already import another module with that name.
         """
         path = self.path(module)
-        # A spec names the built-in functions by these, so a module of yours can't have them
+        # A spec refers to built-in functions by these module names, so yours can't reuse them
         if module in BUILTIN_FUNCTION_MODULES:
             raise CodeError(
                 f"'{module}' is the name of a built-in MDP module; pick another name"
             )
-        if not path.exists():
+        is_new = not path.exists()
+        if is_new:
             try:
                 existing = importlib.util.find_spec(module)
             except (ImportError, ValueError):

@@ -23,8 +23,8 @@ MAX_RECENT = 10
 
 
 def settings_path() -> Path:
-    config = os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config"
-    return Path(config) / "genesis-forge-studio" / "settings.json"
+    config_folder = os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config"
+    return Path(config_folder) / "genesis-forge-studio" / "settings.json"
 
 
 class Settings:
@@ -37,32 +37,36 @@ class Settings:
 
     def __init__(self, path: Path | None = None):
         self.path = path or settings_path()
+        data = self._read()
+        #: The workspaces opened before, the latest first
+        self.recent = self._paths(data, "recent_workspaces")
+        #: The workspaces whose code the person has said the studio may run
+        self.trusted = self._paths(data, "trusted_workspaces")
+
+    def _read(self) -> dict:
+        """What's in the settings file, or an empty dict if there's nothing usable in it."""
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
         except OSError:
             # No settings yet
-            data = {}
-        except ValueError as e:
-            # Keep it, since the next change writes the settings over it
+            return {}
+        except ValueError as error:
+            # Keep a copy of the file, since the next change writes over it
             backup = self.path.with_suffix(".broken.json")
             shutil.copyfile(self.path, backup)
             logger.warning(
                 "Starting over with new settings, because %s couldn't be read (%s). "
                 "It's kept as %s.",
                 self.path,
-                e,
+                error,
                 backup,
             )
-            data = {}
-        if not isinstance(data, dict):
-            data = {}
-        self.recent = self._paths(data, "recent_workspaces")
-        #: The workspaces whose code the person has said the studio may run
-        self.trusted = self._paths(data, "trusted_workspaces")
+            return {}
+        return data if isinstance(data, dict) else {}
 
     @staticmethod
     def _paths(data: dict, key: str) -> list[str]:
-        """A list of paths in the settings, without anything in it that isn't one."""
+        """The paths listed under ``key``, leaving out anything that isn't text."""
         paths = data.get(key)
         if not isinstance(paths, list):
             return []
@@ -71,10 +75,8 @@ class Settings:
     @property
     def workspace(self) -> Path | None:
         """The workspace opened last, if it's still there."""
-        for path in self.recent:
-            if Path(path).is_dir():
-                return Path(path)
-        return None
+        recent = self.recent_workspaces()
+        return Path(recent[0]) if recent else None
 
     def recent_workspaces(self) -> list[str]:
         """The workspaces opened before, the latest first, without any since deleted."""
@@ -82,8 +84,9 @@ class Settings:
 
     def opened(self, workspace: Path) -> None:
         """Remember a workspace as the one to open next time."""
-        path = str(workspace.resolve())
-        self.recent = [path, *(p for p in self.recent if p != path)][:MAX_RECENT]
+        opened = str(workspace.resolve())
+        others = [path for path in self.recent if path != opened]
+        self.recent = [opened, *others][:MAX_RECENT]
         self._save()
 
     def trusts(self, workspace: Path) -> bool:
@@ -91,7 +94,8 @@ class Settings:
 
     def trust(self, workspace: Path) -> None:
         """Remember that the studio may run the code in a workspace."""
-        if self.trusts(workspace):
+        already_trusted = self.trusts(workspace)
+        if already_trusted:
             return
         self.trusted.append(str(workspace.resolve()))
         self._save()

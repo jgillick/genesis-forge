@@ -1,4 +1,4 @@
-// Catches an error thrown while drawing part of the page
+// Catches an error thrown while React draws part of the page
 import { Component } from "react";
 import type { ReactNode } from "react";
 
@@ -6,13 +6,18 @@ interface ErrorBoundaryProps {
   children: ReactNode;
 }
 
-/**
- * Shows what went wrong in place of its children when drawing them throws. Without one, React
- * removes the whole page and leaves it blank.
- */
-export class ErrorBoundary extends Component<ErrorBoundaryProps, { error: Error | null }> {
-  state = { error: null as Error | null };
+interface ErrorBoundaryState {
+  error: Error | null;
+}
 
+/**
+ * If drawing its children throws an error, shows the error in their place. Without an error
+ * boundary, React leaves the whole page blank.
+ */
+export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
+  state: ErrorBoundaryState = { error: null };
+
+  /** React calls this with the error, to get the new state */
   static getDerivedStateFromError(error: Error) {
     return { error };
   }

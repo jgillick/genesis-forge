@@ -3,7 +3,13 @@ import type { RobotJoint } from "./api";
 import { actuatorManagers, defaultPose, groundHeight, saveDefaultPose } from "./pose";
 import { testSpec } from "./testSpec";
 
-const joint = (name: string) => ({ name, type: "revolute", dofs: [0], limits: [[-1, 1]] }) as unknown as RobotJoint;
+const joint = (name: string): RobotJoint => ({
+  name,
+  type: "revolute",
+  link: "base",
+  dofs: [0],
+  limits: [[-1, 1]],
+});
 const joints = ["FL_hip", "FR_hip", "FL_knee", "FR_knee"].map(joint);
 
 describe("the default pose", () => {
@@ -30,6 +36,6 @@ describe("the default pose", () => {
 it("rounds the ground height up, but not for a measurement's last digits", () => {
   expect(groundHeight(0.4, 0.05)).toBe(0.35);
   expect(groundHeight(0.4, 0.0496)).toBe(0.351);
-  // Already on the ground: a hair of float32 either side doesn't move it
+  // A robot already on the ground stays put when float32 rounding measures it slightly off
   expect(groundHeight(0.35, -1e-7)).toBe(0.35);
 });

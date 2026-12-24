@@ -16,6 +16,11 @@ from pathlib import Path
 
 from .files import NEUTRAL_FOLDER
 
+# The exit code zenity and kdialog use when the person cancels
+CANCELLED_EXIT_CODE = 1
+# The error number AppleScript prints when the person cancels
+APPLESCRIPT_CANCELLED = "(-128)"
+
 
 class NoFolderDialog(Exception):
     """There's no dialog to open here, like on a machine with no display."""
@@ -24,15 +29,25 @@ class NoFolderDialog(Exception):
 def _tk_command(title: str, start: Path) -> list[str]:
     # Run Tk in its own process. Tk needs the main thread, and this isn't running on it.
     script = (
-        "import sys, tkinter, tkinter.filedialog as d\n"
-        "root = tkinter.Tk(); root.withdraw(); root.attributes('-topmost', True)\n"
-        "print(d.askdirectory(title=sys.argv[1], initialdir=sys.argv[2], mustexist=False) or '')\n"
+        "import sys, tkinter, tkinter.filedialog\n"
+        "title, start = sys.argv[1:]\n"
+        "root = tkinter.Tk()\n"
+        "root.withdraw()\n"
+        "root.attributes('-topmost', True)\n"
+        "folder = tkinter.filedialog.askdirectory("
+        "title=title, initialdir=start, mustexist=False)\n"
+        "print(folder or '')\n"
     )
     return [sys.executable, "-c", script, title, str(start)]
 
 
 def _command(title: str, start: Path) -> tuple[list[str], set[int]]:
-    """The command that opens the dialog, and the exit codes that mean it was cancelled."""
+    """
+    The command that opens the dialog, and the exit codes that mean it was cancelled.
+
+    Raises:
+        NoFolderDialog: If there's no display, or no program that can show a dialog.
+    """
     if sys.platform == "darwin":
         # Ask the front app (the browser) to show the dialog, so it opens over the browser
         script = (
@@ -43,24 +58,26 @@ def _command(title: str, start: Path) -> tuple[list[str], set[int]]:
             "end tell\n"
             "end run"
         )
-        # AppleScript reports Cancel as an error. Its error number tells it apart from real errors.
+        # AppleScript reports Cancel as an error, with the same exit code as any other error.
+        # choose_folder tells them apart by APPLESCRIPT_CANCELLED.
         return ["osascript", "-e", script, title, str(start)], set()
-    if sys.platform.startswith("linux"):
-        if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+    is_linux = sys.platform.startswith("linux")
+    if is_linux:
+        display = os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")
+        if not display:
             raise NoFolderDialog("there's no display to open a dialog on")
-        if shutil.which("zenity"):
+        zenity = shutil.which("zenity")
+        if zenity:
             return [
                 "zenity", "--file-selection", "--directory",
                 f"--title={title}", f"--filename={start}/",
-            ], {1}  # fmt: skip
-        if shutil.which("kdialog"):
+            ], {CANCELLED_EXIT_CODE}  # fmt: skip
+        kdialog = shutil.which("kdialog")
+        if kdialog:
             return [
-                "kdialog",
-                "--getexistingdirectory",
-                str(start),
-                "--title",
-                title,
-            ], {1}
+                "kdialog", "--getexistingdirectory", str(start),
+                "--title", title,
+            ], {CANCELLED_EXIT_CODE}  # fmt: skip
     try:
         import tkinter  # noqa: F401
     except ImportError:
@@ -82,18 +99,17 @@ def choose_folder(title: str, start: Path) -> Path | None:
     Raises:
         NoFolderDialog: If there's no dialog to open, or it couldn't be opened.
     """
-    command, cancelled = _command(title, start)
+    command, cancelled_codes = _command(title, start)
     try:
         result = subprocess.run(
             command, cwd=NEUTRAL_FOLDER, capture_output=True, text=True
         )
-    except OSError as e:
-        raise NoFolderDialog(f"the folder dialog couldn't open: {e}") from None
-    if result.returncode in cancelled or "(-128)" in result.stderr:
+    except OSError as error:
+        raise NoFolderDialog(f"the folder dialog couldn't open: {error}") from None
+    if result.returncode in cancelled_codes or APPLESCRIPT_CANCELLED in result.stderr:
         return None
     if result.returncode != 0:
-        raise NoFolderDialog(
-            f"the folder dialog couldn't open: {result.stderr.strip() or result.returncode}"
-        )
+        reason = result.stderr.strip() or result.returncode
+        raise NoFolderDialog(f"the folder dialog couldn't open: {reason}")
     path = result.stdout.strip()
     return Path(path) if path else None

@@ -1,14 +1,21 @@
 // The studio API, as served by the routers in genesis_forge_studio/routes/
 
+import { isPlainObject } from "./spec";
+
 export type ExperimentKind = "code" | "spec";
+export type RobotFormat = "URDF" | "MJCF";
+/** x, y, z. Positions are in metres. */
+export type Vector3 = [number, number, number];
+/** w, x, y, z */
+export type Quaternion = [number, number, number, number];
 
 /** What a run trained with, read from its log directory */
 export interface TrainedWith {
   log_dir: string;
-  /** The spec a spec run copied there when it started */
+  /** The spec, which a spec run copies into its log directory when it starts */
   spec: SpecData | null;
   seed: number | null;
-  /** Each repository rsl_rl recorded: its commit, and the files changed or added since */
+  /** The git repositories rsl_rl recorded. `changed` lists the files changed or added since the commit. */
   git: { name: string; commit: string | null; branch: string | null; changed: string[] }[];
   checkpoints: { iteration: number; file: string }[];
 }
@@ -18,21 +25,23 @@ export interface Experiment {
   kind: ExperimentKind;
   name: string;
   path: string;
+  /** Why the studio can't train it, or null if it can */
   unsupported: string | null;
   defaults: { num_envs?: number; max_iterations?: number };
 }
 
-/** A spec a new one can start from, which comes with the studio */
+/** A spec that comes with the studio, to start a new spec from */
 export interface Example {
   id: string;
   name: string;
 }
 
-/** The workspace that's open, if one is, and the others opened before, the latest first */
 export interface WorkspaceInfo {
+  /** The path of the open workspace, or null if none is open */
   workspace: string | null;
-  /** It has Python code that the studio won't run until you say it may */
+  /** Whether the workspace has Python code that the studio won't run until the user trusts it */
   needs_trust: boolean;
+  /** The paths of other workspaces opened before, the latest first */
   recent: string[];
 }
 
@@ -56,6 +65,7 @@ export interface Run {
   max_iterations: number;
   device: "gpu" | "cpu";
   status: RunStatus;
+  /** This and the other times are in epoch seconds */
   created_at: number;
   started_at: number | null;
   ended_at: number | null;
@@ -63,15 +73,16 @@ export interface Run {
   iteration: number;
   total_iterations: number | null;
   eta: string | null;
-  /** What it's doing before its first iteration, and since when */
+  /** What the run is doing before its first iteration, and since when */
   stage: "loading" | "building" | "first_iteration" | null;
   stage_at: number | null;
-  /** What was run to train it */
+  /** The command that trains it, as a list of arguments */
   command: string[];
 }
 
 export interface Video {
   name: string;
+  /** When the video was saved, in epoch seconds */
   mtime: number;
   size: number;
 }
@@ -81,17 +92,15 @@ export interface TagGroup {
   tags: string[];
 }
 
-/** {tag: [[step, value], ...]} */
 /** Each tag's [step, value] points. A value is null where it was NaN or infinite. */
 export type Scalars = Record<string, [number, number | null][]>;
 
 export const isActive = (run: Run) => run.status === "queued" || run.status === "running";
 
-/**
- * A JSON Schema fragment, as the registry writes them, with the studio's own keys:
- * x-ref (class names a $ref may point to), x-fn (an MDP function category), x-obj (a value
- * class) and x-tensor.
- */
+/** One of the server's times, which are in epoch seconds, as a Date. */
+export const fromEpochSeconds = (seconds: number) => new Date(seconds * 1000);
+
+/** A JSON Schema fragment from the registry. The keys that start with `x-` are the studio's own. */
 export interface Schema {
   type?: "number" | "integer" | "string" | "boolean" | "array" | "object" | "null";
   title?: string;
@@ -103,15 +112,18 @@ export interface Schema {
   required?: string[];
   additionalProperties?: Schema | boolean;
   description?: string;
-  /** A TypedDict key on its way out, offered only where a spec already sets it */
+  /** Whether this key is deprecated. The form only shows it where a spec already sets it. */
   deprecated?: boolean;
+  /** The value is a $ref, which may point to these classes */
   "x-ref"?: string[];
+  /** The value is an MDP function of this category */
   "x-fn"?: string;
+  /** The value is an object of this class */
   "x-obj"?: string;
+  /** The value is a tensor */
   "x-tensor"?: boolean;
-  /** Set by the form, not the server: None is a choice of its own here, not just the default */
-  "x-none"?: boolean;
-  /** What an empty field means, where a number may be left out, like "No limit" */
+  /** The form sets this, not the server. It offers None as a choice, not only as the default. */
+  /** What an empty number field means, like "No limit" */
   "x-none-label"?: string;
 }
 
@@ -119,28 +131,28 @@ export interface ParamInfo {
   required: boolean;
   schema: Schema;
   default?: unknown;
-  /** What it's for, where the code says */
+  /** What the argument is for, from its docstring */
   doc?: string;
-  /** On its way out: offered only where a spec already sets it */
+  /** Whether the argument is deprecated. The form only shows it where a spec already sets it. */
   deprecated?: boolean;
 }
 
 export interface ClassInfo {
   doc: string;
-  /** On its way out: not offered for new specs, though one that has it still works */
+  /** Whether the class is deprecated. It can't be added to a spec, but a spec that has it still works. */
   deprecated?: boolean;
   params: Record<string, ParamInfo>;
 }
 
 export interface ManagerInfo extends ClassInfo {
   type: string;
-  /** The class and its bases, which an argument's x-ref may name */
+  /** The names of the class and its bases, to compare with an argument's x-ref */
   kinds: string[];
 }
 
 export interface FunctionInfo extends ClassInfo {
   category: string;
-  /** What it's about, like "posture" or "contact", from the last line of its docstring */
+  /** Topics like "posture" or "contact", from the last line of the function's docstring */
   tags?: string[];
 }
 
@@ -149,18 +161,18 @@ export interface Registry {
   functions: Record<string, FunctionInfo>;
   values: Record<string, ClassInfo>;
   subterrains: Record<string, ClassInfo>;
-  /** Genesis's own option classes, by the scene key that holds them: "sim" and "rigid" */
+  /** Genesis's option classes, by the scene key that holds them: "sim" and "rigid" */
   options?: Record<string, ClassInfo>;
-  /** The options of the robot's morph, by morph: "URDF" and "MJCF" */
+  /** The options for loading a robot, by its file's format: "URDF" and "MJCF" */
   morphs?: Record<string, ClassInfo>;
-  /** Genesis's sensors that attach to a link, by type; their link and offset are left out */
+  /** Genesis's sensors that attach to a link, by type. Their params leave out the link and offsets. */
   sensors?: Record<string, SensorInfo>;
   /** The patterns a ray-casting sensor casts its rays in, like GridPattern */
   patterns?: Record<string, ClassInfo>;
 }
 
 export interface SensorInfo extends ClassInfo {
-  /** The patterns it can cast its rays in, for a sensor that casts them */
+  /** The patterns a ray-casting sensor can use. Other sensors have none. */
   patterns?: string[];
 }
 
@@ -172,10 +184,10 @@ export interface SpecProblem {
 
 /** A spec written out as a project of plain Python */
 export interface ExportResult {
-  /** Relative to the workspace, if it's in it */
+  /** The path, relative to the workspace if the folder is in it */
   folder: string;
   files: string[];
-  /** The code experiment it is, if it's somewhere the studio looks */
+  /** The new code experiment's id, or null if the folder isn't where the studio looks for them */
   experiment_id: string | null;
 }
 
@@ -194,9 +206,8 @@ export interface RobotLink {
   name: string;
   index: number;
   parent: number;
-  pos: [number, number, number];
-  /** w, x, y, z */
-  quat: [number, number, number, number];
+  pos: Vector3;
+  quat: Quaternion;
 }
 
 export interface RobotJoint {
@@ -204,10 +215,11 @@ export interface RobotJoint {
   type: string;
   link: string;
   dofs: number[];
+  /** The lowest and highest position of each dof, where null is no limit */
   limits: [number | null, number | null][];
 }
 
-/** What the preview worker is doing, and since when */
+/** What the server is doing to build the robot's preview, and since when, in epoch seconds */
 export interface PreviewStage {
   stage: "starting" | "building" | "exporting" | "running" | null;
   stage_at: number | null;
@@ -216,40 +228,40 @@ export interface PreviewStage {
 /** A <site> of an MJCF robot: a named point on a link, to mount a sensor at. */
 export interface RobotSite {
   name: string;
-  /** The link it's on, or null if the model leaves that link unnamed */
+  /** The link the site is on, or null if that link has no name */
   link: string | null;
-  /** In the link's frame, in metres */
-  pos: [number, number, number];
-  /** In the link's frame: w, x, y, z */
-  quat: [number, number, number, number];
-  /** Why no sensor can go on it, like a link Genesis moves when it builds the scene */
+  /** In the link's frame */
+  pos: Vector3;
+  /** In the link's frame */
+  quat: Quaternion;
+  /** Why a sensor can't go on the site, or null if it can */
   problem: string | null;
 }
 
 export interface RobotPreview {
   key: string;
   links: RobotLink[];
-  /** A URDF's links on fixed joints, merged into their parents unless links_to_keep names them */
+  /** The links Genesis merged into their parents: a URDF's links on fixed joints that links_to_keep doesn't name */
   merged_links?: string[];
   joints: RobotJoint[];
-  /** An MJCF robot's named sites; a URDF has none */
+  /** An MJCF robot's named sites. A URDF has none. */
   sites: RobotSite[];
   n_dofs: number;
 }
 
-/** Where Genesis puts every link with the robot's base placed and its joints set. */
+/** Where Genesis puts every link, for one set of joint positions. */
 export interface RobotPose {
-  links: { name: string; pos: [number, number, number]; quat: [number, number, number, number] }[];
-  /** The bottom of the robot's collision shapes, or null if it has none */
+  links: { name: string; pos: Vector3; quat: Quaternion }[];
+  /** The height of the lowest point of the robot's collision shapes, or null if it has none */
   lowest: number | null;
 }
 
-/** A robot that comes with the studio, which is copied into the workspace when it's picked */
+/** A robot that comes with the studio. Picking it copies it into the workspace. */
 export interface BundledRobot {
   id: string;
   label: string;
   kind: string;
-  morph: "URDF" | "MJCF";
+  morph: RobotFormat;
 }
 
 export interface RobotChoices {
@@ -258,16 +270,17 @@ export interface RobotChoices {
   workspace: RobotChoice[];
 }
 
-/** A robot model to pick, with its file as the spec writes it. */
+/** A robot model to pick. */
 export interface RobotChoice {
   label: string;
+  /** The path to its file, as the spec writes it */
   file: string;
-  morph: "URDF" | "MJCF";
-  /** What it is, for Genesis's own robots */
+  morph: RobotFormat;
+  /** What sort of robot it is. Only Genesis's own robots have this. */
   kind?: string;
-  /** Bolted to the world, like an arm on a table */
+  /** Whether its base can't move, like an arm on a table */
   fixed?: boolean;
-  /** The folder it's in, for one in the workspace */
+  /** The folder it's in. Only robots in the workspace have this. */
   where?: string;
 }
 
@@ -276,52 +289,58 @@ export interface Folder {
   parent: string | null;
   home: string;
   folders: string[];
-  robots: { name: string; file: string; morph: "URDF" | "MJCF" }[];
+  robots: { name: string; file: string; morph: RobotFormat }[];
 }
 
-/** A spec as its file has it, and which version of the file that is. */
+/** A spec as its file has it. `revision` identifies that version of the file. */
 export interface SavedSpec {
   path: string;
   spec: SpecData;
   revision: string;
 }
 
-/** An error in your code, and the line it's on when it's on one of yours. */
+/** An error in the user's code. `line` is null when the error isn't on one of their lines. */
 export interface CodeProblem {
   message: string;
   line: number | null;
 }
 
-/** A saved module: the error importing it raised, or the functions in it, by category. */
+/** What the server found when it saved a module and imported it. */
 export interface CodeSave {
   revision: string;
+  /** The error that importing it raised, or null */
   error: CodeProblem | null;
+  /** Each function's category, by name */
   functions: Record<string, string>;
 }
 
-/** One of your functions, run on the robot as it's posed. */
+/** What happened when one of the user's functions ran on the robot in its current pose. */
 export interface TryResult {
   ok: boolean;
-  /** Where it failed: building the environment, or running the function */
+  /** What failed: building the environment, or running the function */
   stage?: "build" | "function";
   error?: CodeProblem;
-  /** What it printed */
+  /** What the function printed */
   printed?: string;
   shape?: number[];
   dtype?: string;
-  /** The value for the one env */
+  /** What the function returned for the one environment it ran in */
   value?: unknown;
-  /** The value has NaN or infinity in it, which come as the strings "NaN", "Infinity" and "-Infinity" */
+  /** Whether `value` has NaN or infinity in it. They come as the strings "NaN", "Infinity" and "-Infinity". */
   non_finite?: boolean;
-  /** Where the robot ended up, for a reset or an event, which act rather than return */
+  /** Where the robot ended up. Only a reset or event function has this, since they return nothing. */
   robot?: { pos: number[]; quat: number[] };
 }
 
 export interface Rays {
-  starts: [number, number, number][];
-  dirs: [number, number, number][];
+  starts: Vector3[];
+  dirs: Vector3[];
 }
 
+// The header that says which workspace the page shows
+const WORKSPACE_HEADER = "X-Studio-Workspace";
+
+/** The options of a request that sends JSON. */
 const json = (method: string, body: unknown): RequestInit => ({
   method,
   headers: { "Content-Type": "application/json" },
@@ -330,7 +349,7 @@ const json = (method: string, body: unknown): RequestInit => ({
 
 const specQuery = (experimentId: string) => `?experiment=${encodeURIComponent(experimentId)}`;
 
-/** A request the server refused, with its status, like 409 when a file has changed since. */
+/** An error reply from the server. Its status is 409 when a file has changed since it was read. */
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -340,40 +359,44 @@ export class ApiError extends Error {
   }
 }
 
-// The workspace this page shows. The server refuses requests for one it doesn't have open, since
-// the same experiment id can be another spec there.
+// The workspace this page shows. Each request names it, and the server refuses the request if
+// another workspace is open, because the same experiment id can be a different spec there.
 let shownWorkspace: string | null = null;
 
 export function setShownWorkspace(path: string | null) {
   shownWorkspace = path;
 }
 
+/** The message in an error reply's `detail`, or null if it has none. */
+function detailMessage(detail: unknown): string | null {
+  if (!detail) return null;
+  if (typeof detail === "string") return detail;
+  // An error reading a spec says where it is, like {"message": …, "where": "managers[0]"}
+  const hasMessage = isPlainObject(detail) && typeof detail.message === "string";
+  if (!hasMessage) return JSON.stringify(detail);
+  return detail.where ? `${detail.where}: ${detail.message}` : String(detail.message);
+}
+
+/** Send a request and read the JSON reply. Throws an ApiError if the server refuses it. */
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
-  if (shownWorkspace) headers.set("X-Studio-Workspace", encodeURIComponent(shownWorkspace));
+  if (shownWorkspace) headers.set(WORKSPACE_HEADER, encodeURIComponent(shownWorkspace));
   const response = await fetch(path, { ...init, headers });
   if (!response.ok) {
     let message = `${response.status} ${response.statusText}`;
     try {
-      const { detail } = await response.json();
-      if (typeof detail === "string") {
-        message = detail;
-      } else if (typeof detail?.message === "string") {
-        // A spec that can't be read says where, like {"message": …, "where": "managers[0]"}
-        message = detail.where ? `${detail.where}: ${detail.message}` : detail.message;
-      } else if (detail) {
-        message = JSON.stringify(detail);
-      }
+      const { detail } = (await response.json()) as { detail?: unknown };
+      message = detailMessage(detail) ?? message;
     } catch {
-      // Not JSON; the status line will do
+      // The reply isn't JSON, so keep the status as the message
     }
     throw new ApiError(message, response.status);
   }
   return response.json() as Promise<T>;
 }
 
-/** What to show for a caught error, which may not be an Error */
-export const errorMessage = (e: unknown) => (e instanceof Error ? e.message : String(e));
+/** The message to show for something caught, which may not be an Error. */
+export const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 const runPath = (runId: string) => `/api/runs/${encodeURIComponent(runId)}`;
 
@@ -385,10 +408,10 @@ export const api = {
   openWorkspace: (path: string, create = false) =>
     request<WorkspaceInfo>("/api/workspace", json("POST", { path, create })),
 
-  /** Let the studio run the code in the workspace at `path`, which must be the one that's open */
+  /** Let the studio run the code in the open workspace. Fails if `path` isn't the open one. */
   trustWorkspace: (path: string) => request<WorkspaceInfo>("/api/workspace/trust", json("POST", { path })),
 
-  /** Ask for a folder with the system's own dialog, which the server opens. Null if cancelled. */
+  /** Have the server open the system's folder dialog. The path is null if the user cancels. */
   chooseFolder: () => request<{ path: string | null }>("/api/workspace/choose", { method: "POST" }),
 
   folders: (path?: string) => request<FolderListing>(`/api/folders${path ? `?path=${encodeURIComponent(path)}` : ""}`),
@@ -406,7 +429,7 @@ export const api = {
   tags: (runId: string) => request<{ training: string[]; groups: TagGroup[] }>(`${runPath(runId)}/tags`),
 
   scalars: (runId: string, tags?: string[]) => {
-    const query = tags?.length ? "?" + tags.map((t) => `tags=${encodeURIComponent(t)}`).join("&") : "";
+    const query = tags?.length ? `?${tags.map((tag) => `tags=${encodeURIComponent(tag)}`).join("&")}` : "";
     return request<Scalars>(`${runPath(runId)}/scalars${query}`);
   },
 
@@ -416,10 +439,10 @@ export const api = {
 
   eventsUrl: (runId: string) => `${runPath(runId)}/events`,
 
-  registry: (experimentId: string, imports: string[]) =>
-    request<Registry>(
-      `/api/registry${specQuery(experimentId)}${imports.map((m) => `&imports=${encodeURIComponent(m)}`).join("")}`,
-    ),
+  registry: (experimentId: string, imports: string[]) => {
+    const importsQuery = imports.map((module) => `&imports=${encodeURIComponent(module)}`).join("");
+    return request<Registry>(`/api/registry${specQuery(experimentId)}${importsQuery}`);
+  },
 
   spec: (experimentId: string) => request<SavedSpec>(`/api/spec${specQuery(experimentId)}`),
 
@@ -442,7 +465,7 @@ export const api = {
   exportSpec: (experimentId: string, folder: string, overwrite: boolean) =>
     request<ExportResult>(`/api/spec/export${specQuery(experimentId)}`, json("POST", { folder, overwrite })),
 
-  /** startFrom: "blank", an example's id, or a spec experiment's id */
+  /** Make a spec. `startFrom` is "blank", an example's id, or the id of a spec to copy. */
   newSpec: (name: string, startFrom: string) =>
     request<Experiment>("/api/specs", json("POST", { name, start_from: startFrom })),
 
@@ -455,9 +478,9 @@ export const api = {
 
   robots: (experimentId: string) => request<RobotChoices>(`/api/robots${specQuery(experimentId)}`),
 
-  /** Copies a robot that comes with the studio into the workspace, and says how the spec refers to it */
+  /** Copy a bundled robot into the workspace. The reply has the file path to write in the spec. */
   addBundledRobot: (experimentId: string, robotId: string) =>
-    request<{ file: string; morph: "URDF" | "MJCF" }>(
+    request<{ file: string; morph: RobotFormat }>(
       "/api/robots/bundled",
       json("POST", { experiment_id: experimentId, robot_id: robotId }),
     ),
@@ -475,7 +498,7 @@ export const api = {
       `/api/code/${encodeURIComponent(module)}${specQuery(experimentId)}`,
     ),
 
-  /** Save a module over the revision it was edited from, or null for a new one. Fails with a 409 like saveSpec. */
+  /** Save a module over the revision it was edited from. `basedOn` is null for a new one. Fails like saveSpec. */
   saveCode: (experimentId: string, module: string, source: string, basedOn: string | null) =>
     request<CodeSave>(
       `/api/code/${encodeURIComponent(module)}${specQuery(experimentId)}`,
@@ -488,10 +511,7 @@ export const api = {
   rays: (pattern: unknown) => request<Rays>("/api/preview/rays", json("POST", { pattern })),
 };
 
-/**
- * A spec as JSON. The builder edits it as plain data, so whatever it doesn't know about
- * is kept as it was.
- */
+/** A spec as JSON. The builder edits this directly, so it keeps any keys it doesn't know about. */
 export interface SpecData {
   schema_version: number;
   name: string;
@@ -509,7 +529,7 @@ export interface SpecData {
       options?: Record<string, unknown>;
     };
     sensors?: Record<string, SensorData>;
-    /** Groups of objects, like obstacles, by the name a $ref uses as objects.<name> */
+    /** Groups of objects, like obstacles, by name. A $ref points to one as objects.<name>. */
     objects?: Record<string, ObjectData>;
     camera?: Record<string, unknown> | null;
   };
@@ -521,14 +541,14 @@ export interface SpecData {
 export interface SensorData {
   type: string;
   link?: string | null;
-  /** An MJCF site it's mounted on, which gives it its link and offsets in place of its own */
+  /** The MJCF site the sensor is mounted on. The site sets its link and offsets. */
   site?: string | null;
   pos_offset?: number[];
   euler_offset?: number[];
   options?: Record<string, unknown>;
 }
 
-/** The shapes an object can be, and the sizes each takes, as the server's OBJECT_SHAPES. */
+/** The shapes an object can be, and the sizes each needs. Keep this the same as OBJECT_SHAPES in schema.py. */
 export const OBJECT_SHAPES = { Box: ["size"], Sphere: ["radius"], Cylinder: ["radius", "height"] } as const;
 export type ObjectShape = keyof typeof OBJECT_SHAPES;
 
@@ -536,15 +556,18 @@ export interface ObjectData {
   shape: ObjectShape;
   /** A Box's length, width and height */
   size?: number[];
-  /** A Sphere's or Cylinder's */
+  /** A Sphere's or Cylinder's radius */
   radius?: number;
-  /** A Cylinder's */
+  /** A Cylinder's height */
   height?: number;
   count?: number;
-  /** Where the first starts; the rest start in a row behind it along x. Unset is a metre in front of the robot, on the ground. */
+  /**
+   * Where the first object starts. The rest start in a row behind it, along x. If this isn't set,
+   * the first is a metre in front of the robot, on the ground.
+   */
   pos?: number[] | null;
   fixed?: boolean;
-  /** RGBA, given to the objects in turn */
+  /** RGBA colors. The objects take them in turn. */
   colors?: number[][];
 }
 

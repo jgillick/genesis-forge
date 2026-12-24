@@ -6,12 +6,12 @@ import { testSpec } from "./testSpec";
 import { useSpecFile } from "./useSpecFile";
 import { useSpecHistory } from "./useSpecHistory";
 
-// Stands in for the server's copy of the file
+// The file on the server, which the mocked api below reads and writes
 let file: { spec: SpecData; revision: string };
 
-const named = (name: string): SpecData => ({ ...testSpec(), name });
+const specNamed = (name: string): SpecData => ({ ...testSpec(), name });
 const changeOnDisk = (name: string) => {
-  file = { spec: named(name), revision: `revision of ${name}` };
+  file = { spec: specNamed(name), revision: `revision of ${name}` };
 };
 
 beforeEach(() => {
@@ -33,9 +33,17 @@ async function openFile() {
     return { ...history, ...saved };
   });
   await waitFor(() => expect(result.current.spec?.name).toBe("walk"));
-  const rename = (name: string) => act(() => result.current.edit((draft) => void (draft.name = name)));
-  // The file is also compared when the window gets the focus
-  const checkDisk = () => act(async () => void window.dispatchEvent(new Event("focus")));
+  const rename = (name: string) =>
+    act(() => {
+      result.current.edit((draft) => {
+        draft.name = name;
+      });
+    });
+  // The hook compares the file with the spec when the window gets the focus
+  const checkDisk = () =>
+    act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
   return { result, rename, checkDisk };
 }
 
@@ -98,16 +106,21 @@ describe("a change made to the file by something else", () => {
 
   it("is ignored when it was read before the last save", async () => {
     const { result, rename } = await openFile();
-    // A check that's answered only after the save below
-    let answer = () => {};
-    const before = { path: "walk.json", ...structuredClone(file) };
+    // The server answers this disk check only after the save below
+    let answerCheck = () => {};
+    const fileBeforeSave = { path: "walk.json", ...structuredClone(file), revision: "older" };
     vi.mocked(api.spec).mockImplementationOnce(
-      () => new Promise((resolve) => (answer = () => resolve({ ...before, revision: "older" }))),
+      () =>
+        new Promise((resolve) => {
+          answerCheck = () => resolve(fileBeforeSave);
+        }),
     );
-    act(() => void window.dispatchEvent(new Event("focus")));
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
     rename("run");
     await act(() => result.current.save());
-    await act(async () => answer());
+    await act(async () => answerCheck());
     expect(result.current.spec?.name).toBe("run");
     expect(result.current.dirty).toBe(false);
   });

@@ -1,36 +1,46 @@
-// Where you are lives in the URL hash, so a reload opens the same page, and Back returns to the
-// last place you went
+// The URL hash records what's open. A reload opens the same page, and Back returns to the last
+// place the user went.
 
+// Whether the next change to the URL is somewhere the user went
 let navigating = false;
-// The hash last written, to go back to when leaving through Back is cancelled
+// The hash last written. If the user cancels leaving through Back, the URL returns to this one.
 let current = window.location.hash;
 
 /**
- * Say that the next change to the URL is somewhere the user went, so it gets a history entry of
- * its own that Back returns from. Changes nobody asked for, like the newest run being shown
- * once runs load, replace the entry instead, or Back would stop on each of them.
+ * Call this when the user goes somewhere, so that the next change to the URL gets its own history
+ * entry, which Back returns to. Other changes replace the current entry, like when the runs load
+ * and the newest one is shown. Otherwise Back would stop on each of them.
  */
 export function navigate() {
   navigating = true;
-  // React runs the effects that write the URL before this, for a click; a click that changes
-  // nothing mustn't leave the next change marked
-  setTimeout(() => (navigating = false));
+  // For a click, React runs the effects that write the URL before this timer. If the click
+  // changed nothing, this stops a later change from counting as the user's.
+  setTimeout(() => {
+    navigating = false;
+  });
 }
 
 /** Put these params in the URL hash, as a new history entry if the user went somewhere. */
 export function setHash(params: URLSearchParams) {
   const next = `#${params}`;
-  if (next === window.location.hash || (next === "#" && !window.location.hash)) return;
+  const isSame = next === window.location.hash;
+  // The browser reports a bare "#" as an empty hash
+  const isStillEmpty = next === "#" && !window.location.hash;
+  if (isSame || isStillEmpty) return;
   if (navigating) window.history.pushState(null, "", next);
   else window.history.replaceState(null, "", next);
   navigating = false;
   current = next;
 }
 
-/** Back or Forward went to the URL now shown, which the page is about to show too. */
-export const arrived = () => (current = window.location.hash);
+/** Back or Forward changed the URL, and the page is about to show what it says. */
+export function arrived() {
+  current = window.location.hash;
+}
 
-/** Back or Forward was cancelled: put the page's URL back, as the newest entry. */
-export const stay = () => window.history.pushState(null, "", current);
+/** The user cancelled Back or Forward, so put the page's own URL back, as the newest entry. */
+export function stay() {
+  window.history.pushState(null, "", current);
+}
 
 export const hashParams = () => new URLSearchParams(window.location.hash.slice(1));

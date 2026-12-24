@@ -2,9 +2,9 @@
 The environment spec: an experiment described as JSON instead of Python.
 
 A spec holds everything ``environment.py`` and ``train.py`` would: the scene (robot, terrain,
-sensors, camera), the managers and their MDP functions, and the training settings. Manager
-arguments stay as plain JSON, written with the same names as the Python constructor, plus a
-few tagged values for what JSON can't hold directly:
+sensors, objects, camera), the managers and their MDP functions, and the training settings.
+Manager arguments are plain JSON, with the same names as in the Python constructor. A few
+tagged values stand for what JSON can't hold directly:
 
 - ``{"$ref": "<id>"}``: a manager by its id, or ``robot``, ``terrain``, ``terrain_layout``,
   ``sensors.<name>``, ``objects.<name>``
@@ -18,13 +18,13 @@ from __future__ import annotations
 
 import copy
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any
 
 SCHEMA_VERSION = 1
 
-# Ids a manager can't take, because a $ref to them already means something else
+# Ids a manager can't have, because a $ref to them already means something else
 RESERVED_IDS = frozenset(
     {"robot", "terrain", "terrain_layout", "sensors", "camera", "objects"}
 )
@@ -32,12 +32,35 @@ RESERVED_IDS = frozenset(
 # The gs.morphs classes a robot can be loaded with
 ROBOT_MORPHS = ("URDF", "MJCF")
 
-# The gs.morphs shapes an object can be, and the sizes each one takes
+# The gs.morphs shapes an object can be, and the size parameters of each shape
 OBJECT_SHAPES = {
     "Box": ("size",),
     "Sphere": ("radius",),
     "Cylinder": ("radius", "height"),
 }
+
+# Where the first object of a group starts along x, in metres, when the spec gives no position
+DEFAULT_OBJECT_X_M = 1.0
+
+# The empty space between two objects in the row a group starts in, in metres
+OBJECT_GAP_M = 0.4
+
+# Object positions are rounded to this many decimals, to hide floating point error like
+# 1.5000000000000002
+POSITION_DECIMALS = 6
+
+# How many numbers a color has: RGB or RGBA
+COLOR_LENGTHS = (3, 4)
+
+# The gs.options.SimOptions a spec gets when it sets none
+DEFAULT_SIM_OPTIONS = {"substeps": 2}
+
+# The only training library a spec can be trained with
+RUNNER = "rsl_rl"
+
+# The steps each environment takes per training iteration, when the training config doesn't
+# set num_steps_per_env
+DEFAULT_STEPS_PER_ENV = 24
 
 
 class SpecError(ValueError):
@@ -49,7 +72,14 @@ class SpecError(ValueError):
         super().__init__(f"{where}: {message}" if where else message)
 
 
-def _require(data: dict[str, Any], key: str, where: str) -> Any:
+def split_type(data: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    """The class name and the arguments in ``{"type": "<class>", ...its arguments}``."""
+    args = dict(data)
+    class_name = args.pop("type")
+    return class_name, args
+
+
+def _require(data: Any, key: str, where: str) -> Any:
     if not isinstance(data, dict):
         raise SpecError(f"expected an object, got {type(data).__name__}", where)
     if key not in data:
@@ -58,6 +88,7 @@ def _require(data: dict[str, Any], key: str, where: str) -> Any:
 
 
 def _object(data: Any, where: str) -> dict[str, Any]:
+    """A copy of a JSON object. A missing or null object is an empty one."""
     if data is None:
         return {}
     if not isinstance(data, dict):
@@ -65,8 +96,12 @@ def _object(data: Any, where: str) -> dict[str, Any]:
     return dict(data)
 
 
+def _field_names(cls: type) -> set[str]:
+    return {dataclass_field.name for dataclass_field in fields(cls)}
+
+
 def _refuse_unknown(data: dict[str, Any], known: set[str], where: str) -> None:
-    """Raise a SpecError for a key that means nothing here, which is usually a typo."""
+    """Raise a SpecError if ``data`` has a key that isn't in ``known``, which is usually a typo."""
     unknown = sorted(set(data) - known)
     if unknown:
         raise SpecError(
@@ -93,17 +128,17 @@ def _positive_whole(data: Any, where: str) -> int:
     return data
 
 
-def _number(data: Any, kind: type[int] | type[float], where: str) -> Any:
-    # A bool is an int to Python, but not a number anyone means in a spec
+def _number(data: Any, where: str) -> float:
+    # Python counts a bool as an int, but true and false aren't numbers in a spec
     if isinstance(data, bool) or not isinstance(data, (int, float)):
         raise SpecError(f"expected a number, got {data!r}", where)
-    return kind(data)
+    return float(data)
 
 
 def _vector(data: Any, size: int, where: str) -> tuple[float, ...]:
     if not isinstance(data, (list, tuple)) or len(data) != size:
         raise SpecError(f"expected a list of {size} numbers, got {data!r}", where)
-    return tuple(_number(v, float, where) for v in data)
+    return tuple(_number(item, where) for item in data)
 
 
 @dataclass
@@ -117,26 +152,27 @@ class EnvOptions:
     @classmethod
     def from_dict(cls, data: Any, where: str = "env") -> EnvOptions:
         data = _object(data, where)
-        known = {"dt", "max_episode_length_sec", "max_episode_random_scaling"}
-        _refuse_unknown(data, known, where)
+        _refuse_unknown(data, _field_names(cls), where)
         defaults = cls()
+
+        dt = _number(data.get("dt", defaults.dt), f"{where}.dt")
+
+        # A null length means episodes have no time limit
         length = data.get("max_episode_length_sec", defaults.max_episode_length_sec)
-        options = cls(
-            dt=_number(data.get("dt", defaults.dt), float, f"{where}.dt"),
-            max_episode_length_sec=None
-            if length is None
-            else _number(length, float, f"{where}.max_episode_length_sec"),
-            max_episode_random_scaling=_number(
-                data.get(
-                    "max_episode_random_scaling", defaults.max_episode_random_scaling
-                ),
-                float,
-                f"{where}.max_episode_random_scaling",
-            ),
+        if length is not None:
+            length = _number(length, f"{where}.max_episode_length_sec")
+
+        random_scaling = _number(
+            data.get("max_episode_random_scaling", defaults.max_episode_random_scaling),
+            f"{where}.max_episode_random_scaling",
         )
-        if options.dt <= 0:
-            raise SpecError(f"'dt' must be positive, got {options.dt}", where)
-        return options
+        if dt <= 0:
+            raise SpecError(f"'dt' must be positive, got {dt}", where)
+        return cls(
+            dt=dt,
+            max_episode_length_sec=length,
+            max_episode_random_scaling=random_scaling,
+        )
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -160,15 +196,15 @@ class RobotSpec:
     @classmethod
     def from_dict(cls, data: Any, where: str = "scene.robot") -> RobotSpec:
         data = _object(data, where)
-        _refuse_unknown(data, {"file", "morph", "pos", "quat", "options"}, where)
-        morph = data.get("morph", "URDF")
+        _refuse_unknown(data, _field_names(cls), where)
+        morph = data.get("morph", cls.morph)
         if morph not in ROBOT_MORPHS:
             raise SpecError(f"'morph' must be URDF or MJCF, got {morph!r}", where)
         return cls(
             file=str(_require(data, "file", where)),
             morph=morph,
-            pos=_vector(data.get("pos", (0, 0, 0)), 3, f"{where}.pos"),
-            quat=_vector(data.get("quat", (1, 0, 0, 0)), 4, f"{where}.quat"),
+            pos=_vector(data.get("pos", cls.pos), 3, f"{where}.pos"),
+            quat=_vector(data.get("quat", cls.quat), 4, f"{where}.quat"),
             options=_object(data.get("options"), f"{where}.options"),
         )
 
@@ -189,7 +225,7 @@ class TerrainSpec:
     """A flat plane, or a :class:`~genesis_forge.terrain.TerrainLayout` grid of subterrains."""
 
     type: str = "plane"
-    #: ``grid[x][y]`` of subterrains, each ``{"type": "<Subterrain class>", ...its params}``
+    #: The subterrains, as ``grid[x][y]``. Each is ``{"type": "<class>", ...its arguments}``.
     grid: list[list[dict[str, Any]]] = field(default_factory=list)
     #: Other ``TerrainLayout`` options, like ``subterrain_size`` or ``vertical_scale``
     options: dict[str, Any] = field(default_factory=dict)
@@ -197,8 +233,8 @@ class TerrainSpec:
     @classmethod
     def from_dict(cls, data: Any, where: str = "scene.terrain") -> TerrainSpec:
         data = _object(data, where)
-        _refuse_unknown(data, {"type", "grid", "options"}, where)
-        terrain_type = data.get("type", "plane")
+        _refuse_unknown(data, _field_names(cls), where)
+        terrain_type = data.get("type", cls.type)
         if terrain_type == "plane":
             return cls()
         if terrain_type != "layout":
@@ -208,8 +244,9 @@ class TerrainSpec:
         grid = _require(data, "grid", where)
         if not isinstance(grid, list) or not grid:
             raise SpecError("'grid' must be a non-empty list", where)
-        # A flat list is a single row, the same as TerrainLayout accepts
-        if all(isinstance(cell, dict) for cell in grid):
+        # A flat list of cells is one row, as it is for TerrainLayout
+        is_single_row = all(isinstance(cell, dict) for cell in grid)
+        if is_single_row:
             grid = [grid]
         rows = []
         for x, row in enumerate(grid):
@@ -236,8 +273,10 @@ class TerrainSpec:
 @dataclass
 class SensorSpec:
     """
-    A Genesis sensor (``gs.sensors.<type>``), attached to a robot link, or to a ``<site>`` of
-    an MJCF robot, which gives it its link and offsets.
+    A Genesis sensor (``gs.sensors.<type>``), attached to a link of the robot.
+
+    For an MJCF robot, ``site`` can name one of its ``<site>`` elements instead. The site then
+    sets the sensor's link and offsets.
     """
 
     type: str
@@ -250,20 +289,24 @@ class SensorSpec:
 
     @property
     def kind(self) -> str:
-        """The class name Genesis gives the built sensor, which MDP function fields are typed as."""
-        return self.type if self.type.endswith("Sensor") else f"{self.type}Sensor"
+        """
+        The class of the sensor Genesis builds, like ``IMUSensor`` for the type ``IMU``. MDP
+        functions use this class as the type of their sensor parameters.
+        """
+        has_suffix = self.type.endswith("Sensor")
+        return self.type if has_suffix else f"{self.type}Sensor"
 
     @classmethod
     def from_dict(cls, data: Any, where: str) -> SensorSpec:
         data = _object(data, where)
-        known = {"type", "link", "site", "pos_offset", "euler_offset", "options"}
-        _refuse_unknown(data, known, where)
-        # A site is a link and offsets of its own, so a second placement would be ignored
-        placed = sorted({"link", "pos_offset", "euler_offset"} & set(data))
-        if data.get("site") is not None and placed:
+        _refuse_unknown(data, _field_names(cls), where)
+        # A site sets the link and offsets, so a sensor on a site can't set them too
+        has_site = data.get("site") is not None
+        placement_keys = sorted({"link", "pos_offset", "euler_offset"} & set(data))
+        if has_site and placement_keys:
             raise SpecError(
-                f"a sensor on a site takes its placement from the site, so {placed} "
-                "would be ignored",
+                "a sensor on a site takes its placement from the site, so "
+                f"{placement_keys} would be ignored",
                 where,
             )
         return cls(
@@ -271,10 +314,10 @@ class SensorSpec:
             link=_optional_name(data, "link", where),
             site=_optional_name(data, "site", where),
             pos_offset=_vector(
-                data.get("pos_offset", (0, 0, 0)), 3, f"{where}.pos_offset"
+                data.get("pos_offset", cls.pos_offset), 3, f"{where}.pos_offset"
             ),
             euler_offset=_vector(
-                data.get("euler_offset", (0, 0, 0)), 3, f"{where}.euler_offset"
+                data.get("euler_offset", cls.euler_offset), 3, f"{where}.euler_offset"
             ),
             options=_object(data.get("options"), f"{where}.options"),
         )
@@ -296,9 +339,11 @@ class SensorSpec:
 @dataclass
 class ObjectSpec:
     """
-    A group of identical objects added to the scene, like obstacles: ``count`` of one
-    ``gs.morphs`` shape. A ``$ref`` to the group is the list of them, and an event given the
-    group as its entity runs once for each.
+    A group of ``count`` identical objects in the scene, like obstacles, each a ``gs.morphs``
+    shape.
+
+    A ``$ref`` to the group gives the list of its objects. An event whose ``entity`` is the
+    group runs once for each object.
     """
 
     shape: str = "Box"
@@ -309,17 +354,17 @@ class ObjectSpec:
     #: A Cylinder's height, in metres
     height: float = 0.1
     count: int = 1
-    #: Where the first one starts. The rest start in a row behind it, along x, until an event
-    #: moves them. None starts the first a metre in front of the robot, resting on the ground.
+    #: Where the first object starts. The others start in a row after it, along x. None puts
+    #: the first object on the ground, ``DEFAULT_OBJECT_X_M`` along x from the world's origin.
     pos: tuple[float, float, float] | None = None
-    #: Whether they're fixed in place, rather than moved by what hits them
+    #: Whether the objects are fixed in place. Otherwise they move when something hits them.
     fixed: bool = False
-    #: RGBA colors, given to the objects in turn. Empty leaves Genesis's own.
+    #: RGB or RGBA colors. The objects take them in turn. Empty keeps Genesis's default color.
     colors: list[tuple[float, ...]] = field(default_factory=list)
 
     @property
     def half_height(self) -> float:
-        """How far the shape reaches below its center, to rest it on the ground."""
+        """How high the object's center is when the object rests on the ground, in metres."""
         if self.shape == "Box":
             return self.size[2] / 2
         if self.shape == "Cylinder":
@@ -328,61 +373,68 @@ class ObjectSpec:
 
     @property
     def spacing(self) -> float:
-        """How far apart the row the objects start in is: their footprint, and a gap."""
-        footprint = self.size[0] if self.shape == "Box" else 2 * self.radius
-        return round(footprint + 0.4, 6)
+        """The distance between the centers of two neighbors in the starting row, in metres."""
+        length_along_row = self.size[0] if self.shape == "Box" else 2 * self.radius
+        return round(length_along_row + OBJECT_GAP_M, POSITION_DECIMALS)
 
     def start(self, index: int) -> tuple[float, float, float]:
         """Where object ``index`` starts, before any event moves it."""
-        x, y, z = self.pos if self.pos is not None else (1.0, 0.0, self.half_height)
-        return (round(x + index * self.spacing, 6), y, z)
+        first = self.pos
+        if first is None:
+            first = (DEFAULT_OBJECT_X_M, 0.0, self.half_height)
+        x, y, z = first
+        return (round(x + index * self.spacing, POSITION_DECIMALS), y, z)
 
     @classmethod
     def from_dict(cls, data: Any, where: str) -> ObjectSpec:
         data = _object(data, where)
-        shape = data.get("shape", "Box")
+        shape = data.get("shape", cls.shape)
         if shape not in OBJECT_SHAPES:
             raise SpecError(
                 f"'shape' must be one of {sorted(OBJECT_SHAPES)}, got {shape!r}", where
             )
+        # Only the size parameters of this shape are known. A Box has no radius, for example.
         known = {"shape", "count", "pos", "fixed", "colors", *OBJECT_SHAPES[shape]}
         _refuse_unknown(data, known, where)
-        count = _positive_whole(data.get("count", 1), f"{where}.count")
-        fixed = _boolean(data.get("fixed", False), f"{where}.fixed")
-        colors = data.get("colors", [])
-        if not isinstance(colors, list):
-            raise SpecError(f"'colors' must be a list, got {colors!r}", where)
-        for i, color in enumerate(colors):
-            if not isinstance(color, (list, tuple)) or len(color) not in (3, 4):
+        count = _positive_whole(data.get("count", cls.count), f"{where}.count")
+        fixed = _boolean(data.get("fixed", cls.fixed), f"{where}.fixed")
+        raw_colors = data.get("colors", [])
+        if not isinstance(raw_colors, list):
+            raise SpecError(f"'colors' must be a list, got {raw_colors!r}", where)
+        for i, color in enumerate(raw_colors):
+            if not isinstance(color, (list, tuple)) or len(color) not in COLOR_LENGTHS:
                 raise SpecError(
                     f"expected 3 or 4 numbers, RGB or RGBA, got {color!r}",
                     f"{where}.colors[{i}]",
                 )
-        defaults = cls()
+
+        size = _vector(data.get("size", cls.size), 3, f"{where}.size")
+        radius = _number(data.get("radius", cls.radius), f"{where}.radius")
+        height = _number(data.get("height", cls.height), f"{where}.height")
+        pos = data.get("pos")
+        if pos is not None:
+            pos = _vector(pos, 3, f"{where}.pos")
+        colors = [
+            _vector(color, len(color), f"{where}.colors[{i}]")
+            for i, color in enumerate(raw_colors)
+        ]
         spec = cls(
             shape=shape,
-            size=_vector(data.get("size", defaults.size), 3, f"{where}.size"),
-            radius=_number(
-                data.get("radius", defaults.radius), float, f"{where}.radius"
-            ),
-            height=_number(
-                data.get("height", defaults.height), float, f"{where}.height"
-            ),
+            size=size,
+            radius=radius,
+            height=height,
             count=count,
-            pos=None
-            if data.get("pos") is None
-            else _vector(data["pos"], 3, f"{where}.pos"),
+            pos=pos,
             fixed=fixed,
-            colors=[
-                tuple(_number(v, float, f"{where}.colors[{i}]") for v in color)
-                for i, color in enumerate(colors)
-            ],
+            colors=colors,
         )
         for name in OBJECT_SHAPES[shape]:
-            values = getattr(spec, name)
-            if any(v <= 0 for v in (values if isinstance(values, tuple) else [values])):
+            value = getattr(spec, name)
+            numbers = value if isinstance(value, tuple) else (value,)
+            all_positive = all(number > 0 for number in numbers)
+            if not all_positive:
                 raise SpecError(
-                    f"'{name}' must be positive, got {values}", f"{where}.{name}"
+                    f"'{name}' must be positive, got {value}", f"{where}.{name}"
                 )
         return spec
 
@@ -396,7 +448,7 @@ class ObjectSpec:
             data["pos"] = list(self.pos)
         data["fixed"] = self.fixed
         if self.colors:
-            data["colors"] = [list(c) for c in self.colors]
+            data["colors"] = [list(color) for color in self.colors]
         return data
 
 
@@ -406,22 +458,23 @@ class CameraSpec:
 
     pos: tuple[float, float, float] = (-2.0, -1.5, 1.75)
     lookat: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    #: The width and height of the video, in pixels
     res: tuple[int, int] = (1280, 720)
+    #: The vertical field of view, in degrees
     fov: float = 40
     follow_robot: bool = True
 
     @classmethod
     def from_dict(cls, data: Any, where: str = "scene.camera") -> CameraSpec:
         data = _object(data, where)
-        known = {"pos", "lookat", "res", "fov", "follow_robot"}
-        _refuse_unknown(data, known, where)
+        _refuse_unknown(data, _field_names(cls), where)
         defaults = cls()
         width, height = _vector(data.get("res", defaults.res), 2, f"{where}.res")
         return cls(
             pos=_vector(data.get("pos", defaults.pos), 3, f"{where}.pos"),
             lookat=_vector(data.get("lookat", defaults.lookat), 3, f"{where}.lookat"),
             res=(int(width), int(height)),
-            fov=_number(data.get("fov", defaults.fov), float, f"{where}.fov"),
+            fov=_number(data.get("fov", defaults.fov), f"{where}.fov"),
             follow_robot=_boolean(
                 data.get("follow_robot", defaults.follow_robot),
                 f"{where}.follow_robot",
@@ -445,24 +498,24 @@ class SceneSpec:
     robot: RobotSpec
     terrain: TerrainSpec = field(default_factory=TerrainSpec)
     sensors: dict[str, SensorSpec] = field(default_factory=dict)
-    #: Groups of objects, like obstacles, by the name a ``$ref`` uses
+    #: Groups of objects, like obstacles. A ``$ref`` to a group is ``objects.<name>``.
     objects: dict[str, ObjectSpec] = field(default_factory=dict)
     camera: CameraSpec | None = field(default_factory=CameraSpec)
-    #: ``gs.options.SimOptions`` options, besides ``dt``, which comes from the env options
-    sim: dict[str, Any] = field(default_factory=lambda: {"substeps": 2})
+    #: ``gs.options.SimOptions`` options, without ``dt``, which is set in the env options
+    sim: dict[str, Any] = field(default_factory=lambda: dict(DEFAULT_SIM_OPTIONS))
     #: ``gs.options.RigidOptions`` options. ``constraint_solver`` is a name, like ``"Newton"``.
     rigid: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
     def from_dict(cls, data: Any, where: str = "scene") -> SceneSpec:
         data = _object(data, where)
-        known = {"robot", "terrain", "sensors", "objects", "camera", "sim", "rigid"}
-        _refuse_unknown(data, known, where)
-        sensors = _object(data.get("sensors"), f"{where}.sensors")
-        objects = _object(data.get("objects"), f"{where}.objects")
-        for name in objects:
-            # Written as an attribute in the exported code, and as objects.<name> in a $ref
-            if not isinstance(name, str) or not name.isidentifier():
+        _refuse_unknown(data, _field_names(cls), where)
+        raw_sensors = _object(data.get("sensors"), f"{where}.sensors")
+        raw_objects = _object(data.get("objects"), f"{where}.objects")
+        for name in raw_objects:
+            # The exported code uses the group's name as an attribute of the environment
+            is_identifier = isinstance(name, str) and name.isidentifier()
+            if not is_identifier:
                 raise SpecError(
                     f"an object's name must be a Python identifier, got {name!r}",
                     f"{where}.objects",
@@ -473,27 +526,33 @@ class SceneSpec:
                 raise SpecError(
                     f"'dt' is set in env.dt, not in the {key} options", f"{where}.{key}"
                 )
+
+        robot = RobotSpec.from_dict(_require(data, "robot", where), f"{where}.robot")
+        terrain = TerrainSpec.from_dict(data.get("terrain"), f"{where}.terrain")
+        sensors = {
+            name: SensorSpec.from_dict(sensor, f"{where}.sensors.{name}")
+            for name, sensor in raw_sensors.items()
+        }
+        objects = {
+            name: ObjectSpec.from_dict(obj, f"{where}.objects.{name}")
+            for name, obj in raw_objects.items()
+        }
+        # A spec without a camera gets the default camera. A null camera turns it off.
+        camera = data.get("camera", {})
+        if camera is not None:
+            camera = CameraSpec.from_dict(camera, f"{where}.camera")
         return cls(
-            robot=RobotSpec.from_dict(_require(data, "robot", where), f"{where}.robot"),
-            terrain=TerrainSpec.from_dict(data.get("terrain"), f"{where}.terrain"),
-            sensors={
-                name: SensorSpec.from_dict(sensor, f"{where}.sensors.{name}")
-                for name, sensor in sensors.items()
-            },
-            objects={
-                name: ObjectSpec.from_dict(obj, f"{where}.objects.{name}")
-                for name, obj in objects.items()
-            },
-            # Leaving the camera out gives the default one; null turns it off
-            camera=CameraSpec.from_dict(data.get("camera"), f"{where}.camera")
-            if data.get("camera", {}) is not None
-            else None,
-            sim=_object(data.get("sim", {"substeps": 2}), f"{where}.sim"),
+            robot=robot,
+            terrain=terrain,
+            sensors=sensors,
+            objects=objects,
+            camera=camera,
+            sim=_object(data.get("sim", DEFAULT_SIM_OPTIONS), f"{where}.sim"),
             rigid=_object(data.get("rigid"), f"{where}.rigid"),
         )
 
     def to_dict(self) -> dict[str, Any]:
-        data: dict[str, Any] = {
+        return {
             "sim": copy.deepcopy(self.sim),
             "rigid": copy.deepcopy(self.rigid),
             "terrain": self.terrain.to_dict(),
@@ -504,7 +563,6 @@ class SceneSpec:
             "objects": {name: obj.to_dict() for name, obj in self.objects.items()},
             "camera": self.camera.to_dict() if self.camera else None,
         }
-        return data
 
 
 @dataclass
@@ -520,7 +578,8 @@ class ManagerSpec:
         data = _object(data, where)
         _refuse_unknown(data, {"id", "class", "args"}, where)
         manager_id = _require(data, "id", where)
-        if not isinstance(manager_id, str) or not manager_id.isidentifier():
+        is_identifier = isinstance(manager_id, str) and manager_id.isidentifier()
+        if not is_identifier:
             raise SpecError(
                 f"'id' must be a Python identifier, got {manager_id!r}", where
             )
@@ -548,7 +607,7 @@ class VideoSpec:
     @classmethod
     def from_dict(cls, data: Any, where: str = "training.video") -> VideoSpec:
         data = _object(data, where)
-        _refuse_unknown(data, {"every_n_iterations", "length_sec"}, where)
+        _refuse_unknown(data, _field_names(cls), where)
         defaults = cls()
         return cls(
             every_n_iterations=_positive_whole(
@@ -556,9 +615,7 @@ class VideoSpec:
                 f"{where}.every_n_iterations",
             ),
             length_sec=_number(
-                data.get("length_sec", defaults.length_sec),
-                float,
-                f"{where}.length_sec",
+                data.get("length_sec", defaults.length_sec), f"{where}.length_sec"
             ),
         )
 
@@ -573,7 +630,7 @@ class VideoSpec:
 class TrainingSpec:
     """The training run. ``cfg`` is the rsl_rl ``OnPolicyRunner`` config dict."""
 
-    runner: str = "rsl_rl"
+    runner: str = RUNNER
     num_envs: int = 4096
     max_iterations: int = 500
     cfg: dict[str, Any] = field(default_factory=dict)
@@ -582,31 +639,34 @@ class TrainingSpec:
     @classmethod
     def from_dict(cls, data: Any, where: str = "training") -> TrainingSpec:
         data = _object(data, where)
-        known = {"runner", "num_envs", "max_iterations", "cfg", "video"}
-        _refuse_unknown(data, known, where)
-        runner = data.get("runner", "rsl_rl")
-        if runner != "rsl_rl":
+        _refuse_unknown(data, _field_names(cls), where)
+        runner = data.get("runner", RUNNER)
+        if runner != RUNNER:
             raise SpecError(
-                f"only the rsl_rl runner is supported, got {runner!r}", where
+                f"only the {RUNNER} runner is supported, got {runner!r}", where
             )
-        defaults = cls()
         cfg = copy.deepcopy(_object(data.get("cfg"), f"{where}.cfg"))
-        # Recording videos counts steps with it, besides rsl_rl
+        # The rest of the config is only for rsl_rl. This number is also used to record the
+        # training videos, so it's checked here.
         if "num_steps_per_env" in cfg:
             _positive_whole(cfg["num_steps_per_env"], f"{where}.cfg.num_steps_per_env")
+
+        num_envs = _positive_whole(
+            data.get("num_envs", cls.num_envs), f"{where}.num_envs"
+        )
+        max_iterations = _positive_whole(
+            data.get("max_iterations", cls.max_iterations), f"{where}.max_iterations"
+        )
+        # Training without a "video" setting records with the defaults. Null turns videos off.
+        video = data.get("video", {})
+        if video is not None:
+            video = VideoSpec.from_dict(video, f"{where}.video")
         return cls(
             runner=runner,
-            num_envs=_positive_whole(
-                data.get("num_envs", defaults.num_envs), f"{where}.num_envs"
-            ),
-            max_iterations=_positive_whole(
-                data.get("max_iterations", defaults.max_iterations),
-                f"{where}.max_iterations",
-            ),
+            num_envs=num_envs,
+            max_iterations=max_iterations,
             cfg=cfg,
-            video=VideoSpec.from_dict(data.get("video"), f"{where}.video")
-            if data.get("video", {}) is not None
-            else None,
+            video=video,
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -642,16 +702,7 @@ class Spec:
                 f"reads {SCHEMA_VERSION}",
                 "spec",
             )
-        known = {
-            "schema_version",
-            "name",
-            "imports",
-            "env",
-            "scene",
-            "managers",
-            "training",
-        }
-        _refuse_unknown(data, known, "spec")
+        _refuse_unknown(data, _field_names(cls), "spec")
         raw_managers = data.get("managers", [])
         if not isinstance(raw_managers, list):
             raise SpecError("'managers' must be a list", "spec")
@@ -659,17 +710,18 @@ class Spec:
             ManagerSpec.from_dict(item, f"managers[{i}]")
             for i, item in enumerate(raw_managers)
         ]
-        seen: set[str] = set()
+        seen_ids: set[str] = set()
         for i, manager in enumerate(managers):
-            if manager.id in seen:
+            if manager.id in seen_ids:
                 raise SpecError(
                     f"duplicate manager id '{manager.id}'", f"managers[{i}]"
                 )
-            seen.add(manager.id)
+            seen_ids.add(manager.id)
         imports = data.get("imports", [])
-        if not isinstance(imports, list) or not all(
-            isinstance(m, str) for m in imports
-        ):
+        is_list_of_names = isinstance(imports, list) and all(
+            isinstance(module, str) for module in imports
+        )
+        if not is_list_of_names:
             raise SpecError("'imports' must be a list of module names", "spec")
         return cls(
             name=str(_require(data, "name", "spec")),

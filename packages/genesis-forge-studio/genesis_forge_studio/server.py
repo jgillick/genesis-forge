@@ -69,6 +69,7 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        """Start the studio's background work with the server, and stop it at the end."""
         studio.start()
         async with mcp.session_manager.run():
             yield
@@ -78,27 +79,29 @@ def create_app(
     app.state.studio = studio
 
     # Browsers send host names in lower case
-    names = {name.lower() for name in allowed_hosts}
+    allowed_names = {name.lower() for name in allowed_hosts}
 
     @app.middleware("http")
     async def same_site_only(request: Request, call_next):
         """
-        Refuse requests from other sites, since the API runs code. A page elsewhere can reach
-        a local port, by sending requests to it or by pointing its own name at 127.0.0.1, but
-        not with both this server's name and an origin of its own.
+        Refuse requests from other sites, since the API runs code.
+
+        A page on another site can reach a local port in two ways. It can send requests to the
+        port, which then carry the page's own origin. Or it can point its own name at 127.0.0.1,
+        and then the requests carry that name as their host. So both are checked.
         """
         host = urlsplit(f"//{request.headers.get('host', '')}").hostname
-        is_allowed = host in names or (any_address and _is_ip_address(host))
+        is_allowed = host in allowed_names or (any_address and _is_ip_address(host))
         if not is_allowed:
             return PlainTextResponse(f"The studio doesn't answer to {host}", 400)
         # Browsers send the page's origin with every request it makes to another site
         origin = request.headers.get("origin")
-        if origin is not None and urlsplit(origin).hostname not in (
-            *LOOPBACK_HOSTS,
-            host,
-        ):
-            return PlainTextResponse(f"Requests from {origin} aren't allowed", 403)
-        # A request for an image or a script comes with no origin, but says it's from elsewhere
+        if origin is not None:
+            origin_host = urlsplit(origin).hostname
+            if origin_host not in (*LOOPBACK_HOSTS, host):
+                return PlainTextResponse(f"Requests from {origin} aren't allowed", 403)
+        # A request for an image or a script has no origin, but the browser still marks it as
+        # coming from another site
         from_elsewhere = request.headers.get("sec-fetch-site") == "cross-site"
         is_page = not request.url.path.startswith(("/api", "/mcp", PATH_PREFIX))
         if from_elsewhere and not is_page:
@@ -106,9 +109,12 @@ def create_app(
         return await call_next(request)
 
     def same_workspace(request: Request) -> None:
-        # The page percent-encodes the path, since a header can only hold plain ASCII
-        sent = request.headers.get(WORKSPACE_HEADER)
-        studio.check_workspace(None if sent is None else unquote(sent))
+        """Refuse a request from a page that still shows another workspace."""
+        shown_workspace = request.headers.get(WORKSPACE_HEADER)
+        if shown_workspace is not None:
+            # The page percent-encodes the path, since a header can only hold plain ASCII
+            shown_workspace = unquote(shown_workspace)
+        studio.check_workspace(shown_workspace)
 
     app.include_router(workspaces.router)
     for module in (runs, specs, robot, code):
@@ -116,7 +122,8 @@ def create_app(
 
     @app.exception_handler(PreviewError)
     async def preview_failed(request: Request, error: PreviewError):
-        # Genesis couldn't build what was asked for, which the spec is most likely to blame for
+        # Genesis couldn't build what was asked for. The cause is most likely in the spec, so
+        # this is reported as a problem with the request.
         return JSONResponse({"detail": str(error)}, status_code=422)
 
     # The tools for AI assistants, like Claude Code. See mcp_server.py.
@@ -139,19 +146,22 @@ def create_app(
         return await studio.tensorboard.forward(request, path)
 
     """
-    The frontend, last, since every path the routes above don't take is a page of it
+    The frontend. Its route comes last, since it answers every path that no route above takes.
     """
 
-    if (STATIC_DIR / "index.html").exists():
+    is_frontend_built = (STATIC_DIR / "index.html").exists()
+    if is_frontend_built:
         app.mount(
             "/assets", StaticFiles(directory=STATIC_DIR / "assets"), name="assets"
         )
 
         @app.get("/{path:path}", include_in_schema=False)
         def frontend(path: str):
-            candidate = (STATIC_DIR / path).resolve()
-            if path and candidate.is_file() and candidate.is_relative_to(STATIC_DIR):
-                return FileResponse(candidate)
+            file = (STATIC_DIR / path).resolve()
+            is_static_file = file.is_file() and file.is_relative_to(STATIC_DIR)
+            if is_static_file:
+                return FileResponse(file)
+            # Any other path is a page, which the frontend shows by reading the URL
             return FileResponse(STATIC_DIR / "index.html")
 
     else:
@@ -178,6 +188,7 @@ def _is_ip_address(host: str | None) -> bool:
 class _Server(uvicorn.Server):
     """A web server that tells the studio when Ctrl+C is pressed."""
 
+    # uvicorn names the parameter sig, so it keeps that name here
     def handle_exit(self, sig: int, frame: FrameType | None) -> None:
         if not self.should_exit:
             print("Stopping the studio, and its run if one is training…")
@@ -197,5 +208,5 @@ def serve(app: FastAPI, host: str, port: int) -> None:
     try:
         _Server(config).run()
     except KeyboardInterrupt:
-        # uvicorn raises Ctrl+C again once it has shut down
+        # uvicorn raises Ctrl+C again after shutting down. The studio has already stopped.
         pass

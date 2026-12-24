@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import functools
 import inspect
+from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -22,11 +23,13 @@ from pydantic import Field
 
 from genesis_forge.spec import Registry
 from genesis_forge.spec.registry import ManagerInfo
+from genesis_forge.spec.schema import TrainingSpec
 
-from .code import CodeError
+from .code import CodeError, function_module
 from .metrics import TRAINING_TAGS, group_tags, list_videos
 from .preview import PreviewError
-from .robots import RobotFiles, built_in_robots, bundled_robots
+from .robots import RobotFiles
+from .runs import Device
 from .studio import Studio
 
 INSTRUCTIONS = """
@@ -82,11 +85,19 @@ The person may have the same spec open in the studio. It reloads a spec that cha
 disk when it has no unsaved edits of its own, and asks them first when it does.
 """
 
+# What each tool is marked as, so an assistant can ask the person before running some of them
+#: The tool changes nothing
 READ_ONLY = ToolAnnotations(readOnlyHint=True)
-#: It adds something, or runs the workspace's own code, which can do anything
+#: The tool adds something, or runs the workspace's own code, which can do anything
 EDITS = ToolAnnotations(readOnlyHint=False, destructiveHint=False)
-#: It replaces what's in a file, or ends a run
+#: The tool replaces what's in a file, or ends a run
 DESTRUCTIVE = ToolAnnotations(readOnlyHint=False, destructiveHint=True)
+
+# How the studio reports what went wrong
+STUDIO_ERRORS = (HTTPException, CodeError, PreviewError)
+
+# What describe_robot returns about each site
+SITE_FIELDS = ("name", "link", "pos", "problem")
 
 
 def _tables(catalog: Registry) -> dict[str, dict[str, ManagerInfo]]:
@@ -102,6 +113,32 @@ def _tables(catalog: Registry) -> dict[str, dict[str, ManagerInfo]]:
     }
 
 
+def _summary(pairs: list[list], points: int) -> dict:
+    """
+    One tag of a run's metrics, short enough for an assistant to read.
+
+    Args:
+        pairs: Every ``[step, value]`` the run has logged, in order.
+        points: About how many of them to include.
+    """
+    if not pairs:
+        return {"steps": 0}
+    numbers = [value for _, value in pairs if value is not None]
+    interval = max(1, len(pairs) // max(1, points))
+    sampled = pairs[::interval]
+    # Always end on the latest value
+    if sampled[-1] != pairs[-1]:
+        sampled.append(pairs[-1])
+    return {
+        "steps": len(pairs),
+        "first": pairs[0],
+        "last": pairs[-1],
+        "min": min(numbers, default=None),
+        "max": max(numbers, default=None),
+        "points": sampled,
+    }
+
+
 def create_mcp_server(studio: Studio) -> MCPServer:
     """The MCP server for a studio, with its tools bound to it."""
     mcp = MCPServer(
@@ -110,51 +147,54 @@ def create_mcp_server(studio: Studio) -> MCPServer:
         instructions=INSTRUCTIONS.strip(),
     )
 
-    def tool(annotations: ToolAnnotations):
+    def tool(annotations: ToolAnnotations) -> Callable[[Callable], Callable]:
         """
-        Register a tool. The studio reports what went wrong as an HTTPException, a CodeError
-        or a PreviewError. MCP would hide these behind a generic error, so the message is
-        passed on.
+        Register a function as a tool. MCP hides an ordinary exception behind a generic message,
+        so the studio's own errors are raised again as ToolErrors, which the assistant can read.
         """
 
-        def _message(error: Exception) -> str:
-            return str(error.detail if isinstance(error, HTTPException) else error)
+        def tool_error(error: Exception) -> ToolError:
+            message = error.detail if isinstance(error, HTTPException) else error
+            return ToolError(str(message))
 
-        def register(fn):
-            if inspect.iscoroutinefunction(fn):
+        def register(function: Callable) -> Callable:
+            is_async = inspect.iscoroutinefunction(function)
+            if is_async:
 
-                @functools.wraps(fn)
-                async def wrapper(*args, **kwargs):
+                @functools.wraps(function)
+                async def wrapper(*args: Any, **kwargs: Any) -> Any:
                     try:
-                        return await fn(*args, **kwargs)
-                    except (HTTPException, CodeError, PreviewError) as e:
-                        raise ToolError(_message(e)) from e
+                        return await function(*args, **kwargs)
+                    except STUDIO_ERRORS as error:
+                        raise tool_error(error) from error
 
             else:
 
-                @functools.wraps(fn)
-                def wrapper(*args, **kwargs):
+                @functools.wraps(function)
+                def wrapper(*args: Any, **kwargs: Any) -> Any:
                     try:
-                        return fn(*args, **kwargs)
-                    except (HTTPException, CodeError, PreviewError) as e:
-                        raise ToolError(_message(e)) from e
+                        return function(*args, **kwargs)
+                    except STUDIO_ERRORS as error:
+                        raise tool_error(error) from error
 
             return mcp.tool(annotations=annotations)(wrapper)
 
         return register
 
-    def catalog_for(experiment: str | None):
-        """The catalog a spec sees: the built-in one, plus its imports and its own modules."""
-        if experiment is None:
+    def catalog_for(experiment_id: str | None) -> Registry:
+        """The catalog a spec can use: the built-in one, plus its imports and its own modules."""
+        if experiment_id is None:
             return studio.registry([])
-        imports = studio.read_spec(experiment)["spec"].get("imports", [])
-        modules = studio.code_files(experiment).modules()
+        imports = studio.read_spec(experiment_id)["spec"].get("imports", [])
+        modules = studio.code_files(experiment_id).modules()
         try:
-            return studio.registry([*imports, *modules], experiment)
-        except HTTPException:  # the workspace isn't trusted
+            return studio.registry([*imports, *modules], experiment_id)
+        except HTTPException:
+            # The workspace isn't trusted
             raise
-        except Exception as e:  # an import that fails can fail any way at all
-            raise ToolError(f"{type(e).__name__}: {e}") from e
+        except Exception as error:
+            # The modules can raise anything when they're imported
+            raise ToolError(f"{type(error).__name__}: {error}") from error
 
     """
     Experiments and specs
@@ -167,12 +207,7 @@ def create_mcp_server(studio: Studio) -> MCPServer:
         kind ("spec" or "code"), its name and path, and its training defaults. Also the
         examples a new spec can start from.
         """
-        workspace = studio.workspace
-        return {
-            "workspace": str(workspace.root),
-            "experiments": [e.to_dict() for e in workspace.experiments()],
-            "examples": workspace.examples(),
-        }
+        return studio.experiments_info()
 
     @tool(EDITS)
     async def open_workspace(path: str, create: bool = False) -> dict:
@@ -202,8 +237,8 @@ def create_mcp_server(studio: Studio) -> MCPServer:
             raise ToolError(f"nothing to start from called '{start_from}'") from None
         try:
             return workspace.create_spec(name, source).to_dict()
-        except FileExistsError as e:
-            raise ToolError(str(e)) from None
+        except FileExistsError as error:
+            raise ToolError(str(error)) from None
 
     @tool(EDITS)
     def read_spec(experiment: str) -> dict:
@@ -249,19 +284,21 @@ def create_mcp_server(studio: Studio) -> MCPServer:
         above it. A reset.position function without a position puts it back there.
         """
         spec = studio.read_spec(experiment)["spec"]
-        cwd = studio.spec_folder(experiment)
-        _, preview = await studio.previewer.robot(spec["scene"]["robot"], cwd)
+        folder = studio.spec_folder(experiment)
+        _, preview = await studio.previewer.robot(spec["scene"]["robot"], folder)
+        links = [
+            {"name": link["name"], "parent": link["parent"]}
+            for link in preview["links"]
+        ]
+        sites = [
+            {field: site[field] for field in SITE_FIELDS} for site in preview["sites"]
+        ]
+        ground_height = await studio.previewer.ground_height(spec, folder)
         return {
-            "links": [
-                {"name": link["name"], "parent": link["parent"]}
-                for link in preview["links"]
-            ],
+            "links": links,
             "joints": preview["joints"],
-            "sites": [
-                {k: site[k] for k in ("name", "link", "pos", "problem")}
-                for site in preview["sites"]
-            ],
-            "ground_height": await studio.previewer.ground_height(spec, cwd),
+            "sites": sites,
+            "ground_height": ground_height,
         }
 
     @tool(READ_ONLY)
@@ -272,11 +309,7 @@ def create_mcp_server(studio: Studio) -> MCPServer:
         "bundled" come with the studio, and add_bundled_robot copies one into the workspace.
         """
         files = RobotFiles(studio.workspace, studio.spec_folder(experiment))
-        return {
-            "built_in": built_in_robots(),
-            "bundled": bundled_robots(),
-            "workspace": files.in_workspace(),
-        }
+        return files.choices()
 
     @tool(EDITS)
     def add_bundled_robot(experiment: str, robot: str) -> dict:
@@ -287,8 +320,8 @@ def create_mcp_server(studio: Studio) -> MCPServer:
         files = RobotFiles(studio.workspace, studio.spec_folder(experiment))
         try:
             return files.add_bundled(robot)
-        except KeyError as e:
-            raise ToolError(e.args[0]) from None
+        except KeyError as error:
+            raise ToolError(error.args[0]) from None
 
     @tool(DESTRUCTIVE)
     def export_to_code(
@@ -336,18 +369,19 @@ def create_mcp_server(studio: Studio) -> MCPServer:
         Search what a spec can use, by words in its name, documentation or tags (like
         "posture", "contact" or "gait"): managers, MDP functions, sensors and their ray
         patterns, subterrains, value classes ($obj), robot file formats (morph) and
-        simulation options. An empty query lists everything in the category. Give a spec experiment to include its own functions and
-        imports. Use describe for an entry's settings. What's deprecated is left out.
-        "event" also finds the "duration_event" ones, which last and only run on_interval.
+        simulation options. An empty query lists everything in the category. Give a spec
+        experiment to include its own functions and imports. Use describe for an entry's
+        settings. What's deprecated is left out. "event" also finds the "duration_event"
+        ones, which last and only run on_interval.
         """
         catalog = catalog_for(experiment)
-        words = query.lower().split()
         entries = [
             {"name": name, "category": kind, "doc": info.doc}
             for kind, table in _tables(catalog).items()
             for name, info in table.items()
             if not info.deprecated
-        ] + [
+        ]
+        entries += [
             {
                 "name": name,
                 "category": info.category,
@@ -357,21 +391,22 @@ def create_mcp_server(studio: Studio) -> MCPServer:
             for name, info in catalog.functions.items()
             if not info.deprecated
         ]
-        # Your own rewards, terminations and observations can't be told apart, so their
-        # category is "any". They're found under all three.
-        kinds = {category}
+        categories = {category}
         if category == "event":
-            kinds.add("duration_event")
+            categories.add("duration_event")
         if category in ("reward", "termination", "observation"):
-            kinds.add("any")
+            # Your own rewards, terminations and observations can't be told apart, so their
+            # category is "any". They're found under all three.
+            categories.add("any")
+        words = query.lower().split()
         found = []
         for entry in entries:
-            if category and entry["category"] not in kinds:
+            if category is not None and entry["category"] not in categories:
                 continue
-            text = " ".join(
-                [entry["name"], entry["doc"], *entry.get("tags", [])]
-            ).lower()
-            if all(word in text for word in words):
+            searched = [entry["name"], entry["doc"], *entry.get("tags", [])]
+            text = " ".join(searched).lower()
+            has_every_word = all(word in text for word in words)
+            if has_every_word:
                 found.append(entry)
         return found
 
@@ -379,9 +414,9 @@ def create_mcp_server(studio: Studio) -> MCPServer:
     def describe(name: str, experiment: str | None = None) -> dict:
         """
         Anything from the catalog, by the name search_catalog gives, or "TerrainLayout" for
-        scene.terrain's args: what it's for, and each of its settings with its JSON schema, its default and whether
-        it's required. A setting with "x-ref" in its schema takes a {"$ref": ...} to
-        one of those kinds.
+        scene.terrain's args: what it's for, and each of its settings with its JSON schema,
+        its default and whether it's required. A setting with "x-ref" in its schema takes a
+        {"$ref": ...} to one of those kinds.
         """
         catalog = catalog_for(experiment)
         tables = {
@@ -455,9 +490,10 @@ def create_mcp_server(studio: Studio) -> MCPServer:
         spec = studio.read_spec(experiment)["spec"]
         # You can try a function before the spec imports its module, so add the import for
         # this run, as the studio's Try it button does.
-        module = str(fn.get("$fn", "")).rpartition(".")[0]
+        module = function_module(fn)
+        own_modules = studio.code_files(experiment).modules()
         imports = spec.get("imports", [])
-        if module in studio.code_files(experiment).modules() and module not in imports:
+        if module in own_modules and module not in imports:
             spec["imports"] = [*imports, module]
         return await studio.try_function(experiment, spec, fn, joints or {})
 
@@ -470,7 +506,7 @@ def create_mcp_server(studio: Studio) -> MCPServer:
         experiment: str,
         num_envs: Annotated[int, Field(gt=0)] | None = None,
         max_iterations: Annotated[int, Field(gt=0)] | None = None,
-        device: Literal["gpu", "cpu"] = "gpu",
+        device: Device = "gpu",
     ) -> dict:
         """
         Train an experiment, as it's saved. Leave num_envs and max_iterations out for the
@@ -478,9 +514,18 @@ def create_mcp_server(studio: Studio) -> MCPServer:
         be queued behind another. Returns the run, with the id the other run tools take.
         """
         found = studio.experiment(experiment)
-        num_envs = num_envs or found.defaults.get("num_envs", 4096)
-        max_iterations = max_iterations or found.defaults.get("max_iterations", 500)
-        run = studio.start_run(found.id, num_envs, max_iterations, device)
+        # A spec can leave these out, and so can a train.py
+        defaults = {
+            "num_envs": TrainingSpec.num_envs,
+            "max_iterations": TrainingSpec.max_iterations,
+            **found.defaults,
+        }
+        run = studio.start_run(
+            found.id,
+            num_envs or defaults["num_envs"],
+            max_iterations or defaults["max_iterations"],
+            device,
+        )
         return run.to_dict()
 
     @tool(READ_ONLY)
@@ -500,11 +545,12 @@ def create_mcp_server(studio: Studio) -> MCPServer:
         """
         run = studio.run(run_id)
         log = studio.runs.log(run.id)
-        _, count = log.since(0, 0)
-        lines, _ = log.since(max(0, count - log_lines), log_lines)
+        # Ask for no lines first, to learn how many there are
+        _, line_count = log.since(0, 0)
+        lines, _ = log.since(max(0, line_count - log_lines), log_lines)
+        log_dir = Path(run.log_dir)
         videos = [
-            str(Path(run.log_dir) / "videos" / video["name"])
-            for video in list_videos(Path(run.log_dir))
+            str(log_dir / "videos" / video["name"]) for video in list_videos(log_dir)
         ]
         checkpoints = run.trained_with()["checkpoints"]
         return {
@@ -533,26 +579,10 @@ def create_mcp_server(studio: Studio) -> MCPServer:
         "Terminations". A value of null was NaN or infinite, which means training diverged.
         """
         reader = studio.reader(studio.run(run_id))
-        summary = {}
-        for tag, values in reader.scalars(list(tags or TRAINING_TAGS)).items():
-            if not values:
-                summary[tag] = {"steps": 0}
-                continue
-            numbers = [value for _, value in values if value is not None]
-            sampled = values[:: max(1, len(values) // max(1, points))]
-            # Always end on the latest value
-            if sampled[-1] != values[-1]:
-                sampled.append(values[-1])
-            summary[tag] = {
-                "steps": len(values),
-                "first": values[0],
-                "last": values[-1],
-                "min": min(numbers, default=None),
-                "max": max(numbers, default=None),
-                "points": sampled,
-            }
+        scalars = reader.scalars(list(tags or TRAINING_TAGS))
+        metrics = {tag: _summary(pairs, points) for tag, pairs in scalars.items()}
         if tags:
-            return {"metrics": summary}
-        return {"metrics": summary, "tags": group_tags(reader.tags())}
+            return {"metrics": metrics}
+        return {"metrics": metrics, "tags": group_tags(reader.tags())}
 
     return mcp

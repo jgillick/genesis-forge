@@ -1,7 +1,6 @@
 // Asks before the studio runs Python that came with the workspace
 import { useState } from "react";
-import { api, errorMessage } from "./api";
-import type { WorkspaceInfo } from "./api";
+import { api, errorMessage, WorkspaceInfo } from "./api";
 
 interface TrustBannerProps {
   /** The path of the workspace that's open */
@@ -15,9 +14,10 @@ export function TrustBanner({ workspace, onTrusted }: TrustBannerProps) {
   const trust = async () => {
     setError(null);
     try {
-      onTrusted(await api.trustWorkspace(workspace));
-    } catch (reason) {
-      setError(errorMessage(reason));
+      const info = await api.trustWorkspace(workspace);
+      onTrusted(info);
+    } catch (error) {
+      setError(errorMessage(error));
     }
   };
 

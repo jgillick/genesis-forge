@@ -1,9 +1,9 @@
 """
-Turning a spec into a project of plain Python, the same as an example's.
+Writes a spec out as a project of plain Python, laid out like the ones in ``examples/``.
 
-The code written doesn't read the spec, or import :mod:`genesis_forge.spec` at all: it builds
-the scene and managers directly, the way you would write it by hand. Use it when you need
-something JSON can't describe. After exporting, you edit the code.
+The project doesn't read the spec or import :mod:`genesis_forge.spec`. Its code builds the
+scene and managers directly, the way you would write it by hand. Export a spec when you need
+something JSON can't describe, then edit the code from there.
 
     from genesis_forge.spec import Spec, export
 
@@ -37,28 +37,39 @@ from .refs import (
     item_hints,
     manager_order,
     object_groups,
+    require_valid,
     sequence_item_hint,
     split_code_path,
     tag_of,
     takes_list,
-    validate,
     wants_float,
     wants_tuple,
 )
 from .registry import (
     GENESIS_OPTIONS,
+    ParamInfo,
     Registry,
     option_enum,
 )
-from .schema import OBJECT_SHAPES, ObjectSpec, SensorSpec, Spec, SpecError
+from .schema import (
+    DEFAULT_STEPS_PER_ENV,
+    OBJECT_SHAPES,
+    ObjectSpec,
+    SensorSpec,
+    Spec,
+    SpecError,
+    split_type,
+)
 
-# ruff's line length, which the code written is laid out for
+# The exported code is laid out the way ruff formats it, with ruff's default line length
 LINE_LENGTH = 88
-# Statements in __init__ and config() sit two levels in: in the class, then the method
-BODY_INDENT = 8
+# The spaces one level of indentation adds
+INDENT = 4
+# The indent of a statement in __init__ or config(), which is inside a class and a method
+BODY_INDENT = 2 * INDENT
 
-# What ManagedEnvironment and GenesisEnv set on themselves, which a manager or sensor attribute
-# can't be named, on top of their methods and properties
+# The attributes ManagedEnvironment and GenesisEnv set on themselves. The exported class can't
+# use these names, or the names of their methods and properties, for its own attributes.
 ENV_ATTRIBUTES = frozenset(
     {
         "scene",
@@ -92,24 +103,19 @@ def project_files(
 
     Args:
         spec: The spec.
-        spec_dir: The spec's folder. A robot file the spec gives relative to it is rewritten
-                  relative to ``out_dir``, since training runs in the project's folder.
+        spec_dir: The spec's folder. A robot file inside it is written relative to
+                  ``out_dir``, because training runs in the project's folder.
         out_dir: Where the project will be written.
         registry: The catalog for the spec's imports, if it's been read already.
 
     Raises:
-        SpecError: If the spec has problems, which code made from it would have too.
+        SpecError: If the spec has problems. Code made from it would have them too.
     """
     registry = registry or Registry(spec.imports)
-    errors = validate(spec, registry)
-    if errors:
-        raise SpecError(
-            "the spec has problems:\n" + "\n".join(f"  - {e}" for e in errors)
-        )
+    require_valid(spec, registry)
     writer = _EnvironmentWriter(spec, registry, spec_dir, out_dir)
-    environment = writer.write()
     return {
-        "environment.py": environment,
+        "environment.py": writer.write(),
         "train.py": _train_py(spec, writer.class_name),
         "eval.py": _eval_py(spec, writer.class_name),
         "pyproject.toml": _pyproject(spec, out_dir),
@@ -124,12 +130,13 @@ def export(
     registry: Registry | None = None,
 ) -> list[Path]:
     """
-    Write the project for ``spec`` to ``out_dir``, with the modules of your own beside the spec
-    that it imports.
+    Write the project for ``spec`` to ``out_dir``. If the spec imports modules from its own
+    folder, they're copied into the project too.
 
     Args:
         spec: The spec.
-        spec_path: The spec's file, which its own modules and relative robot file are next to.
+        spec_path: The spec's file. Its folder has your own modules, and a robot file with a
+                   relative path is found from there.
         out_dir: The folder to write to.
         overwrite: Whether to replace files already there.
         registry: The catalog for the spec's imports, if it's been read already.
@@ -143,55 +150,79 @@ def export(
     """
     spec_dir = Path(spec_path).resolve().parent
     out_dir = Path(out_dir).resolve()
-    files: dict[Path, str | Path] = {
-        out_dir / name: text
-        for name, text in project_files(spec, spec_dir, out_dir, registry).items()
+    texts = project_files(spec, spec_dir, out_dir, registry)
+    # What to write to each path: text, or a file or folder to copy
+    contents: dict[Path, str | Path] = {
+        out_dir / name: text for name, text in texts.items()
     }
     for source in _own_files(spec, spec_dir):
-        if (out_dir / source.name) in files:
+        target = out_dir / source.name
+        if target in contents:
             raise SpecError(
                 f"your module {source.name} has the name of a file the project writes; "
                 "rename it",
                 "imports",
             )
-        if source.resolve() != out_dir / source.name:
-            files[out_dir / source.name] = source
+        # When the project is written to the spec's own folder, the module is already there
+        is_already_there = source.resolve() == target
+        if not is_already_there:
+            contents[target] = source
 
-    existing = sorted(str(path) for path in files if path.exists())
+    existing = sorted(str(path) for path in contents if path.exists())
     if existing and not overwrite:
         raise FileExistsError(f"already there: {', '.join(existing)}")
     out_dir.mkdir(parents=True, exist_ok=True)
-    for path, content in files.items():
+    for path, content in contents.items():
         if isinstance(content, str):
             path.write_text(content, encoding="utf-8")
-        elif content.is_dir():
-            shutil.copytree(
-                content,
-                path,
-                dirs_exist_ok=True,
-                ignore=shutil.ignore_patterns("__pycache__"),
-            )
         else:
-            shutil.copyfile(content, path)
-    return list(files)
+            _copy(content, path)
+    return list(contents)
+
+
+def _copy(source: Path, target: Path) -> None:
+    """Copy a module's file, or a package's folder without its compiled files."""
+    is_package = source.is_dir()
+    if is_package:
+        shutil.copytree(
+            source,
+            target,
+            dirs_exist_ok=True,
+            ignore=shutil.ignore_patterns("__pycache__"),
+        )
+    else:
+        shutil.copyfile(source, target)
 
 
 def class_name(spec_name: str) -> str:
     """The environment class's name, like ``Go2BasicEnv`` for a spec named ``go2-basic``."""
     words = re.findall(r"[A-Za-z0-9]+", spec_name)
-    name = "".join(w[:1].upper() + w[1:] for w in words)
-    if not name or name[0].isdigit():
+    name = "".join(word[:1].upper() + word[1:] for word in words)
+    # A Python name can't be empty or start with a digit
+    needs_prefix = not name or name[0].isdigit()
+    if needs_prefix:
         name = f"Spec{name}"
-    return name if name.endswith("Env") else f"{name}Env"
+    has_suffix = name.endswith("Env")
+    return name if has_suffix else f"{name}Env"
 
 
-def _own_modules(spec: Spec) -> set[str]:
-    """The top-level names of the modules the spec imports, which may be ones of your own."""
-    modules = {path.split(".")[0] for path in spec.imports}
+def _top_level_name(module_path: str) -> str:
+    """The first part of a module's path, like ``my_pkg`` for ``my_pkg.rewards``."""
+    return module_path.split(".")[0]
+
+
+def _imported_by_spec(spec: Spec) -> set[str]:
+    """
+    The top-level names of the modules the spec uses, from its imports and its ``$code``
+    values. Some may be installed packages, and others your own modules.
+    """
+    modules = {_top_level_name(path) for path in spec.imports}
 
     def walk(value: Any) -> None:
-        if tag_of(value) == "$code":
-            modules.add(split_code_path(value["$code"])[0].split(".")[0])
+        tag = tag_of(value)
+        if tag == "$code":
+            module_path, _ = split_code_path(value["$code"])
+            modules.add(_top_level_name(module_path))
         elif isinstance(value, dict):
             for item in value.values():
                 walk(item)
@@ -206,42 +237,55 @@ def _own_modules(spec: Spec) -> set[str]:
 
 def _own_files(spec: Spec, spec_dir: Path) -> list[Path]:
     """
-    The modules and packages beside the spec that it needs: the ones it imports by name, and
-    the ones those import in turn.
+    The modules and packages in the spec's folder that the project needs. These are the ones
+    the spec imports, and the ones those import in turn.
     """
     found: dict[str, Path] = {}
-    to_find = _own_modules(spec)
+    to_find = _imported_by_spec(spec)
     while to_find:
         module = to_find.pop()
         if module in found:
             continue
         for path in (spec_dir / f"{module}.py", spec_dir / module):
-            if path.exists():
+            is_in_spec_dir = path.exists()
+            if is_in_spec_dir:
                 found[module] = path
-                to_find |= _imported_modules(path)
+                to_find |= _imported_by_file(path)
     return [found[module] for module in sorted(found)]
 
 
-def _imported_modules(path: Path) -> set[str]:
-    """The top-level names of the modules that a module, or a package's modules, import."""
+def _imported_by_file(path: Path) -> set[str]:
+    """
+    The top-level names of the modules that a Python file imports. For a package's folder, the
+    imports of every file in it.
+    """
     modules: set[str] = set()
-    sources = path.rglob("*.py") if path.is_dir() else [path]
+    is_package = path.is_dir()
+    sources = path.rglob("*.py") if is_package else [path]
     for source in sources:
-        for node in ast.walk(ast.parse(source.read_bytes())):
+        tree = ast.parse(source.read_bytes())
+        for node in ast.walk(tree):
             if isinstance(node, ast.Import):
-                modules |= {alias.name.split(".")[0] for alias in node.names}
+                modules |= {_top_level_name(alias.name) for alias in node.names}
+            # A relative import, like `from . import x`, has a level above 0. It stays inside
+            # the package, which is copied whole.
             elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
-                modules.add(node.module.split(".")[0])
+                modules.add(_top_level_name(node.module))
     return modules
 
 
 class _EnvironmentWriter:
     """
-    Writes ``environment.py``: a ManagedEnvironment that builds what the spec describes.
+    Writes ``environment.py``, with a ManagedEnvironment that builds what the spec describes.
 
-    The code is laid out the way ruff formats it, so each value is written knowing where it
-    goes: the ``indent`` of the line it starts on, and the ``column`` it starts at on that
-    line. ``_wrap`` uses them to put it on one line when it fits, or else one item a line.
+    The code is laid out the way ruff formats it. Whether a value fits on one line depends on
+    where it starts, so most methods here take two numbers:
+
+    - ``indent`` is how many spaces the line that the value starts on is indented by.
+    - ``column`` is how many characters come before the value on that line, indent included.
+
+    :func:`_wrap` uses them to put the value on one line when it fits, or one item on each line
+    when it doesn't.
     """
 
     def __init__(
@@ -256,37 +300,41 @@ class _EnvironmentWriter:
         self.spec_dir = spec_dir
         self.out_dir = out_dir
         self.class_name = class_name(spec.name)
-        #: Each name imported with ``from <module> import <name>``, by the name it's used as
+        #: The module and name of each import, by the name the code uses for it. The two names
+        #: differ for ``from <module> import <name> as <other name>``.
         self.imported: dict[str, tuple[str, str]] = {}
         #: The variables of the loops over groups of objects
         self.loop_names: set[str] = set()
+        #: Whether the code needs ``import torch``
         self.uses_torch = False
 
         taken = set(dir(ManagedEnvironment)) | ENV_ATTRIBUTES
-        #: What a ``$ref`` is written as, by its target
+        #: The code for each ``$ref`` target, like ``self.robot``
         self.refs: dict[str, str] = {
             "robot": "self.robot",
             "terrain": "self.terrain",
             "terrain_layout": "self.terrain_layout",
         }
-        for name in spec.scene.sensors:
-            attr = self._free_name(name, "sensor", taken)
-            taken.add(attr)
-            self.refs[f"sensors.{name}"] = f"self.{attr}"
-        #: How many objects each group's ``$ref`` is
+        #: How many objects each group has, by its ``$ref`` name
         self.groups = object_groups(spec)
+
+        # Each sensor, group and manager becomes an attribute of the environment
+        for name in spec.scene.sensors:
+            attribute = self._free_name(name, "sensor", taken)
+            taken.add(attribute)
+            self.refs[f"sensors.{name}"] = f"self.{attribute}"
         for name in spec.scene.objects:
-            attr = self._free_name(name, "objects", taken)
-            taken.add(attr)
-            self.refs[f"objects.{name}"] = f"self.{attr}"
+            attribute = self._free_name(name, "objects", taken)
+            taken.add(attribute)
+            self.refs[f"objects.{name}"] = f"self.{attribute}"
         for manager in spec.managers:
-            attr = self._free_name(manager.id, "manager", taken)
-            taken.add(attr)
-            self.refs[manager.id] = f"self.{attr}"
+            attribute = self._free_name(manager.id, "manager", taken)
+            taken.add(attribute)
+            self.refs[manager.id] = f"self.{attribute}"
 
     def write(self) -> str:
-        # The methods first: writing them is what records what they import, and whether
-        # they need torch
+        """The source of ``environment.py``."""
+        # Write the methods before the imports, because writing them collects what to import
         init = self._init()
         config = self._config()
         lines = [
@@ -321,7 +369,7 @@ class _EnvironmentWriter:
     """
 
     def _init(self) -> list[str]:
-        """``__init__``'s body: the env's settings, then the scene and what's in it."""
+        """The body of ``__init__``, which sets up the scene and everything in it."""
         body = [self._super_init(), "", self._scene(), ""]
         body += self._terrain()
         body.append(self._robot())
@@ -349,74 +397,75 @@ class _EnvironmentWriter:
 
     def _scene(self) -> str:
         scene = self.spec.scene
-        arg_indent = BODY_INDENT + 4
-        options = [("show_viewer", "not headless")]
-        # The sim options always have the env's dt, which Genesis has to step by
-        for key, values in (("sim", {"dt": None, **scene.sim}), ("rigid", scene.rigid)):
-            if not values:
+        arg_indent = BODY_INDENT + INDENT
+        args = [("show_viewer", "not headless")]
+        # The simulation has to step by the env's dt. _genesis_options writes "dt" as self.dt,
+        # so its value here isn't used.
+        sim = {"dt": None, **scene.sim}
+        for key, options in (("sim", sim), ("rigid", scene.rigid)):
+            if not options:
                 continue
-            arg = f"{key}_options"
-            options_class = GENESIS_OPTIONS[key][0]
-            column = _after(f"{arg}=", arg_indent)
-            options.append(
-                (arg, self._genesis_options(options_class, values, arg_indent, column))
-            )
-        options.append(("vis_options", "gs.options.VisOptions(rendered_envs_idx=[0])"))
+            arg_name = f"{key}_options"
+            class_name, _ = GENESIS_OPTIONS[key]
+            column = _after(f"{arg_name}=", arg_indent)
+            source = self._genesis_options(class_name, options, arg_indent, column)
+            args.append((arg_name, source))
+        args.append(("vis_options", "gs.options.VisOptions(rendered_envs_idx=[0])"))
         return self._assign(
             "self.scene",
-            lambda column: self._call("gs.Scene", options, BODY_INDENT, column),
+            lambda column: self._call("gs.Scene", args, BODY_INDENT, column),
         )
 
     def _genesis_options(
-        self, options_class: str, values: dict[str, Any], indent: int, column: int
+        self, class_name: str, options: dict[str, Any], indent: int, column: int
     ) -> str:
         """
-        A ``gs.options`` class, with JSON's names for Genesis's enums, like ``"Newton"``,
-        written as the enum member, like ``gs.constraint_solver.Newton``.
+        A call of a ``gs.options`` class. An enum's value is the name of its member in the
+        spec, like ``"Newton"``, and is written as ``gs.constraint_solver.Newton``.
         """
-        cls = getattr(gs.options, options_class)
+        options_class = getattr(gs.options, class_name)
         args = []
-        for name, value in values.items():
+        for name, value in options.items():
             if name == "dt":
                 args.append(("dt", "self.dt"))
                 continue
-            enum_cls = option_enum(cls, name)
-            if enum_cls is not None and isinstance(value, str):
-                gs_name = next((n for n, v in vars(gs).items() if v is enum_cls), None)
-                if gs_name is None:
-                    raise SpecError(
-                        f"no gs.<name> for {enum_cls.__name__}, to write {value!r} with",
-                        f"scene.{name}",
-                    )
-                args.append((name, f"gs.{gs_name}.{value}"))
-            else:
+            enum_class = option_enum(options_class, name)
+            if enum_class is None or not isinstance(value, str):
                 args.append(self._arg(name, value, None, indent))
-        return self._call(f"gs.options.{options_class}", args, indent, column)
+                continue
+            gs_names = [
+                gs_name
+                for gs_name, gs_value in vars(gs).items()
+                if gs_value is enum_class
+            ]
+            if not gs_names:
+                raise SpecError(
+                    f"no gs.<name> for {enum_class.__name__}, to write {value!r} with",
+                    f"scene.{name}",
+                )
+            args.append((name, f"gs.{gs_names[0]}.{value}"))
+        return self._call(f"gs.options.{class_name}", args, indent, column)
 
     def _terrain(self) -> list[str]:
         terrain = self.spec.scene.terrain
         if terrain.type != "layout":
             return ["self.terrain = self.scene.add_entity(gs.morphs.Plane())"]
 
-        # TerrainLayout(grid=[[Flat(), ...], ...]): each level of brackets one level in
-        grid_indent = BODY_INDENT + 4
-        row_indent = grid_indent + 4
-        cell_indent = row_indent + 4
+        # TerrainLayout(grid=[[Flat(), ...], ...]). When the brackets are split over lines,
+        # each level of them is indented further.
+        grid_indent = BODY_INDENT + INDENT
+        row_indent = grid_indent + INDENT
+        cell_indent = row_indent + INDENT
 
-        def cell_call(cell: dict[str, Any]) -> str:
-            name = self._import("genesis_forge.terrain", cell["type"])
-            args = {k: v for k, v in cell.items() if k != "type"}
-            params = self.registry.subterrain(cell["type"]).params
-            return self._class_call(name, args, params, cell_indent, cell_indent)
-
-        rows = [
-            _wrap("[", [cell_call(cell) for cell in row], "]", row_indent, row_indent)
-            for row in terrain.grid
-        ]
+        rows = []
+        for row in terrain.grid:
+            cells = [self._subterrain(cell, cell_indent) for cell in row]
+            rows.append(_wrap("[", cells, "]", row_indent, row_indent))
+        grid = _wrap("[", rows, "]", grid_indent, _after("grid=", grid_indent))
         layout = self._import("genesis_forge.terrain", "TerrainLayout")
         args = [
             (None, "self.scene"),
-            ("grid", _wrap("[", rows, "]", grid_indent, _after("grid=", grid_indent))),
+            ("grid", grid),
             *[
                 self._arg(name, value, None, BODY_INDENT)
                 for name, value in terrain.options.items()
@@ -430,10 +479,17 @@ class _EnvironmentWriter:
             "self.terrain = self.terrain_layout.entity",
         ]
 
+    def _subterrain(self, cell: dict[str, Any], indent: int) -> str:
+        """One cell of the terrain's grid, on a line of its own."""
+        class_name, args = split_type(cell)
+        name = self._import("genesis_forge.terrain", class_name)
+        params = self.registry.subterrain(class_name).params
+        return self._class_call(name, args, params, indent, indent)
+
     def _robot(self) -> str:
         robot = self.spec.scene.robot
-        # The morph is add_entity's argument, one level in
-        indent = BODY_INDENT + 4
+        # The morph is an argument of add_entity, so it's indented one level further
+        indent = BODY_INDENT + INDENT
         args = [
             ("file", _literal(self._robot_file(robot.file))),
             ("pos", _literal(robot.pos)),
@@ -453,122 +509,152 @@ class _EnvironmentWriter:
 
     def _objects(self, name: str, obj: ObjectSpec) -> str:
         """
-        A group of objects: a list of them, each one further along the row they start in,
-        or the object itself for a group of one.
+        Add a group of objects to the scene. A group of one is written as the object, and a
+        larger group as a list comprehension over ``i``.
         """
-        many = obj.count > 1
-        # The morph is add_entity's argument, one level in, and one more inside the list
-        indent = BODY_INDENT + (8 if many else 4)
+        is_list = obj.count > 1
+        # The indent of the add_entity call
+        call_indent = BODY_INDENT + INDENT if is_list else BODY_INDENT
+        # The indent of add_entity's arguments
+        indent = call_indent + INDENT
+
         args = [(key, _literal(getattr(obj, key))) for key in OBJECT_SHAPES[obj.shape]]
-        x, y, z = obj.start(0)
-        pos = f"({_literal(x)} + i * {_literal(obj.spacing)}, {_literal(y)}, {_literal(z)})"
-        args.append(("pos", pos if many else _literal(obj.start(0))))
+        first_pos = obj.start(0)
+        pos = _literal(first_pos)
+        if is_list:
+            x, y, z = (_literal(coordinate) for coordinate in first_pos)
+            pos = f"({x} + i * {_literal(obj.spacing)}, {y}, {z})"
+        args.append(("pos", pos))
         if obj.fixed:
             args.append(("fixed", "True"))
         items = [self._call(f"gs.morphs.{obj.shape}", args, indent, indent)]
         if obj.colors:
-            colors = [_literal(tuple(c)) for c in obj.colors]
-            color_indent = indent + 4
-            column = _after("color=", color_indent)
-            if many and len(colors) > 1:
-                pick = f"[i % {len(colors)}]"
-                # The index goes after the list's closing bracket, so it counts toward its line
-                color = _wrap("[", colors, "]", color_indent, column + len(pick)) + pick
-            else:
-                color = colors[0]
-            rough = self._call(
-                "gs.surfaces.Rough",
-                [("color", color)],
-                indent,
-                _after("surface=", indent),
-            )
-            items.append(f"surface={rough}")
+            items.append(self._surface(obj, indent))
+
         target = self.refs[f"objects.{name}"]
-        if not many:
+        if not is_list:
             return self._assign(
                 target,
                 lambda column: _wrap(
-                    "self.scene.add_entity(", items, ")", BODY_INDENT, column
+                    "self.scene.add_entity(", items, ")", call_indent, column
                 ),
             )
-        add = _wrap(
-            "self.scene.add_entity(", items, ")", BODY_INDENT + 4, BODY_INDENT + 4
+        add_entity = _wrap(
+            "self.scene.add_entity(", items, ")", call_indent, call_indent
         )
-        pad = " " * (BODY_INDENT + 4)
-        return (
-            f"{target} = [\n{pad}{add}\n{pad}for i in range({obj.count})\n"
-            f"{' ' * BODY_INDENT}]"
-        )
+        lines = [
+            f"{target} = [",
+            f"{' ' * call_indent}{add_entity}",
+            f"{' ' * call_indent}for i in range({obj.count})",
+            f"{' ' * BODY_INDENT}]",
+        ]
+        return "\n".join(lines)
 
-    def _one_each(
-        self, key: str, item: Any, annotation: Any, group: str, indent: int, column: int
+    def _surface(self, obj: ObjectSpec, indent: int) -> str:
+        """
+        The ``surface`` argument with an object's color. In a group with several colors, the
+        color depends on the object's index ``i``.
+        """
+        colors = [_literal(tuple(color)) for color in obj.colors]
+        color = colors[0]
+        if obj.count > 1 and len(colors) > 1:
+            color_indent = indent + INDENT
+            index = f"[i % {len(colors)}]"
+            # The index is on the same line as the list, so leave room for it
+            column = _after("color=", color_indent) + len(index)
+            color = _wrap("[", colors, "]", color_indent, column) + index
+        column = _after("surface=", indent)
+        rough = self._call("gs.surfaces.Rough", [("color", color)], indent, column)
+        return f"surface={rough}"
+
+    def _one_event_per_object(
+        self,
+        event_name: str,
+        item: Any,
+        annotation: Any,
+        group: str,
+        indent: int,
     ) -> str:
         """
-        An event given a group as its entity, as a dict comprehension running it once for
-        each object, named ``<event>_<i>`` as the spec environment names them.
+        An event whose entity is a group of objects, on a line of its own. It's written as a
+        dict comprehension with one event per object, unpacked into the dict of events::
+
+            **{f"scatter_{i}": {...} for i, block in enumerate(self.blocks)}
+
+        SpecEnvironment gives the events the same names, ``<event>_<i>``.
         """
-        ref = self.refs[group]
-        name = ref.removeprefix("self.")
-        each = self._loop_name(name)
-        key_source = (
-            'f"'
-            + json.dumps(key)[1:-1].replace("{", "{{").replace("}", "}}")
-            + '_{i}": '
-        )
-        loop = f"for i, {each} in enumerate({ref})"
-        # The event's entity is the one object of this turn of the loop
-        self.refs[group] = each
+        group_source = self.refs[group]
+        loop_variable = self._loop_name(group_source.removeprefix("self."))
+        loop = f"for i, {loop_variable} in enumerate({group_source})"
+        # The name goes in an f-string, where a brace has to be written twice
+        escaped_name = json.dumps(event_name)[1:-1]
+        escaped_name = escaped_name.replace("{", "{{").replace("}", "}}")
+        key = f'f"{escaped_name}_{{i}}": '
+
+        # Inside the comprehension, a $ref to the group is the loop's object
+        self.refs[group] = loop_variable
         try:
-            inline = self._value(item, annotation, indent, column + 3 + len(key_source))
-            if "\n" not in inline:
-                line = f"**{{{key_source}{inline} {loop}}}"
-                if column + len(line) + 1 <= LINE_LENGTH:
-                    return line
-            inner = indent + 4
-            value = self._value(item, annotation, inner, _after(key_source, inner))
+            opening = f"**{{{key}"
+            value = self._value(item, annotation, indent, _after(opening, indent))
+            line = f"{opening}{value} {loop}}}"
+            fits_on_line = "\n" not in line and _fits(line, indent)
+            if fits_on_line:
+                return line
+            inner_indent = indent + INDENT
+            value = self._value(
+                item, annotation, inner_indent, _after(key, inner_indent)
+            )
         finally:
-            self.refs[group] = ref
-        pad = " " * inner
-        return f"**{{\n{pad}{key_source}{value}\n{pad}{loop}\n{' ' * indent}}}"
+            self.refs[group] = group_source
+        lines = [
+            "**{",
+            f"{' ' * inner_indent}{key}{value}",
+            f"{' ' * inner_indent}{loop}",
+            f"{' ' * indent}}}",
+        ]
+        return "\n".join(lines)
 
     def _loop_name(self, group: str) -> str:
-        """The variable for one object of a group: ``block`` for ``blocks``, if that's free."""
+        """
+        The loop variable for one object of a group, like ``block`` for ``blocks``. If that
+        name can't be used, it's ``blocks_entity``.
+        """
         singular = group.removesuffix("s")
-        usable = singular.isidentifier() and not keyword.iskeyword(singular)
-        # The loop's index is i
-        taken = singular in {group, "i", "gs", "torch", *self.imported}
-        name = singular if usable and not taken else f"{group}_entity"
-        # What's imported from here on can't take the name
+        is_valid = singular.isidentifier() and not keyword.iskeyword(singular)
+        # The loop also has an index, i
+        is_taken = singular in {group, "i", "gs", "torch", *self.imported}
+        name = singular if is_valid and not is_taken else f"{group}_entity"
+        # Later imports can't use this name
         self.loop_names.add(name)
         return name
 
     def _robot_file(self, file: str) -> str:
         """
-        The robot's file, relative to the project when the spec gives it relative to its own
-        folder. Otherwise it's absolute, or one of Genesis's own, which Genesis finds by name.
+        The path to the robot's file. A file in the spec's folder is written relative to the
+        project. Any other path stays the same: it's absolute, or a file that comes with
+        Genesis, which Genesis finds by name.
         """
-        if (
-            self.spec_dir is None
-            or self.out_dir is None
-            or Path(file).is_absolute()
-            or not (self.spec_dir / file).exists()
-        ):
+        if self.spec_dir is None or self.out_dir is None:
             return file
-        return os.path.relpath(self.spec_dir / file, self.out_dir)
+        path = self.spec_dir / file
+        is_in_spec_dir = not Path(file).is_absolute() and path.exists()
+        return os.path.relpath(path, self.out_dir) if is_in_spec_dir else file
 
     def _sensors(self) -> list[str]:
         sensors = self.spec.scene.sensors
-        lines = []
-        if any(sensor.site is not None for sensor in sensors.values()):
+        statements = []
+        uses_sites = any(sensor.site is not None for sensor in sensors.values())
+        if uses_sites:
             mjcf_sites = self._import("genesis_forge.mjcf", "mjcf_sites")
-            lines.append(f"sites = {mjcf_sites}(self.robot)")
-        return lines + [
+            statements.append(f"sites = {mjcf_sites}(self.robot)")
+        statements += [
             self._add_sensor(name, sensor) for name, sensor in sensors.items()
         ]
+        return statements
 
     def _add_sensor(self, name: str, sensor: SensorSpec) -> str:
-        # The sensor's options are add_sensor's argument, one level in
-        options = self._sensor(sensor, BODY_INDENT + 4)
+        # The options are an argument of add_sensor, so they're indented one level further
+        options = self._sensor(sensor, BODY_INDENT + INDENT)
         return self._assign(
             self.refs[f"sensors.{name}"],
             lambda column: _wrap(
@@ -577,10 +663,10 @@ class _EnvironmentWriter:
         )
 
     def _sensor(self, sensor: SensorSpec, indent: int) -> str:
-        """A ``gs.sensors`` options class, on a line indented by ``indent``."""
+        """A sensor's ``gs.sensors`` options, on a line of their own."""
         args: list[tuple[str | None, str]]
         if sensor.site is not None:
-            # The site is the sensor's entity, link and offsets
+            # The site gives the sensor its entity, link and offsets
             args = [(None, f"**sites[{_literal(sensor.site)}].as_sensor_kwargs()")]
         else:
             args = [("entity_idx", "self.robot.idx")]
@@ -591,22 +677,19 @@ class _EnvironmentWriter:
                 ("pos_offset", _literal(sensor.pos_offset)),
                 ("euler_offset", _literal(sensor.euler_offset)),
             ]
-        arg_indent = indent + 4
         for name, value in sensor.options.items():
-            # A ray caster's pattern is a class of its own, which the spec names by "type"
             if name == "pattern" and isinstance(value, dict):
-                pattern = dict(value)
-                pattern_class = f"gs.sensors.{pattern.pop('type')}"
-                pattern_args = [
-                    self._arg(k, v, None, arg_indent) for k, v in pattern.items()
-                ]
-                column = _after(f"{name}=", arg_indent)
-                args.append(
-                    (name, self._call(pattern_class, pattern_args, arg_indent, column))
-                )
+                args.append(("pattern", self._pattern(value, indent + INDENT)))
             else:
                 args.append(self._arg(name, value, None, indent))
         return self._call(f"gs.sensors.{sensor.type}", args, indent, indent)
+
+    def _pattern(self, pattern: dict[str, Any], indent: int) -> str:
+        """A ray-casting sensor's ``pattern`` argument, from ``{"type": "<class>", ...}``."""
+        class_name, options = split_type(pattern)
+        args = [self._arg(name, value, None, indent) for name, value in options.items()]
+        column = _after("pattern=", indent)
+        return self._call(f"gs.sensors.{class_name}", args, indent, column)
 
     def _camera(self) -> list[str]:
         camera = self.spec.scene.camera
@@ -658,7 +741,10 @@ class _EnvironmentWriter:
         )
 
     def _import_class(self, spec_name: str) -> str:
-        """Import a manager class: by its name, if it's built in, or else by its full path."""
+        """
+        Import a manager class. The spec has only the name of a built-in manager, and the full
+        path of your own.
+        """
         if spec_name in manager_module.__all__:
             return self._import("genesis_forge.managers", spec_name)
         module, _, name = spec_name.rpartition(".")
@@ -672,59 +758,68 @@ class _EnvironmentWriter:
         self,
         name: str,
         args: dict[str, Any],
-        params: dict,
+        params: dict[str, ParamInfo],
         indent: int,
         column: int,
         first: str | None = None,
     ) -> str:
         """
-        A call of a class with the spec's arguments for it, typed by its ``params``, and
-        ``first`` before them, like a manager's ``self``.
+        A call of a class with arguments from the spec.
+
+        Args:
+            name: The class's name in the code.
+            args: The arguments, as the spec has them.
+            params: The class's parameters, whose types shape the arguments.
+            indent: The indent of the line the call starts on.
+            column: Where on that line the call starts.
+            first: The source of a positional argument to put first, like a manager's ``self``.
         """
-        items = [(None, first)] if first else []
-        for arg, value in args.items():
-            annotation = params[arg].annotation if arg in params else None
-            items.append(self._arg(arg, value, annotation, indent))
-        return self._call(name, items, indent, column)
+        sources = [(None, first)] if first else []
+        for arg_name, value in args.items():
+            annotation = params[arg_name].annotation if arg_name in params else None
+            sources.append(self._arg(arg_name, value, annotation, indent))
+        return self._call(name, sources, indent, column)
 
     def _arg(
         self, name: str, value: Any, annotation: Any, indent: int
     ) -> tuple[str, str]:
         """
-        A keyword argument with a value from the spec, for a call on a line indented by
-        ``indent``. If the call is split, the argument goes on a line one level in.
+        The name and source of a keyword argument, for a call on a line indented by ``indent``.
+        The argument is laid out for a line of its own, one level further in.
         """
-        arg_indent = indent + 4
-        return name, self._value(
-            value, annotation, arg_indent, _after(f"{name}=", arg_indent)
-        )
+        arg_indent = indent + INDENT
+        column = _after(f"{name}=", arg_indent)
+        return name, self._value(value, annotation, arg_indent, column)
 
     def _value(self, value: Any, annotation: Any, indent: int, column: int) -> str:
         """
-        A JSON value as Python source, shaped by the parameter's type the same way the
-        Resolver shapes it, so the code builds what the spec does. ``indent`` and ``column``
-        are as ``_wrap`` takes them.
+        A value from the spec as Python source.
+
+        ``annotation`` is the type of the parameter the value is for. It shapes the value the
+        same way as in :meth:`Resolver.decode`, so the code builds the same environment as the
+        spec does.
         """
         tag = tag_of(value)
         if tag == "$ref":
             target = value["$ref"]
-            # A group of one is written as the object, so it's a list only where one's taken,
-            # as the Resolver gives it
-            if self.groups.get(target) == 1 and (
-                annotation is None or takes_list(annotation)
-            ):
+            # The attribute for a group of one is the object itself. Put it in a list for a
+            # parameter that takes a list.
+            object_count = self.groups.get(target)
+            wants_list = annotation is None or takes_list(annotation)
+            if object_count == 1 and wants_list:
                 return f"[{self.refs[target]}]"
             return self.refs[target]
         if tag == "$fn":
             info = self.registry.function(value["$fn"])
-            prefix, _, short = value["$fn"].rpartition(".")
-            # Built-in functions are written by their module, like rewards.base_height, as
-            # the examples have them; your own are imported by name
-            if info.cls.__module__.startswith("genesis_forge.mdp"):
-                module = self._import("genesis_forge.mdp", prefix)
-                name = f"{module}.{short}"
+            module_path, _, function_name = value["$fn"].rpartition(".")
+            # A built-in function is written with its module, like rewards.base_height, as in
+            # the examples. Your own functions are imported by name.
+            is_builtin = info.cls.__module__.startswith("genesis_forge.mdp")
+            if is_builtin:
+                module = self._import("genesis_forge.mdp", module_path)
+                name = f"{module}.{function_name}"
             else:
-                name = self._import(prefix, short)
+                name = self._import(module_path, function_name)
             return self._class_call(
                 name, value.get("args") or {}, info.params, indent, column
             )
@@ -747,44 +842,44 @@ class _EnvironmentWriter:
                 indent,
                 column,
             )
-            if value.get("per_env"):
-                dims = self._depth(data)
-                tensor += f".repeat(self.num_envs{', 1' * dims})"
+            is_per_env = value.get("per_env")
+            if is_per_env:
+                # Repeat along a new first dimension, and leave the tensor's own as they are
+                own_repeats = ", 1" * self._depth(data)
+                tensor += f".repeat(self.num_envs{own_repeats})"
             return tensor
         if tag == "$code":
-            return self._import(*split_code_path(value["$code"]))
+            module_path, name = split_code_path(value["$code"])
+            return self._import(module_path, name)
+        item_indent = indent + INDENT
         if isinstance(value, dict):
-            hints = item_hints(annotation)
+            hint_for = item_hints(annotation)
             items = []
-            item_indent = indent + 4
             for key, item in value.items():
+                hint = hint_for(key)
                 group = fanned_out(item, self.groups)
                 if group:
                     items.append(
-                        self._one_each(
-                            key, item, hints(key), group, item_indent, item_indent
-                        )
+                        self._one_event_per_object(key, item, hint, group, item_indent)
                     )
                     continue
                 key_source = f"{_literal(key)}: "
-                column_after = _after(key_source, item_indent)
-                items.append(
-                    key_source
-                    + self._value(item, hints(key), item_indent, column_after)
-                )
+                item_column = _after(key_source, item_indent)
+                item_source = self._value(item, hint, item_indent, item_column)
+                items.append(key_source + item_source)
             return _wrap("{", items, "}", indent, column)
         if isinstance(value, list):
-            item_hint = sequence_item_hint(annotation)
+            hint_at = sequence_item_hint(annotation)
             items = [
-                self._value(item, item_hint(i), indent + 4, indent + 4)
+                self._value(item, hint_at(i), item_indent, item_indent)
                 for i, item in enumerate(value)
             ]
-            if wants_tuple(annotation):
-                return _wrap("(", items, ")", indent, column, one_tuple=True)
+            is_tuple = wants_tuple(annotation)
+            if is_tuple:
+                return _wrap("(", items, ")", indent, column, is_tuple=True)
             return _wrap("[", items, "]", indent, column)
-        if type(value) is int and wants_float(annotation):
-            return repr(float(value))
-        return _literal(value)
+        is_whole_float = type(value) is int and wants_float(annotation)
+        return repr(float(value)) if is_whole_float else _literal(value)
 
     """
     Imports
@@ -792,47 +887,47 @@ class _EnvironmentWriter:
 
     def _import(self, module: str, name: str) -> str:
         """
-        Import ``name`` from ``module``, and return what to call it here: its own name, unless
-        that's taken by something else imported, when it's imported as another.
+        Import ``name`` from ``module``, and return the name to use for it in the code. If the
+        name is already taken, it's imported as another one, like ``print_2``.
         """
-        for local, source in self.imported.items():
+        for local_name, source in self.imported.items():
             if source == (module, name):
-                return local
-        local = name
-        n = 2
+                return local_name
         taken = {"gs", "torch", self.class_name, *self.imported, *self.loop_names}
-        while local in taken:
-            local = f"{name}_{n}"
-            n += 1
-        self.imported[local] = (module, name)
-        return local
+        local_name = name
+        suffix_number = 2
+        while local_name in taken:
+            local_name = f"{name}_{suffix_number}"
+            suffix_number += 1
+        self.imported[local_name] = (module, name)
+        return local_name
 
     def _import_lines(self) -> list[str]:
-        by_module: dict[str, list[str]] = {}
-        for local, (module, name) in self.imported.items():
-            by_module.setdefault(module, []).append(
-                name if local == name else f"{name} as {local}"
-            )
-        # Genesis Forge's, then a block of the rest, which are mostly your own
-        lines = []
-        modules = sorted(
-            by_module, key=lambda m: (not m.startswith("genesis_forge"), m)
-        )
-        for i, module in enumerate(modules):
-            first_of_the_rest = (
-                i > 0
-                and not module.startswith("genesis_forge")
-                and modules[i - 1].startswith("genesis_forge")
-            )
-            if first_of_the_rest:
-                lines.append("")
-            names = sorted(by_module[module], key=str.lower)
-            line = f"from {module} import {', '.join(names)}"
-            if len(line) <= LINE_LENGTH:
-                lines.append(line)
-            else:
-                lines += [f"from {module} import (", *[f"    {n}," for n in names], ")"]
-        return lines
+        """The import lines: Genesis Forge's, then an empty line and the others."""
+        names_by_module: dict[str, list[str]] = {}
+        for local_name, (module, name) in self.imported.items():
+            source = name if local_name == name else f"{name} as {local_name}"
+            names_by_module.setdefault(module, []).append(source)
+
+        library_lines = []
+        other_lines = []
+        for module in sorted(names_by_module):
+            names = sorted(names_by_module[module], key=str.lower)
+            is_library = module.startswith("genesis_forge")
+            lines = library_lines if is_library else other_lines
+            lines += self._import_statement(module, names)
+        if library_lines and other_lines:
+            return [*library_lines, "", *other_lines]
+        return library_lines + other_lines
+
+    @staticmethod
+    def _import_statement(module: str, names: list[str]) -> list[str]:
+        """The lines of one import: a single line if it fits, or else one name on each line."""
+        line = f"from {module} import {', '.join(names)}"
+        if len(line) <= LINE_LENGTH:
+            return [line]
+        name_lines = [f"{' ' * INDENT}{name}," for name in names]
+        return [f"from {module} import (", *name_lines, ")"]
 
     """
     Layout
@@ -842,15 +937,18 @@ class _EnvironmentWriter:
     def _call(
         name: str, args: list[tuple[str | None, str]], indent: int, column: int
     ) -> str:
-        """A call. Each argument is ``(name, value)``, or ``(None, value)`` if positional."""
-        items = [value if key is None else f"{key}={value}" for key, value in args]
+        """A call. Each argument is ``(name, source)``, or ``(None, source)`` if positional."""
+        items = [
+            source if arg_name is None else f"{arg_name}={source}"
+            for arg_name, source in args
+        ]
         return _wrap(f"{name}(", items, ")", indent, column)
 
     @staticmethod
     def _assign(target: str, render: Callable[[int], str]) -> str:
         """
-        ``target = value``, as a statement of a method's body, where ``render(column)`` writes
-        the value for the column it starts at.
+        A ``target = value`` statement in a method's body. ``render`` takes the column the value
+        starts at, and returns the value's source.
         """
         prefix = f"{target} = "
         return prefix + render(_after(prefix, BODY_INDENT))
@@ -858,8 +956,8 @@ class _EnvironmentWriter:
     @staticmethod
     def _indent(statements: list[str], indent: int) -> list[str]:
         """
-        Statements indented into a block. Only their first lines: a statement's continuation
-        lines are laid out with their whole indent already.
+        Indent the first line of each statement. The other lines of a statement already have
+        their indent.
         """
         pad = " " * indent
         return [f"{pad}{statement}" if statement else "" for statement in statements]
@@ -870,18 +968,22 @@ class _EnvironmentWriter:
 
     @staticmethod
     def _free_name(name: str, suffix: str, taken: set[str]) -> str:
-        """``name``, as an attribute of the env, or ``name_<suffix>`` if the env has one already."""
-        usable = name.isidentifier() and not keyword.iskeyword(name)
-        if usable and name not in taken:
+        """
+        An attribute name for something named ``name`` in the spec. If the name is taken or
+        isn't valid in Python, the attribute is ``<name>_<suffix>``.
+        """
+        is_valid = name.isidentifier() and not keyword.iskeyword(name)
+        if is_valid and name not in taken:
             return name
         base = re.sub(r"\W", "_", name)
-        if not base[:1].isidentifier():
+        has_valid_start = base[:1].isidentifier()
+        if not has_valid_start:
             base = f"_{base}"
         candidate = f"{base}_{suffix}"
-        n = 2
+        suffix_number = 2
         while candidate in taken:
-            candidate = f"{base}_{suffix}{n}"
-            n += 1
+            candidate = f"{base}_{suffix}{suffix_number}"
+            suffix_number += 1
         return candidate
 
     @staticmethod
@@ -889,46 +991,59 @@ class _EnvironmentWriter:
         """The shortest module ``cls`` can be imported from, like ``genesis_forge.managers``."""
         parts = cls.__module__.split(".")
         for end in range(1, len(parts) + 1):
-            module = ".".join(parts[:end])
+            module_path = ".".join(parts[:end])
             try:
-                if getattr(importlib.import_module(module), cls.__name__, None) is cls:
-                    return module
+                module = importlib.import_module(module_path)
             except ImportError:
                 continue
+            exported = getattr(module, cls.__name__, None)
+            if exported is cls:
+                return module_path
         return cls.__module__
 
     @classmethod
     def _depth(cls, data: Any) -> int:
-        """How many lists deep ``data`` is nested."""
-        return 1 + cls._depth(data[0]) if isinstance(data, list) and data else 0
+        """How many lists deep ``data`` is nested, which is its tensor's number of dimensions."""
+        if not isinstance(data, list) or not data:
+            return 0
+        return 1 + cls._depth(data[0])
 
 
 def _wrap(
-    open_: str,
+    opening: str,
     items: list[str],
-    close: str,
+    closing: str,
     indent: int,
     column: int,
-    one_tuple: bool = False,
+    is_tuple: bool = False,
 ) -> str:
     """
-    Items in brackets: on one line if they fit, or else one a line, the way ruff formats them.
+    Items in brackets, laid out the way ruff formats them. They go on one line if they fit.
+    Otherwise each item goes on its own line, one level further in than ``indent``.
 
     Args:
-        indent: The indent of the line the brackets open on. Split, the items go on lines
-                one level in, and the closing bracket on a line of its own at ``indent``.
-        column: Where on that line the brackets open, to tell whether they fit.
-        one_tuple: Whether it's a tuple, which needs a comma after a single item.
+        opening: The opening bracket, with any text before it, like ``"gs.Scene("``.
+        items: The source of each item.
+        closing: The closing bracket.
+        indent: The indent of the line the brackets open on.
+        column: Where on that line ``opening`` starts.
+        is_tuple: Whether this is a tuple, which needs a comma after a single item.
     """
-    trailing = "," if one_tuple and len(items) == 1 else ""
-    inline = f"{open_}{', '.join(items)}{trailing}{close}"
-    if "\n" not in inline and column + len(inline) + 1 <= LINE_LENGTH:
-        return inline
+    single_item_comma = "," if is_tuple and len(items) == 1 else ""
+    line = f"{opening}{', '.join(items)}{single_item_comma}{closing}"
+    fits_on_line = "\n" not in line and _fits(line, column)
+    if fits_on_line:
+        return line
     if not items:
-        return f"{open_}{close}"
-    pad = " " * (indent + 4)
-    body = "".join(f"{pad}{item},\n" for item in items)
-    return f"{open_}\n{body}{' ' * indent}{close}"
+        return f"{opening}{closing}"
+    item_indent = " " * (indent + INDENT)
+    item_lines = "".join(f"{item_indent}{item},\n" for item in items)
+    return f"{opening}\n{item_lines}{' ' * indent}{closing}"
+
+
+def _fits(source: str, column: int) -> bool:
+    """Whether source that starts at ``column`` fits on its line, with a comma after it."""
+    return column + len(source) + len(",") <= LINE_LENGTH
 
 
 def _after(prefix: str, indent: int) -> int:
@@ -937,22 +1052,25 @@ def _after(prefix: str, indent: int) -> int:
 
 
 def _docstring_text(text: str) -> str:
-    """Text for inside a docstring, so a quote or backslash in it can't end or escape it."""
+    """Text to put in a docstring. Its quotes and backslashes are escaped."""
     return text.replace("\\", "\\\\").replace('"', '\\"')
 
 
 def _literal(value: Any) -> str:
-    """A plain JSON value as Python, on one line, with strings in double quotes as ruff has them."""
+    """A plain JSON value as Python source, on one line. Strings get double quotes, like ruff's."""
     if isinstance(value, str):
         return json.dumps(value, ensure_ascii=False)
     if isinstance(value, tuple):
-        inner = ", ".join(_literal(v) for v in value)
-        return f"({inner},)" if len(value) == 1 else f"({inner})"
+        items = ", ".join(_literal(item) for item in value)
+        return f"({items},)" if len(value) == 1 else f"({items})"
     if isinstance(value, list):
-        return "[" + ", ".join(_literal(v) for v in value) + "]"
+        items = ", ".join(_literal(item) for item in value)
+        return f"[{items}]"
     if isinstance(value, dict):
-        items = (f"{_literal(k)}: {_literal(v)}" for k, v in value.items())
-        return "{" + ", ".join(items) + "}"
+        items = ", ".join(
+            f"{_literal(key)}: {_literal(item)}" for key, item in value.items()
+        )
+        return f"{{{items}}}"
     return repr(value)
 
 
@@ -962,32 +1080,32 @@ The other files
 
 
 def _template(name: str) -> Template:
-    """One of the files in ``templates/``, which the project's files besides environment.py are made from."""
-    return Template(
-        resources.files(__package__).joinpath("templates", name).read_text()
-    )
+    """A template from ``templates/``, for one of the project's files."""
+    path = resources.files(__package__).joinpath("templates", name)
+    return Template(path.read_text())
 
 
 def _slug(spec_name: str) -> str:
     """
-    A spec's name as the project's name and its log folder's.
+    The spec's name with only lowercase letters, digits and dashes. The project and its log
+    folder are named this.
 
-    train.py deletes its log folder each time it starts, so a name like ".." or an empty one
-    must never be used as it is.
+    train.py deletes its log folder each time it starts. The spec's own name can't be used for
+    the folder, because a name like ".." or an empty one would delete a different folder.
     """
-    return re.sub(r"[^a-z0-9]+", "-", spec_name.lower()).strip("-") or "experiment"
+    slug = re.sub(r"[^a-z0-9]+", "-", spec_name.lower())
+    return slug.strip("-") or "experiment"
 
 
 def _train_py(spec: Spec, env_class: str) -> str:
     training = spec.training
-    cfg = _wrap_json(training.cfg, 0, len("TRAINING_CFG = "))
+    cfg = _wrap_json(training.cfg, 0, _after("TRAINING_CFG = ", 0))
     video = ""
     if training.video is not None and spec.scene.camera is not None:
         video = _template("video.py.tmpl").substitute(
             every=training.video.every_n_iterations,
             length=_literal(training.video.length_sec),
-            # rsl_rl's runner reads this from the config. Use 24 if the spec doesn't set it.
-            steps=training.cfg.get("num_steps_per_env", 24),
+            steps=training.cfg.get("num_steps_per_env", DEFAULT_STEPS_PER_ENV),
         )
     return _template("train.py.tmpl").substitute(
         env_class=env_class,
@@ -1008,42 +1126,51 @@ def _eval_py(spec: Spec, env_class: str) -> str:
 
 
 def _pyproject(spec: Spec, out_dir: Path | None) -> str:
-    slug = _slug(spec.name)
+    # JSON and TOML escape quotes and backslashes the same way, so JSON can write the string.
+    # They escape emoji differently, so ensure_ascii=False leaves emoji as they are.
+    description = json.dumps(
+        f"Trains {spec.name}, written from its Genesis Forge spec.", ensure_ascii=False
+    )
     text = _template("pyproject.toml.tmpl").substitute(
-        name=slug,
-        # A JSON string is a TOML basic string too, with its quotes and backslashes escaped
-        description=json.dumps(
-            f"Trains {spec.name}, written from its Genesis Forge spec.",
-            # TOML refuses the \ud83e\udd16 pairs JSON escapes an emoji as
-            ensure_ascii=False,
-        ),
+        name=_slug(spec.name),
+        description=description,
         version=importlib.metadata.version("genesis-forge"),
     )
-    # Run from a checkout, as the studio is, use the checkout's genesis-forge, the same as
-    # the examples do, since the code may use what's not released yet. Relative when the
-    # project is in the checkout too, so the two can move together.
+    if out_dir is None:
+        return text
+
+    # An installed genesis-forge has no pyproject.toml beside its package, but a checkout of
+    # the repo does. The exported code may use changes in the checkout that aren't released
+    # yet, so the project depends on the checkout's genesis-forge, like the examples do.
     package_dir = Path(genesis_forge.__file__).resolve().parents[1]
-    if out_dir is not None and (package_dir / "pyproject.toml").exists():
-        checkout = package_dir.parents[1]
-        path = (
-            Path(os.path.relpath(package_dir, out_dir)).as_posix()
-            if out_dir.is_relative_to(checkout)
-            else package_dir.as_posix()
-        )
+    is_checkout = (package_dir / "pyproject.toml").exists()
+    if is_checkout:
+        checkout_dir = package_dir.parents[1]
+        # A project inside the checkout gets a relative path, so it still works if the
+        # checkout moves
+        is_inside_checkout = out_dir.is_relative_to(checkout_dir)
+        dependency = package_dir
+        if is_inside_checkout:
+            dependency = Path(os.path.relpath(package_dir, out_dir))
+        path = dependency.as_posix()
         text += f'\n[tool.uv.sources]\ngenesis-forge = {{ path = "{path}" }}\n'
     return text
 
 
 def _wrap_json(value: Any, indent: int, column: int) -> str:
-    """Plain JSON, like the training config, as a Python literal."""
+    """
+    Plain JSON, like the training config, as Python source. ``indent`` and ``column`` say where
+    it starts, as for :func:`_wrap`.
+    """
+    item_indent = indent + INDENT
     if isinstance(value, dict):
         items = []
-        for k, v in value.items():
-            key_source = f"{_literal(k)}: "
-            column = _after(key_source, indent + 4)
-            items.append(key_source + _wrap_json(v, indent + 4, column))
+        for key, item in value.items():
+            key_source = f"{_literal(key)}: "
+            item_column = _after(key_source, item_indent)
+            items.append(key_source + _wrap_json(item, item_indent, item_column))
         return _wrap("{", items, "}", indent, column)
     if isinstance(value, list):
-        items = [_wrap_json(v, indent + 4, indent + 4) for v in value]
+        items = [_wrap_json(item, item_indent, item_indent) for item in value]
         return _wrap("[", items, "]", indent, column)
     return _literal(value)

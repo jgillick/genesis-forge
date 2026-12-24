@@ -1,10 +1,19 @@
-// Picking the robot: one of Genesis's own or the studio's, one in the workspace, or any file on this computer
-import { useEffect, useState } from "react";
+// Pick the robot: one that comes with Genesis or the studio, one in the workspace, or any file on this computer
+import { ChangeEvent, FormEvent, useEffect, useState } from "react";
 import { api, errorMessage, Folder, RobotChoices, SpecData } from "./api";
 import { Dialog } from "./Dialog";
 import { NO_AUTOFILL } from "./inputs";
+import { useLatestRequest } from "./useLatestRequest";
 
 type Robot = SpecData["scene"]["robot"];
+
+/** A robot's model file, as the spec writes it */
+interface RobotFile {
+  file: string;
+  morph: string;
+  /** Bolted to the world, like an arm on a table */
+  fixed?: boolean;
+}
 
 interface RobotPickerProps {
   experimentId: string;
@@ -12,26 +21,38 @@ interface RobotPickerProps {
   onPick: (robot: Robot) => void;
 }
 
+/** The menu option that opens the file browser */
 const BROWSE = "__browse__";
-// Option values for the studio's robots, which have no file in the workspace until they're picked
+/**
+ * Starts the option values of the studio's own robots, before the robot's id. They have no file
+ * in the workspace until you pick one.
+ */
 const BUNDLED = "bundled:";
 const NO_CHOICES: RobotChoices = { built_in: [], bundled: [], workspace: [] };
 
 export function RobotPicker({ experimentId, robot, onPick }: RobotPickerProps) {
+  // Null while the list loads
   const [choices, setChoices] = useState<RobotChoices | null>(null);
   const [browsing, setBrowsing] = useState(false);
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const load = () => api.robots(experimentId).then(setChoices, () => setChoices(NO_CHOICES));
+  const startLoading = useLatestRequest();
+  const load = async () => {
+    const isLatest = startLoading();
+    const loaded = await api.robots(experimentId).catch(() => NO_CHOICES);
+    const stillWanted = isLatest();
+    if (stillWanted) setChoices(loaded);
+  };
   useEffect(() => {
     load();
+    // load is a new function on each render, and only depends on the experiment
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [experimentId]);
 
-  const pick = (choice: { file: string; morph: string; fixed?: boolean }) => {
-    // Other options stay, except whether it's bolted down, which goes with the robot (and
-    // which Genesis refuses for an MJCF)
+  const pick = (choice: RobotFile) => {
+    // Keep the old robot's options except `fixed`. That one belongs to the robot, and Genesis
+    // refuses it for an MJCF file.
     const { fixed: _, ...options } = robot.options ?? {};
     onPick({
       ...robot,
@@ -45,58 +66,64 @@ export function RobotPicker({ experimentId, robot, onPick }: RobotPickerProps) {
     setAdding(true);
     setError(null);
     try {
-      pick(await api.addBundledRobot(experimentId, robotId));
-      // Its copy is in the workspace now, and listed there
+      const copy = await api.addBundledRobot(experimentId, robotId);
+      pick(copy);
+      // Reload the list, which now has the copy in the workspace
       await load();
-    } catch (e) {
-      setError(errorMessage(e));
+    } catch (caught) {
+      setError(errorMessage(caught));
     } finally {
       setAdding(false);
     }
   };
 
-  const all = [...(choices?.built_in ?? []), ...(choices?.workspace ?? [])];
-  const known = all.some((c) => c.file === robot.file);
+  const { built_in: builtIn, bundled, workspace } = choices ?? NO_CHOICES;
+  const pickable = [...builtIn, ...workspace];
+  const isListed = pickable.some((choice) => choice.file === robot.file);
+
+  const onSelect = (event: ChangeEvent<HTMLSelectElement>) => {
+    const selected = event.target.value;
+    if (selected === BROWSE) {
+      setBrowsing(true);
+      return;
+    }
+    const isBundled = selected.startsWith(BUNDLED);
+    if (isBundled) {
+      addBundled(selected.slice(BUNDLED.length));
+      return;
+    }
+    const picked = pickable.find((choice) => choice.file === selected);
+    if (picked) pick(picked);
+  };
 
   return (
     <div className="robot-picker">
-      <select
-        className="input"
-        aria-label="Robot model"
-        value={robot.file}
-        disabled={adding}
-        onChange={(e) => {
-          const value = e.target.value;
-          if (value === BROWSE) setBrowsing(true);
-          else if (value.startsWith(BUNDLED)) addBundled(value.slice(BUNDLED.length));
-          else pick(all.find((c) => c.file === value)!);
-        }}
-      >
-        {!known && <option value={robot.file}>{robot.file}</option>}
+      <select className="input" aria-label="Robot model" value={robot.file} disabled={adding} onChange={onSelect}>
+        {!isListed && <option value={robot.file}>{robot.file}</option>}
         {choices === null && <option disabled>Looking for robots…</option>}
-        {!!choices?.built_in.length && (
+        {builtIn.length > 0 && (
           <optgroup label="Built into Genesis">
-            {choices.built_in.map((c) => (
-              <option key={c.file} value={c.file}>
-                {c.label} · {c.kind}
+            {builtIn.map((choice) => (
+              <option key={choice.file} value={choice.file}>
+                {choice.label} · {choice.kind}
               </option>
             ))}
           </optgroup>
         )}
-        {!!choices?.bundled.length && (
+        {bundled.length > 0 && (
           <optgroup label="Comes with the studio">
-            {choices.bundled.map((c) => (
-              <option key={c.id} value={BUNDLED + c.id}>
-                {c.label} · {c.kind}
+            {bundled.map((choice) => (
+              <option key={choice.id} value={BUNDLED + choice.id}>
+                {choice.label} · {choice.kind}
               </option>
             ))}
           </optgroup>
         )}
-        {!!choices?.workspace.length && (
+        {workspace.length > 0 && (
           <optgroup label="In this workspace">
-            {choices.workspace.map((c) => (
-              <option key={c.file} value={c.file}>
-                {c.label} · {c.where}
+            {workspace.map((choice) => (
+              <option key={choice.file} value={choice.file}>
+                {choice.label} · {choice.where}
               </option>
             ))}
           </optgroup>
@@ -126,37 +153,53 @@ export function RobotPicker({ experimentId, robot, onPick }: RobotPickerProps) {
   );
 }
 
-/** Folders on this computer, to find a URDF or MJCF file in. Starts at the spec's folder. */
+/** Browses the folders on this computer for a URDF or MJCF file. Starts at the spec's folder. */
 function FileBrowser({
   experimentId,
   onPick,
   onClose,
 }: {
   experimentId: string;
-  onPick: (file: { file: string; morph: string }) => void;
+  onPick: (file: RobotFile) => void;
   onClose: () => void;
 }) {
   const [folder, setFolder] = useState<Folder | null>(null);
-  const [typed, setTyped] = useState("");
+  const [typedPath, setTypedPath] = useState("");
   const [error, setError] = useState<string | null>(null);
 
-  const open = (path?: string) =>
-    api.folder(experimentId, path).then(
-      (f) => {
-        setFolder(f);
-        setTyped(f.path);
-        setError(null);
-      },
-      (e) => setError(errorMessage(e)),
-    );
+  const startRequest = useLatestRequest();
+
+  /** Shows a folder. Without a path, the server picks the spec's folder. */
+  const open = async (path?: string) => {
+    const isLatest = startRequest();
+    try {
+      const opened = await api.folder(experimentId, path);
+      const isStale = !isLatest();
+      if (isStale) return;
+      setFolder(opened);
+      setTypedPath(opened.path);
+      setError(null);
+    } catch (caught) {
+      const stillWanted = isLatest();
+      if (stillWanted) setError(errorMessage(caught));
+    }
+  };
 
   useEffect(() => {
     open();
-    // Only the first time it's shown. After that, it opens the folders you click.
+    // Only when the browser first shows. After that, it opens the folders you click.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const join = (name: string) => `${folder!.path.replace(/\/$/, "")}/${name}`;
+  const onSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    open(typedPath);
+  };
+
+  const parent = folder?.parent;
+  const isEmpty = folder !== null && !folder.folders.length && !folder.robots.length;
+  // Without its trailing slash, which only the root folder has
+  const folderPath = folder?.path.replace(/\/$/, "");
 
   return (
     <Dialog label="Choose a robot file" className="file-browser" onClose={onClose} closeOnBackdrop>
@@ -166,25 +209,21 @@ function FileBrowser({
           ×
         </button>
       </header>
-      <form
-        className="file-path"
-        onSubmit={(e) => {
-          e.preventDefault();
-          open(typed);
-        }}
-      >
+      <form className="file-path" onSubmit={onSubmit}>
         <button
           type="button"
           className="button secondary"
-          disabled={!folder?.parent}
-          onClick={() => open(folder!.parent!)}
+          disabled={!parent}
+          onClick={() => {
+            if (parent) open(parent);
+          }}
         >
           ↑ Up
         </button>
         <input
           className="input mono"
-          value={typed}
-          onChange={(e) => setTyped(e.target.value)}
+          value={typedPath}
+          onChange={(event) => setTypedPath(event.target.value)}
           aria-label="Folder"
           {...NO_AUTOFILL}
         />
@@ -196,19 +235,19 @@ function FileBrowser({
       <ul className="file-list">
         {folder?.folders.map((name) => (
           <li key={name}>
-            <button onClick={() => open(join(name))}>
+            <button onClick={() => open(`${folderPath}/${name}`)}>
               <span aria-hidden>📁</span> {name}
             </button>
           </li>
         ))}
-        {folder?.robots.map((r) => (
-          <li key={r.name}>
-            <button className="robot-file" onClick={() => onPick(r)}>
-              <span className="kind">{r.morph}</span> {r.name}
+        {folder?.robots.map((robot) => (
+          <li key={robot.name}>
+            <button className="robot-file" onClick={() => onPick(robot)}>
+              <span className="kind">{robot.morph}</span> {robot.name}
             </button>
           </li>
         ))}
-        {folder && !folder.folders.length && !folder.robots.length && <li className="muted small">Nothing here.</li>}
+        {isEmpty && <li className="muted small">Nothing here.</li>}
       </ul>
       <p className="muted small">
         Only URDF and MJCF files show. The robot's meshes are found next to its file, so it's used where it is rather

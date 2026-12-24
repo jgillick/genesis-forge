@@ -6,6 +6,7 @@ import importlib.machinery
 import json
 import os
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
@@ -28,19 +29,28 @@ SKIP_DIRS = {
     "site",
 }
 
-# How many files :func:`holds_python` looks through before it takes a folder to hold some
+# How many files :func:`holds_python` looks through before it gives up and says there are some
 MAX_FILES_SEARCHED = 20_000
+
+# How many folders deep to look for experiments
+EXPERIMENT_SEARCH_DEPTH = 3
 
 # The arguments the studio passes to a code experiment's train.py
 CODE_TRAIN_ARGS = ("--num_envs", "--max_iterations", "--device", "--exp_name")
+# A train.py's call to genesis_forge.training.train_parser, which adds all of those arguments
+TRAIN_PARSER_CALL = re.compile(r"\btrain_parser\(([^)]*)\)")
+# The num_envs that train_parser uses when the call doesn't give one
+TRAIN_PARSER_NUM_ENVS = 4096
 
 TEMPLATES = Path(__file__).parent / "templates"
 # A new spec to fill in: Genesis's Go2 on a plane. The actuators drive every joint, and each reset
 # puts the robot back where it started. It has no action manager, and its observations, rewards
 # and terminations are empty.
 BLANK_SPEC = TEMPLATES / "blank.json"
-# Specs a new one can start from that train as they are, each named by its own "name"
+# Finished specs that a new one can start from. The studio shows each by the "name" in its file.
 EXAMPLES_DIR = TEMPLATES / "examples"
+# What an example's id starts with, which tells it apart from a spec experiment's id
+EXAMPLE_PREFIX = "example:"
 
 
 @dataclass
@@ -81,10 +91,10 @@ def spec_json(data: dict) -> str:
                 for key, item in value.items()
             ]
             return "{\n" + ",\n".join(lines) + f"\n{indent}}}"
-        nested = isinstance(value, list) and any(
+        is_nested_list = isinstance(value, list) and any(
             isinstance(item, (dict, list)) for item in value
         )
-        if nested:
+        if is_nested_list:
             lines = [inner + formatted(item, inner) for item in value]
             return "[\n" + ",\n".join(lines) + f"\n{indent}]"
         return json.dumps(value)
@@ -94,8 +104,8 @@ def spec_json(data: dict) -> str:
 
 def complete_spec(data: dict) -> dict:
     """
-    A spec with every section it leaves out filled in with its defaults, which is what the
-    builder reads. One written by hand can leave out most of them.
+    A spec with its missing sections filled in with their defaults, which the builder needs. A
+    spec written by hand can leave out most sections.
 
     Raises:
         SpecError: If it can't be read as a spec.
@@ -106,7 +116,10 @@ def complete_spec(data: dict) -> dict:
 def find_repo_root(start: Path) -> Path | None:
     """The Genesis Forge checkout ``start`` is in, if it is in one."""
     for folder in [start, *start.parents]:
-        if (folder / "packages" / "genesis-forge" / "pyproject.toml").exists():
+        is_checkout = (
+            folder / "packages" / "genesis-forge" / "pyproject.toml"
+        ).exists()
+        if is_checkout:
             return folder
     return None
 
@@ -123,34 +136,48 @@ class Workspace:
     def __init__(self, root: Path, extra_roots: list[Path] | None = None):
         self.root = root.resolve()
         self.state_dir = self.root / ".studio"
-        self.search_roots = [self.root, *[p.resolve() for p in extra_roots or []]]
+        self.search_roots = [
+            self.root,
+            *(extra_root.resolve() for extra_root in extra_roots or []),
+        ]
         self.repo_root = find_repo_root(self.root)
 
     @classmethod
     def open(cls, root: Path) -> Workspace:
         """A workspace for ``root``, which also has the checkout's examples when it's in one."""
-        repo = find_repo_root(root.resolve())
-        examples = repo / "examples" if repo is not None else None
-        return cls(root, [examples] if examples and examples.is_dir() else [])
+        repo_root = find_repo_root(root.resolve())
+        if repo_root is None:
+            return cls(root)
+        examples = repo_root / "examples"
+        has_examples = examples.is_dir()
+        return cls(root, [examples] if has_examples else [])
 
     def experiments(self) -> list[Experiment]:
+        """Every experiment in the workspace and its extra folders, by name."""
         found: dict[str, Experiment] = {}
         for search_root in self.search_roots:
-            for path in walk(search_root, max_depth=3):
-                experiment = None
-                if (
-                    path.is_dir()
-                    and (path / "train.py").exists()
-                    and (path / "environment.py").exists()
-                ):
-                    experiment = self._code_experiment(path)
-                elif path.suffix == ".json" and (
-                    path.name == "spec.json" or path.parent.name == "specs"
-                ):
-                    experiment = self._spec_experiment(path)
+            for path in walk(search_root, EXPERIMENT_SEARCH_DEPTH):
+                experiment = self._experiment_at(path)
                 if experiment is not None:
                     found.setdefault(experiment.id, experiment)
-        return sorted(found.values(), key=lambda e: (e.name.lower(), e.kind))
+        return sorted(
+            found.values(),
+            key=lambda experiment: (experiment.name.lower(), experiment.kind),
+        )
+
+    def _experiment_at(self, path: Path) -> Experiment | None:
+        """The experiment a folder or file is, or None if it isn't one."""
+        is_code_folder = (
+            path.is_dir()
+            and (path / "train.py").exists()
+            and (path / "environment.py").exists()
+        )
+        if is_code_folder:
+            return self._code_experiment(path)
+        is_spec_name = path.name == "spec.json" or path.parent.name == "specs"
+        if path.suffix == ".json" and is_spec_name:
+            return self._spec_experiment(path)
+        return None
 
     def runs_code(self) -> bool:
         """
@@ -161,11 +188,18 @@ class Workspace:
             if experiment.kind == "code":
                 return True
             has_modules = holds_python(experiment.path.parent)
-            if has_modules or names_code(experiment.path):
+            if has_modules:
+                return True
+            has_code_paths = names_code(experiment.path)
+            if has_code_paths:
                 return True
         return False
 
     def experiment(self, experiment_id: str) -> Experiment:
+        """
+        Raises:
+            KeyError: If there's no such experiment.
+        """
         for experiment in self.experiments():
             if experiment.id == experiment_id:
                 return experiment
@@ -173,10 +207,13 @@ class Workspace:
 
     def examples(self) -> list[dict]:
         """The examples a new spec can start from, by the id :meth:`starting_point` takes."""
-        return [
-            {"id": f"example:{path.stem}", "name": json.loads(path.read_text())["name"]}
-            for path in sorted(EXAMPLES_DIR.glob("*.json"))
-        ]
+        examples = []
+        for path in sorted(EXAMPLES_DIR.glob("*.json")):
+            spec = json.loads(path.read_text())
+            examples.append(
+                {"id": f"{EXAMPLE_PREFIX}{path.stem}", "name": spec["name"]}
+            )
+        return examples
 
     def starting_point(self, start_from: str | None) -> Path:
         """
@@ -193,7 +230,8 @@ class Workspace:
             return BLANK_SPEC
         for example in self.examples():
             if example["id"] == start_from:
-                return EXAMPLES_DIR / f"{start_from.removeprefix('example:')}.json"
+                file_stem = start_from.removeprefix(EXAMPLE_PREFIX)
+                return EXAMPLES_DIR / f"{file_stem}.json"
         experiment = self.experiment(start_from)
         if experiment.kind != "spec":
             raise KeyError(start_from)
@@ -209,7 +247,8 @@ class Workspace:
         """
         slug = re.sub(r"[^A-Za-z0-9_.-]+", "-", name).strip("-.") or "spec"
         path = self.root / "specs" / f"{slug}.json"
-        if path.exists():
+        is_taken = path.exists()
+        if is_taken:
             raise FileExistsError(f"{self.label(path)} already exists")
         data = json.loads((source or BLANK_SPEC).read_text())
         data["name"] = name
@@ -221,9 +260,9 @@ class Workspace:
 
     def code_folder(self, spec_path: Path, name: str) -> Path:
         """
-        Where a spec's code goes by default: beside the spec's folder, named after the spec, so
-        ``specs/Animal.json`` becomes ``animal/`` and ``examples/basic/spec.json``
-        ``examples/go2-basic/``. Either way it's found as an experiment of its own.
+        Where a spec's code goes by default: beside the spec's folder, named after the spec. A spec
+        named "Animal" at ``specs/Animal.json`` goes to ``animal/``. The studio finds the project
+        there, and lists it as an experiment.
         """
         slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "experiment"
         return spec_path.resolve().parent.parent / slug
@@ -231,16 +270,14 @@ class Workspace:
     def shown_path(self, path: Path) -> str:
         """A path as typed into the studio: relative to the workspace when it's in it."""
         path = path.resolve()
-        return (
-            str(path.relative_to(self.root))
-            if path.is_relative_to(self.root)
-            else str(path)
-        )
+        is_inside = path.is_relative_to(self.root)
+        return str(path.relative_to(self.root)) if is_inside else str(path)
 
     def typed_path(self, typed: str) -> Path:
         """A path typed into the studio: relative to the workspace, unless it's absolute."""
         path = Path(typed).expanduser()
-        return (path if path.is_absolute() else self.root / path).resolve()
+        # Joining an absolute path to the root gives the absolute path itself
+        return (self.root / path).resolve()
 
     def label(self, path: Path) -> str:
         """
@@ -253,56 +290,61 @@ class Workspace:
             *(root.parent for root in self.search_roots[1:]),
         ]
         for base in bases:
-            if base is not None and path.is_relative_to(base):
+            is_inside = base is not None and path.is_relative_to(base)
+            if is_inside:
                 return str(path.relative_to(base))
         return str(path)
 
     def _code_experiment(self, folder: Path) -> Experiment:
         source = (folder / "train.py").read_text(encoding="utf-8", errors="replace")
-        # genesis_forge.training.train_parser adds every argument the studio passes
-        parser_call = re.search(r"\btrain_parser\(([^)]*)\)", source)
-        missing = [arg for arg in CODE_TRAIN_ARGS if arg not in source]
+        parser_call = TRAIN_PARSER_CALL.search(source)
         if parser_call:
             missing = []
-        defaults = {"num_envs": 4096} if parser_call else {}
+            defaults = {"num_envs": TRAIN_PARSER_NUM_ENVS}
+        else:
+            missing = [arg for arg in CODE_TRAIN_ARGS if arg not in source]
+            defaults = {}
         # Fill the launch form with the defaults in the project's train.py, if they're plain numbers
         for key in ("num_envs", "max_iterations"):
             if parser_call:
-                match = re.search(rf"\b{key}=([\d_]+)", parser_call.group(1))
+                # A keyword argument, like num_envs=4096
+                default = re.search(rf"\b{key}=([\d_]+)", parser_call.group(1))
             else:
-                match = re.search(rf'"--{key}"[^)]*?default=([\d_]+)\s*[,)]', source)
-            if match:
-                defaults[key] = int(match.group(1).replace("_", ""))
+                # An argparse argument, like "--num_envs", type=int, default=4096)
+                default = re.search(rf'"--{key}"[^)]*?default=([\d_]+)\s*[,)]', source)
+            if default:
+                defaults[key] = int(default.group(1).replace("_", ""))
+        unsupported = None
+        if missing:
+            unsupported = f"train.py has no {', '.join(missing)} argument"
         return Experiment(
             id=f"code:{self.label(folder)}",
             kind="code",
             name=folder.name,
             path=folder,
-            unsupported=f"train.py has no {', '.join(missing)} argument"
-            if missing
-            else None,
+            unsupported=unsupported,
             defaults=defaults,
         )
 
     def _spec_experiment(self, path: Path) -> Experiment | None:
+        """The experiment for a JSON file, or None if the file isn't a spec."""
         experiment_id = f"spec:{self.label(path)}"
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError) as e:
-            # Listed with what's wrong, since a typo made by hand shouldn't make a spec vanish
+        except (OSError, ValueError) as error:
+            # List it with what's wrong, so a typo made by hand doesn't make a spec vanish
             return Experiment(
                 id=experiment_id,
                 kind="spec",
                 name=path.stem,
                 path=path,
-                unsupported=f"{path.name} couldn't be read: {e}",
+                unsupported=f"{path.name} couldn't be read: {error}",
             )
         # Other JSON files can sit in a specs/ folder too
-        if (
-            not isinstance(data, dict)
-            or "schema_version" not in data
-            or "scene" not in data
-        ):
+        is_spec = (
+            isinstance(data, dict) and "schema_version" in data and "scene" in data
+        )
+        if not is_spec:
             return None
         training = data.get("training")
         if not isinstance(training, dict):
@@ -330,7 +372,8 @@ def holds_python(folder: Path) -> bool:
     for _, folders, files in os.walk(folder, followlinks=True):
         # A module's name can't have a "." in it, so a folder like .git can't be imported from
         folders[:] = [name for name in folders if "." not in name]
-        if any(name.endswith(suffixes) for name in files):
+        has_python = any(name.endswith(suffixes) for name in files)
+        if has_python:
             return True
         searched += len(files) + len(folders)
         if searched > MAX_FILES_SEARCHED:
@@ -344,27 +387,68 @@ def names_code(spec_path: Path) -> bool:
     ``class_name`` that rsl_rl would import, like ``my_package.models:MyActor``.
     """
 
-    def search(value: Any) -> bool:
+    def holds_code_path(value: Any) -> bool:
         if isinstance(value, list):
-            return any(search(item) for item in value)
+            return any(holds_code_path(item) for item in value)
         if not isinstance(value, dict):
             return False
         class_name = str(value.get("class_name", ""))
         is_path = "." in class_name or ":" in class_name
         if "$code" in value or is_path:
             return True
-        return any(search(item) for item in value.values())
+        return any(holds_code_path(item) for item in value.values())
 
     try:
         data = json.loads(spec_path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return False  # it can't be read, so it can't be run
-    return bool(data.get("imports")) or search(data)
+        # A spec that can't be read can't be run
+        return False
+    return bool(data.get("imports")) or holds_code_path(data)
 
 
-def walk(root: Path, max_depth: int, suffixes: tuple[str, ...] = (".json",)):
-    """The folders under ``root``, and the files in them with these suffixes, skipping SKIP_DIRS."""
-    if not root.is_dir():
+def is_hidden(name: str) -> bool:
+    """Whether the studio leaves a file or folder with this name out of its lists."""
+    return name.startswith(".") or name in SKIP_DIRS
+
+
+def visible_children(folder: Path) -> list[Path]:
+    """The files and folders in ``folder`` that the studio shows, by name."""
+    children = sorted(folder.iterdir(), key=lambda child: child.name.lower())
+    return [child for child in children if not is_hidden(child.name)]
+
+
+def folder_info(folder: Path, children: list[Path]) -> dict:
+    """
+    A folder as the page's folder browser shows it.
+
+    Args:
+        folder: The folder.
+        children: What's in it, from :func:`visible_children`.
+    """
+    # The root of the disk is its own parent
+    has_parent = folder.parent != folder
+    return {
+        "path": str(folder),
+        "parent": str(folder.parent) if has_parent else None,
+        "home": str(Path.home()),
+        "folders": [child.name for child in children if child.is_dir()],
+    }
+
+
+def walk(
+    root: Path, max_depth: int, suffixes: tuple[str, ...] = (".json",)
+) -> Iterator[Path]:
+    """
+    ``root`` and the folders under it, and the files in them with these suffixes. Hidden folders
+    and SKIP_DIRS are left out.
+
+    Args:
+        root: The folder to start from.
+        max_depth: How many folders below ``root`` to go.
+        suffixes: The endings of the files to include, in lower case.
+    """
+    is_folder = root.is_dir()
+    if not is_folder:
         return
     stack = [(root, 0)]
     while stack:
@@ -375,12 +459,10 @@ def walk(root: Path, max_depth: int, suffixes: tuple[str, ...] = (".json",)):
             continue
         yield folder
         for child in children:
-            if child.is_dir():
-                if (
-                    depth < max_depth
-                    and child.name not in SKIP_DIRS
-                    and not child.name.startswith(".")
-                ):
-                    stack.append((child, depth + 1))
-            elif child.suffix.lower() in suffixes:
+            is_folder = child.is_dir()
+            is_wanted_file = not is_folder and child.suffix.lower() in suffixes
+            if is_wanted_file:
                 yield child
+            can_enter = is_folder and depth < max_depth and not is_hidden(child.name)
+            if can_enter:
+                stack.append((child, depth + 1))

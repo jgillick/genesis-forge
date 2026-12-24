@@ -1,5 +1,5 @@
 // The scene's own settings: the robot, terrain, camera, simulation, training and imports
-import { FormEvent, Fragment, MutableRefObject, useContext, useEffect, useState } from "react";
+import { FormEvent, Fragment, MutableRefObject, ReactNode, useContext, useEffect, useState } from "react";
 import { errorMessage, ParamInfo, Registry, Schema, SpecData } from "./api";
 import { RobotPicker } from "./RobotPicker";
 import { CameraPlacement, ViewHandle } from "./RobotView";
@@ -13,11 +13,12 @@ import { vector } from "./spec";
 import type { SpecEdit } from "./useSpecHistory";
 
 // Accepts any object. The server checks what's in it.
-const any: Schema = { type: "object" };
+const ANY_OBJECT_SCHEMA: Schema = { type: "object" };
 
 /**
- * The parts of a scene the builder lays out itself, as params so ParamsForm can show them.
- * The robot's file and morph are picked with RobotPicker instead.
+ * The settings of a scene that the registry doesn't describe, as params so ParamsForm can show them.
+ * The defaults match the dataclasses in genesis_forge/spec/schema.py. RobotPicker sets the robot's
+ * file and morph, so they aren't listed here.
  */
 const ROBOT_PARAMS: Record<string, ParamInfo> = {
   pos: { required: false, schema: vector(3), default: [0, 0, 0] },
@@ -34,6 +35,7 @@ const CAMERA_PARAMS: Record<string, ParamInfo> = {
   fov: { required: false, schema: { type: "number" }, default: 40 },
   follow_robot: { required: false, schema: { type: "boolean" }, default: true },
 };
+
 /** How long an episode lasts when the spec doesn't say. */
 export const DEFAULT_EPISODE_SEC = 20;
 
@@ -48,7 +50,7 @@ const ENV_PARAMS: Record<string, ParamInfo> = {
   max_episode_random_scaling: { required: false, schema: { type: "number" }, default: 0 },
 };
 const TRAINING_PARAMS: Record<string, ParamInfo> = {
-  // rsl_rl is the only runner so far. List it so the form shows it as a known setting.
+  // rsl_rl is the only runner. List it so the form shows it as a known setting.
   runner: {
     required: false,
     schema: { enum: ["rsl_rl"] },
@@ -74,6 +76,35 @@ const TRAINING_PARAMS: Record<string, ParamInfo> = {
   },
 };
 
+/** Genesis's own options, by the scene key that holds them, with the class each comes from. */
+const GENESIS_OPTIONS = [
+  {
+    key: "sim",
+    className: "SimOptions",
+    title: "Simulator",
+    doc: "How Genesis steps the world: substeps, gravity and the floor.",
+  },
+  {
+    key: "rigid",
+    className: "RigidOptions",
+    title: "Rigid solver",
+    doc: "How Genesis solves collisions, contacts and joint limits.",
+  },
+] as const;
+
+// Decimal places a camera placed from the 3D view keeps, in metres
+const CAMERA_PLACES = 3;
+const roundPlacement = (position: number[]) => position.map((metres) => Number(metres.toFixed(CAMERA_PLACES)));
+
+/** The spec's camera, with the default for each setting the spec leaves out. */
+function cameraPlacement(camera: SpecData["scene"]["camera"]): CameraPlacement {
+  const defaults = Object.fromEntries(Object.entries(CAMERA_PARAMS).map(([name, param]) => [name, param.default]));
+  return { ...defaults, ...camera } as unknown as CameraPlacement;
+}
+
+/** The subterrain a new cell of the terrain grid starts as. */
+const newCell = (): Record<string, unknown> => ({ type: "Flat" });
+
 interface SceneInspectorProps {
   part: ScenePart;
   experimentId: string;
@@ -81,28 +112,31 @@ interface SceneInspectorProps {
   registry: Registry | null;
   edit: SpecEdit;
   posing: Posing;
-  /** The 3D view's camera, for looking through the spec's and taking its place from the view */
+  /** Moves the 3D view to the spec's camera, and reads where the 3D view is */
   view: MutableRefObject<ViewHandle | null>;
 }
 
 export function SceneInspector({ experimentId, spec, registry, edit, posing, part, view }: SceneInspectorProps) {
   switch (part) {
     case "robot": {
-      // The picker sets these, so the form leaves them out rather than listing them as extra
+      // RobotPicker sets the file and morph, and the options have a form of their own. Leave them
+      // out of the placement form, which would list them as settings it doesn't know.
       const { file, morph, options = {}, ...placement } = spec.scene.robot;
       const morphInfo = registry?.morphs?.[morph];
       const setOptions = (value: unknown) =>
-        edit((d) => void (d.scene.robot.options = value as Record<string, unknown>));
+        edit((draft) => {
+          draft.scene.robot.options = value as Record<string, unknown>;
+        });
       return (
         <InspectorSection title="Robot" doc="One of Genesis's own robots, or your own URDF or MJCF file.">
           <RobotPicker
             experimentId={experimentId}
             robot={spec.scene.robot}
             onPick={(robot) => {
-              // Where the last robot stood is rarely right for this one
+              // The height of the last robot is rarely right for a new one
               if (robot.file !== file) posing.placeOnGround();
-              edit((d) => {
-                d.scene.robot = robot;
+              edit((draft) => {
+                draft.scene.robot = robot;
               });
             }}
           />
@@ -111,8 +145,8 @@ export function SceneInspector({ experimentId, spec, registry, edit, posing, par
             args={placement}
             path="scene.robot"
             onChange={(args) =>
-              edit((d) => {
-                d.scene.robot = { file, morph, options, ...args };
+              edit((draft) => {
+                draft.scene.robot = { file, morph, options, ...args };
               })
             }
           />
@@ -128,71 +162,71 @@ export function SceneInspector({ experimentId, spec, registry, edit, posing, par
             <ParamsForm params={morphInfo.params} args={options} path="scene.robot.options" onChange={setOptions} />
           ) : (
             // Without a description of the options, edit them as keys and values
-            <ValueField schema={any} value={options} onChange={setOptions} path="scene.robot.options" />
+            <ValueField schema={ANY_OBJECT_SCHEMA} value={options} onChange={setOptions} path="scene.robot.options" />
           )}
         </InspectorSection>
       );
     }
     case "terrain":
       return <TerrainInspector spec={spec} registry={registry} edit={edit} />;
-    case "camera":
+    case "camera": {
+      const { camera } = spec.scene;
+      const recordsVideos = camera !== null;
+      const takeCurrentView = () => {
+        const current = view.current?.current();
+        if (!current) return;
+        const placement = { pos: roundPlacement(current.pos), lookat: roundPlacement(current.lookat) };
+        edit((draft) => {
+          draft.scene.camera = { ...draft.scene.camera, ...placement };
+        });
+      };
       return (
         <InspectorSection title="Camera" doc="Records the training videos. With it off, no videos are recorded.">
           <label className="toggle">
             <input
               type="checkbox"
-              checked={spec.scene.camera !== null}
-              onChange={(e) =>
-                edit((d) => {
-                  d.scene.camera = e.target.checked ? {} : null;
+              checked={recordsVideos}
+              onChange={(event) =>
+                edit((draft) => {
+                  draft.scene.camera = event.target.checked ? {} : null;
                 })
               }
             />
             Record videos
           </label>
-          {spec.scene.camera !== null && (
+          {recordsVideos && (
             <div className="row-actions">
               <button
                 className="button secondary"
                 title="Move the 3D view to where this camera is, framing what it records"
-                onClick={() => {
-                  const defaults = Object.fromEntries(Object.entries(CAMERA_PARAMS).map(([k, p]) => [k, p.default]));
-                  const camera = { ...defaults, ...spec.scene.camera } as unknown as CameraPlacement;
-                  view.current?.lookThrough(camera);
-                }}
+                onClick={() => view.current?.lookThrough(cameraPlacement(camera))}
               >
                 Look through it
               </button>
               <button
                 className="button secondary"
                 title="Put the camera where the 3D view is, looking at what it looks at"
-                onClick={() => {
-                  const current = view.current?.current();
-                  if (!current) return;
-                  const round = (v: number[]) => v.map((x) => Number(x.toFixed(3)));
-                  edit((d) => {
-                    d.scene.camera = { ...d.scene.camera, pos: round(current.pos), lookat: round(current.lookat) };
-                  });
-                }}
+                onClick={takeCurrentView}
               >
                 Use current view
               </button>
             </div>
           )}
-          {spec.scene.camera !== null && (
+          {recordsVideos && (
             <ParamsForm
               params={CAMERA_PARAMS}
-              args={spec.scene.camera ?? {}}
+              args={camera ?? {}}
               path="scene.camera"
-              onChange={(camera) =>
-                edit((d) => {
-                  d.scene.camera = camera;
+              onChange={(settings) =>
+                edit((draft) => {
+                  draft.scene.camera = settings;
                 })
               }
             />
           )}
         </InspectorSection>
       );
+    }
     case "simulation":
       return (
         <InspectorSection
@@ -205,36 +239,34 @@ export function SceneInspector({ experimentId, spec, registry, edit, posing, par
             args={spec.env ?? {}}
             path="env"
             onChange={(env) =>
-              edit((d) => {
-                d.env = env;
+              edit((draft) => {
+                draft.env = env;
               })
             }
           />
-          {(
-            [
-              ["sim", "Simulator", "How Genesis steps the world: substeps, gravity and the floor."],
-              ["rigid", "Rigid solver", "How Genesis solves collisions, contacts and joint limits."],
-            ] as const
-          ).map(([key, title, doc]) => {
+          {GENESIS_OPTIONS.map(({ key, className, title, doc }) => {
             const options = registry?.options?.[key];
-            const set = (value: Record<string, unknown>) => edit((d) => void (d.scene[key] = value));
+            const setOptions = (value: Record<string, unknown>) =>
+              edit((draft) => {
+                draft.scene[key] = value;
+              });
             return (
               <Fragment key={key}>
-                <h4 title={`gs.options.${key === "sim" ? "SimOptions" : "RigidOptions"}`}>{title}</h4>
+                <h4 title={`gs.options.${className}`}>{title}</h4>
                 <p className="doc">{doc}</p>
                 {options ? (
                   <ParamsForm
                     params={options.params}
                     args={spec.scene[key] ?? {}}
                     path={`scene.${key}`}
-                    onChange={set}
+                    onChange={setOptions}
                   />
                 ) : (
                   // Without a description of the options, edit them as keys and values
                   <ValueField
-                    schema={{ type: "object" }}
+                    schema={ANY_OBJECT_SCHEMA}
                     value={spec.scene[key] ?? {}}
-                    onChange={(v) => set(v as Record<string, unknown>)}
+                    onChange={(value) => setOptions(value as Record<string, unknown>)}
                     path={`scene.${key}`}
                   />
                 )}
@@ -251,27 +283,44 @@ export function SceneInspector({ experimentId, spec, registry, edit, posing, par
 }
 
 /**
- * Your own code: the modules next to the spec, which the studio writes and imports itself, and
- * modules from elsewhere, like a package of your own, which are imported by name.
+ * Your own code. The studio writes and imports the modules next to the spec itself. Modules from
+ * elsewhere, like a package of your own, are imported by name.
  */
 function YourCode({ spec, registry, edit }: { spec: SpecData; registry: Registry | null; edit: SpecEdit }) {
   const { code } = useContext(FormContext);
   const [typed, setTyped] = useState("");
   const imports = spec.imports ?? [];
   const own = code?.modules ?? [];
-  const elsewhere = imports.filter((m) => !own.includes(m));
+  const elsewhere = imports.filter((module) => !own.includes(module));
   const functionsIn = (module: string) =>
     Object.entries(registry?.functions ?? {}).filter(([name]) => name.startsWith(`${module}.`));
-  // A module of one kind of function opens on that kind's help
-  const kindOf = (module: string) =>
-    functionsIn(module)[0]?.[1].category ??
-    Object.keys(FUNCTION_KINDS).find((k) => FUNCTION_KINDS[k].module === module) ??
-    "reward";
 
-  const add = (e: FormEvent) => {
-    e.preventDefault();
+  /** The kind of function a module holds, which picks the help the code editor opens with. */
+  const kindOf = (module: string): string => {
+    const [firstFunction] = functionsIn(module);
+    if (firstFunction) return firstFunction[1].category;
+    const kindOfNewModule = Object.keys(FUNCTION_KINDS).find((kind) => FUNCTION_KINDS[kind].module === module);
+    return kindOfNewModule ?? "reward";
+  };
+
+  /** A module's functions as text, like "upright (reward), wobble". */
+  const functionsLabel = (module: string): string => {
+    const labels = functionsIn(module).map(([fullName, info]) => {
+      const name = fullName.slice(module.length + 1);
+      return info.category === "any" ? name : `${name} (${info.category})`;
+    });
+    return labels.length ? labels.join(", ") : "No functions in it yet.";
+  };
+
+  const setImports = (next: string[]) =>
+    edit((draft) => {
+      draft.imports = next;
+    });
+  const addTyped = (event: FormEvent) => {
+    event.preventDefault();
     const module = typed.trim();
-    if (module && !imports.includes(module)) edit((d) => void (d.imports = [...imports, module]));
+    const isNew = module !== "" && !imports.includes(module);
+    if (isNew) setImports([...imports, module]);
     setTyped("");
   };
 
@@ -283,38 +332,26 @@ function YourCode({ spec, registry, edit }: { spec: SpecData; registry: Registry
       <h4>Next to the spec</h4>
       {own.length ? (
         <ul className="code-modules">
-          {own.map((module) => {
-            const functions = functionsIn(module);
-            return (
-              <li key={module}>
-                <div className="code-module-head">
-                  <span className="mono">{module}.py</span>
-                  {!imports.includes(module) && (
-                    <button
-                      className="link"
-                      title="It's not in the spec's imports, so what's in it can't be picked"
-                      onClick={() => edit((d) => void (d.imports = [...imports, module]))}
-                    >
-                      Import it
-                    </button>
-                  )}
-                  <button className="button ghost" onClick={() => code?.open({ module, category: kindOf(module) })}>
-                    Open
+          {own.map((module) => (
+            <li key={module}>
+              <div className="code-module-head">
+                <span className="mono">{module}.py</span>
+                {!imports.includes(module) && (
+                  <button
+                    className="link"
+                    title="It's not in the spec's imports, so what's in it can't be picked"
+                    onClick={() => setImports([...imports, module])}
+                  >
+                    Import it
                   </button>
-                </div>
-                <p className="muted small">
-                  {functions.length
-                    ? functions
-                        .map(
-                          ([name, info]) =>
-                            `${name.slice(module.length + 1)}${info.category === "any" ? "" : ` (${info.category})`}`,
-                        )
-                        .join(", ")
-                    : "No functions in it yet."}
-                </p>
-              </li>
-            );
-          })}
+                )}
+                <button className="button ghost" onClick={() => code?.open({ module, category: kindOf(module) })}>
+                  Open
+                </button>
+              </div>
+              <p className="muted small">{functionsLabel(module)}</p>
+            </li>
+          ))}
         </ul>
       ) : (
         <p className="muted small">None yet. Start one with a function of its kind:</p>
@@ -349,7 +386,7 @@ function YourCode({ spec, registry, edit }: { spec: SpecData; registry: Registry
                 className="icon-button"
                 aria-label={`Stop importing ${module}`}
                 title="Stop importing it"
-                onClick={() => edit((d) => void (d.imports = imports.filter((m) => m !== module)))}
+                onClick={() => setImports(imports.filter((imported) => imported !== module))}
               >
                 ×
               </button>
@@ -357,11 +394,11 @@ function YourCode({ spec, registry, edit }: { spec: SpecData; registry: Registry
           ))}
         </ul>
       )}
-      <form className="code-import" onSubmit={add}>
+      <form className="code-import" onSubmit={addTyped}>
         <input
           className="input mono"
           value={typed}
-          onChange={(e) => setTyped(e.target.value)}
+          onChange={(event) => setTyped(event.target.value)}
           placeholder="my_package.rewards"
           aria-label="Module to import"
           {...NO_AUTOFILL}
@@ -375,7 +412,8 @@ function YourCode({ spec, registry, edit }: { spec: SpecData; registry: Registry
   );
 }
 
-function InspectorSection({ title, doc, children }: { title: string; doc: string; children: React.ReactNode }) {
+/** The heading every part of the scene's settings starts with, then the settings. */
+function InspectorSection({ title, doc, children }: { title: string; doc: string; children: ReactNode }) {
   return (
     <div className="inspector-body">
       <header className="inspector-head">
@@ -388,27 +426,45 @@ function InspectorSection({ title, doc, children }: { title: string; doc: string
   );
 }
 
+/** The kind of terrain, and for a grid, its cells and the settings of the selected cell. */
 function TerrainInspector({ spec, registry, edit }: { spec: SpecData; registry: Registry | null; edit: SpecEdit }) {
-  const terrain = spec.scene.terrain;
+  const { terrain } = spec.scene;
   const grid = terrain.grid ?? [];
-  const [cell, setCell] = useState<[number, number]>([0, 0]);
-  const selected = grid[cell[0]]?.[cell[1]];
-  const subterrains = Object.keys(registry?.subterrains ?? {});
-  const setGrid = (change: (g: Record<string, unknown>[][]) => void) =>
-    edit((d) => {
-      change(d.scene.terrain.grid!);
+  const [[selectedRow, selectedColumn], setSelectedCell] = useState<[number, number]>([0, 0]);
+  const selected = grid[selectedRow]?.[selectedColumn];
+  const selectedName = `grid[${selectedRow}][${selectedColumn}]`;
+  const { type: selectedType, ...selectedArgs } = selected ?? {};
+  const subterrain = registry?.subterrains[String(selectedType)];
+  const columnCount = Math.max(...grid.map((row) => row.length), 1);
+  const cellCount = grid.flat().length;
+
+  const editGrid = (change: (draftGrid: Record<string, unknown>[][]) => void) =>
+    edit((draft) => {
+      change(draft.scene.terrain.grid!);
     });
+  const setSelected = (cell: Record<string, unknown>) =>
+    editGrid((draftGrid) => {
+      draftGrid[selectedRow][selectedColumn] = cell;
+    });
+  const removeSelected = () => {
+    editGrid((draftGrid) => {
+      draftGrid[selectedRow].splice(selectedColumn, 1);
+      if (!draftGrid[selectedRow].length) draftGrid.splice(selectedRow, 1);
+    });
+    setSelectedCell([0, 0]);
+  };
 
   return (
     <InspectorSection title="Terrain" doc="A flat plane, or a grid of subterrains laid out by TerrainLayout.">
       <Row label="type">
         <select
           className="input"
+          aria-label="Terrain type"
           value={terrain.type}
-          onChange={(e) =>
-            edit((d) => {
-              d.scene.terrain =
-                e.target.value === "layout" ? { type: "layout", grid: [[{ type: "Flat" }]] } : { type: "plane" };
+          onChange={(event) =>
+            edit((draft) => {
+              draft.scene.terrain =
+                event.target.value === "layout" ? { type: "layout", grid: [[newCell()]] } : { type: "plane" };
             })
           }
         >
@@ -419,26 +475,32 @@ function TerrainInspector({ spec, registry, edit }: { spec: SpecData; registry: 
       {terrain.type === "layout" && (
         <>
           <h4>Grid</h4>
-          <div
-            className="terrain-grid"
-            style={{ gridTemplateColumns: `repeat(${Math.max(...grid.map((r) => r.length), 1)}, 1fr) auto` }}
-          >
-            {grid.map((row, x) => (
-              <div key={x} className="terrain-row" style={{ display: "contents" }}>
-                {row.map((c, y) => (
-                  <button
-                    key={y}
-                    className={`terrain-cell${cell[0] === x && cell[1] === y ? " selected" : ""}`}
-                    onClick={() => setCell([x, y])}
-                    title={`grid[${x}][${y}]`}
-                  >
-                    {String(c.type)}
-                  </button>
-                ))}
+          <div className="terrain-grid" style={{ gridTemplateColumns: `repeat(${columnCount}, 1fr) auto` }}>
+            {grid.map((row, rowIndex) => (
+              <div key={rowIndex} className="terrain-row" style={{ display: "contents" }}>
+                {row.map((cell, columnIndex) => {
+                  const isSelected = rowIndex === selectedRow && columnIndex === selectedColumn;
+                  return (
+                    <button
+                      key={columnIndex}
+                      className={`terrain-cell${isSelected ? " selected" : ""}`}
+                      aria-current={isSelected}
+                      onClick={() => setSelectedCell([rowIndex, columnIndex])}
+                      title={`grid[${rowIndex}][${columnIndex}]`}
+                    >
+                      {String(cell.type)}
+                    </button>
+                  );
+                })}
                 <button
                   className="icon-button"
+                  aria-label={`Add a cell to grid[${rowIndex}]`}
                   title="Add a cell to this row"
-                  onClick={() => setGrid((g) => void g[x].push({ type: "Flat" }))}
+                  onClick={() =>
+                    editGrid((draftGrid) => {
+                      draftGrid[rowIndex].push(newCell());
+                    })
+                  }
                 >
                   +
                 </button>
@@ -446,55 +508,56 @@ function TerrainInspector({ spec, registry, edit }: { spec: SpecData; registry: 
             ))}
           </div>
           <div className="row-actions">
-            <button className="add-button" onClick={() => setGrid((g) => void g.push([{ type: "Flat" }]))}>
+            <button
+              className="add-button"
+              onClick={() =>
+                editGrid((draftGrid) => {
+                  draftGrid.push([newCell()]);
+                })
+              }
+            >
               + Add a row
             </button>
-            {selected && grid.flat().length > 1 && (
-              <button
-                className="add-button"
-                onClick={() => {
-                  setGrid((g) => {
-                    g[cell[0]].splice(cell[1], 1);
-                    if (!g[cell[0]].length) g.splice(cell[0], 1);
-                  });
-                  setCell([0, 0]);
-                }}
-              >
-                Remove grid[{cell[0]}][{cell[1]}]
+            {selected && cellCount > 1 && (
+              <button className="add-button" onClick={removeSelected}>
+                Remove {selectedName}
               </button>
             )}
           </div>
           {selected && (
             <>
-              <h4>
-                grid[{cell[0]}][{cell[1]}]
-              </h4>
+              <h4>{selectedName}</h4>
               <Row label="type">
                 <select
                   className="input"
-                  value={String(selected.type)}
-                  onChange={(e) => setGrid((g) => void (g[cell[0]][cell[1]] = { type: e.target.value }))}
+                  aria-label={`Type of ${selectedName}`}
+                  value={String(selectedType)}
+                  onChange={(event) => setSelected({ type: event.target.value })}
                 >
-                  {subterrains.map((s) => (
-                    <option key={s}>{s}</option>
+                  {Object.keys(registry?.subterrains ?? {}).map((name) => (
+                    <option key={name}>{name}</option>
                   ))}
                 </select>
               </Row>
-              {registry?.subterrains[String(selected.type)] && (
+              {subterrain && (
                 <ParamsForm
-                  params={registry.subterrains[String(selected.type)].params}
-                  args={Object.fromEntries(Object.entries(selected).filter(([k]) => k !== "type"))}
-                  path={`scene.terrain.grid[${cell[0]}][${cell[1]}]`}
-                  onChange={(args) => setGrid((g) => void (g[cell[0]][cell[1]] = { type: selected.type, ...args }))}
+                  params={subterrain.params}
+                  args={selectedArgs}
+                  path={`scene.terrain.${selectedName}`}
+                  onChange={(args) => setSelected({ type: selectedType, ...args })}
                 />
               )}
             </>
           )}
           <h4>TerrainLayout options</h4>
           <ValueField
-            schema={{ type: "object" }}
+            schema={ANY_OBJECT_SCHEMA}
             value={terrain.options ?? {}}
-            onChange={(options) => edit((d) => void (d.scene.terrain.options = options as Record<string, unknown>))}
+            onChange={(options) =>
+              edit((draft) => {
+                draft.scene.terrain.options = options as Record<string, unknown>;
+              })
+            }
             path="scene.terrain.options"
           />
         </>
@@ -503,13 +566,30 @@ function TerrainInspector({ spec, registry, edit }: { spec: SpecData; registry: 
   );
 }
 
+/** How a spec trains: the runner's settings, and the runner's own config as JSON. */
 function TrainingInspector({ spec, edit }: { spec: SpecData; edit: SpecEdit }) {
-  const training = spec.training ?? {};
-  const { cfg, ...rest } = training;
-  const shown = JSON.stringify(cfg ?? {}, null, 2);
-  const [draft, setDraft] = useState(shown);
+  const { cfg, ...settings } = spec.training ?? {};
+  const savedConfig = JSON.stringify(cfg ?? {}, null, 2);
+  const [configText, setConfigText] = useState(savedConfig);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => setDraft(shown), [shown]);
+  useEffect(() => setConfigText(savedConfig), [savedConfig]);
+
+  const saveConfig = () => {
+    // Without a change there's nothing to save, and no step to undo
+    if (configText === savedConfig) {
+      setError(null);
+      return;
+    }
+    try {
+      const parsed = JSON.parse(configText);
+      setError(null);
+      edit((draft) => {
+        draft.training = { ...(draft.training ?? {}), cfg: parsed };
+      });
+    } catch (caught) {
+      setError(errorMessage(caught));
+    }
+  };
 
   return (
     <InspectorSection
@@ -518,34 +598,22 @@ function TrainingInspector({ spec, edit }: { spec: SpecData; edit: SpecEdit }) {
     >
       <ParamsForm
         params={TRAINING_PARAMS}
-        args={rest}
+        args={settings}
         path="training"
         onChange={(next) =>
-          edit((d) => {
-            d.training = cfg === undefined ? next : { ...next, cfg };
+          edit((draft) => {
+            draft.training = cfg === undefined ? next : { ...next, cfg };
           })
         }
       />
       <h4>Runner config</h4>
       <textarea
         className="input mono cfg"
+        aria-label="Runner config"
         spellCheck={false}
-        value={draft}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={() => {
-          // Left as it was, so there's nothing to save or undo
-          if (draft === shown) {
-            setError(null);
-            return;
-          }
-          try {
-            const parsed = JSON.parse(draft);
-            setError(null);
-            edit((d) => void (d.training = { ...(d.training ?? {}), cfg: parsed }));
-          } catch (e) {
-            setError(errorMessage(e));
-          }
-        }}
+        value={configText}
+        onChange={(event) => setConfigText(event.target.value)}
+        onBlur={saveConfig}
       />
       {error && <p className="bad small">Not saved, it isn't JSON: {error}</p>}
     </InspectorSection>

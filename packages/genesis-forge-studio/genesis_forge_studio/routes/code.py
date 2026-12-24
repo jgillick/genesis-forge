@@ -46,8 +46,8 @@ async def try_function(studio: StudioDep, body: TryRequest):
 def get_code(studio: StudioDep, experiment: str, module: str):
     try:
         return studio.read_code(experiment, module)
-    except CodeError as e:
-        raise HTTPException(400, str(e)) from None
+    except CodeError as error:
+        raise HTTPException(400, str(error)) from None
 
 
 @router.put("/{module}")

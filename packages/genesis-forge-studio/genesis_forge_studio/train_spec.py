@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import argparse
 import copy
-import os
 from pathlib import Path
 
 parser = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])
@@ -25,12 +24,13 @@ parser.add_argument("-d", "--device", choices=["gpu", "cpu"], default="gpu")
 def main() -> None:
     args = parser.parse_args()
 
-    # Genesis and torch are slow to import, so --help stays fast
+    # Genesis and torch are slow to import, so import them here to keep --help fast
     import genesis as gs
     import torch
     from rsl_rl.runners import OnPolicyRunner
 
     from genesis_forge.spec import Spec, SpecEnvironment
+    from genesis_forge.spec.schema import DEFAULT_STEPS_PER_ENV
     from genesis_forge.wrappers import RslRlWrapper, VideoWrapper
 
     spec = Spec.from_file(args.spec)
@@ -51,13 +51,15 @@ def main() -> None:
 
     env = SpecEnvironment(spec, num_envs=num_envs, headless=True)
     if training.video is not None and env.camera is not None:
-        every = training.video.every_n_iterations
+        video_interval = training.video.every_n_iterations
         env = VideoWrapper(
             env,
             video_length_sec=training.video.length_sec,
-            out_dir=os.path.join(log_dir, "videos"),
-            iteration_trigger=lambda i: i % every == 0,
-            steps_per_iteration=training.cfg.get("num_steps_per_env", 24),
+            out_dir=str(log_dir / "videos"),
+            iteration_trigger=lambda iteration: iteration % video_interval == 0,
+            steps_per_iteration=training.cfg.get(
+                "num_steps_per_env", DEFAULT_STEPS_PER_ENV
+            ),
         )
     env = RslRlWrapper(env)
     env.build()

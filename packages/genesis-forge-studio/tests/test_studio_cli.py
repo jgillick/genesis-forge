@@ -80,3 +80,16 @@ def test_this_computers_names_are_answered_when_served_on_every_address(
     for name in ("192.168.1.20", "workshop", "workshop.local", "studio.example.com"):
         assert workspace_status(client, name) == 200
     assert workspace_status(client, "evil.example") == 400
+
+
+@pytest.mark.parametrize(
+    "host, url",
+    [
+        ("127.0.0.1", "http://127.0.0.1:8765"),
+        ("0.0.0.0", "http://localhost:8765"),
+        ("::", "http://localhost:8765"),
+        ("::1", "http://[::1]:8765"),
+    ],
+)
+def test_the_url_can_be_opened_for_any_host(host, url):
+    assert cli._studio_url(host, 8765) == url

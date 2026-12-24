@@ -36,10 +36,12 @@ def get_registry(
 ):
     try:
         return studio.registry(imports or [], experiment).to_dict()
-    except HTTPException:  # no such experiment, which isn't an import that failed
+    except HTTPException:
+        # There's no such experiment, or its workspace isn't trusted
         raise
-    except Exception as e:  # an import that fails can fail any way at all
-        raise HTTPException(400, f"{type(e).__name__}: {e}") from e
+    except Exception as error:
+        # The modules can raise anything when they're imported
+        raise HTTPException(400, f"{type(error).__name__}: {error}") from error
 
 
 @router.get("/spec")
@@ -50,14 +52,12 @@ def get_spec(studio: StudioDep, experiment: str):
     saved = studio.read_spec(experiment)
     try:
         return {**saved, "spec": complete_spec(saved["spec"])}
-    except SpecError as e:
-        raise HTTPException(
-            400,
-            {
-                "message": f"{e.message}. Fix it in {saved['path']}, and it opens here.",
-                "where": e.where,
-            },
-        ) from None
+    except SpecError as error:
+        problem = {
+            "message": f"{error.message}. Fix it in {saved['path']}, and it opens here.",
+            "where": error.where,
+        }
+        raise HTTPException(400, problem) from None
 
 
 @router.put("/spec")
@@ -97,8 +97,8 @@ def new_spec(studio: StudioDep, body: NewSpecRequest):
         ) from None
     try:
         return workspace.create_spec(body.name, source).to_dict()
-    except FileExistsError as e:
-        raise HTTPException(409, str(e)) from None
+    except FileExistsError as error:
+        raise HTTPException(409, str(error)) from None
 
 
 @router.get("/spec/export")

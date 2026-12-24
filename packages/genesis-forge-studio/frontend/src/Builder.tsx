@@ -1,12 +1,12 @@
 // Building a spec: its managers, scene and sensors, with the robot in 3D
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import {
-  api,
+import { api, errorMessage } from "./api";
+import type {
   CheckResult,
-  errorMessage,
   Experiment,
   ManagerData,
+  ObjectShape,
   Registry,
   RobotPreview,
   SensorData,
@@ -17,9 +17,12 @@ import { actuatorManagers, movableJoints, saveDefaultPose } from "./pose";
 import { JsonView } from "./JsonView";
 import { PosePanel, usePosing } from "./PosePanel";
 import { hashParams, navigate, setHash } from "./nav";
-import { CodeRequest } from "./templates";
-import { Mount, RobotView, Selection, ViewHandle } from "./RobotView";
-import { FormContext, FormContextValue, NameTarget } from "./formContext";
+import { uniqueName } from "./templates";
+import type { CodeRequest } from "./templates";
+import { RobotView } from "./RobotView";
+import type { Mount, Selection, ViewHandle } from "./RobotView";
+import { FormContext } from "./formContext";
+import type { FormContextValue, NameTarget } from "./formContext";
 import { ItemTable } from "./ItemTable";
 import { actionColumns, jointsOf, JointTable } from "./JointTable";
 import { CommandView } from "./CommandView";
@@ -27,7 +30,6 @@ import { ExportCode } from "./ExportCode";
 import {
   exactPattern,
   fitsRef,
-  fullMatch,
   isPlainObject,
   managerPath,
   managerType,
@@ -39,55 +41,59 @@ import { managerTitle, NEEDED_TO_TRAIN, Outline, PageSwitcher } from "./Outline"
 import { hasJointPage, Inspector } from "./Inspectors";
 import { groupTitle, itemGroupsOf } from "./items";
 import { DEFAULT_EPISODE_SEC } from "./SceneInspector";
-import { onlyLookedAt, onTheRobot, selectionFor, selectionFromHash, selectionHashItem } from "./selection";
+import {
+  onlyLookedAt,
+  onTheRobot,
+  selectionFor,
+  selectionForRef,
+  selectionFromHash,
+  selectionHashItem,
+} from "./selection";
 import { useSpecFile } from "./useSpecFile";
 import { useSpecHistory } from "./useSpecHistory";
-import { LastBuild, useCatalog, useLastBuild, useProblems, useRobotPreview } from "./builderData";
+import { useCatalog, useLastBuild, useProblems, useRobotPreview } from "./builderData";
+import type { LastBuild } from "./builderData";
 
-// The editor brings CodeMirror, so it's loaded the first time it's opened
+// The code editor brings CodeMirror, which is large, so only load it when it's first opened
 const CodeEditor = lazy(() => import("./CodeEditor"));
+
+// What's open when the URL doesn't say
+const FIRST_SELECTION: Selection = { kind: "scene", part: "robot" };
 
 // The pattern a new ray-casting sensor starts with. A lidar sweeps all around.
 // Other sensors look down in a grid, like a height scan, if they support one.
 const FIRST_PATTERN: Record<string, string> = { Lidar: "SphericalPattern" };
+const FALLBACK_PATTERN = "GridPattern";
+// The arguments a new sensor's pattern starts with: a 1 m square of rays, 0.1 m apart, straight down
 const FIRST_PATTERN_ARGS: Record<string, Record<string, unknown>> = {
   GridPattern: { resolution: 0.1, size: [1.0, 1.0], direction: [0, 0, -1] },
 };
 
-/** The links a contact manager watches, said over the robot they're lit up on. */
-function ContactLinks({ manager, links }: { manager: ManagerData; links: string[] }) {
-  const raw = manager.args.link_names;
-  const patterns = Array.isArray(raw) ? raw.filter((p): p is string => typeof p === "string") : null;
-  // Without link names it watches every link
-  const watched = patterns ? links.filter((name) => patterns.some((p) => nameMatches(p, name))) : links;
-  return (
-    <div className="contact-links" title={watched.join(", ")}>
-      <strong>{manager.id}</strong>{" "}
-      {patterns ? (
-        <>
-          watches {watched.length} link{watched.length === 1 ? "" : "s"}
-          {watched.length > 0 && watched.length <= 6 && <span className="mono">: {watched.join(", ")}</span>}
-          {!watched.length && <span className="bad"> — its link names match none of the robot's</span>}
-        </>
-      ) : (
-        "watches every link"
-      )}
-    </div>
-  );
-}
+// What a new group of objects is called, by its shape
+const OBJECT_GROUP_NAMES: Record<ObjectShape, string> = { Box: "boxes", Sphere: "spheres", Cylinder: "cylinders" };
+
+// The most link names to write out over the 3D view. The tooltip always lists them all.
+const MAX_LINKS_LISTED = 6;
+
+// The fields that undo their own typing, which are all of them but sliders and checkboxes
+const TEXT_FIELDS = "input:not([type=range]):not([type=checkbox]), textarea";
+
+/** Whether an event came from inside an element that the CSS selector matches. */
+const cameFromInside = (event: Event, cssSelector: string) =>
+  event.target instanceof Element && event.target.closest(cssSelector) !== null;
 
 interface BuilderProps {
   experiment: Experiment;
   /** Whether the workspace is trusted, so its own Python code can run */
   codeAllowed: boolean;
   onDirtyChange: (dirty: boolean) => void;
-  /** The managers it can't train without, for Train to warn of, as NEEDED_TO_TRAIN words them */
+  /** Called with the managers that are missing and needed to train, worded as in NEEDED_TO_TRAIN */
   onMissingChange: (missing: string[]) => void;
-  /** Where in the top bar to put undo, the save state and the like, while the builder shows */
+  /** The place in the top bar for the builder's buttons, or null while the builder is hidden */
   toolbar: HTMLElement | null;
   /** Open another experiment, like the code a spec was exported to */
   onOpen: (experimentId: string) => void;
-  /** The spec was saved, which can change the experiment's name and training defaults */
+  /** Called after a save, which can change the experiment's name and training defaults */
   onSaved: () => void;
 }
 
@@ -119,36 +125,38 @@ export function Builder({
   const { posing, posed } = usePosing(experiment.id, spec, preview, ready, edit);
   const { built, remember: rememberBuild } = useLastBuild(experiment.id);
 
+  // The result of the last build check, until it's dismissed
   const [check, setCheck] = useState<CheckResult | "running" | null>(null);
 
   // What's selected, and how the panels around the 3D view are laid out
-  const [selection, setSelection] = useState<Selection>(
-    () => selectionFromHash(experiment.id) ?? { kind: "scene", part: "robot" },
-  );
-  // The inspector can be closed to give the 3D view the room, and selecting something opens it
+  const [selection, setSelection] = useState<Selection>(() => selectionFromHash(experiment.id) ?? FIRST_SELECTION);
+  // You can close the inspector to make room for the 3D view. Selecting something opens it again.
   const [inspectorOpen, setInspectorOpen] = useState(true);
   const [poseOpen, setPoseOpen] = useState(false);
   // True when you've expanded the 3D view, to keep it large while editing other settings
   const [pinned, setPinned] = useState(false);
-  // Changing the selection ends that
+  // Changing the selection shrinks the expanded 3D view
   useEffect(() => setPinned(false), [selection]);
   // True once you ask for the page's settings. On a narrow screen the inspector covers the
   // table, so it only opens when asked.
   const [settingsAsked, setSettingsAsked] = useState(false);
-  // Narrower than a phone, one column shows at a time, and the outline is one of them
+  // A phone shows one column at a time. True while that column is the outline.
   const [showOutline, setShowOutline] = useState(false);
   const view = useRef<ViewHandle | null>(null);
-  // The joints or links of the field being hovered, or else of the one being typed in, shown on
-  // the robot in place of the selection's
+  // The joints or links named by the field you're hovering, and by the field you're typing in. The
+  // robot shows the hovered field's, or else the focused field's, or else the selection's.
   const [pointed, setPointed] = useState<{ hover: NameTarget | null; focus: NameTarget | null }>({
     hover: null,
     focus: null,
   });
 
-  // What's open over it: the code editor on a module of your own, export, problems, the JSON
+  // What's open over the page: the code editor, the export panel, the problem list and the JSON
   const [coding, setCoding] = useState<CodeRequest | null>(null);
   const [exporting, setExporting] = useState(false);
+  const exportButton = useRef<HTMLButtonElement>(null);
   const [showProblems, setShowProblems] = useState(false);
+  const problemsOpen = showProblems && problems.length > 0;
+  const problemsButton = useRef<HTMLButtonElement>(null);
   const [showJson, setShowJson] = useState(false);
 
   const specSaved = useCallback(
@@ -178,15 +186,21 @@ export function Builder({
     onReplaced: rereadCatalog,
   });
   useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
+
+  const usedTypes = new Set(spec?.managers.map((manager) => managerType(registry, manager)));
+  // Before the spec and the catalog are read, no manager can be called missing
+  const canTellMissing = spec !== null && registry !== null;
+  const missingManagers = Object.entries(NEEDED_TO_TRAIN)
+    .filter(([type]) => canTellMissing && !usedTypes.has(type))
+    .map(([, description]) => description);
   // Join the list into one string, so the parent is only told when the missing managers change
-  const missing = Object.entries(NEEDED_TO_TRAIN)
-    .filter(([type]) => spec && registry && !spec.managers.some((m) => managerType(registry, m) === type))
-    .map(([, what]) => what)
-    .join("\n");
-  useEffect(() => onMissingChange(missing ? missing.split("\n") : []), [missing, onMissingChange]);
+  const missingText = missingManagers.join("\n");
+  useEffect(() => onMissingChange(missingText ? missingText.split("\n") : []), [missingText, onMissingChange]);
+
+  // Have the browser ask before the page closes with unsaved edits
   useEffect(() => {
     if (!dirty) return;
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty]);
@@ -199,107 +213,132 @@ export function Builder({
     else params.delete("item");
     setHash(params);
   }, [selection]);
-  // Back and Forward open what the URL they went to names, while it's this spec's
+  // Back and Forward change the URL, so open what it names now, if it's still for this spec
   useEffect(() => {
     const onPop = () => {
-      if (hashParams().get("experiment") !== experiment.id) return;
-      setSelection(selectionFromHash(experiment.id) ?? { kind: "scene", part: "robot" });
+      const urlExperiment = hashParams().get("experiment");
+      if (urlExperiment !== experiment.id) return;
+      setSelection(selectionFromHash(experiment.id) ?? FIRST_SELECTION);
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, [experiment.id]);
 
   const pointAt = useCallback(
-    (how: "hover" | "focus", target: NameTarget | null) => setPointed((p) => ({ ...p, [how]: target })),
+    (how: "hover" | "focus", target: NameTarget | null) => setPointed((previous) => ({ ...previous, [how]: target })),
     [],
   );
-  const selectionRef = useRef(selection);
-  selectionRef.current = selection;
-  // A field that's gone with the selection gets no mouseleave or blur to say so
+  // A field that disappears with the selection never sends mouseleave or blur, so clear both here
   useEffect(() => setPointed({ hover: null, focus: null }), [selection]);
 
-  // Clicking a link or site is usually a quick look. Remember what was open before, and go
-  // back to it when the link or site is closed.
-  const beforeLink = useRef<Selection>(null);
-  /** Show something in the inspector, opening it if it was closed. */
-  const select = useCallback((next: Selection) => {
+  // The callbacks and key handlers below read the newest selection from this ref
+  const selectionRef = useRef(selection);
+  selectionRef.current = selection;
+  // Clicking a link or site is usually a quick look. Remember what was open before, and go back
+  // to it when the link or site is closed.
+  const beforeQuickLook = useRef<Selection>(null);
+
+  /** Open something in the inspector. Null closes a quick look, or else clears the selection. */
+  const select = useCallback((requested: Selection) => {
     navigate();
-    const current = selectionRef.current;
-    if (onlyLookedAt(next)) {
-      if (!onlyLookedAt(current)) beforeLink.current = current;
-    } else if (!next && onlyLookedAt(current) && beforeLink.current) {
-      next = beforeLink.current;
-    }
-    if (!onlyLookedAt(next)) beforeLink.current = null;
+    const startsQuickLook = onlyLookedAt(requested);
+    const inQuickLook = onlyLookedAt(selectionRef.current);
+    let next = requested;
+    if (!requested && inQuickLook && beforeQuickLook.current) next = beforeQuickLook.current;
+
+    if (!startsQuickLook) beforeQuickLook.current = null;
+    else if (!inQuickLook) beforeQuickLook.current = selectionRef.current;
+
     setSelection(next);
     setSettingsAsked(false);
     setShowOutline(false);
     if (next) setInspectorOpen(true);
   }, []);
-  /** Close the inspector, or go back from a link to what was open before it. */
+
+  /** Close the inspector, or go back from a quick look to what was open before it. */
   const closeInspector = useCallback(() => {
-    if (onlyLookedAt(selectionRef.current) && beforeLink.current) select(null);
+    const inQuickLook = onlyLookedAt(selectionRef.current);
+    if (inQuickLook && beforeQuickLook.current) select(null);
     else setInspectorOpen(false);
   }, [select]);
 
-  // Esc goes from an item back to its manager, and then closes the inspector, unless it's
-  // ending an edit in a field
+  // Esc closes the problem list, or goes from an item back to its manager, or closes the inspector.
+  // In a field, Esc only ends the edit.
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
-      if ((e.target as HTMLElement | null)?.closest?.("input, select, textarea, .modal")) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      const inFieldOrDialog = cameFromInside(event, "input, select, textarea, .modal");
+      if (inFieldOrDialog) return;
+      if (problemsOpen) {
+        setShowProblems(false);
+        problemsButton.current?.focus();
+        return;
+      }
       const current = selectionRef.current;
       if (current?.kind === "manager" && current.item) {
         setSelection({ kind: "manager", id: current.id });
         setSettingsAsked(false);
-      } else closeInspector();
+      } else {
+        closeInspector();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [closeInspector]);
+  }, [closeInspector, problemsOpen]);
 
-  // It's the saved spec that's built, so the edits are saved first
+  /** Build the environment once, to find problems that only show then. The server builds the saved spec. */
   const runCheck = async () => {
-    if (dirty && !(await save())) return;
+    if (dirty) {
+      const didSave = await save();
+      if (!didSave) return;
+    }
     setCheck("running");
-    const checked = spec;
     try {
       const result = await api.checkSpec(experiment.id);
       setCheck(result);
-      if (result.ok && checked) rememberBuild({ result, spec: checked });
-    } catch (e) {
-      setCheck({ ok: false, error: errorMessage(e) });
+      if (result.ok && spec) rememberBuild({ result, spec });
+    } catch (error) {
+      setCheck({ ok: false, error: errorMessage(error) });
     }
   };
 
-  // ⌘S saves; ⌘Z undoes, and ⌘⇧Z or Ctrl+Y redoes. Ctrl for Cmd off a Mac.
+  // ⌘S saves, ⌘Z undoes, and ⌘⇧Z or ⌘Y redoes. Ctrl works in place of ⌘.
   const saveRef = useRef(save);
   saveRef.current = save;
   const rootRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey) || e.defaultPrevented) return;
+    const saveWithKeys = () => {
+      // Some fields only change the spec when you leave them. Leave the focused field and come back
+      // to it, so the save includes what the field shows.
+      const field = document.activeElement;
+      if (field instanceof HTMLElement) {
+        field.blur();
+        field.focus();
+      }
+      saveRef.current();
+    };
+    const onKey = (event: KeyboardEvent) => {
+      const hasModifier = event.metaKey || event.ctrlKey;
+      if (!hasModifier || event.defaultPrevented) return;
       // A dialog, like the code editor, has keys of its own
-      if ((e.target as HTMLElement | null)?.closest?.(".modal")) return;
-      const key = e.key.toLowerCase();
+      const inDialog = cameFromInside(event, ".modal");
+      if (inDialog) return;
+
+      const key = event.key.toLowerCase();
       if (key === "s") {
-        e.preventDefault();
-        // Some fields only change the spec when you leave them, so leave the one being typed in
-        // and come back to it, for the save to have what it shows
-        const field = document.activeElement as HTMLElement | null;
-        field?.blur();
-        field?.focus();
-        saveRef.current();
+        event.preventDefault();
+        saveWithKeys();
         return;
       }
       if (key !== "z" && key !== "y") return;
-      // The builder is kept, hidden, while the runs are shown
-      if (!rootRef.current?.offsetParent) return;
-      // A text field undoes its own typing first, as it would anywhere else
-      const target = e.target as HTMLElement | null;
-      if (target?.closest?.("input:not([type=range]):not([type=checkbox]), textarea")) return;
-      e.preventDefault();
-      if (key === "y" || e.shiftKey) redo();
+      // The builder stays on the page, hidden, while the runs are shown. Don't undo then.
+      const isShown = Boolean(rootRef.current?.offsetParent);
+      if (!isShown) return;
+      // Leave ⌘Z in a text field to the browser, which undoes the typing
+      const inTextField = cameFromInside(event, TEXT_FIELDS);
+      if (inTextField) return;
+      event.preventDefault();
+      if (key === "y" || event.shiftKey) redo();
       else undo();
     };
     window.addEventListener("keydown", onKey);
@@ -314,27 +353,23 @@ export function Builder({
       code: { modules: codeModules, open: setCoding },
       names: preview
         ? {
-            joint: movableJoints(preview).map((j) => j.name),
-            link: preview.links.map((l) => l.name),
+            joint: movableJoints(preview).map((joint) => joint.name),
+            link: preview.links.map((link) => link.name),
             merged: preview.merged_links ?? [],
           }
         : undefined,
       pointAt,
-      open: (ref: string) => {
-        if (ref === "robot" || ref === "terrain") select({ kind: "scene", part: ref });
-        else if (ref === "terrain_layout") select({ kind: "scene", part: "terrain" });
-        else if (ref.startsWith("sensors.")) select({ kind: "sensor", name: ref.slice("sensors.".length) });
-        else select({ kind: "manager", id: ref });
-      },
+      open: (ref: string) => select(selectionForRef(ref)),
     }),
     [registry, spec, problems, codeModules, preview, pointAt, select],
   );
 
-  /** A module was saved: import it if the spec doesn't yet, and read the catalog again. */
+  /** After a module is saved, import it if the spec doesn't yet, and read the catalog again. */
   const codeSaved = (module: string) => {
-    if (!specRef.current?.imports?.includes(module)) {
-      edit((d) => {
-        d.imports = [...(d.imports ?? []), module];
+    const alreadyImported = specRef.current?.imports?.includes(module);
+    if (!alreadyImported) {
+      edit((draft) => {
+        draft.imports = [...(draft.imports ?? []), module];
       });
     }
     rereadCatalog();
@@ -343,25 +378,37 @@ export function Builder({
   if (loadError) return <div className="banner error">{loadError}</div>;
   if (!spec) return <p className="muted">Loading the spec…</p>;
 
+  // A spec experiment's id is "spec:" and then the path of its file
+  const specFile = experiment.id.replace(/^spec:/, "");
   const sensors = spec.scene.sensors ?? {};
+  const objects = spec.scene.objects ?? {};
   const highlight = highlightedLinks(spec, registry, preview, selection, pointed.hover ?? pointed.focus);
-  // A manager with items, like rewards, or with joints, has them as a table in the middle, and
-  // the one selected, or else the manager's own settings, in the inspector
-  const selectedIndex = selection?.kind === "manager" ? spec.managers.findIndex((m) => m.id === selection.id) : -1;
-  const selectedManager = spec.managers[selectedIndex];
+
+  // The manager that's open, and the name of the item or joint that's open in it
+  const selectedIndex =
+    selection?.kind === "manager" ? spec.managers.findIndex((manager) => manager.id === selection.id) : -1;
+  const selectedManager: ManagerData | undefined = spec.managers[selectedIndex];
+  const selectedItem = selection?.kind === "manager" ? (selection.item ?? null) : null;
+  const selectedInfo = selectedManager && registry?.managers[selectedManager.class];
+  const selectedTitle = selectedManager ? managerTitle(spec, registry, selectedManager).title : "";
+
+  // Some managers have a page in the middle: a table of items, a table of joints, or the ranges of
+  // a command manager. The inspector then shows the open item, or else the manager's own settings.
   const groups = itemGroupsOf(selectedManager, registry);
   const jointPage = hasJointPage(selectedManager, registry);
-  const selectedInfo = selectedManager && registry?.managers[selectedManager.class];
-  // A command manager's ranges are drawn, and a contact manager's links shown on the robot
   const commandRange = selectedInfo?.type === "command" ? selectedInfo.params.range?.schema : undefined;
-  const contactPage = selectedInfo?.type === "contact";
-  // Show the items table when the manager has items, joints or command ranges, unless the 3D
-  // view is expanded
-  const itemLayout = (groups.length > 0 || jointPage || Boolean(commandRange)) && !pinned;
-  // Otherwise, show the 3D view large when it's expanded, the inspector is closed, or the
-  // selection is on the robot, like a contact manager's links. If not, the settings are large.
-  const sceneLayout = !itemLayout && (pinned || !inspectorOpen || contactPage || onTheRobot(selection));
-  const layout = itemLayout ? "items" : sceneLayout ? "scene" : "editor";
+  const hasPage = groups.length > 0 || jointPage || Boolean(commandRange);
+  // A contact manager has no page. Its links are shown on the robot.
+  const isContactManager = selectedInfo?.type === "contact";
+
+  // Give the most room to the manager's page, unless the 3D view is expanded
+  const itemLayout = hasPage && !pinned;
+  // Without a page, give it to the 3D view when that's expanded, when the inspector is closed, or
+  // when the selection is something you see on or around the robot. Otherwise give it to the settings.
+  const sceneLayout = !itemLayout && (pinned || !inspectorOpen || isContactManager || onTheRobot(selection));
+  let layout: "items" | "scene" | "editor" = "editor";
+  if (itemLayout) layout = "items";
+  if (sceneLayout) layout = "scene";
   const switcher = selectedManager && (
     <PageSwitcher
       spec={spec}
@@ -370,38 +417,115 @@ export function Builder({
       onSelect={(id) => select({ kind: "manager", id })}
     />
   );
-  // The table is open but no settings were asked for, so a narrow screen keeps the inspector
-  // hidden
-  const unasked = layout === "items" && selection?.kind === "manager" && !selection.item && !settingsAsked;
+  // The table is open but no settings were asked for, so a narrow screen keeps the inspector hidden
+  const unasked = itemLayout && !selectedItem && !settingsAsked;
+  const bodyClasses = [
+    "builder-body",
+    layout,
+    !inspectorOpen && "no-inspector",
+    unasked && "unasked",
+    showOutline && "phone-outline",
+  ];
+  /** Open the manager's own settings in the inspector. */
   const showSettings = () => {
     if (!selectedManager) return;
     select({ kind: "manager", id: selectedManager.id });
     setSettingsAsked(true);
   };
+  /** Open an item or joint of the manager, or the manager's own settings for null. */
+  const selectItem = (item: string | null) => {
+    if (item && selectedManager) select({ kind: "manager", id: selectedManager.id, item });
+    else showSettings();
+  };
+  /** On a phone, go back from an item to its manager's settings, and from those to the table. */
+  const backToTable = () => {
+    if (selectedItem && selectedManager) select({ kind: "manager", id: selectedManager.id });
+    else setSettingsAsked(false);
+  };
   // The open ActuatorManager, whose default_pos the robot's current pose can be written into
   const poseTarget =
-    selection?.kind === "manager" && preview
-      ? actuatorManagers(spec, movableJoints(preview)).find((a) => a.id === selection.id)
+    selectedManager && preview
+      ? actuatorManagers(spec, movableJoints(preview)).find((actuators) => actuators.id === selectedManager.id)
       : undefined;
+  const canSavePose = Boolean(poseTarget && !poseTarget.unreadable && poseTarget.joints.length && posing.joints);
+  const savePose = () => {
+    const joints = posing.joints;
+    if (!poseTarget || !joints) return;
+    edit((draft) => saveDefaultPose(draft, poseTarget, joints));
+  };
 
   const addSensor = (mount: Mount, type: string) => {
-    let name = type.toLowerCase();
-    for (let n = 2; name in sensors; n++) name = `${type.toLowerCase()}_${n}`;
-    // A site is the sensor's link and offsets
+    const name = uniqueName(type.toLowerCase(), Object.keys(sensors));
+    // On a link, a sensor has offsets of its own. A site already has a link and offsets.
     const sensor: SensorData =
       "site" in mount
         ? { type, site: mount.site }
         : { type, link: mount.link, pos_offset: [0, 0, 0], euler_offset: [0, 0, 0] };
     const patterns = registry?.sensors?.[type]?.patterns ?? [];
     if (patterns.length) {
-      const pattern = [FIRST_PATTERN[type], "GridPattern"].find((p) => p && patterns.includes(p)) ?? patterns[0];
+      const preferred = [FIRST_PATTERN[type], FALLBACK_PATTERN];
+      const pattern = preferred.find((name) => patterns.includes(name)) ?? patterns[0];
       sensor.options = { pattern: { type: pattern, ...FIRST_PATTERN_ARGS[pattern] } };
     }
-    edit((d) => {
-      d.scene.sensors = { ...(d.scene.sensors ?? {}), [name]: sensor };
+    edit((draft) => {
+      draft.scene.sensors = { ...(draft.scene.sensors ?? {}), [name]: sensor };
     });
     select({ kind: "sensor", name });
   };
+  const moveSensor = (name: string, pos: number[], euler: number[]) =>
+    edit((draft) => {
+      const sensor = draft.scene.sensors?.[name];
+      if (!sensor) return;
+      sensor.pos_offset = pos;
+      sensor.euler_offset = euler;
+    });
+
+  const addObjects = (shape: ObjectShape) => {
+    const name = uniqueName(OBJECT_GROUP_NAMES[shape], Object.keys(objects));
+    edit((draft) => {
+      draft.scene.objects = { ...(draft.scene.objects ?? {}), [name]: { shape } };
+    });
+    select({ kind: "object", name });
+  };
+
+  const addManager = (className: string) => {
+    const takenIds = spec.managers.map((manager) => manager.id);
+    const id = newManagerId(className, takenIds);
+    // Fill in each required reference that only one thing fits, like the actuators for a
+    // PowerMonitor, so the new manager doesn't start with a problem. Leave out the ground, which
+    // fits wherever the robot does but is rarely what's meant.
+    const targets = refTargets(spec, registry).filter((target) => target.id !== "terrain");
+    const args: Record<string, unknown> = {};
+    for (const [name, param] of Object.entries(registry?.managers[className]?.params ?? {})) {
+      const allowed = param.schema["x-ref"];
+      const fitting = allowed ? targets.filter((target) => fitsRef(target, allowed)) : [];
+      if (param.required && fitting.length === 1) args[name] = { $ref: fitting[0].id };
+    }
+    edit((draft) => {
+      draft.managers.push({ id, class: className, args });
+    });
+    select({ kind: "manager", id });
+  };
+
+  // The extra columns of an observation table: each item's size, which only a build can tell
+  const observationProps = (manager: ManagerData, param: string) => ({
+    sizes: observationSizes(manager, param, built),
+    history: typeof manager.args.history_len === "number" ? manager.args.history_len : 1,
+    onCheck: runCheck,
+    checking: check === "running",
+  });
+  const itemCount = groups.reduce((count, { param }) => {
+    const items = selectedManager?.args[param] ?? {};
+    return count + Object.keys(items).length;
+  }, 0);
+  const episodeSec =
+    spec.env && "max_episode_length_sec" in spec.env
+      ? (spec.env.max_episode_length_sec as number | null)
+      : DEFAULT_EPISODE_SEC;
+
+  let saveStateText = "Saved";
+  if (dirty) saveStateText = "Unsaved";
+  if (saving) saveStateText = "Saving…";
 
   return (
     <FormContext.Provider value={context}>
@@ -422,13 +546,14 @@ export function Builder({
                 <HistoryIcon redo />
               </button>
               <button
+                ref={problemsButton}
                 className={`status-button${problems.length ? " has-problems" : ""}`}
                 onClick={() => problems.length && setShowProblems(!showProblems)}
-                aria-expanded={showProblems}
+                aria-expanded={problemsOpen}
                 title={problems.length ? "Show the problems" : undefined}
               >
                 <span className={`dot ${dirty ? "status-queued" : "status-completed"}`} aria-hidden />
-                {saving ? "Saving…" : dirty ? "Unsaved" : "Saved"}
+                {saveStateText}
                 <span className="muted">·</span>
                 {problems.length ? `${problems.length} problem${problems.length > 1 ? "s" : ""}` : "no problems"}
               </button>
@@ -454,6 +579,7 @@ export function Builder({
                 {check === "running" ? "Building…" : "Check build"}
               </button>
               <button
+                ref={exportButton}
                 className="button ghost"
                 onClick={() => setExporting(!exporting)}
                 aria-expanded={exporting}
@@ -466,17 +592,17 @@ export function Builder({
                   Save
                 </button>
               )}
-              {showProblems && problems.length > 0 && (
+              {problemsOpen && (
                 <ul className="popover problem-list">
-                  {problems.map((p, i) => (
-                    <li key={i}>
+                  {problems.map((problem, index) => (
+                    <li key={index}>
                       <button
                         onClick={() => {
-                          select(selectionFor(p.where, spec));
+                          select(selectionFor(problem.where, spec));
                           setShowProblems(false);
                         }}
                       >
-                        <span className="mono">{p.where}</span> {p.message}
+                        <span className="mono">{problem.where}</span> {problem.message}
                       </button>
                     </li>
                   ))}
@@ -521,31 +647,23 @@ export function Builder({
                   dirty={dirty}
                   problems={problems.length}
                   onOpen={onOpen}
-                  onClose={() => setExporting(false)}
+                  onClose={() => {
+                    setExporting(false);
+                    exportButton.current?.focus();
+                  }}
                 />
               )}
             </div>,
             toolbar,
           )}
 
-        <div
-          className={`builder-body ${layout}${inspectorOpen ? "" : " no-inspector"}${unasked ? " unasked" : ""}${
-            showOutline ? " phone-outline" : ""
-          }`}
-        >
-          {/* One column at a time on a phone, so each has the way back to the one before it */}
+        <div className={bodyClasses.filter(Boolean).join(" ")}>
+          {/* A phone shows one column at a time, so each column has a button back to the one before */}
           {!showOutline && (
             <nav className="phone-back">
-              {layout === "items" && !unasked && selectedManager ? (
-                <button
-                  className="link-button"
-                  onClick={() =>
-                    selection?.kind === "manager" && selection.item
-                      ? select({ kind: "manager", id: selectedManager.id })
-                      : setSettingsAsked(false)
-                  }
-                >
-                  ‹ {managerTitle(spec, registry, selectedManager).title}
+              {itemLayout && !unasked ? (
+                <button className="link-button" onClick={backToTable}>
+                  ‹ {selectedTitle}
                 </button>
               ) : (
                 <button className="link-button" onClick={() => setShowOutline(true)}>
@@ -561,43 +679,15 @@ export function Builder({
             selection={selection}
             onSelect={select}
             onAddSensor={(type) => addSensor({ link: preview?.links[0]?.name ?? null }, type)}
-            onAddObjects={(shape) => {
-              const objects = spec.scene.objects ?? {};
-              const base = { Box: "boxes", Sphere: "spheres", Cylinder: "cylinders" }[shape];
-              let name = base;
-              for (let n = 2; name in objects; n++) name = `${base}_${n}`;
-              edit((d) => {
-                d.scene.objects = { ...(d.scene.objects ?? {}), [name]: { shape } };
-              });
-              select({ kind: "object", name });
-            }}
-            onAddManager={(cls) => {
-              const id = newManagerId(
-                cls,
-                spec.managers.map((m) => m.id),
-              );
-              // A reference it needs is filled in when there's only one thing it could be, like
-              // the actuators for a PowerMonitor, so a new manager doesn't start out with a problem.
-              // The ground fits wherever the robot does, but is rarely what's meant.
-              const targets = refTargets(spec, registry).filter((t) => t.id !== "terrain");
-              const args: Record<string, unknown> = {};
-              for (const [name, param] of Object.entries(registry?.managers[cls]?.params ?? {})) {
-                const allowed = param.schema["x-ref"];
-                const fits = allowed ? targets.filter((t) => fitsRef(t, allowed)) : [];
-                if (param.required && fits.length === 1) args[name] = { $ref: fits[0].id };
-              }
-              edit((d) => {
-                d.managers.push({ id, class: cls, args });
-              });
-              select({ kind: "manager", id });
-            }}
+            onAddObjects={addObjects}
+            onAddManager={addManager}
           />
-          {itemLayout && jointPage && selection?.kind === "manager" && (
+          {itemLayout && jointPage && selectedManager && (
             <main className="item-host">
               <JointTable
-                title={managerTitle(spec, registry, selectedManager).title}
+                title={selectedTitle}
                 manager={selectedManager}
-                params={registry?.managers[selectedManager.class]?.params ?? {}}
+                params={selectedInfo?.params ?? {}}
                 joints={preview ? jointsOf(selectedManager, spec, registry, movableJoints(preview)) : null}
                 empty={
                   selectedInfo?.type === "action"
@@ -606,45 +696,36 @@ export function Builder({
                 }
                 derived={actionColumns(selectedManager, spec, registry, preview)}
                 switcher={switcher}
-                selected={selection.item ?? null}
-                onSelect={(item) => (item ? select({ kind: "manager", id: selectedManager.id, item }) : showSettings())}
+                selected={selectedItem}
+                onSelect={selectItem}
               />
             </main>
           )}
-          {itemLayout && commandRange && selection?.kind === "manager" && (
+          {itemLayout && commandRange && selectedManager && (
             <main className="item-host">
               <CommandView
-                title={managerTitle(spec, registry, selectedManager).title}
+                title={selectedTitle}
                 manager={selectedManager}
                 schema={commandRange}
                 onShowSettings={showSettings}
                 switcher={switcher}
                 onChange={(range) =>
-                  edit((d) => {
-                    d.managers[selectedIndex].args.range = range;
+                  edit((draft) => {
+                    draft.managers[selectedIndex].args.range = range;
                   })
                 }
               />
             </main>
           )}
-          {itemLayout && !jointPage && groups.length > 0 && selection?.kind === "manager" && (
+          {itemLayout && !jointPage && groups.length > 0 && selectedManager && (
             <main className="item-host">
-              {groups.map(({ param, item }, i) => (
+              {groups.map(({ param, item }, index) => (
                 <ItemTable
                   key={param}
-                  title={managerTitle(spec, registry, selectedManager).title}
-                  // An event manager's groups each get a section of the page, under one title
+                  title={selectedTitle}
+                  // An event manager has several groups. Each is a section of the page, under one title.
                   section={
-                    groups.length > 1
-                      ? {
-                          title: groupTitle(param),
-                          first: i === 0,
-                          total: groups.reduce(
-                            (n, g) => n + Object.keys(Object(selectedManager.args[g.param] ?? {})).length,
-                            0,
-                          ),
-                        }
-                      : undefined
+                    groups.length > 1 ? { title: groupTitle(param), first: index === 0, total: itemCount } : undefined
                   }
                   managerId={selectedManager.id}
                   managerClass={selectedManager.class}
@@ -652,25 +733,13 @@ export function Builder({
                   value={selectedManager.args[param]}
                   path={`${managerPath(selectedIndex, selectedManager.id)}.${param}`}
                   switcher={switcher}
-                  {...(selectedInfo?.type === "observation" && {
-                    sizes: observationSizes(selectedManager, param, built),
-                    history:
-                      typeof selectedManager.args.history_len === "number" ? selectedManager.args.history_len : 1,
-                    onCheck: runCheck,
-                    checking: check === "running",
-                  })}
-                  episodeSec={
-                    spec.env && "max_episode_length_sec" in spec.env
-                      ? (spec.env.max_episode_length_sec as number | null)
-                      : DEFAULT_EPISODE_SEC
-                  }
-                  selected={selection.item ?? null}
-                  onSelect={(item) =>
-                    item ? select({ kind: "manager", id: selectedManager.id, item }) : showSettings()
-                  }
-                  onChange={(next) =>
-                    edit((d) => {
-                      d.managers[selectedIndex].args[param] = next;
+                  {...(selectedInfo?.type === "observation" && observationProps(selectedManager, param))}
+                  episodeSec={episodeSec}
+                  selected={selectedItem}
+                  onSelect={selectItem}
+                  onChange={(items) =>
+                    edit((draft) => {
+                      draft.managers[selectedIndex].args[param] = items;
                     })
                   }
                 />
@@ -685,21 +754,15 @@ export function Builder({
               stage={previewStage}
               error={previewError}
               sensors={sensors}
-              objects={spec.scene.objects ?? {}}
+              objects={objects}
               selection={selection}
               onSelect={select}
               highlight={highlight}
               onAddSensor={addSensor}
-              onMoveSensor={(name, pos, euler) =>
-                edit((d) => {
-                  const sensor = d.scene.sensors![name];
-                  sensor.pos_offset = pos;
-                  sensor.euler_offset = euler;
-                })
-              }
+              onMoveSensor={moveSensor}
             />
             {!sceneLayout && (
-              // The whole preview is the button, so a click doesn't turn the robot instead
+              // This button covers the whole small view, so a click enlarges it and doesn't turn the robot
               <button
                 className="mini-expand"
                 onClick={() => setPinned(true)}
@@ -707,7 +770,7 @@ export function Builder({
                 aria-label="Show the robot large"
               />
             )}
-            {/* Posing is watched in the 3D view, so its sliders sit over it */}
+            {/* The pose sliders sit over the 3D view, so you can watch the robot while you move them */}
             {posed && (
               <div className={`pose-float${poseOpen ? " open" : ""}`}>
                 <button
@@ -726,20 +789,20 @@ export function Builder({
               </div>
             )}
           </div>
-          {/* Outside the view, which clips, so they can sit above the small one */}
+          {/* The 3D view cuts off what's outside it. These sit above the small view, so they're not in it. */}
           <div className="viewer-actions">
-            {contactPage && sceneLayout && preview && (
-              <ContactLinks manager={selectedManager} links={preview.links.map((l) => l.name)} />
+            {isContactManager && sceneLayout && selectedManager && preview && (
+              <ContactLinks manager={selectedManager} links={preview.links.map((link) => link.name)} />
             )}
             {poseTarget && (
               <button
                 className="button secondary"
-                disabled={!!poseTarget.unreadable || !poseTarget.joints.length || !posing.joints}
+                disabled={!canSavePose}
                 title={
                   poseTarget.unreadable ??
                   `Write the robot's current pose, as Pose sets it, into ${poseTarget.id}'s default_pos`
                 }
-                onClick={() => edit((d) => saveDefaultPose(d, poseTarget, posing.joints!))}
+                onClick={savePose}
               >
                 Use current pose
               </button>
@@ -780,13 +843,7 @@ export function Builder({
         </div>
       </div>
       {showJson && (
-        <JsonView
-          spec={spec}
-          file={experiment.id.replace(/^spec:/, "")}
-          selection={selection}
-          dirty={dirty}
-          onClose={() => setShowJson(false)}
-        />
+        <JsonView spec={spec} file={specFile} selection={selection} dirty={dirty} onClose={() => setShowJson(false)} />
       )}
       {coding && (
         <Suspense fallback={null}>
@@ -804,10 +861,39 @@ export function Builder({
   );
 }
 
+/** Says over the robot which links a contact manager watches. Those links are tinted there too. */
+function ContactLinks({ manager, links }: { manager: ManagerData; links: string[] }) {
+  const linkNames = manager.args.link_names;
+  // Without link names, a contact manager watches every link
+  const patterns = linkNames == null ? null : stringsIn(linkNames);
+  const watched = patterns ? links.filter((name) => patterns.some((pattern) => nameMatches(pattern, name))) : links;
+  const canListAll = watched.length > 0 && watched.length <= MAX_LINKS_LISTED;
+  return (
+    <div className="contact-links" title={watched.join(", ")}>
+      <strong>{manager.id}</strong>{" "}
+      {patterns ? (
+        <>
+          watches {watched.length} link{watched.length === 1 ? "" : "s"}
+          {canListAll && <span className="mono">: {watched.join(", ")}</span>}
+          {!watched.length && <span className="bad">. Its link names match none of the robot's.</span>}
+        </>
+      ) : (
+        "watches every link"
+      )}
+    </div>
+  );
+}
+
+/** An argument that's a string or a list of strings, as a list. Anything else in it is left out. */
+function stringsIn(value: unknown): string[] {
+  if (typeof value === "string") return [value];
+  return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : [];
+}
+
 /**
- * The links to tint in the 3D view: those of the field pointed at, so a pattern can be checked
- * as it's written; else those the selected actuator or contact manager matches; or else every
- * contact manager's.
+ * The links to tint in the 3D view. A field you point at comes first, so you can check a pattern
+ * as you write it. Otherwise it's the links of the selected actuator or contact manager, or else
+ * of every contact manager.
  */
 function highlightedLinks(
   spec: SpecData,
@@ -817,53 +903,47 @@ function highlightedLinks(
   pointed: NameTarget | null,
 ): string[] {
   if (!preview) return [];
-  const patternsIn = (value: unknown) =>
-    typeof value === "string"
-      ? [value]
-      : Array.isArray(value)
-        ? value.filter((v): v is string => typeof v === "string")
-        : [];
-  const matching = (names: string[], patterns: string[]) =>
-    names.filter((name) => patterns.some((pattern) => fullMatch(pattern, name)));
-  const links = preview.links.map((l) => l.name);
+  const matchesAny = (patterns: string[], name: string) => patterns.some((pattern) => nameMatches(pattern, name));
+  const linksMatching = (patterns: string[]) =>
+    preview.links.map((link) => link.name).filter((name) => matchesAny(patterns, name));
   // A joint is shown by the link it moves
-  const jointLinks = (patterns: string[]) =>
-    preview.joints.filter((j) => patterns.some((p) => fullMatch(p, j.name))).map((j) => j.link);
+  const linksOfJoints = (patterns: string[]) =>
+    preview.joints.filter((joint) => matchesAny(patterns, joint.name)).map((joint) => joint.link);
 
-  if (pointed) return pointed.kind === "joint" ? jointLinks(pointed.patterns) : matching(links, pointed.patterns);
-  // A link or site picked to look at is shown alone, by the selection's own color
-  if (onlyLookedAt(selection)) return [];
+  if (pointed) return pointed.kind === "joint" ? linksOfJoints(pointed.patterns) : linksMatching(pointed.patterns);
+  // The 3D view already colors a selected link or site, so don't tint others beside it
+  const isQuickLook = onlyLookedAt(selection);
+  if (isQuickLook) return [];
 
-  const selected = selection?.kind === "manager" ? spec.managers.find((m) => m.id === selection.id) : undefined;
-  if (selected && managerType(registry, selected) === "actuator") {
-    // The selected joint, or else all it drives
-    const joint = selection?.kind === "manager" ? selection.item : undefined;
-    return jointLinks(joint ? [exactPattern(joint)] : patternsIn(selected.args.joint_names));
+  if (selection?.kind === "manager") {
+    const selected = spec.managers.find((manager) => manager.id === selection.id);
+    const type = selected && managerType(registry, selected);
+    // The selected joint, or else every joint the manager drives
+    if (type === "actuator" && selection.item) return linksOfJoints([exactPattern(selection.item)]);
+    if (type === "actuator") return linksOfJoints(stringsIn(selected?.args.joint_names));
+    if (type === "contact") return linksMatching(stringsIn(selected?.args.link_names));
   }
-  if (selected && managerType(registry, selected) === "contact")
-    return matching(links, patternsIn(selected.args.link_names));
-  return matching(
-    links,
-    spec.managers.filter((m) => managerType(registry, m) === "contact").flatMap((m) => patternsIn(m.args.link_names)),
-  );
+  const contactManagers = spec.managers.filter((manager) => managerType(registry, manager) === "contact");
+  return linksMatching(contactManagers.flatMap((manager) => stringsIn(manager.args.link_names)));
 }
 
-/** Each observation's size from the last build, where its function is as it was built. */
-function observationSizes(manager: ManagerData, param: string, built: LastBuild | null) {
-  const now = isPlainObject(manager.args[param]) ? manager.args[param] : {};
-  const then = built?.spec.managers.find((m) => m.id === manager.id)?.args[param];
-  const sizes = built?.result.observation_items?.[manager.id] ?? {};
-  // Only the function decides the size; a scale, noise or clip leaves it as it was
-  const source = (item: unknown) => (isPlainObject(item) ? JSON.stringify([item.fn, item.params]) : null);
-  return Object.fromEntries(
-    Object.keys(now).map((key) => {
-      const same = isPlainObject(then) && source(then[key]) === source(now[key]);
-      return [key, same && key in sizes ? sizes[key] : null];
-    }),
-  );
+/** Each observation's size in the last build, or null if the item is new or its function has changed. */
+function observationSizes(manager: ManagerData, param: string, built: LastBuild | null): Record<string, number | null> {
+  const items = isPlainObject(manager.args[param]) ? manager.args[param] : {};
+  const builtItems = built?.spec.managers.find((other) => other.id === manager.id)?.args[param];
+  const builtSizes = built?.result.observation_items?.[manager.id] ?? {};
+  // Only the function decides the size. The scale, noise and clip don't change it.
+  const functionOf = (item: unknown) => (isPlainObject(item) ? JSON.stringify([item.fn, item.params]) : null);
+
+  const sizes: Record<string, number | null> = {};
+  for (const [key, item] of Object.entries(items)) {
+    const isUnchanged = isPlainObject(builtItems) && functionOf(builtItems[key]) === functionOf(item);
+    sizes[key] = isUnchanged && key in builtSizes ? builtSizes[key] : null;
+  }
+  return sizes;
 }
 
-/** The usual undo arrow, curving back to the left, or mirrored for redo. */
+/** The undo arrow, which curves back to the left. Redo is its mirror image. */
 function HistoryIcon({ redo = false }: { redo?: boolean }) {
   return (
     <svg
@@ -884,6 +964,7 @@ function HistoryIcon({ redo = false }: { redo?: boolean }) {
   );
 }
 
+/** The result of a build check: the sizes of what was built, or the error. */
 function CheckBanner({ result, onClose }: { result: CheckResult; onClose: () => void }) {
   return (
     <div className={`popover check-banner ${result.ok ? "ok" : "error"}`}>

@@ -1,6 +1,6 @@
-// The inspector: the settings of what's selected, whether a manager, an item, a sensor or a link
-import { Fragment } from "react";
-import type { ManagerData, Registry, RobotPreview, SensorData, SpecData } from "./api";
+// The inspector: the settings of what's selected, like a manager, an item, a sensor or a link
+import { Fragment, MutableRefObject } from "react";
+import type { ManagerData, Registry, RobotLink, RobotPreview, RobotSite, SensorData, SpecData } from "./api";
 import { movableJoints } from "./pose";
 import { JointSlider, Posing } from "./PosePanel";
 import { Mount, QUICK_SENSORS, Selection, siteOffsets, ViewHandle } from "./RobotView";
@@ -33,45 +33,61 @@ export function hasJointPage(manager: ManagerData | undefined, registry: Registr
   return info.kinds.includes("ActuatorManager") || (info.type === "action" && perJointParams(info.params).length > 0);
 }
 
+/** A copy of a record with one key renamed, in the same place. */
+const renameKey = <T,>(record: Record<string, T>, from: string, to: string): Record<string, T> =>
+  Object.fromEntries(Object.entries(record).map(([key, value]) => [key === from ? to : key, value]));
+
+/** How many arguments in the spec's managers refer to something, by the name a $ref uses. */
+const countManagerRefs = (managers: ManagerData[], ref: string) =>
+  managers.reduce((total, manager) => total + countRefs(manager.args, ref), 0);
+
+const NO_OFFSET = [0, 0, 0];
+// How far a quaternion's w can be from 1 or -1 and still mean no rotation
+const NO_ROTATION_TOLERANCE = 1e-6;
+
+const formatVector = (values: number[]) => values.map((value) => value.toFixed(3)).join(", ");
+const formatLimit = (limit: number | null) => (limit === null ? "∞" : limit.toFixed(3));
+
 export interface InspectorProps {
-  /** The 3D view's camera, for looking through the spec's and taking its place from the view */
-  view: React.MutableRefObject<ViewHandle | null>;
+  /** Moves the 3D view to the spec's camera, and reads where the 3D view is */
+  view: MutableRefObject<ViewHandle | null>;
   experimentId: string;
   spec: SpecData;
   registry: Registry | null;
   preview: RobotPreview | null;
   posing: Posing;
   selection: Selection;
-  onSelect: (s: Selection) => void;
+  onSelect: (selection: Selection) => void;
   edit: SpecEdit;
   onAddSensor: (mount: Mount, type: string) => void;
-  /** A param the page in the middle edits already, like a command manager's range, which its
-   *  own settings leave out so there's one place to change it */
+  /** A param that the page in the middle already edits, like a command manager's range. The
+   *  manager's settings leave this param out, so there's one place to change it. */
   drawn?: string;
 }
 
 export function Inspector(props: InspectorProps) {
-  const { selection } = props;
-  if (!selection)
+  const { selection, spec, registry, preview, edit, onSelect } = props;
+  if (!selection) {
     return <p className="muted inspector-empty">Pick something on the left, or a link or site of the robot.</p>;
+  }
   switch (selection.kind) {
     case "manager": {
       if (!selection.item) return <ManagerInspector {...props} id={selection.id} />;
-      const index = props.spec.managers.findIndex((m) => m.id === selection.id);
-      const manager = props.spec.managers[index];
-      if (!hasJointPage(manager, props.registry))
-        return <ItemInspector {...props} id={selection.id} item={selection.item} />;
+      const index = spec.managers.findIndex((manager) => manager.id === selection.id);
+      const manager = spec.managers[index];
+      const isJointPage = hasJointPage(manager, registry);
+      if (!isJointPage) return <ItemInspector {...props} id={selection.id} itemName={selection.item} />;
       return (
         <JointInspector
           manager={manager}
-          params={props.registry?.managers[manager.class]?.params ?? {}}
-          joints={props.preview ? jointsOf(manager, props.spec, props.registry, movableJoints(props.preview)) : null}
+          params={registry?.managers[manager.class]?.params ?? {}}
+          joints={preview ? jointsOf(manager, spec, registry, movableJoints(preview)) : null}
           joint={selection.item}
-          title={managerTitle(props.spec, props.registry, manager).title}
-          onBack={() => props.onSelect({ kind: "manager", id: manager.id })}
+          title={managerTitle(spec, registry, manager).title}
+          onBack={() => onSelect({ kind: "manager", id: manager.id })}
           onChange={(args) =>
-            props.edit((d) => {
-              d.managers[index].args = args;
+            edit((draft) => {
+              draft.managers[index].args = args;
             })
           }
         />
@@ -90,42 +106,48 @@ export function Inspector(props: InspectorProps) {
   }
 }
 
-function ManagerInspector({ spec, registry, edit, onSelect, id, drawn }: InspectorProps & { id: string }) {
-  const index = spec.managers.findIndex((m) => m.id === id);
+type ManagerInspectorProps = Pick<InspectorProps, "spec" | "registry" | "edit" | "onSelect" | "drawn"> & {
+  id: string;
+};
+
+/** A manager's id and arguments. */
+function ManagerInspector({ spec, registry, edit, onSelect, id, drawn }: ManagerInspectorProps) {
+  const index = spec.managers.findIndex((candidate) => candidate.id === id);
   const manager = spec.managers[index];
   if (!manager) return <p className="muted inspector-empty">There's no manager '{id}' any more.</p>;
   const info = registry?.managers[manager.class];
   const path = managerPath(index, manager.id);
-  // Its items are the tables in the middle of the page
-  const onPage = new Set([...itemGroupsOf(manager, registry).map((g) => g.param), ...(drawn ? [drawn] : [])]);
+  // The page in the middle edits the manager's items, and the `drawn` param. Leave those out here.
+  const onPage = new Set(itemGroupsOf(manager, registry).map((group) => group.param));
+  if (drawn) onPage.add(drawn);
   const params = Object.fromEntries(Object.entries(info?.params ?? {}).filter(([name]) => !onPage.has(name)));
-  const rest = Object.fromEntries(Object.entries(manager.args).filter(([name]) => !onPage.has(name)));
-  const references = spec.managers.reduce((n, m) => n + (m.id === id ? 0 : countRefs(m.args, id)), 0);
-  const referrers = spec.managers.filter((m) => m.id !== id && countRefs(m.args, id) > 0);
+  const args = Object.fromEntries(Object.entries(manager.args).filter(([name]) => !onPage.has(name)));
+  const argsOnPage = Object.fromEntries(Object.entries(manager.args).filter(([name]) => onPage.has(name)));
+
+  const otherManagers = spec.managers.filter((other) => other.id !== id);
+  const references = countManagerRefs(otherManagers, id);
+  const referrers = otherManagers.filter((other) => countRefs(other.args, id) > 0);
 
   const rename = (to: string) => {
-    const problem = managerIdProblem(
-      to,
-      spec.managers.map((m) => m.id),
-    );
+    const takenIds = spec.managers.map((other) => other.id);
+    const problem = managerIdProblem(to, takenIds);
     if (problem) return problem;
-    edit((d) => {
-      d.managers = renameRefs(d.managers, id, to);
-      d.managers[index].id = to;
+    edit((draft) => {
+      draft.managers = renameRefs(draft.managers, id, to);
+      draft.managers[index].id = to;
     });
     onSelect({ kind: "manager", id: to });
     return null;
   };
   const remove = () => {
-    if (
-      references &&
-      !confirm(
+    const agreed =
+      references === 0 ||
+      confirm(
         `${references} argument${references > 1 ? "s" : ""} of other managers point to '${id}', and will be left pointing at nothing. Remove it anyway?`,
-      )
-    )
-      return;
-    edit((d) => {
-      d.managers.splice(index, 1);
+      );
+    if (!agreed) return;
+    edit((draft) => {
+      draft.managers.splice(index, 1);
     });
     onSelect(null);
   };
@@ -142,11 +164,11 @@ function ManagerInspector({ spec, registry, edit, onSelect, id, drawn }: Inspect
         {references > 0 && (
           <span className="muted small referrers">
             {references} reference{references > 1 ? "s" : ""}, from{" "}
-            {referrers.map((m, i) => (
-              <Fragment key={m.id}>
-                {i > 0 && ", "}
-                <button className="link-button" onClick={() => onSelect({ kind: "manager", id: m.id })}>
-                  {m.id}
+            {referrers.map((referrer, position) => (
+              <Fragment key={referrer.id}>
+                {position > 0 && ", "}
+                <button className="link-button" onClick={() => onSelect({ kind: "manager", id: referrer.id })}>
+                  {referrer.id}
                 </button>
               </Fragment>
             ))}
@@ -155,24 +177,22 @@ function ManagerInspector({ spec, registry, edit, onSelect, id, drawn }: Inspect
       </Row>
       {/* ParamsForm shows these problems. Show them here only when the class isn't in the catalog. */}
       {!info && <Problems path={path} />}
-      {info ? (
+      {info && (
         <ParamsForm
           params={params}
-          args={rest}
+          args={args}
           path={path}
-          onChange={(args) =>
-            edit((d) => {
-              // What's on the page is edited there, so it's kept as it is
-              const kept = Object.entries(manager.args).filter(([name]) => onPage.has(name));
-              d.managers[index].args = { ...args, ...Object.fromEntries(kept) };
+          onChange={(changedArgs) =>
+            edit((draft) => {
+              draft.managers[index].args = { ...changedArgs, ...argsOnPage };
             })
           }
         />
-      ) : registry ? (
-        <p className="bad">'{manager.class}' isn't a manager the catalog knows. Add its module under Your code.</p>
-      ) : (
-        <p className="muted">Reading the catalog…</p>
       )}
+      {registry && !info && (
+        <p className="bad">'{manager.class}' isn't a manager the catalog knows. Add its module under Your code.</p>
+      )}
+      {!registry && <p className="muted">Reading the catalog…</p>}
       <div className="inspector-foot">
         <button className="button danger" onClick={remove}>
           Remove {manager.id}
@@ -182,45 +202,42 @@ function ManagerInspector({ spec, registry, edit, onSelect, id, drawn }: Inspect
   );
 }
 
-/** One item of a manager, like a reward, picked in the table beside it. */
-function ItemInspector({
-  spec,
-  registry,
-  edit,
-  onSelect,
-  id,
-  item: key,
-}: InspectorProps & { id: string; item: string }) {
-  const index = spec.managers.findIndex((m) => m.id === id);
+type ItemInspectorProps = Pick<InspectorProps, "spec" | "registry" | "edit" | "onSelect"> & {
+  id: string;
+  itemName: string;
+};
+
+/** One item of a manager, like a reward, picked in the table beside the inspector. */
+function ItemInspector({ spec, registry, edit, onSelect, id, itemName }: ItemInspectorProps) {
+  const index = spec.managers.findIndex((candidate) => candidate.id === id);
   const manager = spec.managers[index];
-  const items = itemGroupOf(manager, registry, key);
-  const held = items ? manager?.args[items.param] : undefined;
-  const all = isPlainObject(held) ? held : null;
-  if (!manager || !items || !all || !(key in all)) {
+  const group = itemGroupOf(manager, registry, itemName);
+  const groupValue = group ? manager?.args[group.param] : undefined;
+  const items = isPlainObject(groupValue) ? groupValue : null;
+  if (!manager || !group || !items || !(itemName in items)) {
     return (
       <p className="muted inspector-empty">
-        There's no '{key}' in {id} any more.
+        There's no '{itemName}' in {id} any more.
       </p>
     );
   }
-  const path = `${managerPath(index, manager.id)}.${items.param}.${key}`;
-  const setAll = (next: Record<string, unknown>) =>
-    edit((d) => {
-      d.managers[index].args[items.param] = next;
+  const path = `${managerPath(index, manager.id)}.${group.param}.${itemName}`;
+  const setItems = (next: Record<string, unknown>) =>
+    edit((draft) => {
+      draft.managers[index].args[group.param] = next;
     });
-  // Rename the item without moving its row
   const rename = (to: string) => {
-    if (!to || to === key || to in all) return `'${to}' is already taken.`;
-    setAll(Object.fromEntries(Object.entries(all).map(([k, v]) => [k === key ? to : k, v])));
+    if (!to || to === itemName || to in items) return `'${to}' is already taken.`;
+    setItems(renameKey(items, itemName, to));
     onSelect({ kind: "manager", id, item: to });
     return null;
   };
   const remove = () => {
-    const { [key]: _, ...rest } = all;
-    setAll(rest);
+    const { [itemName]: _, ...otherItems } = items;
+    setItems(otherItems);
     onSelect({ kind: "manager", id });
   };
-  const noun = itemNoun(items.item.title ?? "item");
+  const noun = itemNoun(group.item.title ?? "item");
 
   return (
     <div className="inspector-body">
@@ -228,14 +245,14 @@ function ItemInspector({
         <button className="link-button crumb" onClick={() => onSelect({ kind: "manager", id })}>
           {managerTitle(spec, registry, manager).title} ›
         </button>
-        <h2>{key}</h2>
+        <h2>{itemName}</h2>
       </header>
       <ItemEditor
-        name={key}
-        item={items.item}
-        value={all[key]}
+        name={itemName}
+        item={group.item}
+        value={items[itemName]}
         path={path}
-        onChange={(next) => setAll({ ...all, [key]: next })}
+        onChange={(next) => setItems({ ...items, [itemName]: next })}
         onRename={rename}
         withWeight
       />
@@ -248,68 +265,104 @@ function ItemInspector({
   );
 }
 
-function SensorInspector({ spec, registry, preview, edit, onSelect, name }: InspectorProps & { name: string }) {
+/**
+ * What a sensor is mounted on, as the value of the "mounted on" menu: "link:<name>", "site:<name>",
+ * or "" for the first link.
+ */
+function mountValue(sensor: SensorData): string {
+  if (sensor.site) return `site:${sensor.site}`;
+  return sensor.link ? `link:${sensor.link}` : "";
+}
+
+/**
+ * Mount a sensor on what the "mounted on" menu picked. `site` is the robot's site that the sensor is
+ * on now, if any.
+ */
+function changeMount(sensor: SensorData, picked: string, site: RobotSite | undefined, links: RobotLink[]): void {
+  // A name can have a ":" in it, so only the first one separates the kind from the name
+  const [kind, ...nameParts] = picked.split(":");
+  const name = nameParts.join(":");
+  if (kind === "site") {
+    sensor.site = name;
+    delete sensor.link;
+    delete sensor.pos_offset;
+    delete sensor.euler_offset;
+    return;
+  }
+  const wasOnSite = Boolean(sensor.site);
+  delete sensor.site;
+  sensor.link = name || null;
+  const linkName = name || links[0]?.name;
+  if (site && site.link === linkName) {
+    // Moving off a site onto the site's own link keeps the sensor where it was
+    Object.assign(sensor, siteOffsets(site));
+  } else if (wasOnSite) {
+    Object.assign(sensor, { pos_offset: [...NO_OFFSET], euler_offset: [...NO_OFFSET] });
+  }
+}
+
+type SensorInspectorProps = Pick<InspectorProps, "spec" | "registry" | "preview" | "edit" | "onSelect"> & {
+  name: string;
+};
+
+/** A sensor's type, mount, ray pattern and options. */
+function SensorInspector({ spec, registry, preview, edit, onSelect, name }: SensorInspectorProps) {
   const sensor = spec.scene.sensors?.[name];
   if (!sensor) return <p className="muted inspector-empty">There's no sensor '{name}' any more.</p>;
   const path = `scene.sensors.${name}`;
-  const set = (change: (s: SensorData) => void) =>
-    edit((d) => {
-      change(d.scene.sensors![name]);
-    });
-  const options = sensor.options ?? {};
-  const pattern = isPlainObject(options.pattern) ? options.pattern : null;
-  const { pattern: _, ...otherOptions } = options;
   const info = registry?.sensors?.[sensor.type];
-  // A sensor casts rays when its options take a pattern, or already have one
-  const patterns = info?.patterns ?? [];
-  const patternInfo = pattern ? registry?.patterns?.[String(pattern.type)] : undefined;
-  const { type: __, ...patternArgs } = pattern ?? {};
-  const setPattern = (next: Record<string, unknown>) =>
-    set((s) => void (s.options = { ...(s.options ?? {}), pattern: next }));
-  const setOptions = (next: Record<string, unknown>) =>
-    set((s) => void (s.options = pattern ? { ...next, pattern } : next));
-  const refs = spec.managers.reduce((n, m) => n + countRefs(m.args, `sensors.${name}`), 0);
-  const sites = preview?.sites ?? [];
-  const site = sites.find((s) => s.name === sensor.site);
-  // One dropdown picks a link or a site. Its value is "link:<name>", "site:<name>", or "" for
-  // the first link.
-  const mount = sensor.site ? `site:${sensor.site}` : sensor.link ? `link:${sensor.link}` : "";
-  const links = preview?.links ?? [];
-  const setMount = (to: string) =>
-    set((s) => {
-      const [kind, ...rest] = to.split(":");
-      const target = rest.join(":");
-      if (kind === "site") {
-        s.site = target;
-        delete s.link;
-        delete s.pos_offset;
-        delete s.euler_offset;
-        return;
-      }
-      // Moving off a site onto its own link keeps the sensor where it was
-      const offsets =
-        site && site.link === (target || links[0]?.name)
-          ? siteOffsets(site)
-          : s.site
-            ? { pos_offset: [0, 0, 0], euler_offset: [0, 0, 0] }
-            : {};
-      delete s.site;
-      Object.assign(s, { link: target || null, ...offsets });
+  const sensorTypes = new Set([...Object.keys(registry?.sensors ?? {}), sensor.type]);
+  const references = countManagerRefs(spec.managers, `sensors.${name}`);
+
+  const editSensor = (change: (draftSensor: SensorData) => void) =>
+    edit((draft) => {
+      change(draft.scene.sensors![name]);
     });
-  // Genesis applies an IMU's euler_offset in the world's frame, not the link's
-  const turned = site && Math.abs(Math.abs(site.quat[0]) - 1) > 1e-6;
+
+  // The pattern is an option too, but has a form of its own
+  const { pattern: patternOption, ...otherOptions } = sensor.options ?? {};
+  const pattern = isPlainObject(patternOption) ? patternOption : null;
+  const { type: patternType, ...patternArgs } = pattern ?? {};
+  const patternInfo = pattern ? registry?.patterns?.[String(patternType)] : undefined;
+  const patternTypes = new Set(info?.patterns ?? []);
+  if (pattern) patternTypes.add(String(patternType));
+  const setPattern = (next: Record<string, unknown>) =>
+    editSensor((draftSensor) => {
+      draftSensor.options = { ...(draftSensor.options ?? {}), pattern: next };
+    });
+  const setOptions = (next: Record<string, unknown>) =>
+    editSensor((draftSensor) => {
+      draftSensor.options = pattern ? { ...next, pattern } : next;
+    });
+
+  const links = preview?.links ?? [];
+  const sites = preview?.sites ?? [];
+  const site = sites.find((candidate) => candidate.name === sensor.site);
+  const mount = mountValue(sensor);
+  const linkIsMissing = Boolean(sensor.link) && !links.some((link) => link.name === sensor.link);
+  // Genesis applies an IMU's euler_offset in the world's frame, not the link's, so an IMU on a
+  // turned site reads wrong. A quaternion whose w is 1 or -1 is no rotation.
+  const siteIsTurned = site !== undefined && Math.abs(Math.abs(site.quat[0]) - 1) > NO_ROTATION_TOLERANCE;
 
   const rename = (to: string) => {
     const problem = nameProblem(to, Object.keys(spec.scene.sensors ?? {}));
     if (problem) return problem;
-    edit((d) => {
-      d.scene.sensors = Object.fromEntries(
-        Object.entries(d.scene.sensors ?? {}).map(([k, v]) => [k === name ? to : k, v]),
-      );
-      d.managers = renameRefs(d.managers, `sensors.${name}`, `sensors.${to}`);
+    edit((draft) => {
+      draft.scene.sensors = renameKey(draft.scene.sensors ?? {}, name, to);
+      draft.managers = renameRefs(draft.managers, `sensors.${name}`, `sensors.${to}`);
     });
     onSelect({ kind: "sensor", name: to });
     return null;
+  };
+  const remove = () => {
+    const agreed =
+      references === 0 ||
+      confirm(`${references} argument${references > 1 ? "s" : ""} point to this sensor. Remove it anyway?`);
+    if (!agreed) return;
+    edit((draft) => {
+      delete draft.scene.sensors![name];
+    });
+    onSelect(null);
   };
 
   return (
@@ -329,9 +382,18 @@ function SensorInspector({ spec, registry, preview, edit, onSelect, name }: Insp
         <RenameInput value={name} onRename={rename} />
       </Row>
       <Row label="type">
-        <select className="input" value={sensor.type} onChange={(e) => set((s) => void (s.type = e.target.value))}>
-          {[...new Set([...Object.keys(registry?.sensors ?? {}), sensor.type])].map((t) => (
-            <option key={t}>{t}</option>
+        <select
+          className="input"
+          aria-label="Sensor type"
+          value={sensor.type}
+          onChange={(event) =>
+            editSensor((draftSensor) => {
+              draftSensor.type = event.target.value;
+            })
+          }
+        >
+          {[...sensorTypes].map((type) => (
+            <option key={type}>{type}</option>
           ))}
         </select>
         {registry && !info && (
@@ -339,24 +401,34 @@ function SensorInspector({ spec, registry, preview, edit, onSelect, name }: Insp
         )}
       </Row>
       <Row label="mounted on" hint="A link, at an offset you set, or a site the robot's model marks">
-        <select className="input" value={mount} onChange={(e) => setMount(e.target.value)}>
+        <select
+          className="input"
+          aria-label="Mounted on"
+          value={mount}
+          onChange={(event) => editSensor((draftSensor) => changeMount(draftSensor, event.target.value, site, links))}
+        >
           <optgroup label="Links">
-            {/* Only while it's unset, since the first link is listed by name too */}
+            {/* Offered only while no link is set, because the list below has the first link too */}
             {(!mount || !links.length) && (
               <option value="">the first link{links[0] ? ` (${links[0].name})` : ""}</option>
             )}
-            {links.map((l) => (
-              <option key={l.name} value={`link:${l.name}`}>
-                {l.name}
+            {links.map((link) => (
+              <option key={link.name} value={`link:${link.name}`}>
+                {link.name}
               </option>
             ))}
-            {sensor.link && !links.some((l) => l.name === sensor.link) && <option value={mount}>{sensor.link}</option>}
+            {linkIsMissing && <option value={mount}>{sensor.link}</option>}
           </optgroup>
           {(sites.length > 0 || sensor.site) && (
             <optgroup label="Sites">
-              {sites.map((s) => (
-                <option key={s.name} value={`site:${s.name}`} disabled={!!s.problem} title={s.problem ?? undefined}>
-                  {s.name} (on {s.link ?? "an unnamed link"})
+              {sites.map((option) => (
+                <option
+                  key={option.name}
+                  value={`site:${option.name}`}
+                  disabled={!!option.problem}
+                  title={option.problem ?? undefined}
+                >
+                  {option.name} (on {option.link ?? "an unnamed link"})
                 </option>
               ))}
               {sensor.site && !site && <option value={mount}>{sensor.site}</option>}
@@ -364,7 +436,7 @@ function SensorInspector({ spec, registry, preview, edit, onSelect, name }: Insp
           )}
         </select>
         {preview && sensor.site && !site && <p className="bad small">The robot has no site '{sensor.site}'.</p>}
-        {sensor.type === "IMU" && turned && (
+        {sensor.type === "IMU" && siteIsTurned && (
           <p className="bad small">
             This site is turned on its link, and Genesis turns an IMU's readings in the world's frame rather than the
             link's, so they're wrong once the robot turns. Give the IMU a body of its own in the model instead.
@@ -378,22 +450,30 @@ function SensorInspector({ spec, registry, preview, edit, onSelect, name }: Insp
           <Row label="pos_offset" hint="Metres, in the link's frame">
             <ValueField
               schema={vector(3)}
-              value={sensor.pos_offset ?? [0, 0, 0]}
-              onChange={(v) => set((s) => void (s.pos_offset = v as number[]))}
+              value={sensor.pos_offset ?? NO_OFFSET}
+              onChange={(offset) =>
+                editSensor((draftSensor) => {
+                  draftSensor.pos_offset = offset as number[];
+                })
+              }
               path={`${path}.pos_offset`}
             />
           </Row>
           <Row label="euler_offset" hint="Degrees: roll, pitch, yaw">
             <ValueField
               schema={vector(3)}
-              value={sensor.euler_offset ?? [0, 0, 0]}
-              onChange={(v) => set((s) => void (s.euler_offset = v as number[]))}
+              value={sensor.euler_offset ?? NO_OFFSET}
+              onChange={(offset) =>
+                editSensor((draftSensor) => {
+                  draftSensor.euler_offset = offset as number[];
+                })
+              }
               path={`${path}.euler_offset`}
             />
           </Row>
         </>
       )}
-      {(patterns.length > 0 || pattern) && (
+      {patternTypes.size > 0 && (
         <>
           <h4>Pattern</h4>
           <p className="doc">
@@ -402,12 +482,13 @@ function SensorInspector({ spec, registry, preview, edit, onSelect, name }: Insp
           <Row label="type">
             <select
               className="input"
-              value={String(pattern?.type ?? "")}
-              onChange={(e) => setPattern({ type: e.target.value })}
+              aria-label="Pattern type"
+              value={String(patternType ?? "")}
+              onChange={(event) => setPattern({ type: event.target.value })}
             >
               {!pattern && <option value="">Pick one…</option>}
-              {[...new Set([...patterns, ...(pattern ? [String(pattern.type)] : [])])].map((t) => (
-                <option key={t}>{t}</option>
+              {[...patternTypes].map((type) => (
+                <option key={type}>{type}</option>
               ))}
             </select>
           </Row>
@@ -418,13 +499,13 @@ function SensorInspector({ spec, registry, preview, edit, onSelect, name }: Insp
                 params={patternInfo.params}
                 args={patternArgs}
                 path={`${path}.options.pattern`}
-                onChange={(args) => setPattern({ type: pattern.type, ...args })}
+                onChange={(args) => setPattern({ type: patternType, ...args })}
               />
             ) : (
               <ValueField
                 schema={{ type: "object" }}
                 value={patternArgs}
-                onChange={(v) => setPattern({ type: pattern.type, ...(v as object) })}
+                onChange={(args) => setPattern({ type: patternType, ...(args as object) })}
                 path={`${path}.options.pattern`}
               />
             ))}
@@ -437,22 +518,12 @@ function SensorInspector({ spec, registry, preview, edit, onSelect, name }: Insp
         <ValueField
           schema={{ type: "object" }}
           value={otherOptions}
-          onChange={(v) => setOptions(v as Record<string, unknown>)}
+          onChange={(options) => setOptions(options as Record<string, unknown>)}
           path={`${path}.options`}
         />
       )}
       <div className="inspector-foot">
-        <button
-          className="button danger"
-          onClick={() => {
-            if (refs && !confirm(`${refs} argument${refs > 1 ? "s" : ""} point to this sensor. Remove it anyway?`))
-              return;
-            edit((d) => {
-              delete d.scene.sensors![name];
-            });
-            onSelect(null);
-          }}
-        >
+        <button className="button danger" onClick={remove}>
           Remove {name}
         </button>
       </div>
@@ -460,26 +531,24 @@ function SensorInspector({ spec, registry, preview, edit, onSelect, name }: Insp
   );
 }
 
-function LinkInspector({
-  spec,
-  registry,
-  preview,
-  posing,
-  onSelect,
-  onAddSensor,
-  name,
-}: InspectorProps & { name: string }) {
-  const link = preview?.links.find((l) => l.name === name);
+type LinkInspectorProps = Pick<
+  InspectorProps,
+  "spec" | "registry" | "preview" | "posing" | "onSelect" | "onAddSensor"
+> & { name: string };
+
+/** A link's place in the robot, its joints, and the sites and sensors on it. */
+function LinkInspector({ spec, registry, preview, posing, onSelect, onAddSensor, name }: LinkInspectorProps) {
+  const link = preview?.links.find((candidate) => candidate.name === name);
   if (!link || !preview) return <p className="muted inspector-empty">Loading the robot…</p>;
-  const parent = preview.links.find((l) => l.index === link.parent);
-  const joints = preview.joints.filter((j) => j.link === name);
-  const movable = movableJoints(preview).filter((j) => j.link === name);
-  const children = preview.links.filter((l) => l.parent === link.index);
-  const sites = preview.sites.filter((s) => s.link === name);
-  const sensors = Object.entries(spec.scene.sensors ?? {}).filter(([, s]) =>
-    s.site ? sites.some((site) => site.name === s.site) : s.link === name,
-  );
-  const fmt = (v: number | null) => (v === null ? "∞" : v.toFixed(3));
+  const parent = preview.links.find((candidate) => candidate.index === link.parent);
+  const children = preview.links.filter((candidate) => candidate.parent === link.index);
+  const joints = preview.joints.filter((joint) => joint.link === name);
+  const poseJoints = movableJoints(preview).filter((joint) => joint.link === name);
+  const sites = preview.sites.filter((site) => site.link === name);
+  // A sensor on one of the link's sites is on the link too
+  const isOnThisLink = (sensor: SensorData) =>
+    sensor.site ? sites.some((site) => site.name === sensor.site) : sensor.link === name;
+  const sensors = Object.entries(spec.scene.sensors ?? {}).filter(([, sensor]) => isOnThisLink(sensor));
 
   return (
     <div className="inspector-body">
@@ -498,31 +567,31 @@ function LinkInspector({
       </Row>
       {children.length > 0 && (
         <Row label="children">
-          {children.map((c) => (
-            <button key={c.name} className="linkish" onClick={() => onSelect({ kind: "link", name: c.name })}>
-              {c.name}
+          {children.map((child) => (
+            <button key={child.name} className="linkish" onClick={() => onSelect({ kind: "link", name: child.name })}>
+              {child.name}
             </button>
           ))}
         </Row>
       )}
       <Row label="position">
-        <span className="mono">{link.pos.map((v) => v.toFixed(3)).join(", ")}</span>
+        <span className="mono">{formatVector(link.pos)}</span>
       </Row>
-      {joints.map((j) => (
-        <Row key={j.name} label="joint">
-          <span className="mono">{j.name}</span>{" "}
+      {joints.map((joint) => (
+        <Row key={joint.name} label="joint">
+          <span className="mono">{joint.name}</span>{" "}
           <span className="muted">
-            {j.type}, dof {j.dofs.join(", ")}
-            {j.limits.length === 1 && ` · ${fmt(j.limits[0][0])} to ${fmt(j.limits[0][1])}`}
+            {joint.type}, dof {joint.dofs.join(", ")}
+            {joint.limits.length === 1 && ` · ${formatLimit(joint.limits[0][0])} to ${formatLimit(joint.limits[0][1])}`}
           </span>
         </Row>
       ))}
-      {movable.length > 0 && (
+      {poseJoints.length > 0 && (
         <>
           <h4>Pose</h4>
           <div className="joint-sliders">
-            {movable.map((j) => (
-              <JointSlider key={j.name} joint={j} posing={posing} />
+            {poseJoints.map((joint) => (
+              <JointSlider key={joint.name} joint={joint} posing={posing} />
             ))}
           </div>
           <p className="muted small">Save the whole pose from Pose, over the 3D view.</p>
@@ -549,12 +618,18 @@ function LinkInspector({
   );
 }
 
-function SiteInspector({ spec, registry, preview, onSelect, onAddSensor, name }: InspectorProps & { name: string }) {
+type SiteInspectorProps = Pick<InspectorProps, "spec" | "registry" | "preview" | "onSelect" | "onAddSensor"> & {
+  name: string;
+};
+
+/** Where an MJCF site is, and the sensors on it. */
+function SiteInspector({ spec, registry, preview, onSelect, onAddSensor, name }: SiteInspectorProps) {
   if (!preview) return <p className="muted inspector-empty">Loading the robot…</p>;
-  const site = preview.sites.find((s) => s.name === name);
+  const site = preview.sites.find((candidate) => candidate.name === name);
   if (!site) return <p className="muted inspector-empty">The robot has no site '{name}' any more.</p>;
-  const sensors = Object.entries(spec.scene.sensors ?? {}).filter(([, s]) => s.site === name);
-  const { euler_offset } = siteOffsets(site);
+  const sensors = Object.entries(spec.scene.sensors ?? {}).filter(([, sensor]) => sensor.site === name);
+  const { euler_offset: angles } = siteOffsets(site);
+  const link = preview.links.find((candidate) => candidate.name === site.link);
 
   return (
     <div className="inspector-body">
@@ -564,19 +639,19 @@ function SiteInspector({ spec, registry, preview, onSelect, onAddSensor, name }:
         <p className="doc">A point the robot's model marks on a link. A sensor added here sits exactly where it is.</p>
       </header>
       <Row label="link">
-        {site.link && preview.links.some((l) => l.name === site.link) ? (
-          <button className="linkish" onClick={() => onSelect({ kind: "link", name: site.link! })}>
-            {site.link}
+        {link ? (
+          <button className="linkish" onClick={() => onSelect({ kind: "link", name: link.name })}>
+            {link.name}
           </button>
         ) : (
           <span className="muted">{site.link ?? "unnamed"}</span>
         )}
       </Row>
       <Row label="position" hint="Metres, from the link's origin">
-        <span className="mono">{site.pos.map((v) => v.toFixed(3)).join(", ")}</span>
+        <span className="mono">{formatVector(site.pos)}</span>
       </Row>
       <Row label="rotation" hint="Degrees: roll, pitch, yaw">
-        <span className="mono">{euler_offset.join(", ")}</span>
+        <span className="mono">{angles.join(", ")}</span>
       </Row>
       <h4>Sensors</h4>
       {site.problem ? (
@@ -591,10 +666,16 @@ function SiteInspector({ spec, registry, preview, onSelect, onAddSensor, name }:
   );
 }
 
-function SensorList({ sensors, onSelect }: Pick<InspectorProps, "onSelect"> & { sensors: [string, SensorData][] }) {
-  return sensors.map(([sensorName, s]) => (
-    <button key={sensorName} className="linkish block" onClick={() => onSelect({ kind: "sensor", name: sensorName })}>
-      {sensorName} <span className="muted">{s.type}</span>
+interface SensorListProps {
+  /** The sensors to list, with their names */
+  sensors: [string, SensorData][];
+  onSelect: InspectorProps["onSelect"];
+}
+
+function SensorList({ sensors, onSelect }: SensorListProps) {
+  return sensors.map(([name, sensor]) => (
+    <button key={name} className="linkish block" onClick={() => onSelect({ kind: "sensor", name })}>
+      {name} <span className="muted">{sensor.type}</span>
     </button>
   ));
 }
@@ -616,7 +697,10 @@ function SensorAdds({
         <select
           className="input add-sensor"
           value=""
-          onChange={(e) => e.target.value && onAddSensor(mount, e.target.value)}
+          onChange={(event) => {
+            const type = event.target.value;
+            if (type) onAddSensor(mount, type);
+          }}
           aria-label="Add another sensor"
         >
           <option value="">+ Another…</option>

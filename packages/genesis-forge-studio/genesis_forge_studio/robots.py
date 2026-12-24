@@ -13,13 +13,13 @@ import re
 import shutil
 from pathlib import Path
 
-from .workspace import SKIP_DIRS, Workspace, walk
+from .workspace import Workspace, folder_info, visible_children, walk
 
-# Robots in Genesis's own assets, as a spec refers to them. Its assets hold many more files,
-# mostly test scenes and parts, so these are picked by hand: robots that get around on legs,
-# which is what Genesis Forge's managers and examples are made for. Arms, hands and drones need
-# tasks it has no rewards or actions for yet, though their files can still be browsed to.
-# A robot can set `fixed`, which bolts a URDF's base to the world.
+# Robots in Genesis's own assets, with their files as a spec refers to them. The assets hold many
+# more files, mostly test scenes and parts, so these are picked by hand. They all walk on legs,
+# which Genesis Forge's managers and examples are made for. Genesis Forge has no rewards or
+# actions for arms, hands and drones yet, but you can still browse to their files.
+# An entry can also have "fixed": True, which bolts a URDF's base to the world.
 BUILT_IN = [
     {"label": "Unitree Go2", "kind": "Quadruped", "file": "urdf/go2/urdf/go2.urdf"},
     {"label": "ANYmal C", "kind": "Quadruped", "file": "urdf/anymal_c/urdf/anymal_c.urdf"},
@@ -41,10 +41,22 @@ BUNDLED = [
 BUNDLED_COPIES = "robots"
 
 ROBOT_SUFFIXES = (".urdf", ".xml", ".mjcf")
+# How much of an XML file to read when looking for its <mujoco> tag, which is near the top
+MJCF_TAG_SEARCH_CHARS = 4096
+# How many folders deep to look for robot files in the workspace
+ROBOT_SEARCH_DEPTH = 6
+
+# The folders an MJCF keeps its meshes and textures in, like meshdir="assets"
+ASSET_FOLDER = re.compile(r"\b(?:meshdir|texturedir|assetdir)=[\"']([^\"']+)")
+# The files a URDF or MJCF names, like filename="hip.stl"
+FILE_REFERENCE = re.compile(r"\bfile(?:name)?=[\"']([^\"']+)")
+PACKAGE_PREFIX = "package://"
 
 
 def morph_of(path: Path | str) -> str:
-    return "URDF" if str(path).lower().endswith(".urdf") else "MJCF"
+    """The Genesis morph that loads a robot file, by the file's name."""
+    is_urdf = str(path).lower().endswith(".urdf")
+    return "URDF" if is_urdf else "MJCF"
 
 
 def is_robot_file(path: Path) -> bool:
@@ -55,8 +67,8 @@ def is_robot_file(path: Path) -> bool:
     if suffix not in ROBOT_SUFFIXES:
         return False
     try:
-        with path.open(errors="replace") as f:
-            return "<mujoco" in f.read(4096)
+        with path.open(errors="replace") as file:
+            return "<mujoco" in file.read(MJCF_TAG_SEARCH_CHARS)
     except OSError:
         return False
 
@@ -75,34 +87,39 @@ def model_files(file: Path) -> list[Path]:
         if path in found:
             continue
         found.add(path)
-        if path.suffix.lower() not in ROBOT_SUFFIXES:
+        is_robot_model = path.suffix.lower() in ROBOT_SUFFIXES
+        if not is_robot_model:
+            # A mesh or a texture, which names no other files
             continue
         text = path.read_text(errors="replace")
-        # An MJCF can keep its meshes and textures in folders of their own
-        for name in re.findall(
-            r"\b(?:meshdir|texturedir|assetdir)=[\"']([^\"']+)", text
-        ):
+        for name in ASSET_FOLDER.findall(text):
             folders.add(file.resolve().parent / name)
-        for name in re.findall(r"\bfile(?:name)?=[\"']([^\"']+)", text):
+        for name in FILE_REFERENCE.findall(text):
             to_read += _referenced_files(name, folders)
     return sorted(found)
 
 
 def _referenced_files(name: str, folders: set[Path]) -> list[Path]:
     """
-    Where a file named in a robot file is. A URDF's ``package://robot/meshes/hip.stl`` is looked
-    for in the folders above the file, since the package's folder is one of them.
+    The files that ``name``, written in a robot file, can refer to.
+
+    A URDF's ``package://robot/meshes/hip.stl`` starts from the package's folder. That's one of
+    the folders above the URDF, so the file is looked for in all of them.
+
+    Args:
+        name: The file's name, as the robot file has it.
+        folders: The folders that names in the robot file are relative to.
     """
-    package, _, in_package = name.removeprefix("package://").partition("/")
-    is_package = name.startswith("package://")
-    candidates = [folder / name for folder in folders]
-    if is_package:
-        above = {parent for folder in folders for parent in (folder, *folder.parents)}
-        candidates = [
-            path
-            for folder in above
-            for path in (folder / package / in_package, folder / in_package)
-        ]
+    is_in_package = name.startswith(PACKAGE_PREFIX)
+    if is_in_package:
+        package, _, rest = name.removeprefix(PACKAGE_PREFIX).partition("/")
+        above: set[Path] = set()
+        for folder in folders:
+            above.update((folder, *folder.parents))
+        candidates = [folder / package / rest for folder in above]
+        candidates += [folder / rest for folder in above]
+    else:
+        candidates = [folder / name for folder in folders]
     return [path.resolve() for path in candidates if path.is_file()]
 
 
@@ -122,12 +139,12 @@ def bundled_robots() -> list[dict]:
     """The robots that come with the studio. Picking one copies it into the workspace first."""
     return [
         {
-            "id": r["id"],
-            "label": r["label"],
-            "kind": r["kind"],
-            "morph": morph_of(r["file"]),
+            "id": robot["id"],
+            "label": robot["label"],
+            "kind": robot["kind"],
+            "morph": morph_of(robot["file"]),
         }
-        for r in BUNDLED
+        for robot in BUNDLED
     ]
 
 
@@ -146,33 +163,44 @@ class RobotFiles:
 
     def spec_path(self, file: Path) -> str:
         """
-        How a spec refers to ``file``: relative to the spec's folder when the two share the
-        workspace or the checkout, so the spec still works moved with them; otherwise absolute.
+        How a spec refers to ``file``. The path is relative to the spec's folder when both are in
+        the workspace, or both in the checkout, so the spec still works when that folder is moved.
+        Otherwise it's absolute.
         """
         file = file.resolve()
         for base in (self.workspace.root, self.workspace.repo_root):
-            if (
-                base is not None
-                and file.is_relative_to(base)
-                and self.spec_dir.is_relative_to(base)
-            ):
+            if base is None:
+                continue
+            holds_both = file.is_relative_to(base) and self.spec_dir.is_relative_to(
+                base
+            )
+            if holds_both:
                 return os.path.relpath(file, self.spec_dir)
         return str(file)
+
+    def choices(self) -> dict:
+        """Every robot offered for the spec: Genesis's, the studio's and the workspace's."""
+        return {
+            "built_in": built_in_robots(),
+            "bundled": bundled_robots(),
+            "workspace": self.in_workspace(),
+        }
 
     def add_bundled(self, robot_id: str) -> dict:
         """
         Copy a robot that comes with the studio into the workspace, unless it's there already, and
-        say how the spec refers to it. A copy, rather than the installed files, keeps the spec
-        working when the studio is upgraded or the workspace moves to another computer.
+        say how the spec refers to it. With a copy, the spec keeps working when the studio is
+        upgraded or the workspace moves to another computer.
 
         Raises:
-            KeyError: when no robot that comes with the studio has this id.
+            KeyError: If no robot that comes with the studio has this id.
         """
-        robot = next((r for r in BUNDLED if r["id"] == robot_id), None)
+        robot = next((robot for robot in BUNDLED if robot["id"] == robot_id), None)
         if robot is None:
             raise KeyError(f"no robot '{robot_id}' comes with the studio")
         folder = self.workspace.root / BUNDLED_COPIES / robot_id
-        if not folder.exists():
+        already_copied = folder.exists()
+        if not already_copied:
             shutil.copytree(BUNDLED_DIR / robot_id, folder)
         file = folder / robot["file"]
         return {"file": self.spec_path(file), "morph": morph_of(file)}
@@ -181,39 +209,35 @@ class RobotFiles:
         """The robot files under the workspace's folders, like an example's own URDF."""
         found: dict[Path, dict] = {}
         for root in self.workspace.search_roots:
-            for path in walk(root, max_depth=6, suffixes=ROBOT_SUFFIXES):
-                if path.is_file() and path not in found and is_robot_file(path):
+            for path in walk(root, ROBOT_SEARCH_DEPTH, ROBOT_SUFFIXES):
+                is_new_robot = (
+                    path.is_file() and path not in found and is_robot_file(path)
+                )
+                if is_new_robot:
                     found[path] = {
                         "label": path.name,
                         "where": self.workspace.label(path.parent),
                         "file": self.spec_path(path),
                         "morph": morph_of(path),
                     }
-        return sorted(found.values(), key=lambda r: (r["where"], r["label"]))
+        return sorted(
+            found.values(), key=lambda robot: (robot["where"], robot["label"])
+        )
 
     def folder(self, path: Path | None) -> dict:
         """A folder's subfolders and robot files, for browsing to one. The spec's folder by default."""
         folder = (path or self.spec_dir).expanduser().resolve()
-        if not folder.is_dir():
+        is_folder = folder.is_dir()
+        if not is_folder:
             raise NotADirectoryError(f"{folder} isn't a folder")
-        folders, robots = [], []
-        for child in sorted(folder.iterdir(), key=lambda p: p.name.lower()):
-            if child.name.startswith(".") or child.name in SKIP_DIRS:
-                continue
-            if child.is_dir():
-                folders.append(child.name)
-            elif is_robot_file(child):
-                robots.append(
-                    {
-                        "name": child.name,
-                        "file": self.spec_path(child),
-                        "morph": morph_of(child),
-                    }
-                )
-        return {
-            "path": str(folder),
-            "parent": str(folder.parent) if folder.parent != folder else None,
-            "home": str(Path.home()),
-            "folders": folders,
-            "robots": robots,
-        }
+        children = visible_children(folder)
+        robots = [
+            {
+                "name": child.name,
+                "file": self.spec_path(child),
+                "morph": morph_of(child),
+            }
+            for child in children
+            if not child.is_dir() and is_robot_file(child)
+        ]
+        return {**folder_info(folder, children), "robots": robots}

@@ -4,45 +4,51 @@ import { api, ApiError, errorMessage } from "./api";
 import type { SavedSpec, SpecData, SpecProblem } from "./api";
 import type { SpecEdit } from "./useSpecHistory";
 
-// How often an open spec is compared with its file, which an AI assistant may have changed
+// How often the open spec is compared with its file, which an AI assistant may have changed
 const DISK_CHECK_MS = 2000;
+
+// The server's status for a spec whose file is gone, or can't be read as a spec
+const HTTP_NOT_FOUND = 404;
+// The server's status for a save over a file that something else has changed
+const HTTP_CONFLICT = 409;
 
 interface SpecFileOptions {
   experimentId: string;
   spec: SpecData | null;
-  /** The newest spec, which can be a render ahead of `spec` */
+  /** The newest spec. After an edit it's set before React renders `spec`. */
   specRef: MutableRefObject<SpecData | null>;
-  /** Show a spec just read, with nothing to undo */
+  /** Show a spec just read from its file, with nothing to undo */
   reset: (spec: SpecData) => void;
   edit: SpecEdit;
-  /** The spec was saved, with these problems in it */
+  /** Called after a save, with the problems the server found in the spec */
   onSaved: (problems: SpecProblem[]) => void;
-  /** The file's version replaced the spec that was shown */
+  /** Called after the file's version replaces the spec that was shown */
   onReplaced: () => void;
 }
 
 export function useSpecFile({ experimentId, spec, specRef, reset, edit, onSaved, onReplaced }: SpecFileOptions) {
-  // The spec as it is in the file, as JSON
-  const [saved, setSaved] = useState("");
+  // The file's spec, as JSON text
+  const [savedText, setSavedText] = useState("");
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  // The file's version, when something else changed it while you had edits of your own
+  // The file's version, when something else changed the file while you had unsaved edits
   const [conflict, setConflict] = useState<SavedSpec | null>(null);
   // True when the file was moved or deleted, or can't be read as a spec anymore
   const [missing, setMissing] = useState(false);
 
-  const text = useMemo(() => (spec ? JSON.stringify(spec) : ""), [spec]);
-  const dirty = spec !== null && text !== saved;
+  const shownText = useMemo(() => (spec ? JSON.stringify(spec) : ""), [spec]);
+  const dirty = spec !== null && shownText !== savedText;
 
   // The version of the file that the edits were made to
   const revision = useRef("");
-  // Counts the saves, so a check that was sent before one can tell its answer is old
+  // Counts the saves, so a disk check can tell that a save started after it, and ignore its answer
   const saveCount = useRef(0);
+  // The save that's running, or null
   const saveInFlight = useRef<Promise<boolean> | null>(null);
-  // Read by the disk check, which shouldn't start over with every edit
-  const latest = useRef({ text, saved });
-  latest.current = { text, saved };
+  // The disk check reads these from a ref, so an edit doesn't restart its timer
+  const latest = useRef({ shownText, savedText });
+  latest.current = { shownText, savedText };
 
   useEffect(() => {
     let current = true;
@@ -50,7 +56,7 @@ export function useSpecFile({ experimentId, spec, specRef, reset, edit, onSaved,
       (loaded) => {
         if (!current) return;
         revision.current = loaded.revision;
-        setSaved(JSON.stringify(loaded.spec));
+        setSavedText(JSON.stringify(loaded.spec));
         reset(loaded.spec);
       },
       (error) => current && setLoadError(errorMessage(error)),
@@ -60,16 +66,16 @@ export function useSpecFile({ experimentId, spec, specRef, reset, edit, onSaved,
     };
   }, [experimentId, reset]);
 
-  /** Show the file's version. It's made as an edit, so undo goes back to what you had. */
+  /** Replace the spec with the file's version. This is an edit, so undo brings your version back. */
   const takeFileVersion = useCallback(
     (file: SavedSpec) => {
       edit((draft) => {
-        const fields = draft as unknown as Record<string, unknown>;
+        const fields: Record<string, unknown> = draft;
         for (const key of Object.keys(fields)) delete fields[key];
         Object.assign(fields, structuredClone(file.spec));
       });
       revision.current = file.revision;
-      setSaved(JSON.stringify(file.spec));
+      setSavedText(JSON.stringify(file.spec));
       setConflict(null);
       onReplaced();
     },
@@ -79,28 +85,28 @@ export function useSpecFile({ experimentId, spec, specRef, reset, edit, onSaved,
   /** Keep your edits. The next save replaces the file's version with them. */
   const keepMine = useCallback((file: SavedSpec) => {
     revision.current = file.revision;
-    setSaved(JSON.stringify(file.spec));
+    setSavedText(JSON.stringify(file.spec));
     setConflict(null);
   }, []);
 
   /** Compare the file with the spec shown, and take its version or ask which to keep. */
   const compareWith = useCallback(
     (file: SavedSpec) => {
-      const shown = latest.current;
+      const { shownText, savedText } = latest.current;
       const fileText = JSON.stringify(file.spec);
-      const unchanged = file.revision === revision.current || fileText === shown.saved;
-      if (unchanged || fileText === shown.text) {
+      const fileUnchanged = file.revision === revision.current || fileText === savedText;
+      if (fileUnchanged || fileText === shownText) {
         keepMine(file);
         return;
       }
-      const hasEdits = shown.text !== shown.saved;
+      const hasEdits = shownText !== savedText;
       if (hasEdits) setConflict(file);
       else takeFileVersion(file);
     },
     [keepMine, takeFileVersion],
   );
 
-  // An AI assistant connected to the studio saves specs to their files
+  // Check the file on a timer, and when you come back to the window
   useEffect(() => {
     let checking = false;
     const check = async () => {
@@ -115,8 +121,8 @@ export function useSpecFile({ experimentId, spec, specRef, reset, edit, onSaved,
         setMissing(false);
         compareWith(file);
       } catch (error) {
-        // Any other error, like the studio restarting, may be over by the next check
-        const notFound = error instanceof ApiError && error.status === 404;
+        // Ignore other errors, like the studio restarting. The next check tries again.
+        const notFound = error instanceof ApiError && error.status === HTTP_NOT_FOUND;
         if (notFound) setMissing(true);
       } finally {
         checking = false;
@@ -139,19 +145,20 @@ export function useSpecFile({ experimentId, spec, specRef, reset, edit, onSaved,
     try {
       const reply = await api.saveSpec(experimentId, current, revision.current);
       revision.current = reply.revision;
-      setSaved(JSON.stringify(current));
+      setSavedText(JSON.stringify(current));
       setConflict(null);
       onSaved(reply.errors);
       return true;
     } catch (error) {
-      const fileChanged = error instanceof ApiError && error.status === 409;
+      const fileChanged = error instanceof ApiError && error.status === HTTP_CONFLICT;
       if (!fileChanged) {
         setSaveError(errorMessage(error));
         return false;
       }
       // Ask which version to keep now, rather than at the next check
       try {
-        compareWith(await api.spec(experimentId));
+        const file = await api.spec(experimentId);
+        compareWith(file);
       } catch (readError) {
         setSaveError(errorMessage(readError));
       }
@@ -161,7 +168,7 @@ export function useSpecFile({ experimentId, spec, specRef, reset, edit, onSaved,
     }
   }, [experimentId, specRef, onSaved, compareWith]);
 
-  /** Save the spec, after any save that's still going. True if it was saved. */
+  /** Save the spec, after any save that's still running. Resolves to true if it was saved. */
   const save = useCallback((): Promise<boolean> => {
     const previous = saveInFlight.current ?? Promise.resolve(true);
     const next = previous.then(writeFile).finally(() => {

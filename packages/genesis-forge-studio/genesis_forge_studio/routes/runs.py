@@ -5,18 +5,20 @@ from __future__ import annotations
 import asyncio
 import json
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from ..metrics import TRAINING_TAGS, group_tags, list_videos
+from ..runs import Device
 from ..studio import StudioDep
 
 # How often the event stream checks a run for changes
 EVENT_INTERVAL_SEC = 1.0
-# A comment is sent this often, so idle connections aren't closed along the way
+# How often the event stream sends a comment when nothing changes, so nothing between the studio
+# and the browser closes the connection for being idle
 KEEPALIVE_SEC = 15.0
 
 router = APIRouter(prefix="/api")
@@ -26,17 +28,12 @@ class RunRequest(BaseModel):
     experiment_id: str
     num_envs: int = Field(gt=0)
     max_iterations: int = Field(gt=0)
-    device: Literal["gpu", "cpu"] = "gpu"
+    device: Device = "gpu"
 
 
 @router.get("/experiments")
 def experiments(studio: StudioDep):
-    workspace = studio.workspace
-    return {
-        "workspace": str(workspace.root),
-        "experiments": [e.to_dict() for e in workspace.experiments()],
-        "examples": workspace.examples(),
-    }
+    return studio.experiments_info()
 
 
 @router.get("/runs")
@@ -83,35 +80,36 @@ async def run_events(
     log = studio.runs.log(run.id)
 
     async def stream():
-        last_run = None
-        last_video = None
-        after = log_after
-        idle = 0.0
+        # What the page has been sent so far
+        sent_state = None
+        sent_video = None
+        sent_lines = log_after
+        idle_sec = 0.0
         while not studio.closing:
             disconnected = await request.is_disconnected()
             if disconnected:
                 return
             events = []
             state = run.to_dict()
-            if state != last_run:
+            if state != sent_state:
                 events.append(("run", state))
-                last_run = state
-            lines, after_now = log.since(after)
+                sent_state = state
+            lines, sent_lines = log.since(sent_lines)
             if lines:
-                events.append(("log", {"lines": lines, "count": after_now}))
-            after = after_now
+                events.append(("log", {"lines": lines, "count": sent_lines}))
             videos = await asyncio.to_thread(list_videos, Path(run.log_dir))
-            if videos and videos[0]["name"] != last_video:
-                last_video = videos[0]["name"]
-                events.append(("video", videos[0]))
+            newest_video = videos[0] if videos else None
+            if newest_video is not None and newest_video["name"] != sent_video:
+                events.append(("video", newest_video))
+                sent_video = newest_video["name"]
+            for name, data in events:
+                yield f"event: {name}\ndata: {json.dumps(data)}\n\n"
             if events:
-                idle = 0.0
-                for name, data in events:
-                    yield f"event: {name}\ndata: {json.dumps(data)}\n\n"
+                idle_sec = 0.0
             else:
-                idle += EVENT_INTERVAL_SEC
-                if idle >= KEEPALIVE_SEC:
-                    idle = 0.0
+                idle_sec += EVENT_INTERVAL_SEC
+                if idle_sec >= KEEPALIVE_SEC:
+                    idle_sec = 0.0
                     yield ": keepalive\n\n"
             await asyncio.sleep(EVENT_INTERVAL_SEC)
 
@@ -148,6 +146,7 @@ def run_video(studio: StudioDep, run_id: str, name: str):
     folder = (Path(studio.run(run_id).log_dir) / "videos").resolve()
     path = (folder / name).resolve()
     # Only serve .mp4 files that are directly in the run's videos folder
-    if path.parent != folder or path.suffix != ".mp4" or not path.is_file():
+    is_video = path.parent == folder and path.suffix == ".mp4" and path.is_file()
+    if not is_video:
         raise HTTPException(404, f"no video '{name}'")
     return FileResponse(path, media_type="video/mp4")

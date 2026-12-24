@@ -1,0 +1,141 @@
+"""
+Runs the $name policy on your robot.
+
+Fill in read_sensors, send_to_motors and stop_motors for your robot. The rest is ready to run.
+The README has the details, and what to do before the first run.
+
+    python run.py --check    # test the install, without using the sensors or motors
+    python run.py
+"""
+
+from __future__ import annotations
+
+import argparse
+import time
+from pathlib import Path
+
+import numpy as np
+import onnxruntime
+from genesis_forge_runtime import Bundle, load_bundle
+
+BUNDLE_FILE = Path(__file__).parent / $bundle_file
+
+# The joints the policy moves
+$joints
+
+
+def read_sensors() -> dict:
+    """
+    What the policy observes, measured right now.
+
+    Give each value as you measure it. The bundle scales and clips them the way training did.
+    """
+    # TODO: Replace each ... with values from your robot
+    return {
+$sensors
+    }
+
+
+def send_to_motors(targets: dict[str, float]) -> None:
+    """
+    Move the joints. This is called $control_hz times a second.
+
+    Args:
+        targets: The target for each joint, by its name in JOINTS.
+$targets
+    """
+    # TODO: Send each target to its motor
+    raise NotImplementedError("Fill in send_to_motors, in run.py")
+
+
+def stop_motors() -> None:
+    """
+    Make the robot safe. This is called before the first step, and when the program stops for any
+    reason, including an error.
+    """
+    # TODO: Stop the motors, or let them go limp
+    raise NotImplementedError("Fill in stop_motors, in run.py")
+
+
+$policy
+
+
+def run(bundle: Bundle) -> None:
+    """Run the policy until you press Ctrl-C."""
+    policy = Policy(bundle)
+    observation_assembler = bundle.create_observation_assembler()
+    action_processor = bundle.create_action_processor()
+
+    # How long each step lasts, in seconds. The policy was trained at this rate.
+    step_time = bundle.manifest.dt
+    warned_slow = False
+
+    # If stopping doesn't work, find out before anything moves
+    stop_motors()
+    print("Running. Press Ctrl-C to stop.")
+    try:
+        next_step = time.monotonic()
+        while True:
+            readings = read_sensors()
+$previous_actions            observation = observation_assembler.assemble(readings)
+            actions = policy(observation)
+            targets = action_processor.process(actions)
+            send_to_motors(targets.by_joint)
+
+            next_step += step_time
+            time_left = next_step - time.monotonic()
+            if time_left > 0:
+                time.sleep(time_left)
+                continue
+            # This step took too long. Start timing again from now, rather than rushing the next
+            # steps to catch up.
+            next_step = time.monotonic()
+            if not warned_slow:
+                print(f"Warning: a step took longer than {step_time * 1000:.0f} ms")
+                warned_slow = True
+    except KeyboardInterrupt:
+        print("Stopping")
+    finally:
+        stop_motors()
+
+
+def check(bundle: Bundle) -> None:
+    """
+    Test the install, without using the sensors or motors. The bundle has actions and the joint
+    targets they gave in training, and this computer has to get the same targets.
+    """
+    action_processor = bundle.create_action_processor()
+    saved_steps = zip(bundle.golden["raw_actions"], bundle.golden["joint_targets"])
+    for actions, expected in saved_steps:
+        targets = action_processor.process(actions).targets
+        np.testing.assert_allclose(targets, expected, rtol=1e-4, atol=1e-5)
+    print("The joint targets match training")
+
+    policy = Policy(bundle)
+    observations = bundle.golden["observations"]
+    started = time.perf_counter()
+    for observation in observations:
+        policy(observation)
+    policy_ms = (time.perf_counter() - started) / len(observations) * 1000
+    step_ms = bundle.manifest.dt * 1000
+    print(f"The policy runs, and takes {policy_ms:.2f} ms of each {step_ms:.0f} ms step")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Runs the policy on your robot.")
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="test the install, without using the sensors or motors",
+    )
+    args = parser.parse_args()
+
+    bundle = load_bundle(BUNDLE_FILE)
+    if args.check:
+        check(bundle)
+    else:
+        run(bundle)
+
+
+if __name__ == "__main__":
+    main()

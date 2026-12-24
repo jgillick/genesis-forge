@@ -81,6 +81,7 @@ class FakeManagedEnv:
             start = size
             size += manager.action_space.shape[0]
             self._action_ranges.append((start, size))
+        self.num_actions = size
         for manager in self.managers["observation"]:
             manager.build()
         return self

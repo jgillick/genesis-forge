@@ -1,0 +1,67 @@
+# Run $name on your robot
+
+This runs a policy trained with [Genesis Forge](https://github.com/jgillick/genesis-forge) on a real robot. Your robot doesn't need Genesis or torch.
+
+| File | What it is |
+| --- | --- |
+| `$bundle_file` | The trained policy, and how to use it: what it observes, and how its actions become joint targets. |
+| `run.py` | The program that runs the policy. You fill in the parts that talk to your robot. |
+| `requirements.txt` | The Python packages it needs. |
+
+## Set it up
+
+Copy this folder to your robot. Then, in the folder, install the packages:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+Check that the install works. This doesn't use the sensors or motors:
+
+```bash
+python run.py --check
+```
+$custom_processors
+## Fill in run.py
+
+There are three functions to write, each marked with a `TODO`:
+
+- **`read_sensors`** returns what the policy observes, from the table below. A table entry that mentions `JOINTS` means the list at the top of `run.py`.
+- **`send_to_motors`** sends each joint its target.
+- **`stop_motors`** makes the robot safe. It's called before the first step, and whenever the program stops.
+
+Until you write them, the program stops with an error that says what's missing.
+
+### What the policy observes
+
+| Name | Values | What it is |
+| --- | --- | --- |
+$observations
+
+Use the same units, directions and order as in training. Genesis uses metres, radians and seconds. A wrong unit or a flipped sign is the most common reason a robot misbehaves, and nothing can detect it for you.
+$warnings
+### What it controls
+
+$joints
+
+Set your motor controllers to the same gains. The policy learned how the joints respond with them.
+$randomized
+## The first run
+
+A policy that works in the simulator can still make sudden, strong movements on a real robot.
+
+1. Put the robot on a stand or in a harness, with its feet or wheels off the ground.
+${starting_pose}1. Keep a hand on the power switch.
+1. Start the program:
+
+    ```bash
+    python run.py
+    ```
+
+The policy was trained to run $control_hz times a second. The program keeps that rate, and prints a warning if a step takes too long.
+
+## If it misbehaves
+
+Look at the observations first: their units, directions and order. The [deployment guide](https://docs.genesisforge.io/en/latest/guide/deployment.html#troubleshooting) has more to check.

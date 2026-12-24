@@ -112,7 +112,7 @@ docs:
     cp dist/docs/llms-full.txt llms-full.txt
 
 # Live-reloading docs preview
-serve:
+docs-serve:
     uv pip install -r ./docs/requirements.txt
     uv run mkdocs serve
 

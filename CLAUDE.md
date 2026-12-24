@@ -73,7 +73,7 @@ Rebuild docs and regenerate `llms.txt` / `llms-full.txt`:
 
 ```bash
 just docs        # builds docs + copies llms files to repo root
-just serve       # live-reloading docs preview
+just docs-serve  # live-reloading docs preview
 ```
 
 When a subterrain type is added or its defaults change, re-render the terrain

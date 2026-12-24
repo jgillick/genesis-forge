@@ -84,7 +84,7 @@ The [studio's README](./packages/genesis-forge-studio/README.md#developing-the-f
 If you change how something works, update its page in [docs/](./docs) too. This starts a local preview that reloads as you edit:
 
 ```bash
-uv run just serve
+uv run just docs-serve
 ```
 
 If your change breaks existing code, add what people need to change to [UPGRADE.md](./UPGRADE.md).

@@ -1,0 +1,54 @@
+name: Deploy Studio to PyPI
+
+# Deploy the main branch's version of the studio to pypi.
+# This is run manually from the Actions tab, after `just version-studio` and pushing its tag.
+
+on:
+  workflow_dispatch:
+
+# Shared with the other packages' deploy, so a release they're both part of goes in order
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+    permissions:
+      contents: read
+      id-token: write # PyPI trusted publishing
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # check-tag needs the release tags
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.12.12"
+          python-version: "3.12"
+
+      # Builds the studio's frontend
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Check out the release tag
+        run: |
+          tag=$(uv run --frozen python scripts/versions.py find-tag genesis-forge-studio)
+          if ! git merge-base --is-ancestor "$tag" HEAD; then
+            echo "$tag is not on main." >&2
+            exit 1
+          fi
+          git checkout "$tag"
+
+      - name: Build and upload
+        env:
+          # No password: twine exchanges the OIDC token for a PyPI upload token.
+          TWINE_USERNAME: __token__
+          TWINE_NON_INTERACTIVE: "1"
+        run: uv run just deploy-studio

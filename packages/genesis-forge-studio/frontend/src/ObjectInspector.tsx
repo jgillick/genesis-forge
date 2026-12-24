@@ -21,19 +21,36 @@ const OBJECT_PARAMS: Record<string, ParamInfo> = {
     default: null,
     doc: "Where the first one starts. The rest start in a row behind it, until an event moves them.",
   },
-  fixed: { required: false, schema: { type: "boolean" }, default: false, doc: "Held in place, rather than pushed around by what hits it." },
+  fixed: {
+    required: false,
+    schema: { type: "boolean" },
+    default: false,
+    doc: "Held in place, rather than pushed around by what hits it.",
+  },
 };
 
 /** The settings a shape takes: its own sizes, and the rest. */
 const paramsFor = (shape: ObjectShape) =>
   Object.fromEntries(
-    Object.entries(OBJECT_PARAMS).filter(([name]) => !["size", "radius", "height"].includes(name) || (OBJECT_SHAPES[shape] as readonly string[]).includes(name)),
+    Object.entries(OBJECT_PARAMS).filter(
+      ([name]) =>
+        !["size", "radius", "height"].includes(name) || (OBJECT_SHAPES[shape] as readonly string[]).includes(name),
+    ),
   );
 
 // An RGBA color, from 0 to 1, as the color input's "#rrggbb", and back
 const toHex = (color: number[]) =>
-  "#" + color.slice(0, 3).map((v) => Math.round(Math.min(1, Math.max(0, v)) * 255).toString(16).padStart(2, "0")).join("");
-const fromHex = (hex: string, alpha: number) => [1, 3, 5].map((i) => Math.round((parseInt(hex.slice(i, i + 2), 16) / 255) * 1000) / 1000).concat(alpha);
+  "#" +
+  color
+    .slice(0, 3)
+    .map((v) =>
+      Math.round(Math.min(1, Math.max(0, v)) * 255)
+        .toString(16)
+        .padStart(2, "0"),
+    )
+    .join("");
+const fromHex = (hex: string, alpha: number) =>
+  [1, 3, 5].map((i) => Math.round((parseInt(hex.slice(i, i + 2), 16) / 255) * 1000) / 1000).concat(alpha);
 
 export function ObjectInspector({ spec, edit, onSelect, name }: InspectorProps & { name: string }) {
   const obj = spec.scene.objects?.[name];
@@ -51,7 +68,9 @@ export function ObjectInspector({ spec, edit, onSelect, name }: InspectorProps &
     const problem = nameProblem(to, Object.keys(spec.scene.objects ?? {}));
     if (problem) return problem;
     edit((d) => {
-      d.scene.objects = Object.fromEntries(Object.entries(d.scene.objects ?? {}).map(([k, v]) => [k === name ? to : k, v]));
+      d.scene.objects = Object.fromEntries(
+        Object.entries(d.scene.objects ?? {}).map(([k, v]) => [k === name ? to : k, v]),
+      );
       d.managers = renameRefs(d.managers, target, `objects.${to}`);
     });
     onSelect({ kind: "object", name: to });
@@ -113,7 +132,10 @@ export function ObjectInspector({ spec, edit, onSelect, name }: InspectorProps &
             </button>
           </span>
         ))}
-        <button className="button secondary" onClick={() => set((o) => void (o.colors = [...(o.colors ?? []), [0.6, 0.6, 0.6, 1]]))}>
+        <button
+          className="button secondary"
+          onClick={() => set((o) => void (o.colors = [...(o.colors ?? []), [0.6, 0.6, 0.6, 1]]))}
+        >
           + Add a color
         </button>
       </div>
@@ -122,7 +144,8 @@ export function ObjectInspector({ spec, edit, onSelect, name }: InspectorProps &
         <button
           className="button danger"
           onClick={() => {
-            if (refs && !confirm(`${refs} argument${refs > 1 ? "s" : ""} point to these objects. Remove them anyway?`)) return;
+            if (refs && !confirm(`${refs} argument${refs > 1 ? "s" : ""} point to these objects. Remove them anyway?`))
+              return;
             edit((d) => {
               delete d.scene.objects![name];
             });

@@ -382,7 +382,8 @@ export const api = {
 
   workspace: () => request<WorkspaceInfo>("/api/workspace"),
 
-  openWorkspace: (path: string, create = false) => request<WorkspaceInfo>("/api/workspace", json("POST", { path, create })),
+  openWorkspace: (path: string, create = false) =>
+    request<WorkspaceInfo>("/api/workspace", json("POST", { path, create })),
 
   /** Let the studio run the code in the workspace at `path`, which must be the one that's open */
   trustWorkspace: (path: string) => request<WorkspaceInfo>("/api/workspace/trust", json("POST", { path })),
@@ -420,8 +421,7 @@ export const api = {
       `/api/registry${specQuery(experimentId)}${imports.map((m) => `&imports=${encodeURIComponent(m)}`).join("")}`,
     ),
 
-  spec: (experimentId: string) =>
-    request<SavedSpec>(`/api/spec${specQuery(experimentId)}`),
+  spec: (experimentId: string) => request<SavedSpec>(`/api/spec${specQuery(experimentId)}`),
 
   /** Save a spec over the revision it was edited from. Fails with a 409 if the file has changed since. */
   saveSpec: (experimentId: string, spec: SpecData, basedOn: string) =>
@@ -443,7 +443,8 @@ export const api = {
     request<ExportResult>(`/api/spec/export${specQuery(experimentId)}`, json("POST", { folder, overwrite })),
 
   /** startFrom: "blank", an example's id, or a spec experiment's id */
-  newSpec: (name: string, startFrom: string) => request<Experiment>("/api/specs", json("POST", { name, start_from: startFrom })),
+  newSpec: (name: string, startFrom: string) =>
+    request<Experiment>("/api/specs", json("POST", { name, start_from: startFrom })),
 
   robotPreview: (experimentId: string, robot: unknown) =>
     request<RobotPreview>("/api/preview/robot", json("POST", { experiment_id: experimentId, robot })),
@@ -452,8 +453,7 @@ export const api = {
 
   robotGlbUrl: (key: string) => `/api/preview/robot/${key}.glb`,
 
-  robots: (experimentId: string) =>
-    request<RobotChoices>(`/api/robots${specQuery(experimentId)}`),
+  robots: (experimentId: string) => request<RobotChoices>(`/api/robots${specQuery(experimentId)}`),
 
   /** Copies a robot that comes with the studio into the workspace, and says how the spec refers to it */
   addBundledRobot: (experimentId: string, robotId: string) =>

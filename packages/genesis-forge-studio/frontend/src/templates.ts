@@ -35,7 +35,8 @@ export const FUNCTION_KINDS: Record<string, FunctionKind> = {
     module: "my_rewards",
     base: "MdpFn",
     name: "new_reward",
-    returns: "One number per environment, shape (num_envs,). Higher is better; the manager multiplies it by the weight.",
+    returns:
+      "One number per environment, shape (num_envs,). Higher is better; the manager multiplies it by the weight.",
     body: `    """
     Reward for keeping the robot's base near a height. This line is the help in the studio.
 
@@ -99,7 +100,8 @@ export const FUNCTION_KINDS: Record<string, FunctionKind> = {
     module: "my_events",
     base: "EventMdpFn",
     name: "new_startup_event",
-    returns: "Nothing: it changes the environments in envs_idx, once, when they're built. Every environment is built at once.",
+    returns:
+      "Nothing: it changes the environments in envs_idx, once, when they're built. Every environment is built at once.",
     body: `    """
     Gives each environment's robot its own amount of grip, for the whole run. This line is the help in the studio.
 

@@ -54,7 +54,8 @@ function pathOf(selection: Selection, spec: SpecData): Path | null {
 function pretty(value: unknown, target: Path | null): { lines: string[]; range: [number, number] | null } {
   const lines: string[] = [];
   let range: [number, number] | null = null;
-  const same = (path: Path) => target !== null && path.length === target.length && path.every((p, i) => p === target[i]);
+  const same = (path: Path) =>
+    target !== null && path.length === target.length && path.every((p, i) => p === target[i]);
 
   const write = (v: unknown, indent: string, prefix: string, suffix: string, path: Path) => {
     const start = lines.length;
@@ -66,7 +67,9 @@ function pretty(value: unknown, target: Path | null): { lines: string[]; range: 
     } else if (v && typeof v === "object" && !Array.isArray(v) && Object.keys(v).length) {
       const entries = Object.entries(v as Record<string, unknown>).filter(([, x]) => x !== undefined);
       lines.push(`${indent}${prefix}{`);
-      entries.forEach(([k, x], i) => write(x, inner, `${JSON.stringify(k)}: `, i < entries.length - 1 ? "," : "", [...path, k]));
+      entries.forEach(([k, x], i) =>
+        write(x, inner, `${JSON.stringify(k)}: `, i < entries.length - 1 ? "," : "", [...path, k]),
+      );
       lines.push(`${indent}}${suffix}`);
     } else {
       lines.push(`${indent}${prefix}${JSON.stringify(v ?? null)}${suffix}`);
@@ -95,9 +98,24 @@ function Highlighted({ line }: { line: string }) {
         </span>,
         m[2],
       );
-    } else if (m[1]) parts.push(<span key={at} className="j-str">{m[1]}</span>);
-    else if (m[3]) parts.push(<span key={at} className="j-num">{m[3]}</span>);
-    else parts.push(<span key={at} className="j-lit">{m[4]}</span>);
+    } else if (m[1])
+      parts.push(
+        <span key={at} className="j-str">
+          {m[1]}
+        </span>,
+      );
+    else if (m[3])
+      parts.push(
+        <span key={at} className="j-num">
+          {m[3]}
+        </span>,
+      );
+    else
+      parts.push(
+        <span key={at} className="j-lit">
+          {m[4]}
+        </span>,
+      );
     last = at + m[0].length;
   }
   parts.push(line.slice(last));
@@ -145,46 +163,46 @@ export function JsonView({ spec, file, selection, dirty, note, onClose }: JsonVi
 
   return (
     <Dialog label={`${file} as JSON`} className="json-view" onClose={onClose} closeOnBackdrop>
-        <header className="modal-head">
-          <h3>
-            <span className="mono">{file}</span>
-            {dirty && <span className="muted small"> · with unsaved edits</span>}
-          </h3>
-          <div className="json-actions">
-            {partText && (
-              <button className="button secondary" onClick={() => copy("part", partText)}>
-                {copied === "part" ? "Copied" : copied === "part-failed" ? "Couldn't copy" : `Copy ${partName}`}
-              </button>
-            )}
-            <button className="button secondary" onClick={() => copy("all", lines.join("\n") + "\n")}>
-              {copied === "all" ? "Copied" : copied === "all-failed" ? "Couldn't copy" : "Copy all"}
+      <header className="modal-head">
+        <h3>
+          <span className="mono">{file}</span>
+          {dirty && <span className="muted small"> · with unsaved edits</span>}
+        </h3>
+        <div className="json-actions">
+          {partText && (
+            <button className="button secondary" onClick={() => copy("part", partText)}>
+              {copied === "part" ? "Copied" : copied === "part-failed" ? "Couldn't copy" : `Copy ${partName}`}
             </button>
-            <button className="icon-button" aria-label="Close" onClick={onClose}>
-              ×
-            </button>
-          </div>
-        </header>
-        <div className="json-body" role="region" aria-label="The JSON" tabIndex={0}>
-          {lines.map((line, i) => {
-            const inside = range !== null && i >= range[0] && i <= range[1];
-            return (
-              <div
-                key={i}
-                ref={range && i === range[0] ? marked : undefined}
-                className={`json-line${inside ? " marked" : ""}`}
-              >
-                <span className="json-no">{i + 1}</span>
-                <span className="json-text">
-                  <Highlighted line={line} />
-                </span>
-              </div>
-            );
-          })}
+          )}
+          <button className="button secondary" onClick={() => copy("all", lines.join("\n") + "\n")}>
+            {copied === "all" ? "Copied" : copied === "all-failed" ? "Couldn't copy" : "Copy all"}
+          </button>
+          <button className="icon-button" aria-label="Close" onClick={onClose}>
+            ×
+          </button>
         </div>
-        <p className="muted small json-foot">
-          {note ??
-            `Read only. The builder's forms write it; ${selection ? "what's open in the builder is marked." : "open something in the builder to mark it here."}`}
-        </p>
+      </header>
+      <div className="json-body" role="region" aria-label="The JSON" tabIndex={0}>
+        {lines.map((line, i) => {
+          const inside = range !== null && i >= range[0] && i <= range[1];
+          return (
+            <div
+              key={i}
+              ref={range && i === range[0] ? marked : undefined}
+              className={`json-line${inside ? " marked" : ""}`}
+            >
+              <span className="json-no">{i + 1}</span>
+              <span className="json-text">
+                <Highlighted line={line} />
+              </span>
+            </div>
+          );
+        })}
+      </div>
+      <p className="muted small json-foot">
+        {note ??
+          `Read only. The builder's forms write it; ${selection ? "what's open in the builder is marked." : "open something in the builder to mark it here."}`}
+      </p>
     </Dialog>
   );
 }

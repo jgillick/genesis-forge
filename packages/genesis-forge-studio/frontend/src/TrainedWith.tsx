@@ -80,7 +80,9 @@ export function TrainedWith({ run }: { run: Run }) {
   const copyLabel = (what: string, label: string) =>
     copied === what ? "Copied" : copied === `${what}-failed` ? "Couldn't copy" : label;
   // The command, quoted where a shell needs it
-  const command = run.command.map((arg) => (/^[\w./:=@+-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, "'\\''")}'`)).join(" ");
+  const command = run.command
+    .map((arg) => (/^[\w./:=@+-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, "'\\''")}'`))
+    .join(" ");
 
   return (
     <details className="trained-with">
@@ -89,8 +91,10 @@ export function TrainedWith({ run }: { run: Run }) {
         <span className="muted">
           {[
             data.seed != null && `seed ${data.seed}`,
-            repo?.commit && `${repo.branch ?? "detached"} @ ${repo.commit.slice(0, 7)}${repo.changed.length ? ` + ${repo.changed.length} uncommitted` : ""}`,
-            diff && (diff.length ? `${diff.length} spec change${diff.length > 1 ? "s" : ""} since` : "the spec as it is now"),
+            repo?.commit &&
+              `${repo.branch ?? "detached"} @ ${repo.commit.slice(0, 7)}${repo.changed.length ? ` + ${repo.changed.length} uncommitted` : ""}`,
+            diff &&
+              (diff.length ? `${diff.length} spec change${diff.length > 1 ? "s" : ""} since` : "the spec as it is now"),
           ]
             .filter(Boolean)
             .join(" · ")}
@@ -118,8 +122,8 @@ export function TrainedWith({ run }: { run: Run }) {
                 <ul className="spec-changes">
                   {diff.slice(0, CHANGES_LISTED).map((c) => (
                     <li key={c.path}>
-                      <span className="mono">{c.path}</span>{" "}
-                      <span className="mono muted">{shown(c.before)}</span> → <span className="mono">{shown(c.after)}</span>
+                      <span className="mono">{c.path}</span> <span className="mono muted">{shown(c.before)}</span> →{" "}
+                      <span className="mono">{shown(c.after)}</span>
                     </li>
                   ))}
                   {diff.length > CHANGES_LISTED && <li className="muted">and {diff.length - CHANGES_LISTED} more</li>}
@@ -131,7 +135,8 @@ export function TrainedWith({ run }: { run: Run }) {
 
         <dt>Settings</dt>
         <dd>
-          {run.num_envs.toLocaleString()} envs · {run.max_iterations.toLocaleString()} iterations · {run.device.toUpperCase()}
+          {run.num_envs.toLocaleString()} envs · {run.max_iterations.toLocaleString()} iterations ·{" "}
+          {run.device.toUpperCase()}
           {data.seed != null && ` · seed ${data.seed}`}
         </dd>
 
@@ -139,18 +144,19 @@ export function TrainedWith({ run }: { run: Run }) {
           <Fragment key={r.name}>
             <dt>{data.git.length > 1 ? `Code (${r.name})` : "Code"}</dt>
             <dd>
-            <span className="mono">{r.branch ?? "detached"}</span> at{" "}
-            <span className="mono" title={r.commit ?? undefined}>
-              {r.commit?.slice(0, 7) ?? "no commit"}
-            </span>
-            {r.changed.length > 0 ? (
-              <span className="warn" title={r.changed.join("\n")}>
-                {" "}
-                with {r.changed.length} uncommitted change{r.changed.length > 1 ? "s" : ""}, so the commit alone won't reproduce it
+              <span className="mono">{r.branch ?? "detached"}</span> at{" "}
+              <span className="mono" title={r.commit ?? undefined}>
+                {r.commit?.slice(0, 7) ?? "no commit"}
               </span>
-            ) : (
-              <span className="muted">, nothing uncommitted</span>
-            )}
+              {r.changed.length > 0 ? (
+                <span className="warn" title={r.changed.join("\n")}>
+                  {" "}
+                  with {r.changed.length} uncommitted change{r.changed.length > 1 ? "s" : ""}, so the commit alone won't
+                  reproduce it
+                </span>
+              ) : (
+                <span className="muted">, nothing uncommitted</span>
+              )}
             </dd>
           </Fragment>
         ))}

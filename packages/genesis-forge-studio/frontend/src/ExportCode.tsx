@@ -48,15 +48,19 @@ export function ExportCode({ experimentId, dirty, problems, onOpen, onClose }: E
     }
   };
 
-  const blocked = dirty ? "Save first: it's the saved spec that's written out." : problems ? "Fix the problems first: the code would have them too." : null;
+  const blocked = dirty
+    ? "Save first: it's the saved spec that's written out."
+    : problems
+      ? "Fix the problems first: the code would have them too."
+      : null;
 
   return (
     <div className="popover export-code" role="dialog" aria-label="Export to code">
       <h3>Export to code</h3>
       <p className="muted">
         Writes the spec as a project of plain Python, like the examples: <span className="mono">environment.py</span>,{" "}
-        <span className="mono">train.py</span> and <span className="mono">eval.py</span>. The code doesn't read the spec, so from
-        then on it's the code you change.
+        <span className="mono">train.py</span> and <span className="mono">eval.py</span>. The code doesn't read the
+        spec, so from then on it's the code you change.
       </p>
       {result ? (
         <>
@@ -103,7 +107,11 @@ export function ExportCode({ experimentId, dirty, problems, onOpen, onClose }: E
           {blocked && <p className="small">{blocked}</p>}
           {error && !(taken && error.includes("already has a project")) && <p className="bad small">{error}</p>}
           <div className="export-code-actions">
-            <button className="button primary" onClick={run} disabled={busy || !!blocked || !folder || (taken && !replace)}>
+            <button
+              className="button primary"
+              onClick={run}
+              disabled={busy || !!blocked || !folder || (taken && !replace)}
+            >
               {busy ? "Writing…" : "Export"}
             </button>
             <button className="button ghost" onClick={onClose}>

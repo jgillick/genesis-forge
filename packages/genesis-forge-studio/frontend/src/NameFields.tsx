@@ -35,11 +35,21 @@ export function perNameShape(schema: Schema): { cell: Cell; perName: boolean } |
  * A value for every joint, or one per joint name or pattern: a number, which can have noise, or
  * a range. One value alone applies to every joint; adding a line makes them per name.
  */
-export function PerNameValues({ cell, value, onChange }: { cell: Cell; value: unknown; onChange: (v: unknown) => void }) {
+export function PerNameValues({
+  cell,
+  value,
+  onChange,
+}: {
+  cell: Cell;
+  value: unknown;
+  onChange: (v: unknown) => void;
+}) {
   const { names, pointAt } = useContext(FormContext);
   const joints = names?.joint ?? [];
   const perName = isPlainObject(value) && tagOf(value) === null;
-  const rows: [string | null, unknown][] = perName ? Object.entries(value) : [[null, value ?? (cell === "range" ? [-1, 1] : 0)]];
+  const rows: [string | null, unknown][] = perName
+    ? Object.entries(value)
+    : [[null, value ?? (cell === "range" ? [-1, 1] : 0)]];
   const write = (next: [string | null, unknown][]) => {
     if (next.length === 1 && next[0][0] === null) return onChange(next[0][1]);
     onChange(Object.fromEntries(next.map(([k, v]) => [k ?? ".*", v])));
@@ -48,13 +58,20 @@ export function PerNameValues({ cell, value, onChange }: { cell: Cell; value: un
     if (rows.some(([k]) => k === pattern)) return;
     const last = rows[rows.length - 1]?.[1];
     // A new line starts with the last one's value, which is most often close
-    write([...rows, [pattern, last === undefined || last === null ? (cell === "range" ? [-1, 1] : 0) : structuredClone(last)]]);
+    write([
+      ...rows,
+      [pattern, last === undefined || last === null ? (cell === "range" ? [-1, 1] : 0) : structuredClone(last)],
+    ]);
   };
 
   return (
     <div className="per-name">
       {rows.map(([key, v], i) => (
-        <div key={key ?? "*"} className="per-name-row" {...pointing(pointAt, { kind: "joint", patterns: [key ?? ".*"] })}>
+        <div
+          key={key ?? "*"}
+          className="per-name-row"
+          {...pointing(pointAt, { kind: "joint", patterns: [key ?? ".*"] })}
+        >
           {key === null ? (
             <span className="per-name-all">every joint</span>
           ) : (
@@ -67,18 +84,34 @@ export function PerNameValues({ cell, value, onChange }: { cell: Cell; value: un
                   return null;
                 }}
               />
-              {joints.length > 0 && <span className="match-count">{joints.filter((j) => fullMatch(key, j)).length}</span>}
+              {joints.length > 0 && (
+                <span className="match-count">{joints.filter((j) => fullMatch(key, j)).length}</span>
+              )}
             </span>
           )}
-          <CellInput cell={cell} value={v} onChange={(next) => write(rows.map(([k, old], j) => [k, j === i ? next : old]))} />
+          <CellInput
+            cell={cell}
+            value={v}
+            onChange={(next) => write(rows.map(([k, old], j) => [k, j === i ? next : old]))}
+          />
           {rows.length > 1 && (
-            <button className="icon-button" title="Remove this line" onClick={() => write(rows.filter((_, j) => j !== i))}>
+            <button
+              className="icon-button"
+              title="Remove this line"
+              onClick={() => write(rows.filter((_, j) => j !== i))}
+            >
               ×
             </button>
           )}
         </div>
       ))}
-      <NamePicker kind="joint" names={joints} taken={rows.map(([k]) => k ?? ".*")} onPick={add} title="Set it for a joint or group" />
+      <NamePicker
+        kind="joint"
+        names={joints}
+        taken={rows.map(([k]) => k ?? ".*")}
+        onPick={add}
+        title="Set it for a joint or group"
+      />
     </div>
   );
 }
@@ -108,7 +141,12 @@ export function NamesField({
 }) {
   const { names, pointAt } = useContext(FormContext);
   const all = names?.[kind] ?? [];
-  const patterns = typeof value === "string" ? [value] : Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
+  const patterns =
+    typeof value === "string"
+      ? [value]
+      : Array.isArray(value)
+        ? value.filter((v): v is string => typeof v === "string")
+        : [];
   const set = (next: string[]) => onChange(next.length || !nullable ? next : null);
   const covered = all.filter((n) => patterns.some((p) => fullMatch(p, n)));
 
@@ -131,7 +169,14 @@ export function NamesField({
             </button>
           </span>
         ))}
-        <NamePicker kind={kind} names={all} taken={patterns} covered={covered} onPick={(p) => set([...patterns, p])} title={`Add ${kind}s`} />
+        <NamePicker
+          kind={kind}
+          names={all}
+          taken={patterns}
+          covered={covered}
+          onPick={(p) => set([...patterns, p])}
+          title={`Add ${kind}s`}
+        />
       </div>
       {all.length > 0 && (
         <p className="muted small">
@@ -152,7 +197,12 @@ export function KeptLinksField({ value, onChange }: { value: unknown; onChange: 
   const { names } = useContext(FormContext);
   const kept = Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
   const all = [...new Set([...kept, ...(names?.merged ?? [])])].sort();
-  if (!all.length) return <p className="muted small">{names ? "None of its links are merged into others." : "The robot hasn't loaded yet."}</p>;
+  if (!all.length)
+    return (
+      <p className="muted small">
+        {names ? "None of its links are merged into others." : "The robot hasn't loaded yet."}
+      </p>
+    );
   return (
     <div className="kept-links">
       {all.map((name) => (
@@ -194,7 +244,9 @@ function NamePicker({
   const [active, setActive] = useState(0);
 
   const options: { pattern: string; label: string; note?: string }[] = [
-    ...(taken.includes(".*") ? [] : [{ pattern: ".*", label: `Every ${kind}`, note: names.length ? `${names.length}` : undefined }]),
+    ...(taken.includes(".*")
+      ? []
+      : [{ pattern: ".*", label: `Every ${kind}`, note: names.length ? `${names.length}` : undefined }]),
     ...groupPatterns(names)
       .filter((g) => !taken.includes(g.pattern))
       .map((g) => ({ pattern: g.pattern, label: g.pattern, note: `${g.count}` })),
@@ -209,7 +261,15 @@ function NamePicker({
   // What's typed is a pattern too, offered last so a suggestion is what Enter takes
   const choices =
     query && !taken.includes(query) && !shown.some((o) => o.pattern === query)
-      ? [...shown, { pattern: query, label: query, note: names.length ? `${names.filter((n) => fullMatch(query, n)).length}` : undefined, typed: true }]
+      ? [
+          ...shown,
+          {
+            pattern: query,
+            label: query,
+            note: names.length ? `${names.filter((n) => fullMatch(query, n)).length}` : undefined,
+            typed: true,
+          },
+        ]
       : shown;
   const current = choices[Math.min(active, choices.length - 1)];
 

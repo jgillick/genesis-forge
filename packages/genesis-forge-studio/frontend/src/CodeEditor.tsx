@@ -220,86 +220,86 @@ export default function CodeEditor({ experimentId, request, spec, joints, onSave
 
   return (
     <Dialog label={`Editing ${file}`} className="code-editor" onClose={close}>
-        <header className="modal-head">
-          <div className="code-title">
-            <h3 className="mono">{file}</h3>
-            <span className={`pill ${problem ? "bad" : dirty || saved === null ? "warn" : "ok"}`}>
-              {busy === "saving" ? "Saving…" : problem ? "Has an error" : dirty || saved === null ? "Unsaved" : "Saved"}
-            </span>
-          </div>
-          <div className="code-actions">
-            <button className="button secondary" disabled={busy !== null} onClick={() => save()} title="Save (⌘S)">
-              Save
-            </button>
-            <button className="icon-button" aria-label="Close" onClick={close}>
-              ×
-            </button>
-          </div>
-        </header>
-        <div className="code-body">
-          <div className="code-host" ref={host} />
-          <aside className="code-side">
-            <section>
-              <h4>Try it</h4>
-              <p className="muted small">
-                Runs it on the robot as it's posed in the Robot panel, standing still. The first try builds the
-                environment, which takes a few seconds.
-              </p>
-              <div className="try-row">
-                <select
-                  className="input mono"
-                  value={current}
-                  onChange={(e) => setPicked(e.target.value)}
-                  aria-label="Function to try"
-                  disabled={!classes.length}
-                >
-                  {classes.map((c) => (
-                    <option key={c}>{c}</option>
-                  ))}
-                </select>
-                <button className="button" disabled={!current || busy !== null} onClick={tryIt}>
-                  {busy === "trying" ? "Running…" : "Try it"}
-                </button>
-              </div>
-              {problem && (
-                <div className="code-problem">
-                  <p className="bad">{problem.message}</p>
-                  {problem.line && (
-                    <button className="link-button" onClick={() => goToLine(problem.line!)}>
-                      Go to line {problem.line}
-                    </button>
-                  )}
-                </div>
-              )}
-              {result && <TryOutcome result={result} kind={request.category} />}
-            </section>
-            {request.onUse && (
-              <section>
-                <button className="button" disabled={!current || busy !== null} onClick={use}>
-                  Use {current || "it"} here
-                </button>
-              </section>
-            )}
-            <section>
-              <h4>Writing a {kind.noun}</h4>
-              <p className="small">{kind.returns}</p>
-              <p className="muted small">
-                <code>env</code> is the whole environment: <code>env.robot</code> is the robot. Each value has one row per
-                environment, since thousands train at once.
-              </p>
-              <ul className="hints">
-                {HINTS.map((h) => (
-                  <li key={h.label}>
-                    <button onClick={() => insert(h.label)} title="Put it where the cursor is">
-                      <code>{h.label}</code>
-                      <span className="muted small">{h.detail}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          </aside>
+      <header className="modal-head">
+        <div className="code-title">
+          <h3 className="mono">{file}</h3>
+          <span className={`pill ${problem ? "bad" : dirty || saved === null ? "warn" : "ok"}`}>
+            {busy === "saving" ? "Saving…" : problem ? "Has an error" : dirty || saved === null ? "Unsaved" : "Saved"}
+          </span>
         </div>
+        <div className="code-actions">
+          <button className="button secondary" disabled={busy !== null} onClick={() => save()} title="Save (⌘S)">
+            Save
+          </button>
+          <button className="icon-button" aria-label="Close" onClick={close}>
+            ×
+          </button>
+        </div>
+      </header>
+      <div className="code-body">
+        <div className="code-host" ref={host} />
+        <aside className="code-side">
+          <section>
+            <h4>Try it</h4>
+            <p className="muted small">
+              Runs it on the robot as it's posed in the Robot panel, standing still. The first try builds the
+              environment, which takes a few seconds.
+            </p>
+            <div className="try-row">
+              <select
+                className="input mono"
+                value={current}
+                onChange={(e) => setPicked(e.target.value)}
+                aria-label="Function to try"
+                disabled={!classes.length}
+              >
+                {classes.map((c) => (
+                  <option key={c}>{c}</option>
+                ))}
+              </select>
+              <button className="button" disabled={!current || busy !== null} onClick={tryIt}>
+                {busy === "trying" ? "Running…" : "Try it"}
+              </button>
+            </div>
+            {problem && (
+              <div className="code-problem">
+                <p className="bad">{problem.message}</p>
+                {problem.line && (
+                  <button className="link-button" onClick={() => goToLine(problem.line!)}>
+                    Go to line {problem.line}
+                  </button>
+                )}
+              </div>
+            )}
+            {result && <TryOutcome result={result} kind={request.category} />}
+          </section>
+          {request.onUse && (
+            <section>
+              <button className="button" disabled={!current || busy !== null} onClick={use}>
+                Use {current || "it"} here
+              </button>
+            </section>
+          )}
+          <section>
+            <h4>Writing a {kind.noun}</h4>
+            <p className="small">{kind.returns}</p>
+            <p className="muted small">
+              <code>env</code> is the whole environment: <code>env.robot</code> is the robot. Each value has one row per
+              environment, since thousands train at once.
+            </p>
+            <ul className="hints">
+              {HINTS.map((h) => (
+                <li key={h.label}>
+                  <button onClick={() => insert(h.label)} title="Put it where the cursor is">
+                    <code>{h.label}</code>
+                    <span className="muted small">{h.detail}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        </aside>
+      </div>
     </Dialog>
   );
 }
@@ -311,7 +311,8 @@ function TryOutcome({ result, kind }: { result: TryResult; kind: string }) {
       <div className="try-outcome bad">
         {result.stage === "build" ? (
           <p>
-            The environment couldn't be built, so the function wasn't run: <span className="mono">{result.error?.message}</span>
+            The environment couldn't be built, so the function wasn't run:{" "}
+            <span className="mono">{result.error?.message}</span>
           </p>
         ) : (
           !result.error?.line && <p className="mono">{result.error?.message}</p>
@@ -334,7 +335,8 @@ function TryOutcome({ result, kind }: { result: TryResult; kind: string }) {
   const shape = result.shape ?? [];
   // What the shape should be: rewards and terminations give a number per env, observations a row
   const expected = kind === "observation" ? 2 : 1;
-  const wrongShape = (kind === "reward" || kind === "termination" || kind === "observation") && shape.length !== expected;
+  const wrongShape =
+    (kind === "reward" || kind === "termination" || kind === "observation") && shape.length !== expected;
   return (
     <div className="try-outcome ok">
       <p className="try-value mono">{formatValue(result.value)}</p>
@@ -343,12 +345,15 @@ function TryOutcome({ result, kind }: { result: TryResult; kind: string }) {
         <p className="small">{result.value ? "The episode would end here." : "The episode would keep going."}</p>
       )}
       <p className="muted small">
-        {result.dtype}, shape ({shape.join(", ")}{shape.length === 1 ? "," : ""}) with one environment
+        {result.dtype}, shape ({shape.join(", ")}
+        {shape.length === 1 ? "," : ""}) with one environment
       </p>
       {wrongShape && (
         <p className="warn small">
           A {kind} should have shape {kind === "observation" ? "(num_envs, N)" : "(num_envs,)"}.
-          {kind === "observation" && shape.length === 1 && " Index with [:, i:i+1] rather than [:, i] to keep the column."}
+          {kind === "observation" &&
+            shape.length === 1 &&
+            " Index with [:, i:i+1] rather than [:, i] to keep the column."}
         </p>
       )}
       <Printed text={result.printed} />

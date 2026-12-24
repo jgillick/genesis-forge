@@ -43,7 +43,10 @@ export function useCatalog(experimentId: string, spec: SpecData | null, codeAllo
 
   useEffect(() => {
     let current = true;
-    api.codeModules(experimentId).then((r) => current && setModules(r.modules), () => undefined);
+    api.codeModules(experimentId).then(
+      (r) => current && setModules(r.modules),
+      () => undefined,
+    );
     return () => {
       current = false;
     };
@@ -62,7 +65,10 @@ export function useProblems(experimentId: string, spec: SpecData | null, codeAll
     // last and show problems that are already fixed.
     let current = true;
     const timer = setTimeout(() => {
-      api.validateSpec(experimentId, spec).then((r) => current && setProblems(r.errors), () => undefined);
+      api.validateSpec(experimentId, spec).then(
+        (r) => current && setProblems(r.errors),
+        () => undefined,
+      );
     }, VALIDATE_DELAY_MS);
     return () => {
       current = false;

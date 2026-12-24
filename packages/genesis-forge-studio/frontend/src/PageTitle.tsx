@@ -21,7 +21,11 @@ export function PageTitle({ title, count, managerId, managerClass, selected, onS
   return (
     <div className="item-page-lead">
       {switcher}
-      <button className={`item-page-title${selected ? " selected" : ""}`} onClick={onSettings} title={`${managerClass}'s own settings`}>
+      <button
+        className={`item-page-title${selected ? " selected" : ""}`}
+        onClick={onSettings}
+        title={`${managerClass}'s own settings`}
+      >
         <span className="item-page-name">{title}</span>
         <span className="muted">
           {detail.map((part, i) => (
@@ -33,7 +37,12 @@ export function PageTitle({ title, count, managerId, managerClass, selected, onS
         </span>
       </button>
       {/* On a narrow screen the inspector only opens when asked, so show a settings button */}
-      <button className="icon-button settings-button" onClick={onSettings} aria-label="Its own settings" title={`${managerClass}'s own settings`}>
+      <button
+        className="icon-button settings-button"
+        onClick={onSettings}
+        aria-label="Its own settings"
+        title={`${managerClass}'s own settings`}
+      >
         ⚙{"\uFE0E"}
       </button>
     </div>

@@ -103,7 +103,11 @@ export function RobotPicker({ experimentId, robot, onPick }: RobotPickerProps) {
         )}
         <option value={BROWSE}>Choose a file on this computer…</option>
       </select>
-      <button className="button secondary" title="Choose a URDF or MJCF file on this computer" onClick={() => setBrowsing(true)}>
+      <button
+        className="button secondary"
+        title="Choose a URDF or MJCF file on this computer"
+        onClick={() => setBrowsing(true)}
+      >
         Browse…
       </button>
       {adding && <p className="muted small">Copying the robot into the workspace…</p>}
@@ -156,49 +160,60 @@ function FileBrowser({
 
   return (
     <Dialog label="Choose a robot file" className="file-browser" onClose={onClose} closeOnBackdrop>
-        <header className="modal-head">
-          <h3>Choose a robot file</h3>
-          <button className="icon-button" aria-label="Close" onClick={onClose}>
-            ×
-          </button>
-        </header>
-        <form
-          className="file-path"
-          onSubmit={(e) => {
-            e.preventDefault();
-            open(typed);
-          }}
+      <header className="modal-head">
+        <h3>Choose a robot file</h3>
+        <button className="icon-button" aria-label="Close" onClick={onClose}>
+          ×
+        </button>
+      </header>
+      <form
+        className="file-path"
+        onSubmit={(e) => {
+          e.preventDefault();
+          open(typed);
+        }}
+      >
+        <button
+          type="button"
+          className="button secondary"
+          disabled={!folder?.parent}
+          onClick={() => open(folder!.parent!)}
         >
-          <button type="button" className="button secondary" disabled={!folder?.parent} onClick={() => open(folder!.parent!)}>
-            ↑ Up
-          </button>
-          <input className="input mono" value={typed} onChange={(e) => setTyped(e.target.value)} aria-label="Folder" {...NO_AUTOFILL} />
-          <button type="button" className="button secondary" onClick={() => open(folder?.home)}>
-            Home
-          </button>
-        </form>
-        {error && <p className="bad small">{error}</p>}
-        <ul className="file-list">
-          {folder?.folders.map((name) => (
-            <li key={name}>
-              <button onClick={() => open(join(name))}>
-                <span aria-hidden>📁</span> {name}
-              </button>
-            </li>
-          ))}
-          {folder?.robots.map((r) => (
-            <li key={r.name}>
-              <button className="robot-file" onClick={() => onPick(r)}>
-                <span className="kind">{r.morph}</span> {r.name}
-              </button>
-            </li>
-          ))}
-          {folder && !folder.folders.length && !folder.robots.length && <li className="muted small">Nothing here.</li>}
-        </ul>
-        <p className="muted small">
-          Only URDF and MJCF files show. The robot's meshes are found next to its file, so it's used where it is rather
-          than copied.
-        </p>
+          ↑ Up
+        </button>
+        <input
+          className="input mono"
+          value={typed}
+          onChange={(e) => setTyped(e.target.value)}
+          aria-label="Folder"
+          {...NO_AUTOFILL}
+        />
+        <button type="button" className="button secondary" onClick={() => open(folder?.home)}>
+          Home
+        </button>
+      </form>
+      {error && <p className="bad small">{error}</p>}
+      <ul className="file-list">
+        {folder?.folders.map((name) => (
+          <li key={name}>
+            <button onClick={() => open(join(name))}>
+              <span aria-hidden>📁</span> {name}
+            </button>
+          </li>
+        ))}
+        {folder?.robots.map((r) => (
+          <li key={r.name}>
+            <button className="robot-file" onClick={() => onPick(r)}>
+              <span className="kind">{r.morph}</span> {r.name}
+            </button>
+          </li>
+        ))}
+        {folder && !folder.folders.length && !folder.robots.length && <li className="muted small">Nothing here.</li>}
+      </ul>
+      <p className="muted small">
+        Only URDF and MJCF files show. The robot's meshes are found next to its file, so it's used where it is rather
+        than copied.
+      </p>
     </Dialog>
   );
 }

@@ -12,7 +12,16 @@ import { PageTitle } from "./PageTitle";
 // Item settings past this many are left to the inspector, so the table stays readable
 const SETTING_COLUMNS = 3;
 // Keys that aren't settings of their own: the function, and what has a column or a group
-const NOT_COLUMNS = new Set(["fn", "params", "weight", "time_out", "description", "units", "interval_range_s", "duration_range_s"]);
+const NOT_COLUMNS = new Set([
+  "fn",
+  "params",
+  "weight",
+  "time_out",
+  "description",
+  "units",
+  "interval_range_s",
+  "duration_range_s",
+]);
 
 interface ItemTableProps {
   /** What the page is, like "Rewards" */
@@ -149,7 +158,11 @@ export function ItemTable({
             {bad && <span className="dot status-failed" title="Has problems" />}
           </span>
           {short && short !== key && <span className="item-fn">{short}</span>}
-          {yours && <span className="badge yours" title={`Your function, in ${module}.py`}>yours</span>}
+          {yours && (
+            <span className="badge yours" title={`Your function, in ${module}.py`}>
+              yours
+            </span>
+          )}
           {/* Where there's no room for its column, what it does goes under its name */}
           {about && <span className="item-about-folded">{about}</span>}
         </td>
@@ -159,7 +172,13 @@ export function ItemTable({
         </td>
         {sizes && (
           <td className="item-size">
-            {sizes[key] != null ? sizes[key] : <span className="faint" title="Check the build to learn it">?</span>}
+            {sizes[key] != null ? (
+              sizes[key]
+            ) : (
+              <span className="faint" title="Check the build to learn it">
+                ?
+              </span>
+            )}
           </td>
         )}
         {timed && <td className="item-when">{when(term)}</td>}
@@ -192,7 +211,13 @@ export function ItemTable({
   const adders = (
     <div className="item-adds">
       {groups.map((g) => (
-        <FnPicker key={g.add} className="add-item" category={category} placeholder={`+ Add ${g.add}…`} onPick={(fn) => pickToAdd(fn, g.extra)} />
+        <FnPicker
+          key={g.add}
+          className="add-item"
+          category={category}
+          placeholder={`+ Add ${g.add}…`}
+          onPick={(fn) => pickToAdd(fn, g.extra)}
+        />
       ))}
     </div>
   );
@@ -204,7 +229,13 @@ export function ItemTable({
         <header className="item-page-head">
           <PageTitle
             title={title}
-            count={section ? String(section.total) : sizes && total != null ? `${total * history} values` : String(keys.length)}
+            count={
+              section
+                ? String(section.total)
+                : sizes && total != null
+                  ? `${total * history} values`
+                  : String(keys.length)
+            }
             managerId={managerId}
             managerClass={managerClass}
             selected={!selected}
@@ -223,7 +254,15 @@ export function ItemTable({
         </header>
       )}
       {sizes && keys.length > 0 && (
-        <SizeBar keys={keys} sizes={sizes} history={history} selected={selected} onSelect={onSelect} onCheck={onCheck} checking={checking} />
+        <SizeBar
+          keys={keys}
+          sizes={sizes}
+          history={history}
+          selected={selected}
+          onSelect={onSelect}
+          onCheck={onCheck}
+          checking={checking}
+        />
       )}
       {keys.length ? (
         <table className="item-table" role="grid" tabIndex={0} aria-label={title} onKeyDown={onKeyDown}>
@@ -256,7 +295,9 @@ export function ItemTable({
       ) : (
         <p className="muted item-empty">No {noun}s yet. Add one from the list above.</p>
       )}
-      {timed && keys.length > 0 && <Timeline items={items} episodeSec={episodeSec ?? null} selected={selected} onSelect={onSelect} />}
+      {timed && keys.length > 0 && (
+        <Timeline items={items} episodeSec={episodeSec ?? null} selected={selected} onSelect={onSelect} />
+      )}
     </div>
   );
 }
@@ -292,7 +333,12 @@ function SizeBar({
           const size = sizes[k];
           const start = offset;
           offset = offset != null && size != null ? offset + size : null;
-          const span = start != null && size != null ? (size === 1 ? `value ${start}` : `values ${start}–${start + size - 1}`) : "size unknown";
+          const span =
+            start != null && size != null
+              ? size === 1
+                ? `value ${start}`
+                : `values ${start}–${start + size - 1}`
+              : "size unknown";
           return (
             <button
               key={k}
@@ -310,7 +356,9 @@ function SizeBar({
         {history > 1 && <>The policy sees the last {history} steps of these, one after another. </>}
         {unknown.length > 0 && (
           <>
-            {unknown.length === keys.length ? "Sizes come from building it. " : `${unknown.join(", ")} changed since the last build check. `}
+            {unknown.length === keys.length
+              ? "Sizes come from building it. "
+              : `${unknown.join(", ")} changed since the last build check. `}
             {onCheck && (
               <button className="link" onClick={onCheck} disabled={checking}>
                 {checking ? "Building…" : "Check build"}
@@ -339,7 +387,8 @@ function when(term: Record<string, unknown>) {
 /** A time range's two ends; a single number is both. */
 function ends(value: unknown): [number, number] | null {
   if (typeof value === "number") return [value, value];
-  if (Array.isArray(value) && value.length === 2 && value.every((n) => typeof n === "number")) return value as [number, number];
+  if (Array.isArray(value) && value.length === 2 && value.every((n) => typeof n === "number"))
+    return value as [number, number];
   return null;
 }
 
@@ -397,14 +446,21 @@ function Timeline({
     <section className="timeline">
       <header className="timeline-head">
         <span>
-          One example episode{episodeSec == null && <span className="muted"> (episodes have no limit, so {OPEN_EPISODE_SEC} s of one)</span>}
+          One example episode
+          {episodeSec == null && (
+            <span className="muted"> (episodes have no limit, so {OPEN_EPISODE_SEC} s of one)</span>
+          )}
         </span>
         <button className="link" onClick={() => setSeed(seed + 1)}>
           Another
         </button>
       </header>
       {lanes.map(({ key, spans, everyStep }) => (
-        <button key={key} className={`timeline-lane${key === selected ? " selected" : ""}`} onClick={() => onSelect(key)}>
+        <button
+          key={key}
+          className={`timeline-lane${key === selected ? " selected" : ""}`}
+          onClick={() => onSelect(key)}
+        >
           <span className="timeline-name">{key}</span>
           <span className="timeline-track">
             {spans.map(([start, end], i) => (
@@ -434,7 +490,8 @@ function itemSettingText(value: unknown): string {
   if (typeof value === "boolean") return value ? "yes" : "no";
   if (typeof value === "number") return num(value);
   if (typeof value === "string") return value;
-  if (Array.isArray(value)) return value.length === 2 ? `${num(value[0])} – ${num(value[1])}` : value.map(num).join(", ");
+  if (Array.isArray(value))
+    return value.length === 2 ? `${num(value[0])} – ${num(value[1])}` : value.map(num).join(", ");
   if (isPlainObject(value)) {
     if (tagOf(value) === "$ref") return `→ ${String(value.$ref)}`;
     if (tagOf(value) === "$obj" && isPlainObject(value.args)) return Object.values(value.args).map(num).join(" ± ");

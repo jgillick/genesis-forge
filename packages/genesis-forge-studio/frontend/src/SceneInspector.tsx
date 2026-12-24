@@ -26,7 +26,11 @@ const ROBOT_PARAMS: Record<string, ParamInfo> = {
 const CAMERA_PARAMS: Record<string, ParamInfo> = {
   pos: { required: false, schema: vector(3), default: [-2, -1.5, 1.75] },
   lookat: { required: false, schema: vector(3), default: [0, 0, 0] },
-  res: { required: false, schema: { type: "array", prefixItems: [{ type: "integer" }, { type: "integer" }] }, default: [1280, 720] },
+  res: {
+    required: false,
+    schema: { type: "array", prefixItems: [{ type: "integer" }, { type: "integer" }] },
+    default: [1280, 720],
+  },
   fov: { required: false, schema: { type: "number" }, default: 40 },
   follow_robot: { required: false, schema: { type: "boolean" }, default: true },
 };
@@ -45,7 +49,12 @@ const ENV_PARAMS: Record<string, ParamInfo> = {
 };
 const TRAINING_PARAMS: Record<string, ParamInfo> = {
   // rsl_rl is the only runner so far. List it so the form shows it as a known setting.
-  runner: { required: false, schema: { enum: ["rsl_rl"] }, default: "rsl_rl", doc: "The RL library that trains it. Only rsl_rl, for now." },
+  runner: {
+    required: false,
+    schema: { enum: ["rsl_rl"] },
+    default: "rsl_rl",
+    doc: "The RL library that trains it. Only rsl_rl, for now.",
+  },
   num_envs: { required: false, schema: { type: "integer" }, default: 4096 },
   max_iterations: { required: false, schema: { type: "integer" }, default: 500 },
   video: {
@@ -82,7 +91,8 @@ export function SceneInspector({ experimentId, spec, registry, edit, posing, par
       // The picker sets these, so the form leaves them out rather than listing them as extra
       const { file, morph, options = {}, ...placement } = spec.scene.robot;
       const morphInfo = registry?.morphs?.[morph];
-      const setOptions = (value: unknown) => edit((d) => void (d.scene.robot.options = value as Record<string, unknown>));
+      const setOptions = (value: unknown) =>
+        edit((d) => void (d.scene.robot.options = value as Record<string, unknown>));
       return (
         <InspectorSection title="Robot" doc="One of Genesis's own robots, or your own URDF or MJCF file.">
           <RobotPicker
@@ -107,11 +117,13 @@ export function SceneInspector({ experimentId, spec, registry, edit, posing, par
             }
           />
           <p className="doc">
-            A robot you pick is placed on the ground, posed in its default_pos. Pose its joints, and place it on the ground
-            again, from Pose at the bottom left of the 3D view.
+            A robot you pick is placed on the ground, posed in its default_pos. Pose its joints, and place it on the
+            ground again, from Pose at the bottom left of the 3D view.
           </p>
           <h4 title={`gs.morphs.${morph}`}>{morph} options</h4>
-          <p className="doc">How Genesis loads the file: its collision shapes, which links it merges, and the joints' armature.</p>
+          <p className="doc">
+            How Genesis loads the file: its collision shapes, which links it merges, and the joints' armature.
+          </p>
           {morphInfo ? (
             <ParamsForm params={morphInfo.params} args={options} path="scene.robot.options" onChange={setOptions} />
           ) : (
@@ -183,7 +195,10 @@ export function SceneInspector({ experimentId, spec, registry, edit, posing, par
       );
     case "simulation":
       return (
-        <InspectorSection title="Simulation" doc="The environment's timing, and Genesis's own simulator and rigid solver options.">
+        <InspectorSection
+          title="Simulation"
+          doc="The environment's timing, and Genesis's own simulator and rigid solver options."
+        >
           <h4>Environment</h4>
           <ParamsForm
             params={ENV_PARAMS}
@@ -208,7 +223,12 @@ export function SceneInspector({ experimentId, spec, registry, edit, posing, par
                 <h4 title={`gs.options.${key === "sim" ? "SimOptions" : "RigidOptions"}`}>{title}</h4>
                 <p className="doc">{doc}</p>
                 {options ? (
-                  <ParamsForm params={options.params} args={spec.scene[key] ?? {}} path={`scene.${key}`} onChange={set} />
+                  <ParamsForm
+                    params={options.params}
+                    args={spec.scene[key] ?? {}}
+                    path={`scene.${key}`}
+                    onChange={set}
+                  />
                 ) : (
                   // Without a description of the options, edit them as keys and values
                   <ValueField
@@ -285,7 +305,10 @@ function YourCode({ spec, registry, edit }: { spec: SpecData; registry: Registry
                 <p className="muted small">
                   {functions.length
                     ? functions
-                        .map(([name, info]) => `${name.slice(module.length + 1)}${info.category === "any" ? "" : ` (${info.category})`}`)
+                        .map(
+                          ([name, info]) =>
+                            `${name.slice(module.length + 1)}${info.category === "any" ? "" : ` (${info.category})`}`,
+                        )
                         .join(", ")
                     : "No functions in it yet."}
                 </p>
@@ -384,7 +407,8 @@ function TerrainInspector({ spec, registry, edit }: { spec: SpecData; registry: 
           value={terrain.type}
           onChange={(e) =>
             edit((d) => {
-              d.scene.terrain = e.target.value === "layout" ? { type: "layout", grid: [[{ type: "Flat" }]] } : { type: "plane" };
+              d.scene.terrain =
+                e.target.value === "layout" ? { type: "layout", grid: [[{ type: "Flat" }]] } : { type: "plane" };
             })
           }
         >
@@ -395,7 +419,10 @@ function TerrainInspector({ spec, registry, edit }: { spec: SpecData; registry: 
       {terrain.type === "layout" && (
         <>
           <h4>Grid</h4>
-          <div className="terrain-grid" style={{ gridTemplateColumns: `repeat(${Math.max(...grid.map((r) => r.length), 1)}, 1fr) auto` }}>
+          <div
+            className="terrain-grid"
+            style={{ gridTemplateColumns: `repeat(${Math.max(...grid.map((r) => r.length), 1)}, 1fr) auto` }}
+          >
             {grid.map((row, x) => (
               <div key={x} className="terrain-row" style={{ display: "contents" }}>
                 {row.map((c, y) => (
@@ -408,7 +435,11 @@ function TerrainInspector({ spec, registry, edit }: { spec: SpecData; registry: 
                     {String(c.type)}
                   </button>
                 ))}
-                <button className="icon-button" title="Add a cell to this row" onClick={() => setGrid((g) => void g[x].push({ type: "Flat" }))}>
+                <button
+                  className="icon-button"
+                  title="Add a cell to this row"
+                  onClick={() => setGrid((g) => void g[x].push({ type: "Flat" }))}
+                >
                   +
                 </button>
               </div>
@@ -439,7 +470,11 @@ function TerrainInspector({ spec, registry, edit }: { spec: SpecData; registry: 
                 grid[{cell[0]}][{cell[1]}]
               </h4>
               <Row label="type">
-                <select className="input" value={String(selected.type)} onChange={(e) => setGrid((g) => void (g[cell[0]][cell[1]] = { type: e.target.value }))}>
+                <select
+                  className="input"
+                  value={String(selected.type)}
+                  onChange={(e) => setGrid((g) => void (g[cell[0]][cell[1]] = { type: e.target.value }))}
+                >
                   {subterrains.map((s) => (
                     <option key={s}>{s}</option>
                   ))}
@@ -477,7 +512,10 @@ function TrainingInspector({ spec, edit }: { spec: SpecData; edit: SpecEdit }) {
   useEffect(() => setDraft(shown), [shown]);
 
   return (
-    <InspectorSection title="Training" doc="How the studio trains it, with rsl_rl's OnPolicyRunner. The launch form can change the number of environments and iterations for one run.">
+    <InspectorSection
+      title="Training"
+      doc="How the studio trains it, with rsl_rl's OnPolicyRunner. The launch form can change the number of environments and iterations for one run."
+    >
       <ParamsForm
         params={TRAINING_PARAMS}
         args={rest}

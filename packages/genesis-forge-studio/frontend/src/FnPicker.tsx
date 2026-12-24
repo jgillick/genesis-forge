@@ -1,15 +1,7 @@
 // Picking from a long list by typing. There are dozens of rewards alone, and a name like
 // "flat_orientation_l2" is found as easily by "tilt" or "level", which are in what it does.
 // Or by browsing one tag, like "posture", which its docstring ends with.
-import {
-  CSSProperties,
-  KeyboardEvent,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { CSSProperties, KeyboardEvent, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { FormContext, WRITE_YOUR_OWN } from "./formContext";
 import { aboutOf, fitsCategory } from "./spec";
 import { FUNCTION_KINDS } from "./templates";
@@ -71,12 +63,8 @@ export function Picker({
   // The tags these choices have, the most used first, to browse by
   const tags = useMemo(() => {
     const counts = new Map<string, number>();
-    choices.forEach((c) =>
-      c.tags.forEach((t) => counts.set(t, (counts.get(t) ?? 0) + 1)),
-    );
-    return [...counts]
-      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-      .map(([t]) => t);
+    choices.forEach((c) => c.tags.forEach((t) => counts.set(t, (counts.get(t) ?? 0) + 1)));
+    return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([t]) => t);
   }, [choices]);
 
   // Every word typed has to appear somewhere; those found in the name come first
@@ -84,8 +72,7 @@ export function Picker({
     const tagged = tag ? choices.filter((c) => c.tags.includes(tag)) : choices;
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     if (!words.length) return tagged;
-    const inName = (c: Choice) =>
-      words.every((w) => c.name.toLowerCase().includes(w));
+    const inName = (c: Choice) => words.every((w) => c.name.toLowerCase().includes(w));
     const found = tagged.filter((c) => words.every((w) => c.text.includes(w)));
     return [...found.filter(inName), ...found.filter((c) => !inName(c))];
   }, [choices, query, tag]);
@@ -93,15 +80,12 @@ export function Picker({
   useEffect(() => setActive(0), [query, tag]);
   useEffect(() => {
     if (!open) return;
-    const away = (e: PointerEvent) =>
-      root.current && !root.current.contains(e.target as Node) && close();
+    const away = (e: PointerEvent) => root.current && !root.current.contains(e.target as Node) && close();
     document.addEventListener("pointerdown", away);
     return () => document.removeEventListener("pointerdown", away);
   }, [open]);
   useEffect(() => {
-    list.current
-      ?.querySelector(".active")
-      ?.scrollIntoView({ block: "nearest" });
+    list.current?.querySelector(".active")?.scrollIntoView({ block: "nearest" });
   }, [active, open]);
 
   // Open with the current pick highlighted, so the arrow keys start from it
@@ -112,9 +96,7 @@ export function Picker({
       setPlace({
         position: "fixed",
         left: box.left,
-        ...(below
-          ? { top: box.bottom + 4 }
-          : { top: "auto", bottom: window.innerHeight - box.top + 4 }),
+        ...(below ? { top: box.bottom + 4 } : { top: "auto", bottom: window.innerHeight - box.top + 4 }),
       });
     }
     setOpen(true);
@@ -156,8 +138,7 @@ export function Picker({
   const current = choices.find((c) => c.name === value);
   // While browsing, show a heading for each group if there's more than one. While typing, show
   // one ranked list.
-  const headed =
-    !query && new Set(shown.filter((c) => !c.extra).map((c) => c.group)).size > 1;
+  const headed = !query && new Set(shown.filter((c) => !c.extra).map((c) => c.group)).size > 1;
   return (
     <div className={`fn-picker ${className}`} ref={root}>
       {open ? (
@@ -167,9 +148,7 @@ export function Picker({
           role="combobox"
           aria-expanded
           aria-controls="fn-picker-list"
-          aria-activedescendant={
-            shown[active] ? `fn-option-${active}` : undefined
-          }
+          aria-activedescendant={shown[active] ? `fn-option-${active}` : undefined}
           placeholder={current ? current.short : searchHint}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
@@ -214,12 +193,7 @@ export function Picker({
               ))}
             </div>
           )}
-          <ul
-            className="fn-picker-list"
-            id="fn-picker-list"
-            role="listbox"
-            ref={list}
-          >
+          <ul className="fn-picker-list" id="fn-picker-list" role="listbox" ref={list}>
             {shown.length === 0 && (
               <li className="fn-picker-none">
                 Nothing {tag ? `tagged ${tag} ` : ""}matches '{query}'.
@@ -243,19 +217,11 @@ export function Picker({
                   <span className="fn-option-name">
                     <span>
                       {c.extra ? `✎ ${c.short}` : c.short}
-                      {query && c.group && (
-                        <span className="faint"> · {c.group}</span>
-                      )}
+                      {query && c.group && <span className="faint"> · {c.group}</span>}
                     </span>
-                    {c.tags.length > 0 && (
-                      <span className="fn-option-tags">
-                        {c.tags.join(" · ")}
-                      </span>
-                    )}
+                    {c.tags.length > 0 && <span className="fn-option-tags">{c.tags.join(" · ")}</span>}
                   </span>
-                  {c.about && (
-                    <span className="fn-option-about">{c.about}</span>
-                  )}
+                  {c.about && <span className="fn-option-about">{c.about}</span>}
                 </div>
               </li>
             ))}
@@ -283,9 +249,7 @@ export function FnPicker({ category, ...props }: FnPickerProps) {
     const all: Choice[] = Object.entries(registry?.functions ?? {})
       .filter(([, f]) => !f.deprecated && fitsCategory(f.category, category))
       .map(([name, f]) => {
-        const module = name.includes(".")
-          ? name.slice(0, name.lastIndexOf("."))
-          : "";
+        const module = name.includes(".") ? name.slice(0, name.lastIndexOf(".")) : "";
         const tags = f.tags ?? [];
         return {
           name,

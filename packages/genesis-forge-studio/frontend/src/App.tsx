@@ -77,9 +77,7 @@ export function App() {
           setLoaded(true);
           // Otherwise the first spec, or none, so a workspace of only code starts on a new spec
           const first = data.experiments.find((e) => e.kind === "spec");
-          setSelectedId((current) =>
-            current && data.experiments.some((e) => e.id === current) ? current : first?.id,
-          );
+          setSelectedId((current) => (current && data.experiments.some((e) => e.id === current) ? current : first?.id));
         })
         .catch((e) => setError(errorMessage(e))),
     [],
@@ -285,21 +283,21 @@ export function App() {
             {experiment.kind === "spec" && (
               <div className="builder-host" hidden={shownView !== "build"}>
                 <ErrorBoundary key={experiment.id}>
-                <Suspense fallback={<p className="muted">Loading the builder…</p>}>
-                  <Builder
-                    key={experiment.id}
-                    experiment={experiment}
-                    codeAllowed={!workspaceInfo.needs_trust}
-                    onDirtyChange={onDirtyChange}
-                    onMissingChange={setMissing}
-                    onSaved={loadExperiments}
-                    toolbar={shownView === "build" ? toolbar : null}
-                    onOpen={async (id) => {
-                      await loadExperiments();
-                      select(id);
-                    }}
-                  />
-                </Suspense>
+                  <Suspense fallback={<p className="muted">Loading the builder…</p>}>
+                    <Builder
+                      key={experiment.id}
+                      experiment={experiment}
+                      codeAllowed={!workspaceInfo.needs_trust}
+                      onDirtyChange={onDirtyChange}
+                      onMissingChange={setMissing}
+                      onSaved={loadExperiments}
+                      toolbar={shownView === "build" ? toolbar : null}
+                      onOpen={async (id) => {
+                        await loadExperiments();
+                        select(id);
+                      }}
+                    />
+                  </Suspense>
                 </ErrorBoundary>
               </div>
             )}
@@ -319,7 +317,9 @@ export function App() {
                         {experiment.kind === "code" && ` It passes train.py ${CODE_TRAIN_ARGS}.`}
                       </p>
                     ) : (
-                      <p className="muted">Start one with Train, above. Its progress, charts and videos will show here.</p>
+                      <p className="muted">
+                        Start one with Train, above. Its progress, charts and videos will show here.
+                      </p>
                     )}
                   </div>
                 )}
@@ -395,7 +395,9 @@ function ExperimentPicker({
     <div className="picker" ref={root}>
       <button className="picker-button" onClick={() => setOpen(!open)} aria-expanded={open} title={selected?.path}>
         {selected && <span className={`kind kind-${selected.kind}`}>{selected.kind}</span>}
-        <span className="picker-name">{selected?.name ?? (searching ? "Looking for experiments…" : "Pick an experiment")}</span>
+        <span className="picker-name">
+          {selected?.name ?? (searching ? "Looking for experiments…" : "Pick an experiment")}
+        </span>
         <span className="picker-caret" aria-hidden>
           ▾
         </span>
@@ -663,15 +665,7 @@ function NewSpecForm({
   );
 }
 
-function RunTabs({
-  runs,
-  selectedId,
-  onSelect,
-}: {
-  runs: Run[];
-  selectedId?: string;
-  onSelect: (id: string) => void;
-}) {
+function RunTabs({ runs, selectedId, onSelect }: { runs: Run[]; selectedId?: string; onSelect: (id: string) => void }) {
   return (
     <div className="run-tabs" role="tablist" aria-label="Runs">
       {runs.map((run) => (
@@ -683,7 +677,9 @@ function RunTabs({
           onClick={() => onSelect(run.id)}
         >
           <span className={`dot status-${run.status}${isActive(run) ? " pulse" : ""}`} aria-hidden />
-          <span>{new Date(run.created_at * 1000).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })}</span>
+          <span>
+            {new Date(run.created_at * 1000).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })}
+          </span>
           <span className="muted">
             {run.iteration}/{run.total_iterations ?? run.max_iterations}
           </span>

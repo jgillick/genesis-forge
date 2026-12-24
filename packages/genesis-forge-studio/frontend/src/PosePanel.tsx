@@ -90,7 +90,11 @@ export function PosePanel({ spec, preview, posing, edit }: PosePanelProps) {
       )}
       {posing.error && <p className="bad small">Genesis couldn't pose it: {posing.error}</p>}
       <div className="row-actions">
-        <button className="button secondary" onClick={posing.loadDefaults} title="Every joint back to the spec's default_pos">
+        <button
+          className="button secondary"
+          onClick={posing.loadDefaults}
+          title="Every joint back to the spec's default_pos"
+        >
           Load default_pos
         </button>
         {managers.map((actuators) => (
@@ -120,7 +124,11 @@ export function PosePanel({ spec, preview, posing, edit }: PosePanelProps) {
             Posed like this, the robot's lowest point is at z = <span className="mono">{lowest!.toFixed(4)}</span>, so
             it stands on the ground at z = <span className="mono">{height.toFixed(3)}</span>
             {off !== null && Math.abs(off) >= 0.0005 && (
-              <> ({off > 0 ? `${off.toFixed(3)} m above` : `${(-off).toFixed(3)} m into`} the ground at its current height)</>
+              <>
+                {" "}
+                ({off > 0 ? `${off.toFixed(3)} m above` : `${(-off).toFixed(3)} m into`} the ground at its current
+                height)
+              </>
             )}
             . This uses the collision shapes, which are what touch the ground.
           </p>

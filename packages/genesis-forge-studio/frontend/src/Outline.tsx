@@ -1,5 +1,12 @@
 // The builder's outline: the spec's managers, grouped by what they're for, and the scene
-import { type ManagerData, OBJECT_SHAPES, type ObjectShape, type Registry, type SpecData, type SpecProblem } from "./api";
+import {
+  type ManagerData,
+  OBJECT_SHAPES,
+  type ObjectShape,
+  type Registry,
+  type SpecData,
+  type SpecProblem,
+} from "./api";
 import { type Choice, Picker } from "./FnPicker";
 import { QUICK_SENSORS, type Selection } from "./RobotView";
 import { aboutOf, groupBy, managerPath, managerType, objectsLabel } from "./spec";
@@ -36,7 +43,11 @@ const purposeOf = (type: string) => {
 };
 
 /** What the outline calls a manager: what it does, when it's the only one of its type, or else its id. */
-export function managerTitle(spec: SpecData, registry: Registry | null, manager: ManagerData): { title: string; plain: boolean } {
+export function managerTitle(
+  spec: SpecData,
+  registry: Registry | null,
+  manager: ManagerData,
+): { title: string; plain: boolean } {
   const type = managerType(registry, manager);
   const plain = PURPOSES[purposeOf(type)]?.types[type];
   const alone = spec.managers.filter((other) => managerType(registry, other) === type).length === 1;
@@ -66,7 +77,9 @@ export function Outline({
 }) {
   // A manager is selected whichever of its items is
   const isSelected = (s: Selection) =>
-    s?.kind === "manager" ? selection?.kind === "manager" && selection.id === s.id : JSON.stringify(s) === JSON.stringify(selection);
+    s?.kind === "manager"
+      ? selection?.kind === "manager" && selection.id === s.id
+      : JSON.stringify(s) === JSON.stringify(selection);
   const item = (s: Selection, label: string, detail?: string, bad = false) => (
     <button
       key={JSON.stringify(s)}
@@ -90,7 +103,12 @@ export function Outline({
     const { title, plain } = managerTitle(spec, registry, m);
     const path = managerPath(spec.managers.indexOf(m), m.id);
     // The id under the plain name, so the "→ robot_manager" of a reference can be found
-    return item({ kind: "manager", id: m.id }, title, plain ? m.id : undefined, problems.some((p) => p.where.startsWith(path)));
+    return item(
+      { kind: "manager", id: m.id },
+      title,
+      plain ? m.id : undefined,
+      problems.some((p) => p.where.startsWith(path)),
+    );
   };
   const byPurpose = groupBy(spec.managers, (m) => String(purposeOf(managerType(registry, m))));
   // If a manager needed for training is missing, show a box in its place that adds it
@@ -132,7 +150,8 @@ export function Outline({
     })
     .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
 
-  const quickFirst = (type: string) => (QUICK_SENSORS.includes(type) ? QUICK_SENSORS.indexOf(type) : QUICK_SENSORS.length);
+  const quickFirst = (type: string) =>
+    QUICK_SENSORS.includes(type) ? QUICK_SENSORS.indexOf(type) : QUICK_SENSORS.length;
 
   return (
     <nav className="outline" aria-label="Spec">
@@ -222,7 +241,11 @@ export function Outline({
       <div className="outline-group">
         <OutlineHeading title="Training" icon={"▶\uFE0E"} />
         {scenePart("training", "Training")}
-        {scenePart("imports", "Your code", spec.imports?.length ? `${spec.imports.length} module${spec.imports.length > 1 ? "s" : ""}` : undefined)}
+        {scenePart(
+          "imports",
+          "Your code",
+          spec.imports?.length ? `${spec.imports.length} module${spec.imports.length > 1 ? "s" : ""}` : undefined,
+        )}
       </div>
     </nav>
   );
@@ -241,10 +264,18 @@ export function PageSwitcher({
   onSelect: (id: string) => void;
 }) {
   const groups = [...PURPOSES, { title: "Other", icon: "", types: {} }]
-    .map((purpose, i) => ({ title: purpose.title, managers: spec.managers.filter((m) => purposeOf(managerType(registry, m)) === i) }))
+    .map((purpose, i) => ({
+      title: purpose.title,
+      managers: spec.managers.filter((m) => purposeOf(managerType(registry, m)) === i),
+    }))
     .filter((g) => g.managers.length);
   return (
-    <select className="page-switcher" value={current} onChange={(e) => onSelect(e.target.value)} aria-label="Go to another manager">
+    <select
+      className="page-switcher"
+      value={current}
+      onChange={(e) => onSelect(e.target.value)}
+      aria-label="Go to another manager"
+    >
       {groups.map((g) => (
         <optgroup key={g.title} label={g.title}>
           {g.managers.map((m) => (

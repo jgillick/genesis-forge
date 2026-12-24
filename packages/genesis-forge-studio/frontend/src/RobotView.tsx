@@ -136,7 +136,10 @@ export function RobotView(props: RobotViewProps) {
         dpr={[1, 2]}
         onPointerMissed={(e) => e.type === "click" && selection?.kind === "link" && onSelect(null)}
       >
-        <color attach="background" args={[getComputedStyle(document.documentElement).getPropertyValue("--surface-2").trim() || "#f0efec"]} />
+        <color
+          attach="background"
+          args={[getComputedStyle(document.documentElement).getPropertyValue("--surface-2").trim() || "#f0efec"]}
+        />
         <hemisphereLight args={["#ffffff", "#8a877f", 1.4]} />
         <directionalLight position={[2, -3, 5]} intensity={1.6} />
         <Grid
@@ -152,12 +155,24 @@ export function RobotView(props: RobotViewProps) {
         <axesHelper args={[0.25]} />
         {preview && (
           <Suspense fallback={null}>
-            <Robot {...props} preview={preview} selectedLink={selectedLink ?? selectedSite?.link ?? null} hidden={hidden} xray={xray} cameraPlaced={cameraPlaced} />
+            <Robot
+              {...props}
+              preview={preview}
+              selectedLink={selectedLink ?? selectedSite?.link ?? null}
+              hidden={hidden}
+              xray={xray}
+              cameraPlaced={cameraPlaced}
+            />
             <Sites preview={preview} selected={selectedSite?.name ?? null} onSelect={onSelect} />
             <Sensors {...props} preview={preview} selectedSensor={selectedSensor} movable={movable} mode={mode} />
           </Suspense>
         )}
-        <Objects cameraPlaced={cameraPlaced} objects={props.objects} selected={selection?.kind === "object" ? selection.name : null} onSelect={onSelect} />
+        <Objects
+          cameraPlaced={cameraPlaced}
+          objects={props.objects}
+          selected={selection?.kind === "object" ? selection.name : null}
+          onSelect={onSelect}
+        />
         <OrbitControls makeDefault />
         <CameraRig cameraPlaced={cameraPlaced} viewRef={props.viewRef} framing={framing} onFrame={setFraming} />
       </Canvas>
@@ -165,7 +180,11 @@ export function RobotView(props: RobotViewProps) {
         <div className="camera-frame" style={{ "--aspect": framing.aspect } as React.CSSProperties}>
           <span className="camera-frame-label">
             What the camera records
-            <button aria-label="Stop looking through the camera" title="Stop looking through the camera" onClick={() => setFraming(null)}>
+            <button
+              aria-label="Stop looking through the camera"
+              title="Stop looking through the camera"
+              onClick={() => setFraming(null)}
+            >
               ×
             </button>
           </span>
@@ -217,13 +236,13 @@ export function RobotView(props: RobotViewProps) {
           </div>
         )}
         {!selection && preview && (
-          <span className="viewer-hint">Click a link{preview.sites.length > 0 && " or a site"} to add a sensor to it</span>
+          <span className="viewer-hint">
+            Click a link{preview.sites.length > 0 && " or a site"} to add a sensor to it
+          </span>
         )}
         {preview && (
           <div className="segmented viewer-view" role="group" aria-label="View">
-            {hidden.size > 0 && (
-              <button onClick={() => setHidden(new Set())}>Show {hidden.size} hidden</button>
-            )}
+            {hidden.size > 0 && <button onClick={() => setHidden(new Set())}>Show {hidden.size} hidden</button>}
             <button
               className={xray ? "on" : ""}
               title="See through the robot. Pick links from the list while it's on."
@@ -254,7 +273,12 @@ export function RobotView(props: RobotViewProps) {
                     onClick={() => onSelect({ kind: "link", name: link.name })}
                   >
                     {link.name}
-                    {props.highlight.includes(link.name) && <span className="dot status-running" title="Matched by what you're editing, or watched for contact" />}
+                    {props.highlight.includes(link.name) && (
+                      <span
+                        className="dot status-running"
+                        title="Matched by what you're editing, or watched for contact"
+                      />
+                    )}
                   </button>
                   <button
                     className="link-visibility"
@@ -433,7 +457,11 @@ function siteMatrix(links: Map<string, RobotLink>, site: RobotSite): THREE.Matri
   const link = links.get(site.link ?? "");
   if (!link) return null;
   const [w, x, y, z] = site.quat;
-  const offset = new THREE.Matrix4().compose(new THREE.Vector3(...site.pos), new THREE.Quaternion(x, y, z, w), new THREE.Vector3(1, 1, 1));
+  const offset = new THREE.Matrix4().compose(
+    new THREE.Vector3(...site.pos),
+    new THREE.Quaternion(x, y, z, w),
+    new THREE.Vector3(1, 1, 1),
+  );
   return linkMatrix(link).multiply(offset);
 }
 
@@ -569,7 +597,8 @@ function CameraRig({
 }) {
   const { camera, controls, size } = useThree();
   const view = camera as THREE.PerspectiveCamera;
-  const orbit = controls as unknown as (THREE.EventDispatcher<{ start: object }> & { target: THREE.Vector3; update: () => void }) | null;
+  const orbit = controls as unknown as
+    (THREE.EventDispatcher<{ start: object }> & { target: THREE.Vector3; update: () => void }) | null;
 
   useEffect(() => {
     viewRef.current = {
@@ -643,7 +672,12 @@ function Sensors({
   mode,
   onSelect,
   onMoveSensor,
-}: RobotViewProps & { preview: RobotPreview; selectedSensor: string | null; movable: boolean; mode: "translate" | "rotate" }) {
+}: RobotViewProps & {
+  preview: RobotPreview;
+  selectedSensor: string | null;
+  movable: boolean;
+  mode: "translate" | "rotate";
+}) {
   const links = useMemo(() => new Map(preview.links.map((l) => [l.name, l])), [preview]);
   const [selectedObject, setSelectedObject] = useState<THREE.Object3D | null>(null);
 
@@ -706,7 +740,15 @@ function Sensors({
 }
 
 /** The robot's MJCF sites, as small diamonds to click, to put a sensor on one. */
-function Sites({ preview, selected, onSelect }: { preview: RobotPreview; selected: string | null; onSelect: (s: Selection) => void }) {
+function Sites({
+  preview,
+  selected,
+  onSelect,
+}: {
+  preview: RobotPreview;
+  selected: string | null;
+  onSelect: (s: Selection) => void;
+}) {
   const links = useMemo(() => new Map(preview.links.map((l) => [l.name, l])), [preview]);
   const [hovered, setHovered] = useState<string | null>(null);
   return (
@@ -753,8 +795,9 @@ const patchedGizmos = new WeakSet<THREE.Object3D>();
  * point the opposite way to the sensor's frame line for that axis. Put them back on the positive ends.
  */
 function keepArrowsOnTheirAxes(controls: unknown) {
-  const gizmo = (controls as { gizmo?: THREE.Object3D & { mode: string; picker: GizmoGroups; gizmo: GizmoGroups } } | null)
-    ?.gizmo;
+  const gizmo = (
+    controls as { gizmo?: THREE.Object3D & { mode: string; picker: GizmoGroups; gizmo: GizmoGroups } } | null
+  )?.gizmo;
   if (!gizmo || patchedGizmos.has(gizmo)) return;
   patchedGizmos.add(gizmo);
   const update = gizmo.updateMatrixWorld;
@@ -817,11 +860,7 @@ function SensorMarker({
           onPick();
         }}
       >
-        {castsRays(sensor) ? (
-          <sphereGeometry args={[0.012, 16, 12]} />
-        ) : (
-          <boxGeometry args={[0.024, 0.024, 0.012]} />
-        )}
+        {castsRays(sensor) ? <sphereGeometry args={[0.012, 16, 12]} /> : <boxGeometry args={[0.024, 0.024, 0.012]} />}
         <meshStandardMaterial color={color} />
       </mesh>
       <axesHelper args={[0.06]} />
@@ -847,7 +886,10 @@ function RayLines({ sensor, color }: { sensor: SensorData; color: string }) {
     if (!pattern) return;
     let current = true;
     const timer = setTimeout(() => {
-      api.rays(pattern).then((r) => current && setRays(r), () => current && setRays(null));
+      api.rays(pattern).then(
+        (r) => current && setRays(r),
+        () => current && setRays(null),
+      );
     }, 300);
     return () => {
       current = false;
@@ -856,7 +898,8 @@ function RayLines({ sensor, color }: { sensor: SensorData; color: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
 
-  const number = (value: unknown, otherwise: number) => (typeof value === "number" && Number.isFinite(value) ? value : otherwise);
+  const number = (value: unknown, otherwise: number) =>
+    typeof value === "number" && Number.isFinite(value) ? value : otherwise;
   const maxRange = number(sensor.options?.max_range, DEFAULT_MAX_RANGE);
   const minRange = number(sensor.options?.min_range, 0);
   const geometry = useMemo(() => {
@@ -924,7 +967,11 @@ function RayLines({ sensor, color }: { sensor: SensorData; color: string }) {
     <>
       <lineSegments ref={segments} geometry={geometry.lines} raycast={() => null}>
         {/* Fade the rays as their number grows past CLEAR_RAYS */}
-        <lineBasicMaterial color={color} transparent opacity={0.35 * Math.min(1, Math.sqrt(CLEAR_RAYS / rays!.starts.length))} />
+        <lineBasicMaterial
+          color={color}
+          transparent
+          opacity={0.35 * Math.min(1, Math.sqrt(CLEAR_RAYS / rays!.starts.length))}
+        />
       </lineSegments>
       <points geometry={geometry.hits} raycast={() => null}>
         <pointsMaterial color={color} size={4} sizeAttenuation={false} />

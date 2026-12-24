@@ -17,7 +17,8 @@ export function perJointParams(params: Record<string, ParamInfo>): string[] {
     .map(([name]) => name);
 }
 
-const patternsIn = (raw: unknown) => (Array.isArray(raw) ? raw : [raw]).filter((p): p is string => typeof p === "string");
+const patternsIn = (raw: unknown) =>
+  (Array.isArray(raw) ? raw : [raw]).filter((p): p is string => typeof p === "string");
 
 /** The joints an actuator manager drives, of the robot's movable ones, by its joint_names. */
 function managedJoints(manager: ManagerData, joints: RobotJoint[]): RobotJoint[] {
@@ -29,11 +30,18 @@ function managedJoints(manager: ManagerData, joints: RobotJoint[]): RobotJoint[]
  * The joints a manager's page lists: an actuator manager's own, or for an action manager, those of
  * its actuator manager that its actuator_joints pick.
  */
-export function jointsOf(manager: ManagerData, spec: SpecData, registry: Registry | null, joints: RobotJoint[]): RobotJoint[] {
+export function jointsOf(
+  manager: ManagerData,
+  spec: SpecData,
+  registry: Registry | null,
+  joints: RobotJoint[],
+): RobotJoint[] {
   if (registry?.managers[manager.class]?.type !== "action") return managedJoints(manager, joints);
   const actuators = actuatorsOf(manager, spec);
   const patterns = patternsIn(manager.args.actuator_joints ?? ".*");
-  return (actuators ? managedJoints(actuators, joints) : []).filter((j) => patterns.some((p) => nameMatches(p, j.name)));
+  return (actuators ? managedJoints(actuators, joints) : []).filter((j) =>
+    patterns.some((p) => nameMatches(p, j.name)),
+  );
 }
 
 /** The actuator manager an action manager sends its actions through. */
@@ -45,7 +53,10 @@ function actuatorsOf(manager: ManagerData, spec: SpecData): ManagerData | undefi
 }
 
 /** What an action manager's actions become, by the class it is or extends. */
-function actionKind(manager: ManagerData, registry: Registry | null): "within limits" | "position" | "velocity" | "torque" | null {
+function actionKind(
+  manager: ManagerData,
+  registry: Registry | null,
+): "within limits" | "position" | "velocity" | "torque" | null {
   const kinds = registry?.managers[manager.class]?.kinds ?? [];
   if (kinds.includes("PositionWithinLimitsActionManager")) return "within limits";
   if (kinds.includes("PositionActionManager")) return "position";
@@ -74,7 +85,8 @@ function actionRange(
   const number = (claim: Claim | null, otherwise: number) => {
     const v = claim?.value;
     if (typeof v === "number") return v;
-    if (isPlainObject(v) && tagOf(v) === "$obj" && isPlainObject(v.args) && typeof v.args.value === "number") return v.args.value;
+    if (isPlainObject(v) && tagOf(v) === "$obj" && isPlainObject(v.args) && typeof v.args.value === "number")
+      return v.args.value;
     return claim ? null : otherwise;
   };
   const pair = (claim: Claim | null) => {
@@ -95,7 +107,7 @@ function actionRange(
   const scale = number(claimFor(manager.args.scale, joint.name), 1);
   const centre =
     kind === "position" && manager.args.use_default_offset !== false
-      ? defaultPose(spec, robotJoints)[joint.name] ?? 0
+      ? (defaultPose(spec, robotJoints)[joint.name] ?? 0)
       : number(claimFor(manager.args.offset, joint.name), 0);
   if (scale === null || centre === null) return null;
   let low = centre - Math.abs(scale);
@@ -168,7 +180,12 @@ export interface DerivedColumn {
 }
 
 /** What an action manager's table works out for each joint: what an action of ±1 asks it for. */
-export function actionColumns(manager: ManagerData, spec: SpecData, registry: Registry | null, preview: RobotPreview | null): DerivedColumn[] {
+export function actionColumns(
+  manager: ManagerData,
+  spec: SpecData,
+  registry: Registry | null,
+  preview: RobotPreview | null,
+): DerivedColumn[] {
   if (registry?.managers[manager.class]?.type !== "action" || !preview) return [];
   const kind = actionKind(manager, registry);
   if (!kind) return [];
@@ -205,7 +222,17 @@ interface JointTableProps {
   onSelect: (joint: string | null) => void;
 }
 
-export function JointTable({ title, manager, params, joints, empty, derived, switcher, selected, onSelect }: JointTableProps) {
+export function JointTable({
+  title,
+  manager,
+  params,
+  joints,
+  empty,
+  derived,
+  switcher,
+  selected,
+  onSelect,
+}: JointTableProps) {
   const managed = joints ?? [];
   const columns = perJointParams(params).filter((name) => ALWAYS_SHOWN.has(name) || name in manager.args);
   const colours = patternColours(manager, columns);
@@ -232,7 +259,10 @@ export function JointTable({ title, manager, params, joints, empty, derived, swi
           switcher={switcher}
         />
         {colours.size > 0 && (
-          <div className="pattern-legend" title="The patterns the values are written for, coloured as they are in the table">
+          <div
+            className="pattern-legend"
+            title="The patterns the values are written for, coloured as they are in the table"
+          >
             {[...colours].map(([pattern, colour]) => (
               <span key={pattern} className="mono">
                 <span className={`pattern-mark p${colour}`} />
@@ -251,7 +281,9 @@ export function JointTable({ title, manager, params, joints, empty, derived, swi
           <thead>
             <tr>
               <th>Joint</th>
-              <th className="num" title="Where it can move, from the robot's file">Limits</th>
+              <th className="num" title="Where it can move, from the robot's file">
+                Limits
+              </th>
               {columns.map((c) => (
                 <th key={c} className="num">
                   {c === "default_pos" ? "Default" : humanize(c)}
@@ -276,9 +308,18 @@ export function JointTable({ title, manager, params, joints, empty, derived, swi
                 <td className="num faint">{limits(joint)}</td>
                 {columns.map((c) => {
                   const claim = claimFor(manager.args[c], joint.name);
-                  const unset = params[c].default != null ? `Not set, so ${jointSettingText(params[c].default)}` : "Not set, so the robot's own";
+                  const unset =
+                    params[c].default != null
+                      ? `Not set, so ${jointSettingText(params[c].default)}`
+                      : "Not set, so the robot's own";
                   return (
-                    <td key={c} className="num" title={claim ? (claim.pattern === null ? "Set for every joint" : `Set by ${claim.pattern}`) : unset}>
+                    <td
+                      key={c}
+                      className="num"
+                      title={
+                        claim ? (claim.pattern === null ? "Set for every joint" : `Set by ${claim.pattern}`) : unset
+                      }
+                    >
                       {claim ? (
                         <>
                           {claim.pattern !== null && <span className={`pattern-mark p${colours.get(claim.pattern)}`} />}
@@ -337,8 +378,8 @@ export function JointInspector({ manager, params, joints, joint, title, onBack, 
         <h2 className="mono">{joint}</h2>
         {info && (
           <p className="doc">
-            A {info.type} joint{info.limits[0] ? `, limits ${limits(info)}` : ""}. A value is written for a pattern, so changing
-            it changes every joint the pattern sets.
+            A {info.type} joint{info.limits[0] ? `, limits ${limits(info)}` : ""}. A value is written for a pattern, so
+            changing it changes every joint the pattern sets.
           </p>
         )}
       </header>
@@ -351,7 +392,10 @@ export function JointInspector({ manager, params, joints, joint, title, onBack, 
           set(param, claim && claim.pattern !== null && isPerJoint(value) ? { ...value, [claim.pattern]: next } : next);
         // A value of its own goes first, since the first pattern to match a joint wins
         const giveOwn = (next: unknown) =>
-          set(param, { [own]: next, ...(isPerJoint(value) ? value : value === undefined || value === null ? {} : { ".*": value }) });
+          set(param, {
+            [own]: next,
+            ...(isPerJoint(value) ? value : value === undefined || value === null ? {} : { ".*": value }),
+          });
         const removeOwn = () => {
           const { [own]: _, ...rest } = value as Record<string, unknown>;
           const keys = Object.keys(rest);
@@ -383,8 +427,16 @@ export function JointInspector({ manager, params, joints, joint, title, onBack, 
                       </>
                     ) : (
                       <>
-                        {claim.pattern === null ? "For every joint" : <>From <span className="mono">{claim.pattern}</span></>}
-                        {sharedWith.length > 1 && `, with ${sharedWith.length - 1} other joint${sharedWith.length > 2 ? "s" : ""}`}.{" "}
+                        {claim.pattern === null ? (
+                          "For every joint"
+                        ) : (
+                          <>
+                            From <span className="mono">{claim.pattern}</span>
+                          </>
+                        )}
+                        {sharedWith.length > 1 &&
+                          `, with ${sharedWith.length - 1} other joint${sharedWith.length > 2 ? "s" : ""}`}
+                        .{" "}
                         {sharedWith.length > 1 && (
                           <button className="link-button" onClick={() => giveOwn(structuredClone(claim.value))}>
                             Only this joint
@@ -395,9 +447,19 @@ export function JointInspector({ manager, params, joints, joint, title, onBack, 
                   </span>
                 </>
               ) : (
-                <button className="unset-value" title="Give this joint a value" onClick={() => giveOwn(params[param].default ?? 0)}>
+                <button
+                  className="unset-value"
+                  title="Give this joint a value"
+                  onClick={() => giveOwn(params[param].default ?? 0)}
+                >
                   <span className="mono">not set</span>
-                  <span className="muted"> · {params[param].default != null ? `${jointSettingText(params[param].default)}, the default` : "the robot's own"}</span>
+                  <span className="muted">
+                    {" "}
+                    ·{" "}
+                    {params[param].default != null
+                      ? `${jointSettingText(params[param].default)}, the default`
+                      : "the robot's own"}
+                  </span>
                 </button>
               )}
             </div>

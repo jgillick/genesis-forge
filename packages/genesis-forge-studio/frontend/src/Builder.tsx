@@ -1,7 +1,18 @@
 // Building a spec: its managers, scene and sensors, with the robot in 3D
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { api, CheckResult, errorMessage, Experiment, ManagerData, Registry, RobotPreview, SensorData, SpecData, SpecProblem } from "./api";
+import {
+  api,
+  CheckResult,
+  errorMessage,
+  Experiment,
+  ManagerData,
+  Registry,
+  RobotPreview,
+  SensorData,
+  SpecData,
+  SpecProblem,
+} from "./api";
 import { actuatorManagers, movableJoints, saveDefaultPose } from "./pose";
 import { JsonView } from "./JsonView";
 import { PosePanel, usePosing } from "./PosePanel";
@@ -13,7 +24,17 @@ import { ItemTable } from "./ItemTable";
 import { actionColumns, jointsOf, JointTable } from "./JointTable";
 import { CommandView } from "./CommandView";
 import { ExportCode } from "./ExportCode";
-import { exactPattern, fitsRef, fullMatch, isPlainObject, managerPath, managerType, nameMatches, newManagerId, refTargets } from "./spec";
+import {
+  exactPattern,
+  fitsRef,
+  fullMatch,
+  isPlainObject,
+  managerPath,
+  managerType,
+  nameMatches,
+  newManagerId,
+  refTargets,
+} from "./spec";
 import { managerTitle, NEEDED_TO_TRAIN, Outline, PageSwitcher } from "./Outline";
 import { hasJointPage, Inspector } from "./Inspectors";
 import { groupTitle, itemGroupsOf } from "./items";
@@ -70,14 +91,23 @@ interface BuilderProps {
   onSaved: () => void;
 }
 
-export function Builder({ experiment, codeAllowed, onDirtyChange, onMissingChange, toolbar, onOpen, onSaved }: BuilderProps) {
+export function Builder({
+  experiment,
+  codeAllowed,
+  onDirtyChange,
+  onMissingChange,
+  toolbar,
+  onOpen,
+  onSaved,
+}: BuilderProps) {
   // The spec as edited, and what the server says about it
   const { spec, specRef, steps, reset, edit, undo, redo } = useSpecHistory();
-  const { registry, error: registryError, modules: codeModules, reread: rereadCatalog } = useCatalog(
-    experiment.id,
-    spec,
-    codeAllowed,
-  );
+  const {
+    registry,
+    error: registryError,
+    modules: codeModules,
+    reread: rereadCatalog,
+  } = useCatalog(experiment.id, spec, codeAllowed);
   const [problems, setProblems] = useProblems(experiment.id, spec, codeAllowed);
   const {
     preview,
@@ -92,7 +122,9 @@ export function Builder({ experiment, codeAllowed, onDirtyChange, onMissingChang
   const [check, setCheck] = useState<CheckResult | "running" | null>(null);
 
   // What's selected, and how the panels around the 3D view are laid out
-  const [selection, setSelection] = useState<Selection>(() => selectionFromHash(experiment.id) ?? { kind: "scene", part: "robot" });
+  const [selection, setSelection] = useState<Selection>(
+    () => selectionFromHash(experiment.id) ?? { kind: "scene", part: "robot" },
+  );
   // The inspector can be closed to give the 3D view the room, and selecting something opens it
   const [inspectorOpen, setInspectorOpen] = useState(true);
   const [poseOpen, setPoseOpen] = useState(false);
@@ -126,7 +158,17 @@ export function Builder({ experiment, codeAllowed, onDirtyChange, onMissingChang
     },
     [setProblems, onSaved],
   );
-  const { loadError, dirty, saving, saveError, save, conflict, takeFileVersion, keepMine, missing: fileMissing } = useSpecFile({
+  const {
+    loadError,
+    dirty,
+    saving,
+    saveError,
+    save,
+    conflict,
+    takeFileVersion,
+    keepMine,
+    missing: fileMissing,
+  } = useSpecFile({
     experimentId: experiment.id,
     spec,
     specRef,
@@ -321,7 +363,12 @@ export function Builder({ experiment, codeAllowed, onDirtyChange, onMissingChang
   const sceneLayout = !itemLayout && (pinned || !inspectorOpen || contactPage || onTheRobot(selection));
   const layout = itemLayout ? "items" : sceneLayout ? "scene" : "editor";
   const switcher = selectedManager && (
-    <PageSwitcher spec={spec} registry={registry} current={selectedManager.id} onSelect={(id) => select({ kind: "manager", id })} />
+    <PageSwitcher
+      spec={spec}
+      registry={registry}
+      current={selectedManager.id}
+      onSelect={(id) => select({ kind: "manager", id })}
+    />
   );
   // The table is open but no settings were asked for, so a narrow screen keeps the inspector
   // hidden
@@ -342,7 +389,9 @@ export function Builder({ experiment, codeAllowed, onDirtyChange, onMissingChang
     for (let n = 2; name in sensors; n++) name = `${type.toLowerCase()}_${n}`;
     // A site is the sensor's link and offsets
     const sensor: SensorData =
-      "site" in mount ? { type, site: mount.site } : { type, link: mount.link, pos_offset: [0, 0, 0], euler_offset: [0, 0, 0] };
+      "site" in mount
+        ? { type, site: mount.site }
+        : { type, link: mount.link, pos_offset: [0, 0, 0], euler_offset: [0, 0, 0] };
     const patterns = registry?.sensors?.[type]?.patterns ?? [];
     if (patterns.length) {
       const pattern = [FIRST_PATTERN[type], "GridPattern"].find((p) => p && patterns.includes(p)) ?? patterns[0];
@@ -363,7 +412,13 @@ export function Builder({ experiment, codeAllowed, onDirtyChange, onMissingChang
               <button className="icon-button" onClick={undo} disabled={!steps.undo} title="Undo (⌘Z)" aria-label="Undo">
                 <HistoryIcon />
               </button>
-              <button className="icon-button" onClick={redo} disabled={!steps.redo} title="Redo (⌘⇧Z)" aria-label="Redo">
+              <button
+                className="icon-button"
+                onClick={redo}
+                disabled={!steps.redo}
+                title="Redo (⌘⇧Z)"
+                aria-label="Redo"
+              >
                 <HistoryIcon redo />
               </button>
               <button
@@ -431,19 +486,23 @@ export function Builder({ experiment, codeAllowed, onDirtyChange, onMissingChang
               {fileMissing && (
                 <div className="popover check-banner disk-change" role="alert">
                   <div>
-                    <strong>The spec's file is gone.</strong> It was moved or deleted, or isn't a spec anymore.
-                    To keep your edits, put the file back and save, or copy them from {"{ }"} JSON.
+                    <strong>The spec's file is gone.</strong> It was moved or deleted, or isn't a spec anymore. To keep
+                    your edits, put the file back and save, or copy them from {"{ }"} JSON.
                   </div>
                 </div>
               )}
               {conflict && !fileMissing && (
                 <div className="popover check-banner disk-change" role="alert">
                   <div>
-                    <strong>The spec's file changed</strong> while you had edits that aren't saved, maybe by
-                    an AI assistant.
+                    <strong>The spec's file changed</strong> while you had edits that aren't saved, maybe by an AI
+                    assistant.
                   </div>
                   <div className="disk-change-actions">
-                    <button className="button secondary" onClick={() => takeFileVersion(conflict)} title="Undo takes you back to your edits">
+                    <button
+                      className="button secondary"
+                      onClick={() => takeFileVersion(conflict)}
+                      title="Undo takes you back to your edits"
+                    >
                       Load it
                     </button>
                     <button
@@ -513,7 +572,10 @@ export function Builder({ experiment, codeAllowed, onDirtyChange, onMissingChang
               select({ kind: "object", name });
             }}
             onAddManager={(cls) => {
-              const id = newManagerId(cls, spec.managers.map((m) => m.id));
+              const id = newManagerId(
+                cls,
+                spec.managers.map((m) => m.id),
+              );
               // A reference it needs is filled in when there's only one thing it could be, like
               // the actuators for a PowerMonitor, so a new manager doesn't start out with a problem.
               // The ground fits wherever the robot does, but is rarely what's meant.
@@ -577,7 +639,10 @@ export function Builder({ experiment, codeAllowed, onDirtyChange, onMissingChang
                       ? {
                           title: groupTitle(param),
                           first: i === 0,
-                          total: groups.reduce((n, g) => n + Object.keys(Object(selectedManager.args[g.param] ?? {})).length, 0),
+                          total: groups.reduce(
+                            (n, g) => n + Object.keys(Object(selectedManager.args[g.param] ?? {})).length,
+                            0,
+                          ),
                         }
                       : undefined
                   }
@@ -589,7 +654,8 @@ export function Builder({ experiment, codeAllowed, onDirtyChange, onMissingChang
                   switcher={switcher}
                   {...(selectedInfo?.type === "observation" && {
                     sizes: observationSizes(selectedManager, param, built),
-                    history: typeof selectedManager.args.history_len === "number" ? selectedManager.args.history_len : 1,
+                    history:
+                      typeof selectedManager.args.history_len === "number" ? selectedManager.args.history_len : 1,
                     onCheck: runCheck,
                     checking: check === "running",
                   })}
@@ -599,7 +665,9 @@ export function Builder({ experiment, codeAllowed, onDirtyChange, onMissingChang
                       : DEFAULT_EPISODE_SEC
                   }
                   selected={selection.item ?? null}
-                  onSelect={(item) => (item ? select({ kind: "manager", id: selectedManager.id, item }) : showSettings())}
+                  onSelect={(item) =>
+                    item ? select({ kind: "manager", id: selectedManager.id, item }) : showSettings()
+                  }
                   onChange={(next) =>
                     edit((d) => {
                       d.managers[selectedIndex].args[param] = next;
@@ -632,12 +700,21 @@ export function Builder({ experiment, codeAllowed, onDirtyChange, onMissingChang
             />
             {!sceneLayout && (
               // The whole preview is the button, so a click doesn't turn the robot instead
-              <button className="mini-expand" onClick={() => setPinned(true)} title="Show the robot large" aria-label="Show the robot large" />
+              <button
+                className="mini-expand"
+                onClick={() => setPinned(true)}
+                title="Show the robot large"
+                aria-label="Show the robot large"
+              />
             )}
             {/* Posing is watched in the 3D view, so its sliders sit over it */}
             {posed && (
               <div className={`pose-float${poseOpen ? " open" : ""}`}>
-                <button className="panel-title as-button" onClick={() => setPoseOpen(!poseOpen)} aria-expanded={poseOpen}>
+                <button
+                  className="panel-title as-button"
+                  onClick={() => setPoseOpen(!poseOpen)}
+                  aria-expanded={poseOpen}
+                >
                   <span>Pose</span>
                   <span className="muted">{poseOpen ? "Hide" : "Show"}</span>
                 </button>
@@ -651,12 +728,17 @@ export function Builder({ experiment, codeAllowed, onDirtyChange, onMissingChang
           </div>
           {/* Outside the view, which clips, so they can sit above the small one */}
           <div className="viewer-actions">
-            {contactPage && sceneLayout && preview && <ContactLinks manager={selectedManager} links={preview.links.map((l) => l.name)} />}
+            {contactPage && sceneLayout && preview && (
+              <ContactLinks manager={selectedManager} links={preview.links.map((l) => l.name)} />
+            )}
             {poseTarget && (
               <button
                 className="button secondary"
                 disabled={!!poseTarget.unreadable || !poseTarget.joints.length || !posing.joints}
-                title={poseTarget.unreadable ?? `Write the robot's current pose, as Pose sets it, into ${poseTarget.id}'s default_pos`}
+                title={
+                  poseTarget.unreadable ??
+                  `Write the robot's current pose, as Pose sets it, into ${poseTarget.id}'s default_pos`
+                }
                 onClick={() => edit((d) => saveDefaultPose(d, poseTarget, posing.joints!))}
               >
                 Use current pose
@@ -698,7 +780,13 @@ export function Builder({ experiment, codeAllowed, onDirtyChange, onMissingChang
         </div>
       </div>
       {showJson && (
-        <JsonView spec={spec} file={experiment.id.replace(/^spec:/, "")} selection={selection} dirty={dirty} onClose={() => setShowJson(false)} />
+        <JsonView
+          spec={spec}
+          file={experiment.id.replace(/^spec:/, "")}
+          selection={selection}
+          dirty={dirty}
+          onClose={() => setShowJson(false)}
+        />
       )}
       {coding && (
         <Suspense fallback={null}>
@@ -730,7 +818,11 @@ function highlightedLinks(
 ): string[] {
   if (!preview) return [];
   const patternsIn = (value: unknown) =>
-    typeof value === "string" ? [value] : Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
+    typeof value === "string"
+      ? [value]
+      : Array.isArray(value)
+        ? value.filter((v): v is string => typeof v === "string")
+        : [];
   const matching = (names: string[], patterns: string[]) =>
     names.filter((name) => patterns.some((pattern) => fullMatch(pattern, name)));
   const links = preview.links.map((l) => l.name);
@@ -748,7 +840,8 @@ function highlightedLinks(
     const joint = selection?.kind === "manager" ? selection.item : undefined;
     return jointLinks(joint ? [exactPattern(joint)] : patternsIn(selected.args.joint_names));
   }
-  if (selected && managerType(registry, selected) === "contact") return matching(links, patternsIn(selected.args.link_names));
+  if (selected && managerType(registry, selected) === "contact")
+    return matching(links, patternsIn(selected.args.link_names));
   return matching(
     links,
     spec.managers.filter((m) => managerType(registry, m) === "contact").flatMap((m) => patternsIn(m.args.link_names)),

@@ -22,7 +22,12 @@ const round = (value: number) => Number(value.toFixed(PLACES));
 /** A default_pos value as a number: a plain number, or a NoisyValue's value. */
 function numberOf(value: unknown): number | null {
   if (typeof value === "number") return value;
-  if (tagOf(value) === "$obj" && isPlainObject(value) && isPlainObject(value.args) && typeof value.args.value === "number") {
+  if (
+    tagOf(value) === "$obj" &&
+    isPlainObject(value) &&
+    isPlainObject(value.args) &&
+    typeof value.args.value === "number"
+  ) {
     return value.args.value;
   }
   return null;
@@ -118,7 +123,8 @@ export function saveDefaultPose(draft: SpecData, actuators: Actuators, pose: Rec
     if (!claimed.has(name) && round(pose[name] ?? 0) !== 0) entries.push([exactPattern(name), round(pose[name])]);
   }
   const args = draft.managers[actuators.index].args;
-  args.default_pos = actuators.single && entries.length === 1 && entries[0][0] === ".*" ? entries[0][1] : Object.fromEntries(entries);
+  args.default_pos =
+    actuators.single && entries.length === 1 && entries[0][0] === ".*" ? entries[0][1] : Object.fromEntries(entries);
 }
 
 /** Put the robot at height z, where the scene builds it, and where a reset puts it back. */

@@ -6,16 +6,7 @@ import { itemFunction, itemNoun, newItem } from "./items";
 import { FormContext, WRITE_YOUR_OWN } from "./formContext";
 import { AnyInput, DocText, NoisyNumber, NumberInput, RenameInput, Row } from "./inputs";
 import { KeptLinksField, NamesField, perNameShape, PerNameValues } from "./NameFields";
-import {
-  defaultFor,
-  fitsRef,
-  humanize,
-  isPlainObject,
-  matches,
-  problemsAt,
-  tagOf,
-  variantLabel,
-} from "./spec";
+import { defaultFor, fitsRef, humanize, isPlainObject, matches, problemsAt, tagOf, variantLabel } from "./spec";
 import { FUNCTION_KINDS } from "./templates";
 
 // Show up to this many unset settings, dimmed. Hide them if there are more.
@@ -63,7 +54,8 @@ export function ValueField({ schema, value, onChange, path }: FieldProps) {
   }
   // A number, maybe with noise, or a range, for every joint or one per joint
   const shape = perNameShape(schema);
-  if (shape?.perName && (shape.cell === "range" || !Array.isArray(value))) return <PerNameValues cell={shape.cell} value={value} onChange={onChange} />;
+  if (shape?.perName && (shape.cell === "range" || !Array.isArray(value)))
+    return <PerNameValues cell={shape.cell} value={value} onChange={onChange} />;
   if (shape?.cell === "noisy" && !Array.isArray(value)) return <NoisyNumber value={value} onChange={onChange} />;
   if (schema.anyOf && schema.anyOf.length > 1) return <AnyOfField {...{ schema, value, onChange, path }} />;
   if (schema.anyOf?.length === 1) return <ValueField schema={schema.anyOf[0]} {...{ value, onChange, path }} />;
@@ -79,11 +71,7 @@ export function ValueField({ schema, value, onChange, path }: FieldProps) {
   if (tag === "$tensor" || schema["x-tensor"]) return <TensorField value={value} onChange={onChange} />;
   if (schema.enum) {
     return (
-      <select
-        className="input"
-        value={JSON.stringify(value)}
-        onChange={(e) => onChange(JSON.parse(e.target.value))}
-      >
+      <select className="input" value={JSON.stringify(value)} onChange={(e) => onChange(JSON.parse(e.target.value))}>
         {schema.enum.map((option) => (
           <option key={JSON.stringify(option)} value={JSON.stringify(option)}>
             {String(option)}
@@ -95,11 +83,11 @@ export function ValueField({ schema, value, onChange, path }: FieldProps) {
   switch (schema.type) {
     case "number":
     case "integer":
-      return <NumberInput value={value} onChange={onChange} integer={schema.type === "integer"} hertz={isTimeStep(path)} />;
-    case "string":
       return (
-        <input className="input" value={String(value ?? "")} onChange={(e) => onChange(e.target.value)} />
+        <NumberInput value={value} onChange={onChange} integer={schema.type === "integer"} hertz={isTimeStep(path)} />
       );
+    case "string":
+      return <input className="input" value={String(value ?? "")} onChange={(e) => onChange(e.target.value)} />;
     case "boolean":
       return (
         <label className="toggle">
@@ -190,10 +178,21 @@ export function ParamsForm({
         const present = name in args;
         return (
           <div key={name} className={`param${present ? "" : " unset"}`}>
-            <div className={`param-name${param.doc ? " documented" : ""}`} title={param.doc ? `${name}: ${param.doc.replace(/`/g, "")}` : name}>
+            <div
+              className={`param-name${param.doc ? " documented" : ""}`}
+              title={param.doc ? `${name}: ${param.doc.replace(/`/g, "")}` : name}
+            >
               <span>{humanize(name)}</span>
-              {param.required && <span className="required" title="Required">*</span>}
-              {param.deprecated && <span className="deprecated" title={param.doc ?? "On its way out"}>deprecated</span>}
+              {param.required && (
+                <span className="required" title="Required">
+                  *
+                </span>
+              )}
+              {param.deprecated && (
+                <span className="deprecated" title={param.doc ?? "On its way out"}>
+                  deprecated
+                </span>
+              )}
             </div>
             <div className="param-value">
               {present ? (
@@ -266,7 +265,11 @@ export function ParamsForm({
       ))}
       {hidden > 0 && (
         <button className="more-settings" onClick={() => setMore(!more)} aria-expanded={more}>
-          {more ? "Fewer settings" : hidden > 1 ? `${hidden} more settings, at their defaults` : "1 more setting, at its default"}
+          {more
+            ? "Fewer settings"
+            : hidden > 1
+              ? `${hidden} more settings, at their defaults`
+              : "1 more setting, at its default"}
         </button>
       )}
     </div>
@@ -304,16 +307,22 @@ function AnyOfField({ schema, value, onChange, path }: FieldProps) {
   }
   // An untyped variant fits anything, so typed ones are tried first
   const typed = variants.findIndex((v) => Object.keys(v).length > 0 && matches(v, value));
-  const index = typed >= 0 ? typed : Math.max(0, variants.findIndex((v) => matches(v, value)));
+  const index =
+    typed >= 0
+      ? typed
+      : Math.max(
+          0,
+          variants.findIndex((v) => matches(v, value)),
+        );
   const current = variants[index];
   // A one-line value has its kind picked at its end, like a unit; a form gets it above
   const inline =
     current.type !== "null" &&
     Boolean(
       current.enum ||
-        current["x-ref"] ||
-        current["x-tensor"] ||
-        ["number", "integer", "string", "boolean"].includes(current.type ?? ""),
+      current["x-ref"] ||
+      current["x-tensor"] ||
+      ["number", "integer", "string", "boolean"].includes(current.type ?? ""),
     );
   return (
     <div className={`any-of${inline ? " inline" : ""}`}>
@@ -407,7 +416,12 @@ function FnField({
   const picker = (
     <>
       <div className="fn-pick">
-        <FnPicker category={category} value={name} placeholder="Pick a function…" onPick={(next) => (next === WRITE_YOUR_OWN ? writeNew() : pick(next))} />
+        <FnPicker
+          category={category}
+          value={name}
+          placeholder="Pick a function…"
+          onPick={(next) => (next === WRITE_YOUR_OWN ? writeNew() : pick(next))}
+        />
         {yours && kind && (
           <button
             className="button secondary"
@@ -498,7 +512,7 @@ function tupleAxes(path: string, n: number): string[] | null {
 
 function TupleField({ items, value, onChange, path }: Omit<FieldProps, "schema"> & { items: Schema[] }) {
   const values = Array.isArray(value) ? value : [];
-  const set = (i: number, v: unknown) => onChange(items.map((_, j) => (j === i ? v : values[j] ?? 0)));
+  const set = (i: number, v: unknown) => onChange(items.map((_, j) => (j === i ? v : (values[j] ?? 0))));
   const axes = tupleAxes(path, items.length);
   return (
     <div className="tuple">
@@ -573,7 +587,8 @@ function itemEdits(entries: [string, unknown][], onChange: (value: unknown) => v
       onChange(Object.fromEntries(entries.map(([k, v]) => [k === from ? to : k, v])));
       return null;
     },
-    setItem: (key: string, v: unknown) => onChange(Object.fromEntries(entries.map(([k, old]) => [k, k === key ? v : old]))),
+    setItem: (key: string, v: unknown) =>
+      onChange(Object.fromEntries(entries.map(([k, old]) => [k, k === key ? v : old]))),
     remove: (key: string) => onChange(Object.fromEntries(entries.filter(([k]) => k !== key))),
   };
 }
@@ -641,7 +656,13 @@ function MapField({ item, value, onChange, path }: Omit<FieldProps, "schema"> & 
  * A dict of items that each hold a function, like rewards. Each is added by picking its
  * function, which is the choice that matters, and named after it, though it can be renamed.
  */
-function FnItemList({ item, category, value, onChange, path }: Omit<FieldProps, "schema"> & { item: Schema; category: string }) {
+function FnItemList({
+  item,
+  category,
+  value,
+  onChange,
+  path,
+}: Omit<FieldProps, "schema"> & { item: Schema; category: string }) {
   const { registry, targets, code } = useContext(FormContext);
   const entries = Object.entries(isPlainObject(value) ? value : {});
   const { rename, setItem, remove } = itemEdits(entries, onChange);
@@ -649,7 +670,14 @@ function FnItemList({ item, category, value, onChange, path }: Omit<FieldProps, 
   const [open, setOpen] = useState<string | null>(null);
 
   const addFunction = (fn: string, extra: Record<string, unknown> = {}) => {
-    const [key, added] = newItem(entries.map(([k]) => k), item, fn, extra, registry, targets);
+    const [key, added] = newItem(
+      entries.map(([k]) => k),
+      item,
+      fn,
+      extra,
+      registry,
+      targets,
+    );
     onChange({ ...Object.fromEntries(entries), [key]: added });
     // Opened, since its settings are what's set next
     setOpen(key);
@@ -724,7 +752,12 @@ function FnItemList({ item, category, value, onChange, path }: Omit<FieldProps, 
               />
             ))}
           </div>
-          <FnPicker className="map-add-fn" category={category} placeholder={`+ Add ${group.add}…`} onPick={(fn) => pickToAdd(fn, group.extra)} />
+          <FnPicker
+            className="map-add-fn"
+            category={category}
+            placeholder={`+ Add ${group.add}…`}
+            onPick={(fn) => pickToAdd(fn, group.extra)}
+          />
         </section>
       ))}
     </div>
@@ -835,54 +868,57 @@ export function ItemEditor({
 
   return (
     <>
-          <Row label="name">
-            <RenameInput value={name} onRename={onRename} />
-          </Row>
-          {withWeight && item.properties?.weight && (
-            <Row label="weight" hint="Positive to reward it, negative to penalise it">
-              <NumberInput value={term.weight} onChange={(w) => onChange({ ...term, weight: w })} />
-            </Row>
-          )}
-          {timeouts && (
-            <Row label="section" hint="Whether it ends the episode as a failure, or as a timeout">
-              <select
-                className="input"
-                value={term.time_out === true ? "timeout" : "termination"}
-                onChange={(e) => {
-                  const { time_out: _, ...others } = term;
-                  onChange(e.target.value === "timeout" ? { ...others, time_out: true } : others);
-                }}
-              >
-                <option value="termination">Terminations</option>
-                <option value="timeout">Timeouts</option>
-              </select>
-            </Row>
-          )}
-          {fnSchema && (
-            <FnField
-              category={fnSchema["x-fn"] ?? "any"}
-              value={term.fn}
-              onChange={(next) => onChange({ ...term, fn: next })}
-              path={`${path}.fn`}
-              flat
-            />
-          )}
-          {Object.keys(properties).length > 0 && (
-            <>
-              {fnSchema && <h4 className="term-subhead">{settingsTitle}</h4>}
-              <ParamsForm
-                params={Object.fromEntries(
-                  Object.entries(properties).map(([k, s]) => [k, { required: (settings.required ?? []).includes(k), schema: s }]),
-                )}
-                args={rest}
-                path={path}
-                onChange={(next) => onChange({ ...next, ...kept })}
-              />
-            </>
-          )}
-          {apart.map((k) => (
-            <Problems key={k} path={`${path}.${k}`} />
-          ))}
+      <Row label="name">
+        <RenameInput value={name} onRename={onRename} />
+      </Row>
+      {withWeight && item.properties?.weight && (
+        <Row label="weight" hint="Positive to reward it, negative to penalise it">
+          <NumberInput value={term.weight} onChange={(w) => onChange({ ...term, weight: w })} />
+        </Row>
+      )}
+      {timeouts && (
+        <Row label="section" hint="Whether it ends the episode as a failure, or as a timeout">
+          <select
+            className="input"
+            value={term.time_out === true ? "timeout" : "termination"}
+            onChange={(e) => {
+              const { time_out: _, ...others } = term;
+              onChange(e.target.value === "timeout" ? { ...others, time_out: true } : others);
+            }}
+          >
+            <option value="termination">Terminations</option>
+            <option value="timeout">Timeouts</option>
+          </select>
+        </Row>
+      )}
+      {fnSchema && (
+        <FnField
+          category={fnSchema["x-fn"] ?? "any"}
+          value={term.fn}
+          onChange={(next) => onChange({ ...term, fn: next })}
+          path={`${path}.fn`}
+          flat
+        />
+      )}
+      {Object.keys(properties).length > 0 && (
+        <>
+          {fnSchema && <h4 className="term-subhead">{settingsTitle}</h4>}
+          <ParamsForm
+            params={Object.fromEntries(
+              Object.entries(properties).map(([k, s]) => [
+                k,
+                { required: (settings.required ?? []).includes(k), schema: s },
+              ]),
+            )}
+            args={rest}
+            path={path}
+            onChange={(next) => onChange({ ...next, ...kept })}
+          />
+        </>
+      )}
+      {apart.map((k) => (
+        <Problems key={k} path={`${path}.${k}`} />
+      ))}
     </>
   );
 }

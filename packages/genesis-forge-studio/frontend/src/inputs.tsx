@@ -27,15 +27,17 @@ export function NoisyNumber({ value, onChange }: { value: unknown; onChange: (v:
   const baseNumber = typeof base === "number" ? base : 0;
   return (
     <div className="noisy-number">
-      <NumberInput
-        value={base}
-        onChange={(v) => onChange(noisy ? noisyValue(v, Number(args.noise ?? 0)) : v)}
-      />
+      <NumberInput value={base} onChange={(v) => onChange(noisy ? noisyValue(v, Number(args.noise ?? 0)) : v)} />
       {noisy ? (
         <span className="noise" title="Random noise added on each reset, up to this much either way">
           <span className="muted">±</span>
           <NumberInput value={args.noise ?? 0} onChange={(n) => onChange(noisyValue(baseNumber, n))} />
-          <button className="icon-button" title="No noise" aria-label="Remove the noise" onClick={() => onChange(baseNumber)}>
+          <button
+            className="icon-button"
+            title="No noise"
+            aria-label="Remove the noise"
+            onClick={() => onChange(baseNumber)}
+          >
             ×
           </button>
         </span>
@@ -185,11 +187,7 @@ export function AnyInput({ value, onChange }: { value: unknown; onChange: (v: un
  */
 export function DocText({ text }: { text: string }) {
   const parts = text.replace(/\s*\n\s*/g, " ").split(/`+([^`]+)`+/);
-  return (
-    <p className="doc">
-      {parts.map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part))}
-    </p>
-  );
+  return <p className="doc">{parts.map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part))}</p>;
 }
 
 /** A labelled row, for the forms the builder lays out itself. */

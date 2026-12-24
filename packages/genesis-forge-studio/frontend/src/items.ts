@@ -39,7 +39,11 @@ export function itemGroupsOf(manager: ManagerData | undefined, registry: Registr
 }
 
 /** The group an item of a manager is in, by the item's name. */
-export function itemGroupOf(manager: ManagerData | undefined, registry: Registry | null, key: string): ItemGroup | undefined {
+export function itemGroupOf(
+  manager: ManagerData | undefined,
+  registry: Registry | null,
+  key: string,
+): ItemGroup | undefined {
   return itemGroupsOf(manager, registry).find(({ param }) => {
     const items = manager?.args[param];
     return isPlainObject(items) && key in items;

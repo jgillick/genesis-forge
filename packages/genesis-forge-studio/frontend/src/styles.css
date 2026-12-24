@@ -3054,14 +3054,30 @@ select.input {
   margin-right: 6px;
   vertical-align: 1px;
 }
-.pattern-mark.p0 { background: #b48cf0; }
-.pattern-mark.p1 { background: #3fa9c4; }
-.pattern-mark.p2 { background: #d9b24a; }
-.pattern-mark.p3 { background: #5cc37d; }
-.pattern-mark.p4 { background: #e7799b; }
-.pattern-mark.p5 { background: #8c9bb3; }
-.pattern-mark.p6 { background: #e0873a; }
-.pattern-mark.p7 { background: #c9c3b4; }
+.pattern-mark.p0 {
+  background: #b48cf0;
+}
+.pattern-mark.p1 {
+  background: #3fa9c4;
+}
+.pattern-mark.p2 {
+  background: #d9b24a;
+}
+.pattern-mark.p3 {
+  background: #5cc37d;
+}
+.pattern-mark.p4 {
+  background: #e7799b;
+}
+.pattern-mark.p5 {
+  background: #8c9bb3;
+}
+.pattern-mark.p6 {
+  background: #e0873a;
+}
+.pattern-mark.p7 {
+  background: #c9c3b4;
+}
 .joint-param .param-value {
   display: flex;
   flex-direction: column;
@@ -3098,7 +3114,8 @@ select.input {
     width: 236px;
     box-shadow: 8px 0 24px rgb(0 0 0 / 0.25);
   }
-  .outline:not(:hover, :has(:focus-visible), :has(.fn-picker-search)) :is(.outline-item, .outline-heading-text, .outline-adds) {
+  .outline:not(:hover, :has(:focus-visible), :has(.fn-picker-search))
+    :is(.outline-item, .outline-heading-text, .outline-adds) {
     display: none;
   }
   .outline:not(:hover, :has(:focus-visible), :has(.fn-picker-search)) .outline-group {
@@ -3122,13 +3139,17 @@ select.input {
     color: var(--text-muted);
   }
   /* The group of what's open */
-  .outline:not(:hover, :has(:focus-visible), :has(.fn-picker-search)) .outline-group:has(.outline-item.selected) .outline-icon {
+  .outline:not(:hover, :has(:focus-visible), :has(.fn-picker-search))
+    .outline-group:has(.outline-item.selected)
+    .outline-icon {
     background: var(--surface-2);
     color: var(--text);
     box-shadow: inset 2px 0 0 var(--accent);
   }
   /* A group with problems in it */
-  .outline:not(:hover, :has(:focus-visible), :has(.fn-picker-search)) .outline-group:has(.status-failed) .outline-icon::after {
+  .outline:not(:hover, :has(:focus-visible), :has(.fn-picker-search))
+    .outline-group:has(.status-failed)
+    .outline-icon::after {
     content: "";
     position: absolute;
     top: 5px;

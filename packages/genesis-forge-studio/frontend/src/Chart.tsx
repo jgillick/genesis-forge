@@ -45,10 +45,7 @@ export function Chart({ title, points, height = 200 }: ChartProps) {
           { ...axis, incrs: STEP_INCREMENTS, values: (_u, splits) => splits.map((v) => v.toLocaleString()) },
           { ...axis, size: 60, values: (_u, splits, _axis, _space, incr) => splits.map((v) => formatTick(v, incr)) },
         ],
-        series: [
-          {},
-          { label: title, stroke: themeColor("--accent"), width: 2, points: { show: false } },
-        ],
+        series: [{}, { label: title, stroke: themeColor("--accent"), width: 2, points: { show: false } }],
         hooks: {
           // The cursor snaps to the nearest step; the plotting area sits inside the axes, so its
           // offset is added to put the tooltip on the point
@@ -120,7 +117,9 @@ export function Chart({ title, points, height = 200 }: ChartProps) {
   );
 }
 
-const STEP_INCREMENTS = [1, 2, 5].flatMap((m) => [1, 10, 100, 1e3, 1e4, 1e5, 1e6].map((p) => m * p)).sort((a, b) => a - b);
+const STEP_INCREMENTS = [1, 2, 5]
+  .flatMap((m) => [1, 10, 100, 1e3, 1e4, 1e5, 1e6].map((p) => m * p))
+  .sort((a, b) => a - b);
 
 /**
  * A tick, with just enough digits to tell it from the next one: a learning rate of 1e-5

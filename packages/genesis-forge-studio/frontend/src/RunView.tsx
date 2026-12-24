@@ -134,7 +134,13 @@ export function RunView({ initial, onChange }: RunViewProps) {
         </div>
       </header>
 
-      <div className={`progress${stage ? " waiting" : ""}`} role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={run.iteration}>
+      <div
+        className={`progress${stage ? " waiting" : ""}`}
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={total}
+        aria-valuenow={run.iteration}
+      >
         <div className={`progress-fill status-${run.status}`} style={{ width: `${fraction * 100}%` }} />
       </div>
       <div className="progress-text">

@@ -113,10 +113,11 @@ def test_browsing_folders(workspace: Workspace):
 
 
 def test_choosing_a_folder_with_the_systems_dialog(workspace: Workspace, monkeypatch):
-    answers = iter([Path("/picked"), None])
+    picked = Path("/picked")
+    answers = iter([picked, None])
     monkeypatch.setattr(workspaces, "choose_folder", lambda title, start: next(answers))
     with TestClient(create_app(workspace), base_url="http://localhost") as client:
-        assert client.post("/api/workspace/choose").json() == {"path": "/picked"}
+        assert client.post("/api/workspace/choose").json() == {"path": str(picked)}
         # Cancelled
         assert client.post("/api/workspace/choose").json() == {"path": None}
 

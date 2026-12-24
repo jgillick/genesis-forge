@@ -1,0 +1,163 @@
+/* Picking a function by typing, with what each does under its name */
+.fn-picker {
+  position: relative;
+  min-width: 0;
+}
+.fn-picker-button {
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fn-pick .fn-picker-button {
+  padding-right: 22px;
+  background: var(--surface) no-repeat right 8px center / 8px
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 5'%3E%3Cpath d='M0 0l4 5 4-5z' fill='%23888'/%3E%3C/svg%3E");
+}
+.fn-picker-pop {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 4px);
+  left: 0;
+  width: min(420px, 90vw);
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.14);
+}
+.fn-picker-list {
+  max-height: min(360px, 60vh);
+  overflow-y: auto;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+}
+.fn-picker-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 8px 8px 6px;
+  border-bottom: 1px solid var(--border);
+}
+.fn-picker-tags button {
+  font: inherit;
+  font-size: 11.5px;
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.fn-picker-tags button:hover {
+  color: var(--text);
+}
+.fn-picker-tags button.on {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+/* Opened from the right of a page's header, it opens leftward to stay on screen */
+.item-adds .fn-picker-pop {
+  left: auto;
+  right: 0;
+}
+.fn-picker-module {
+  padding: 8px 8px 3px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+/* A line above each group but the first, so where one ends is plain */
+li:not(:first-child) > .fn-picker-module {
+  margin-top: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.fn-option {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 5px 8px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.fn-option.active {
+  background: var(--surface-2);
+}
+.fn-option.current .fn-option-name {
+  color: var(--accent);
+}
+.fn-option-name {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+.fn-option-tags {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.fn-option.write .fn-option-name {
+  font-family: inherit;
+  font-size: 13px;
+  color: var(--accent);
+}
+.fn-option-about {
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--text-muted);
+}
+.fn-picker-none {
+  padding: 8px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+/* In the inspector it keeps to the field's width, so the inspector never scrolls sideways */
+.fn-pick .fn-picker-pop {
+  width: auto;
+  right: 0;
+}
+.item-adds .fn-picker-search {
+  width: 280px;
+}
+
+/* Export to code, from the builder's toolbar */
+.export-code {
+  width: min(420px, calc(100vw - 32px));
+  font-size: 13px;
+}
+.export-code h3 {
+  margin: 0 0 6px;
+  font-size: 14px;
+}
+.export-code p {
+  margin: 0 0 10px;
+}
+.export-code-folder {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.export-code-folder .input {
+  flex: 1;
+}
+.export-code-replace {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.export-code-actions {
+  display: flex;
+  gap: 6px;
+}

@@ -1,0 +1,144 @@
+/* Small shared pieces */
+
+.bad {
+  color: var(--bad);
+}
+.small {
+  font-size: 12px;
+}
+.input {
+  font: inherit;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 5px 8px;
+  min-width: 0;
+  width: 100%;
+}
+.input.mono {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+.input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+select.input {
+  cursor: pointer;
+}
+.video-picker.input {
+  width: auto;
+  max-width: 60%;
+  padding: 3px 6px;
+  font: 12px var(--font-mono);
+}
+.icon-button {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-muted);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-grid;
+  place-items: center;
+}
+.icon-button:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.add-button {
+  align-self: flex-start;
+  border: 1px dashed var(--border);
+  border-radius: 6px;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 12px;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+.add-button:hover:not(:disabled) {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.add-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.linkish {
+  border: 0;
+  background: none;
+  padding: 0;
+  margin-right: 10px;
+  color: var(--accent);
+  font: inherit;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  cursor: pointer;
+}
+.linkish.block {
+  display: block;
+  margin: 0 0 6px;
+}
+.row-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+.banner.ok {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+/* New specs and views */
+
+.new-spec {
+  width: 100%;
+  justify-content: center;
+}
+.new-spec-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.new-spec-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.new-spec-form p {
+  margin: 0;
+}
+
+.view-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--surface-2);
+}
+.view-tab {
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--text-muted);
+  padding: 4px 12px;
+  cursor: pointer;
+}
+.view-tab.selected {
+  color: var(--text);
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.15);
+}

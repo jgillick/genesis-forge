@@ -1,0 +1,290 @@
+/* Schema forms */
+
+.doc code {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--surface-2);
+}
+.params {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  /* So a row can lay itself out by the room it has */
+  container-type: inline-size;
+}
+.param {
+  display: grid;
+  /* The label column stops growing with a wide inspector, so names stay by their fields */
+  grid-template-columns: minmax(84px, min(34%, 170px)) minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+  padding: 3px 0;
+}
+.param-name {
+  padding-top: 5px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+/* Nested forms put the label above the value, so deep ones still have room */
+.params .params .param {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  padding: 2px 0 4px;
+}
+.params .params .param-name {
+  padding-top: 0;
+  color: var(--text-muted);
+}
+/* A setting with a description, shown on hover */
+.param-name.documented > span:first-child {
+  text-decoration: underline dotted var(--text-muted);
+  text-underline-offset: 3px;
+  cursor: help;
+}
+.param-name .required {
+  color: var(--bad);
+  margin-left: 2px;
+}
+.param-name .deprecated {
+  color: var(--warn);
+  font-size: 0.85em;
+  margin-left: 6px;
+}
+/* A time step's rate, after the field */
+.number-with-unit {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.number-with-unit .input {
+  flex: 1;
+  min-width: 0;
+}
+.unit-hint {
+  flex: none;
+  font-size: 12px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.param-value {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.param-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+}
+.param-control {
+  flex: 1;
+  min-width: 0;
+}
+/* Where a field can't be cleared, so it still ends where the others do */
+.icon-slot {
+  flex: none;
+  width: 26px;
+}
+.more-settings {
+  align-self: flex-start;
+  margin-top: 2px;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.more-settings:hover {
+  text-decoration: underline;
+}
+.unset-value {
+  align-self: flex-start;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 12px;
+  padding: 4px 8px;
+  text-align: left;
+  cursor: pointer;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.unset-value:hover {
+  border-color: var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+}
+.field-problems {
+  margin: 0;
+  padding: 0 0 0 16px;
+  color: var(--bad);
+  font-size: 12px;
+}
+.tuple {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 4px;
+}
+.input.number {
+  font-variant-numeric: tabular-nums;
+}
+/* A reference, and going to what it points to */
+.ref-field {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.ref-field select {
+  flex: 1;
+  min-width: 0;
+}
+/* One box of a vector, with its axis letter inside on the left */
+.tuple-cell {
+  position: relative;
+  min-width: 0;
+}
+.tuple-cell .axis {
+  position: absolute;
+  left: 7px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 11px;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+/* Four to a row can leave little room, so it all goes to the number */
+.tuple-cell .input {
+  padding-left: 18px;
+  padding-right: 4px;
+  -moz-appearance: textfield;
+}
+.tuple-cell .input::-webkit-inner-spin-button,
+.tuple-cell .input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.list,
+.map {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.map-row {
+  display: grid;
+  grid-template-columns: minmax(0, 40%) minmax(0, 1fr) auto;
+  gap: 4px;
+  align-items: start;
+}
+.map-add {
+  display: flex;
+  gap: 4px;
+}
+.map-add .input {
+  max-width: 180px;
+}
+.map.cards {
+  gap: 8px;
+}
+.map-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 8px 10px 10px;
+  background: var(--bg);
+}
+.map-card-head {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 6px;
+}
+.map-card-head .key {
+  font-weight: 600;
+  background: transparent;
+  border-color: transparent;
+}
+.map-card-head .key:hover {
+  border-color: var(--border);
+}
+.any-of {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.any-of > .variant {
+  width: auto;
+  align-self: flex-start;
+  font-size: 11px;
+  padding: 2px 6px;
+  color: var(--text-muted);
+}
+/* The value first, its kind after it on the same line */
+.any-of.inline {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+}
+.any-of.inline > .any-of-value {
+  flex: 1;
+  min-width: 0;
+}
+.any-of.inline > .variant {
+  order: 1;
+  align-self: center;
+  flex: none;
+  max-width: 40%;
+}
+.fn-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.fn-field > .params {
+  border-left: 2px solid var(--border);
+  padding-left: 8px;
+}
+.tensor-field {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.tensor-field .toggle {
+  font-size: 12px;
+  white-space: nowrap;
+}
+.code-value {
+  font-size: 12px;
+  padding: 5px 0;
+}
+
+.terrain-grid {
+  display: grid;
+  gap: 4px;
+  align-items: center;
+}
+.terrain-cell {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: 11px var(--font-mono);
+  padding: 10px 4px;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.terrain-cell.selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}

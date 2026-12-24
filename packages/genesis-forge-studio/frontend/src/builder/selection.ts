@@ -1,0 +1,135 @@
+// What the builder has selected: how it's found from a problem or a $ref, and kept in the URL
+import type { SpecData } from "../shared/api";
+import { hashParams } from "../app/nav";
+import { isPlainObject } from "../shared/spec";
+
+export type Selection =
+  | { kind: "link"; name: string }
+  /** A <site> of an MJCF robot, by name */
+  | { kind: "site"; name: string }
+  | { kind: "sensor"; name: string }
+  /** A group of objects in the scene, like obstacles, by name */
+  | { kind: "object"; name: string }
+  /** A manager, and maybe one of its items, like a reward, by name */
+  | { kind: "manager"; id: string; item?: string }
+  | { kind: "scene"; part: ScenePart }
+  | null;
+
+/** Where to add a sensor: on a link (null means the first link), or on an MJCF site. */
+export type Mount = { link: string | null } | { site: string };
+
+const SCENE_PARTS = ["robot", "terrain", "camera", "simulation", "training", "imports"] as const;
+export type ScenePart = (typeof SCENE_PARTS)[number];
+
+// The scene parts that have a place in the 3D view
+const PARTS_IN_3D_VIEW: ScenePart[] = ["robot", "terrain", "camera"];
+
+// Matches "managers[4] (rewards)", and an item after it, like ".cfg.height". The groups are the
+// manager's index, the argument that holds the item, and the item's name.
+const MANAGER_PATH = /^managers\[(\d+)\][^.]*(?:\.([^.]+)\.([^.]+))?/;
+const SENSOR_PATH = /^scene\.sensors\.([^.]+)/;
+const OBJECT_PATH = /^scene\.objects\.([^.[]+)/;
+
+// The scene part to open for a problem whose path starts like this
+const PART_BY_PATH_START: [string, ScenePart][] = [
+  ["scene.terrain", "terrain"],
+  ["scene.camera", "camera"],
+  ["scene.robot", "robot"],
+  ["training", "training"],
+];
+
+/** What to open for a problem, from the path the server reports it at. */
+export function selectionFor(where: string, spec: SpecData): Selection {
+  const managerMatch = MANAGER_PATH.exec(where);
+  if (managerMatch) {
+    const [, index, param, key] = managerMatch;
+    const manager = spec.managers[Number(index)];
+    if (!manager) return null;
+    // A path like "managers[4] (rewards).cfg.height.fn" is inside an item, so open that item
+    const items = param ? manager.args[param] : undefined;
+    const isItem = isPlainObject(items) && isPlainObject(items[key]) && "fn" in items[key];
+    return isItem ? { kind: "manager", id: manager.id, item: key } : { kind: "manager", id: manager.id };
+  }
+  const sensorMatch = SENSOR_PATH.exec(where);
+  if (sensorMatch) return { kind: "sensor", name: sensorMatch[1] };
+  const objectMatch = OBJECT_PATH.exec(where);
+  if (objectMatch) return { kind: "object", name: objectMatch[1] };
+  if (where === "imports") return { kind: "scene", part: "imports" };
+  const knownStart = PART_BY_PATH_START.find(([start]) => where.startsWith(start));
+  return { kind: "scene", part: knownStart ? knownStart[1] : "simulation" };
+}
+
+/** What to open for a $ref, like "robot", "sensors.imu" or a manager's id. */
+export function selectionForRef(ref: string): Selection {
+  if (ref === "robot" || ref === "terrain") return { kind: "scene", part: ref };
+  if (ref === "terrain_layout") return { kind: "scene", part: "terrain" };
+  const sensorPrefix = "sensors.";
+  const isSensor = ref.startsWith(sensorPrefix);
+  if (isSensor) return { kind: "sensor", name: ref.slice(sensorPrefix.length) };
+  const objectPrefix = "objects.";
+  const isObject = ref.startsWith(objectPrefix);
+  if (isObject) return { kind: "object", name: ref.slice(objectPrefix.length) };
+  return { kind: "manager", id: ref };
+}
+
+/**
+ * Whether the selection is a link or a site of the robot. You click those for a quick look, and
+ * don't edit them.
+ */
+export const onlyLookedAt = (selection: Selection) => selection?.kind === "link" || selection?.kind === "site";
+
+/** Whether the selection is on or around the robot, so the 3D view should be large. */
+export const onTheRobot = (selection: Selection) =>
+  !selection ||
+  selection.kind === "link" ||
+  selection.kind === "site" ||
+  selection.kind === "sensor" ||
+  selection.kind === "object" ||
+  (selection.kind === "scene" && PARTS_IN_3D_VIEW.includes(selection.part));
+
+/** The text before and after the first separator. The second is undefined without a separator. */
+function splitAtFirst(text: string, separator: string): [string, string | undefined] {
+  const position = text.indexOf(separator);
+  if (position < 0) return [text, undefined];
+  return [text.slice(0, position), text.slice(position + separator.length)];
+}
+
+/**
+ * The selection that the URL's "item" names, like "manager:rewards" or "link:base". Undefined if
+ * the URL is for another experiment, which it still is for a moment after you open this one.
+ */
+export function selectionFromHash(experimentId: string): Selection | undefined {
+  const params = hashParams();
+  const urlExperiment = params.get("experiment");
+  if (urlExperiment !== experimentId) return undefined;
+
+  const [kind, name] = splitAtFirst(params.get("item") ?? "", ":");
+  if (name === undefined) return undefined;
+  switch (kind) {
+    case "manager": {
+      const [id, item] = splitAtFirst(name, "/");
+      return item === undefined ? { kind, id } : { kind, id, item };
+    }
+    case "link":
+    case "site":
+    case "sensor":
+    case "object":
+      return { kind, name };
+    case "scene": {
+      // The URL can hold any text, so only accept a part that exists
+      const part = SCENE_PARTS.find((known) => known === name);
+      return part && { kind, part };
+    }
+    default:
+      return undefined;
+  }
+}
+
+/** The URL's "item" for a selection, so a reload opens it again. selectionFromHash reads it back. */
+export function selectionHashItem(selection: Selection): string | null {
+  if (!selection) return null;
+  if (selection.kind === "scene") return `scene:${selection.part}`;
+  if (selection.kind !== "manager") return `${selection.kind}:${selection.name}`;
+  const manager = `manager:${selection.id}`;
+  return selection.item ? `${manager}/${selection.item}` : manager;
+}

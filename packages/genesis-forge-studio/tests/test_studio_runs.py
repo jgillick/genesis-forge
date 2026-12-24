@@ -127,9 +127,11 @@ def test_a_run_says_what_stage_it_failed_in(workspace: Workspace):
         manager.start()
         run = manager.create(workspace.experiment("code:walker"), 16, 3, "cpu")
         stages = []
+        # Each stage lasts long enough for the loop below to see it
         run.command = [
             sys.executable, "-c",
-            "import time; print('Logging to: logs', flush=True); time.sleep(0.5); raise SystemExit(1)",
+            "import time; time.sleep(0.5); print('Logging to: logs', flush=True); "
+            "time.sleep(0.5); raise SystemExit(1)",
         ]  # fmt: skip
         while manager.get(run.id).status in ("queued", "running"):
             if run.stage and run.stage not in stages:

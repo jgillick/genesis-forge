@@ -85,11 +85,15 @@ plugins:
           - guide/quick_start.md: Train a robot dog to walk in a few minutes, then change it
           - guide/installation.md: Install with uv or pip, on your computer and on your robot
           - guide/examples.md: Every example, in the order to work through them
+        Studio:
+          - studio/index.md: What the studio is, what you can do with it, and when to use Python instead
+          - studio/first_robot.md: Train a robot dog to walk in the studio, without writing code
+          - studio/guide.md: Everything the studio app does, its options, and troubleshooting
+          - studio/specs.md: The JSON format the studio saves environments in, and using it from Python
         Guide:
           - guide/index.md: What happens in each training step, and what the terms mean
           - guide/environment.md: How to build an environment class, from the scene to the managers
           - guide/training.md: The training script, what gets saved, evaluating, and troubleshooting
-          - guide/studio.md: Build, train and watch environments in one app
           - guide/rewards.md: How to choose rewards, read the charts, and fix common problems
           - guide/curriculum.md: Make the task harder as the robot improves
           - guide/recording.md: Record videos, and draw debug arrows and markers
@@ -155,11 +159,15 @@ nav:
           - 👋 Quick Start: guide/quick_start.md
           - ⚙️ Installation: guide/installation.md
           - 🤖 Examples: guide/examples.md
+      - 🖥️ Studio:
+          - Overview: studio/index.md
+          - Your First Robot: studio/first_robot.md
+          - Studio Guide: studio/guide.md
+          - Spec Files: studio/specs.md
       - 📖 Guide:
           - How It Works: guide/index.md
           - Building an Environment: guide/environment.md
           - Training and Evaluating: guide/training.md
-          - Genesis Forge Studio: guide/studio.md
           - Designing Rewards: guide/rewards.md
           - Curriculum: guide/curriculum.md
           - Videos and Debug Visuals: guide/recording.md
@@ -267,5 +275,6 @@ nav:
           - Gamepad: api/other/gamepad.md
           - Meshes: api/other/meshes.md
           - MJCF Sites: api/other/mjcf.md
+          - Specs: api/other/spec.md
           - Terrain Layout: api/other/terrain.md
           - Training Scripts: api/other/training.md

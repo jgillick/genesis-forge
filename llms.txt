@@ -22,12 +22,18 @@ API reference to look up the exact settings of a class or function.
 - [⚙️ Installation](https://docs.genesisforge.io/en/latest/guide/installation.md): Install with uv or pip, on your computer and on your robot
 - [🤖 Examples](https://docs.genesisforge.io/en/latest/guide/examples.md): Every example, in the order to work through them
 
+## Studio
+
+- [Overview](https://docs.genesisforge.io/en/latest/studio/index.md): What the studio is, what you can do with it, and when to use Python instead
+- [Your First Robot](https://docs.genesisforge.io/en/latest/studio/first_robot.md): Train a robot dog to walk in the studio, without writing code
+- [Studio Guide](https://docs.genesisforge.io/en/latest/studio/guide.md): Everything the studio app does, its options, and troubleshooting
+- [Spec Files](https://docs.genesisforge.io/en/latest/studio/specs.md): The JSON format the studio saves environments in, and using it from Python
+
 ## Guide
 
 - [How It Works](https://docs.genesisforge.io/en/latest/guide/index.md): What happens in each training step, and what the terms mean
 - [Building an Environment](https://docs.genesisforge.io/en/latest/guide/environment.md): How to build an environment class, from the scene to the managers
 - [Training and Evaluating](https://docs.genesisforge.io/en/latest/guide/training.md): The training script, what gets saved, evaluating, and troubleshooting
-- [Genesis Forge Studio](https://docs.genesisforge.io/en/latest/guide/studio.md): Build, train and watch environments in one app
 - [Designing Rewards](https://docs.genesisforge.io/en/latest/guide/rewards.md): How to choose rewards, read the charts, and fix common problems
 - [Curriculum](https://docs.genesisforge.io/en/latest/guide/curriculum.md): Make the task harder as the robot improves
 - [Videos and Debug Visuals](https://docs.genesisforge.io/en/latest/guide/recording.md): Record videos, and draw debug arrows and markers
@@ -147,6 +153,7 @@ API reference to look up the exact settings of a class or function.
 - [Gamepad](https://docs.genesisforge.io/en/latest/api/other/gamepad.md)
 - [Meshes](https://docs.genesisforge.io/en/latest/api/other/meshes.md)
 - [MJCF Sites](https://docs.genesisforge.io/en/latest/api/other/mjcf.md)
+- [Specs](https://docs.genesisforge.io/en/latest/api/other/spec.md)
 - [Terrain Layout](https://docs.genesisforge.io/en/latest/api/other/terrain.md)
 - [Training Scripts](https://docs.genesisforge.io/en/latest/api/other/training.md)
 

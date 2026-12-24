@@ -43,7 +43,7 @@ This writes a single file. Copy it to your robot.
 
 `export_rsl_rl_bundle()` is for policies trained with RSL-RL. It turns the policy into an [ONNX](https://onnx.ai) file, which your robot can run without torch, and checks that it still gives the same actions as the trained one. If you trained with another library, export the policy with that library, and pass the file to [`export()`](#exporting).
 
-If you trained in [Genesis Forge Studio](studio.md#deploy-to-a-robot), you don't need a script. Choose **Deploy** on the run's page.
+If you trained in [Genesis Forge Studio](../studio/guide.md#deploy-to-a-robot), you don't need a script. Choose **Deploy** on the run's page.
 
 Then, on the robot, another short script loads the bundle and turns your sensor readings into observations, and the policy's actions into motor targets:
 
@@ -109,6 +109,7 @@ python run.py --check
 `stop_motors` is called when you press Ctrl-C, when there's an error, when the program is stopped with `kill`, and when your SSH session drops.
 
 !!! warning "Set a command timeout on your motor controllers"
+
     Nothing can call `stop_motors` if the program freezes or is killed with `kill -9`, or if the computer crashes or loses power. The motors could then keep following the last target they got. Many motor controllers have a command timeout, which stops the motor when no new command arrives for a short time. If yours do, turn it on before the first run.
 
 When you train the policy again, export a new starter kit if you changed the joints or the kind of action, like from positions to velocities. `run.py` won't start with a bundle that moves the joints differently.

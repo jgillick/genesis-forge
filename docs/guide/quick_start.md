@@ -4,6 +4,10 @@ In this guide you'll train a Go2 robot dog to walk forward, watch the result, an
 
 You'll need Python 3.10 or newer and [uv](https://docs.astral.sh/uv/). You don't need an NVIDIA GPU, and you don't need to know reinforcement learning yet. If you've trained RL agents before, skip ahead to [How the environment works](#how-the-environment-works).
 
+!!! tip "Rather not write code?"
+
+    [Your First Robot in the Studio](../studio/first_robot.md) trains the same robot in an app, with nothing to clone or set up.
+
 ## Run the example
 
 Let's start by running a working example. Clone the repo and train the [basic example](https://github.com/jgillick/genesis-forge/tree/main/examples/basic):

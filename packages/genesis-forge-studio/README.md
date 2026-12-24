@@ -5,6 +5,10 @@ Build, train and watch your robot learn, all in one place. Genesis Forge Studio 
 together a whole training environment without writing code, and export it as a plain Python project
 whenever you want to.
 
+👋 **[Your first robot](https://docs.genesisforge.io/en/latest/studio/first_robot.html)** &nbsp;·&nbsp; 📖 **[Studio guide](https://docs.genesisforge.io/en/latest/studio/guide.html)**
+
+![The studio's builder, with the Go2 robot](https://raw.githubusercontent.com/jgillick/genesis-forge/main/docs/media/studio/builder.jpg)
+
 ## Install
 
 On a Mac with Apple silicon, or on Linux:
@@ -20,6 +24,7 @@ irm https://docs.genesisforge.io/en/latest/install.ps1 | iex
 ```
 
 This installs the studio with its own Python, and adds it to your apps. Run it again to update.
+To uninstall it, run `uv tool uninstall genesis-forge-studio` and delete the app.
 
 Or install it into your Genesis Forge project's environment, which lets your own functions use the
 packages installed there:
@@ -50,47 +55,59 @@ a browser tab if you don't. Closing the window quits the studio, after asking if
 Closing a tab leaves it running. There's one studio at a time, so running `gf-studio` again opens the
 one that's running. Use `--separate` to start another.
 
-The first time, it asks for a workspace. It remembers the workspaces opened in
-`$XDG_CONFIG_HOME/genesis-forge-studio/settings.json` (`~/.config` by default), and can switch
-between them while it runs.
+The first time, it asks for a workspace, which is the folder where it looks for your experiments.
+After that, it opens the one you used last, and you can switch between them from the menu at the top
+left. The list is saved in `~/.config/genesis-forge-studio/settings.json` (or under
+`$XDG_CONFIG_HOME`, if you've set it).
 
 It finds two kinds of experiment in the workspace, and in the repo's `examples/` when the
 workspace is in a Genesis Forge checkout:
 
 - **Code**: a folder with an `environment.py` and a `train.py`, like the examples. It runs as
-  `train.py -n <envs> -i <iterations> -d <device> -e <experiment name>`.
+  `train.py --num_envs <envs> --max_iterations <iterations> --device <device> --exp_name <name>`, so
+  the script has to accept those four options, and save its logs to `logs/<name>`.
 - **Spec**: a `spec.json`, or any JSON file in a `specs/` folder, describing the environment as
   JSON (see `genesis_forge.spec`).
 
 Each run shows its progress, reward and episode length charts (or every metric), the latest
-training video, and TensorBoard, proxied at `/tensorboard/`. When a spec's run has trained, **Deploy**
-downloads its policy for a real robot.
+training video, and TensorBoard. When a policy from a spec is ready for a real robot, **Deploy**
+downloads it, with a script to run it. Runs can also log to
+[Weights & Biases](https://docs.genesisforge.io/en/latest/studio/guide.html#log-to-weights-biases).
 
 A workspace can hold Python code, which the studio runs when it opens, checks or trains an
 experiment. It asks if you trust the workspace first, and runs none of its code until you do.
 
-Studio state (the run index, logs, and spec runs) is kept in `<workspace>/.studio/`.
+The studio keeps its run history, and the logs and checkpoints of your specs, in the workspace's
+`.studio/` folder.
 
 ## AI assistants (MCP)
 
 The studio serves an MCP server at `/mcp`, so an assistant like Claude Code can work on the
 same experiments: read and save specs, search the function catalog, write and try your own
 functions, check the build, start and watch runs, deploy a run to a robot, and export a spec to code.
-Connect it with:
+To add it to Claude Code on a Mac or Linux:
 
 ```bash
 claude mcp add genesis-forge-studio -- "$(which gf-studio)" mcp
 ```
 
-In PowerShell on Windows, use `"$((Get-Command gf-studio).Source)"` in place of `"$(which gf-studio)"`.
+On Windows, in PowerShell:
+
+```powershell
+claude mcp add genesis-forge-studio -- "$((Get-Command gf-studio).Source)" mcp
+```
 
 `gf-studio mcp` passes tool calls on to the studio that's running, and starts one in the background
 if there isn't one. For a studio on another computer, connect to its `/mcp` address over HTTP.
 
-The tools are in `genesis_forge_studio/mcp_tools/`. Each calls the same `Studio` methods as
-the routes, and `/mcp` goes through the same host and origin check. An assistant can't trust a
-workspace for you. An open spec reloads when
-its file changes, and asks first when it has unsaved edits.
+Only you can trust a workspace, so an assistant can't do that for you. When it changes a spec you have
+open, the studio loads the change, and asks first if you have unsaved edits.
+
+## Security
+
+By default, only your own computer can reach the studio. If you change that with `--host`, anyone who
+can reach it can run code on your computer, because the studio doesn't ask for a password. To use it
+on a remote training machine, [forward its port over SSH](https://docs.genesisforge.io/en/latest/studio/guide.html#use-a-remote-training-machine).
 
 ## Developing the frontend
 
@@ -119,3 +136,6 @@ uv run just studio-check
 Prettier fixes the formatting for you with `npm run format`, from the `frontend/` folder.
 
 `just build-studio` builds the package into `dist/`, with the frontend in it.
+
+The MCP tools are in `genesis_forge_studio/mcp_tools/`. Each calls the same `Studio` methods as the
+API's routes, and `/mcp` goes through the same host and origin check.

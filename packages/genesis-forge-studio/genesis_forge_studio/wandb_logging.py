@@ -5,6 +5,11 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+# How to add wandb depends on how the studio was installed, which the guide covers
+WANDB_GUIDE = (
+    "https://docs.genesisforge.io/en/latest/studio/guide.html#log-to-weights-biases"
+)
+
 
 def prepare_wandb(log_dir: Path) -> None:
     """
@@ -24,9 +29,8 @@ def prepare_wandb(log_dir: Path) -> None:
         import wandb
     except ModuleNotFoundError:
         raise SystemExit(
-            "This spec logs to Weights & Biases, but wandb isn't installed. Install it with "
-            "`pip install 'genesis-forge-studio[wandb]'`, or clear the wandb project in the "
-            "Training settings."
+            "This spec logs to Weights & Biases, but wandb isn't installed. To install it, "
+            f"see {WANDB_GUIDE}, or clear the wandb project in the Training settings."
         ) from None
 
     is_online = wandb.setup().settings.mode in ("online", "shared")
@@ -37,6 +41,7 @@ def prepare_wandb(log_dir: Path) -> None:
         wandb.Api()
     except wandb.errors.UsageError:
         raise SystemExit(
-            "This spec logs to Weights & Biases, but you aren't logged in. Run `wandb login` "
-            "in a terminal, then train again."
+            "This spec logs to Weights & Biases, but you aren't logged in. Run "
+            "`uvx wandb login` in a terminal (or `wandb login`, if you installed the studio with "
+            "pip), then train again."
         ) from None

@@ -137,7 +137,11 @@ class SpecEnvironment(ManagedEnvironment):
         """Load the spec from a JSON file."""
         return cls(Spec.from_file(path), **kwargs)
 
-    def config(self):
+    def ref_targets(self) -> dict[str, Any]:
+        """
+        What a ``$ref`` in the spec can point to, by its name: the robot, the terrain, the
+        sensors and the groups of objects, then each manager once it's built.
+        """
         objects: dict[str, Any] = {"robot": self.robot, "terrain": self.terrain}
         if self.terrain_layout is not None:
             objects["terrain_layout"] = self.terrain_layout
@@ -145,7 +149,11 @@ class SpecEnvironment(ManagedEnvironment):
             objects[f"sensors.{name}"] = sensor
         for name, group in self.object_groups.items():
             objects[f"objects.{name}"] = group
+        objects.update(self.managers_by_id)
+        return objects
 
+    def config(self):
+        objects = self.ref_targets()
         resolver = Resolver(self.registry, objects, self.num_envs)
         groups = object_groups(self.spec)
         for manager_id in manager_order(self.spec):

@@ -74,6 +74,43 @@ def test_saving_a_module_lists_its_functions(client: TestClient, workspace: Work
     assert "class upright" in source
 
 
+def test_two_folders_can_each_have_a_module_of_the_same_name(
+    client: TestClient, workspace: Workspace
+):
+    other = workspace.root / "biped" / "spec.json"
+    other.parent.mkdir()
+    other.write_text((workspace.root / "specs" / "go2.json").read_text())
+    folders = {SPEC_ID: "hop", "spec:biped/spec.json": "stride"}
+    for experiment, function in folders.items():
+        reply = client.put(
+            "/api/code/my_shared_name",
+            params={"experiment": experiment},
+            json={"source": reward_module(function, 1.0), "based_on": None},
+        ).json()
+        assert list(reply["functions"]) == [f"my_shared_name.{function}"]
+
+    for experiment, function in folders.items():
+        catalog = client.get(
+            "/api/registry",
+            params={"experiment": experiment, "imports": "my_shared_name"},
+        ).json()
+        own = [n for n in catalog["functions"] if n.startswith("my_shared_name.")]
+        assert own == [f"my_shared_name.{function}"]
+
+
+def test_a_module_edited_outside_the_studio_is_imported_again(
+    client: TestClient, workspace: Workspace
+):
+    params = {"experiment": SPEC_ID, "imports": "studio_code_test_e"}
+    save(client, "studio_code_test_e", reward_module("before", 1.0))
+    client.get("/api/registry", params=params)
+    path = workspace.root / "specs" / "studio_code_test_e.py"
+    path.write_text(reward_module("after", 1.0))
+    functions = client.get("/api/registry", params=params).json()["functions"]
+    assert "studio_code_test_e.after" in functions
+    assert "studio_code_test_e.before" not in functions
+
+
 def test_a_module_not_written_yet_has_no_source(client: TestClient):
     reply = client.get("/api/code/studio_code_test_new", params={"experiment": SPEC_ID})
     assert reply.json() == {

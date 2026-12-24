@@ -7,7 +7,7 @@ import { Mount, QUICK_SENSORS, Selection, siteOffsets, ViewHandle } from "./Robo
 import { DocText, RenameInput, Row } from "./inputs";
 import { ItemEditor, ParamsForm, Problems, ValueField } from "./SchemaForm";
 import { JointInspector, jointsOf, perJointParams } from "./JointTable";
-import { aboutOf, countRefs, isPlainObject, managerPath, renameRefs, vector } from "./spec";
+import { aboutOf, countRefs, isPlainObject, managerIdProblem, managerPath, nameProblem, renameRefs, vector } from "./spec";
 import { managerTitle } from "./Outline";
 import { ObjectInspector } from "./ObjectInspector";
 import { SceneInspector } from "./SceneInspector";
@@ -93,13 +93,14 @@ function ManagerInspector({ spec, registry, edit, onSelect, id, drawn }: Inspect
   const referrers = spec.managers.filter((m) => m.id !== id && countRefs(m.args, id) > 0);
 
   const rename = (to: string) => {
-    if (!to || to === id || spec.managers.some((m) => m.id === to)) return false;
+    const problem = managerIdProblem(to, spec.managers.map((m) => m.id));
+    if (problem) return problem;
     edit((d) => {
       d.managers = renameRefs(d.managers, id, to);
       d.managers[index].id = to;
     });
     onSelect({ kind: "manager", id: to });
-    return true;
+    return null;
   };
   const remove = () => {
     if (references && !confirm(`${references} argument${references > 1 ? "s" : ""} of other managers point to '${id}', and will be left pointing at nothing. Remove it anyway?`)) return;
@@ -178,10 +179,10 @@ function ItemInspector({ spec, registry, edit, onSelect, id, item: key }: Inspec
     });
   // Rename the item without moving its row
   const rename = (to: string) => {
-    if (!to || to === key || to in all) return false;
+    if (!to || to === key || to in all) return `'${to}' is already taken.`;
     setAll(Object.fromEntries(Object.entries(all).map(([k, v]) => [k === key ? to : k, v])));
     onSelect({ kind: "manager", id, item: to });
-    return true;
+    return null;
   };
   const remove = () => {
     const { [key]: _, ...rest } = all;
@@ -262,13 +263,14 @@ function SensorInspector({ spec, registry, preview, edit, onSelect, name }: Insp
   const turned = site && Math.abs(Math.abs(site.quat[0]) - 1) > 1e-6;
 
   const rename = (to: string) => {
-    if (!to || to === name || to in (spec.scene.sensors ?? {})) return false;
+    const problem = nameProblem(to, Object.keys(spec.scene.sensors ?? {}));
+    if (problem) return problem;
     edit((d) => {
       d.scene.sensors = Object.fromEntries(Object.entries(d.scene.sensors ?? {}).map(([k, v]) => [k === name ? to : k, v]));
       d.managers = renameRefs(d.managers, `sensors.${name}`, `sensors.${to}`);
     });
     onSelect({ kind: "sensor", name: to });
-    return true;
+    return null;
   };
 
   return (

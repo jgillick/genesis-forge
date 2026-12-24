@@ -268,6 +268,7 @@ def create_mcp_server(studio: Studio) -> MCPServer:
         documentation or tags (like "posture", "contact" or "gait"). An empty query lists
         everything in the category. Give a spec experiment to include its own functions and
         imports. Use describe for an entry's settings. What's deprecated is left out.
+        "event" also finds the "duration_event" ones, which last and only run on_interval.
         """
         catalog = catalog_for(experiment)
         words = query.lower().split()
@@ -288,6 +289,8 @@ def create_mcp_server(studio: Studio) -> MCPServer:
         # Your own rewards, terminations and observations can't be told apart, so their
         # category is "any". They're found under all three.
         kinds = {category}
+        if category == "event":
+            kinds.add("duration_event")
         if category in ("reward", "termination", "observation"):
             kinds.add("any")
         found = []
@@ -450,7 +453,7 @@ def create_mcp_server(studio: Studio) -> MCPServer:
         lowest and highest values, and about `points` evenly spaced [step, value] pairs.
         Leave tags out for the mean reward and episode length, plus every tag there is,
         grouped, like each reward and termination on its own under "Rewards" and
-        "Terminations".
+        "Terminations". A value of null was NaN or infinite, which means training diverged.
         """
         reader = studio.reader(studio.run(run_id))
         summary = {}
@@ -458,7 +461,7 @@ def create_mcp_server(studio: Studio) -> MCPServer:
             if not values:
                 summary[tag] = {"steps": 0}
                 continue
-            numbers = [v for _, v in values]
+            numbers = [value for _, value in values if value is not None]
             sampled = values[:: max(1, len(values) // max(1, points))]
             # Always end on the latest value
             if sampled[-1] != values[-1]:
@@ -467,8 +470,8 @@ def create_mcp_server(studio: Studio) -> MCPServer:
                 "steps": len(values),
                 "first": values[0],
                 "last": values[-1],
-                "min": min(numbers),
-                "max": max(numbers),
+                "min": min(numbers, default=None),
+                "max": max(numbers, default=None),
                 "points": sampled,
             }
         if tags:

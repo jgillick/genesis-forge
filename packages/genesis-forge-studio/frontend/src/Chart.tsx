@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
+import type { Scalars } from "./api";
 
 interface ChartProps {
   title: string;
-  points: [number, number][] | undefined;
+  points: Scalars[string] | undefined;
   height?: number;
 }
 
@@ -92,12 +93,16 @@ export function Chart({ title, points, height = 200 }: ChartProps) {
     plot.current?.setData(data);
   }, [points]);
 
-  const last = points?.length ? points[points.length - 1][1] : undefined;
+  const last = points?.[points.length - 1]?.[1];
+  // Null is a value that was NaN or infinite, where the line has a gap
+  let latestValue = "—";
+  if (last === null) latestValue = "not finite";
+  else if (last !== undefined) latestValue = formatValue(last);
   return (
     <figure className="chart">
       <figcaption>
         <span className="chart-title">{title}</span>
-        <span className="chart-value">{last === undefined ? "—" : formatValue(last)}</span>
+        <span className="chart-value">{latestValue}</span>
       </figcaption>
       <div className="chart-plot-frame">
         <div ref={container} className="chart-plot" style={{ height }} />

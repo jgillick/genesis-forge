@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-import sys
+import re
 import threading
 from collections.abc import Sequence
 from pathlib import Path
@@ -13,7 +13,14 @@ from fastapi import Depends, HTTPException, Request
 
 from genesis_forge.spec import Registry, Spec, SpecError, export, validate
 
-from .code import CodeError, CodeFiles, error_report, forget_modules
+from .code import (
+    CodeError,
+    CodeFiles,
+    error_report,
+    forget_modules,
+    importing_from,
+    module_times,
+)
 from .files import (
     FileChangedError,
     WorkspaceInUseError,
@@ -48,6 +55,11 @@ class Studio:
         self.tensorboard = TensorBoardProxy(self.tensorboard_roots)
         self.readers: dict[str, ScalarReader] = {}
         self.registries: dict[tuple[str, ...], Registry] = {}
+        #: The spec folder the modules imported now came from, and when its files last changed
+        self._code_folder: Path | None = None
+        self._code_times: tuple = ()
+        #: Held while importing. Python's modules are shared by every request.
+        self._importing = threading.RLock()
         self._lock = WorkspaceLock(workspace.state_dir) if workspace else None
         #: True once the studio is stopping, which ends the event streams that pages keep open
         self.closing = False
@@ -175,7 +187,7 @@ class Studio:
         self._runs = RunManager(workspace)
         self._previewer = Previewer(workspace.state_dir / "previews")
         self.readers.clear()
-        self.registries.clear()
+        self._forget_code()
         self._runs.start()
         self.settings.opened(folder)
 
@@ -183,9 +195,19 @@ class Studio:
         """Every folder runs log to, by the name TensorBoard shows for it."""
         roots = {"spec runs": self.workspace.state_dir / "runs"}
         for experiment in self.workspace.experiments():
-            if experiment.kind == "code":
-                roots[experiment.name] = experiment.path / "logs"
+            if experiment.kind != "code":
+                continue
+            name = self._tensorboard_name(experiment.name)
+            # Two folders can have the same name, so the second is shown by its path
+            if name in roots:
+                name = self._tensorboard_name(experiment.id.removeprefix("code:"))
+            roots[name] = experiment.path / "logs"
         return roots
+
+    @staticmethod
+    def _tensorboard_name(name: str) -> str:
+        """A name without the commas and colons that separate folders in ``--logdir_spec``."""
+        return re.sub(r"[,:]", "-", name)
 
     def run(self, run_id: str) -> Run:
         try:
@@ -213,7 +235,7 @@ class Studio:
 
     def spec_folder(self, experiment_id: str) -> Path:
         """The spec's folder, where its own modules and its robot's files are."""
-        return self.spec_experiment(experiment_id).path.parent
+        return self.spec_experiment(experiment_id).path.parent.resolve()
 
     def registry(
         self, imports: Sequence[str], experiment: str | None = None
@@ -222,24 +244,46 @@ class Studio:
         The catalog for these imports. Reading it imports them, so it's kept.
 
         A spec's own modules sit next to it, where its training finds them (it runs in that
-        folder), so the catalog looks there too.
+        folder), so the catalog looks there first.
         """
-        if experiment is not None:
-            folder = str(self.spec_folder(experiment))
-            if folder not in sys.path:
-                sys.path.append(folder)
         key = tuple(imports)
-        if key not in self.registries:
-            self.registries[key] = Registry(key)
-        return self.registries[key]
+        if experiment is None or not key:
+            return self._read_registry(key)
+        folder = self.spec_folder(experiment)
+        with self._importing:
+            self._use_code(folder)
+            with importing_from(folder):
+                return self._read_registry(key)
 
-    def forget_code(self, folder: Path) -> None:
+    def _read_registry(self, imports: tuple[str, ...]) -> Registry:
+        with self._importing:
+            if imports not in self.registries:
+                self.registries[imports] = Registry(imports)
+            return self.registries[imports]
+
+    def _use_code(self, folder: Path) -> None:
         """
-        Forget the modules in ``folder``, which have been edited, so they're imported again.
-        Every catalog that imported one is out of date too; they're quick to read again.
+        Make ``folder`` the one that modules are imported from.
+
+        Python keeps one module of each name, and two specs can each have a ``my_rewards``
+        beside them. The modules of the folder used before are forgotten, and so are this
+        folder's own if a file has changed since they were imported.
         """
+        times = module_times(folder)
+        if folder == self._code_folder and times == self._code_times:
+            return
+        self._forget_code()
         forget_modules(folder)
-        self.registries.clear()
+        self._code_folder = folder
+        self._code_times = times
+
+    def _forget_code(self) -> None:
+        """Forget the modules imported from a spec's folder, and the catalogs that list them."""
+        with self._importing:
+            if self._code_folder is not None:
+                forget_modules(self._code_folder)
+            self._code_folder = None
+            self.registries.clear()
 
     def read_spec(self, experiment_id: str) -> dict:
         """A spec as saved, with its path, and the revision to give :meth:`save_spec`."""
@@ -309,6 +353,9 @@ class Studio:
                 refused if the file has changed since, because it would undo that change.
         """
         files = self.code_files(experiment_id)
+        with self._importing:
+            # Another spec's module of the same name would look like one that's taken
+            self._use_code(files.folder)
         try:
             with self._saving:
                 files.write(module, source, based_on)
@@ -317,7 +364,6 @@ class Studio:
         except FileChangedError as e:
             raise HTTPException(409, str(e)) from None
         saved = {"revision": revision(source)}
-        self.forget_code(files.folder)
         try:
             catalog = self.registry([module], experiment_id)
         except Exception as e:  # your code can fail any way at all

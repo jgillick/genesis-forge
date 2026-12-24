@@ -62,9 +62,9 @@ export function PerNameValues({ cell, value, onChange }: { cell: Cell; value: un
               <RenameInput
                 value={key}
                 onRename={(to) => {
-                  if (rows.some(([k]) => k === to)) return false;
+                  if (rows.some(([k]) => k === to)) return `'${to}' is already here.`;
                   write(rows.map(([k, old]) => [k === key ? to : k, old]));
-                  return true;
+                  return null;
                 }}
               />
               {joints.length > 0 && <span className="match-count">{joints.filter((j) => fullMatch(key, j)).length}</span>}

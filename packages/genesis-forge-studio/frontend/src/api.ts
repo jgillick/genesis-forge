@@ -80,7 +80,8 @@ export interface TagGroup {
 }
 
 /** {tag: [[step, value], ...]} */
-export type Scalars = Record<string, [number, number][]>;
+/** Each tag's [step, value] points. A value is null where it was NaN or infinite. */
+export type Scalars = Record<string, [number, number | null][]>;
 
 export const isActive = (run: Run) => run.status === "queued" || run.status === "running";
 

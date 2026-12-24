@@ -10,15 +10,29 @@ them inside ``config()``, when the scene objects they refer to exist.
 from __future__ import annotations
 
 import importlib
+import logging
 import re
 import typing
 from collections.abc import Iterator, Mapping, Sequence
 from typing import Any, get_args, get_origin
 
-from .registry import Registry, is_typeddict, ref_kinds, union_args
-from .schema import Spec, SpecError
+from .registry import (
+    CONFIG_FN_CATEGORIES,
+    ManagerInfo,
+    Registry,
+    is_typeddict,
+    option_enum,
+    ref_kinds,
+    union_args,
+)
+from .schema import SensorSpec, Spec, SpecError
+
+logger = logging.getLogger(__name__)
 
 TAGS = ("$ref", "$fn", "$obj", "$tensor", "$code")
+
+# "my_pkg.module:name" or "my_pkg.module.name"
+CODE_PATH = re.compile(r"[A-Za-z_]\w*(\.[A-Za-z_]\w*)*[:.][A-Za-z_]\w*")
 
 # One reward and one termination manager per env, enforced by ManagedEnvironment.add_manager
 SINGLETON_MANAGER_TYPES = ("reward", "termination")
@@ -115,8 +129,11 @@ def fanned_out(item: Any, groups: Mapping[str, int]) -> str | None:
     fn = item.get("fn") if isinstance(item, dict) else None
     if tag_of(fn) != "$fn":
         return None
-    entity = (fn.get("args") or {}).get("entity")
+    args = fn.get("args")
+    entity = args.get("entity") if isinstance(args, dict) else None
     target = entity["$ref"] if tag_of(entity) == "$ref" else None
+    if not isinstance(target, str):
+        return None
     return target if groups.get(target, 1) > 1 else None
 
 
@@ -170,6 +187,10 @@ class _Checker:
         except SpecError as e:
             self.errors.append(e)
 
+        self.check_scene()
+        self.check_managers()
+
+    def check_managers(self) -> None:
         seen_types: dict[str, str] = {}
         for i, manager in enumerate(self.spec.managers):
             where = f"managers[{i}] ({manager.id})"
@@ -186,21 +207,101 @@ class _Checker:
                         where,
                     )
                 seen_types[info.type] = manager.id
+            if manager.id in list(iter_refs(manager.args)):
+                self.error("a manager can't refer to itself", where)
             self.check_args(manager.args, info.params, info.accepts_extra, where)
             if info.type == "event":
                 for mode in ("on_startup", "on_reset", "on_interval", "cfg"):
                     self.check_events(manager.args.get(mode), mode, f"{where}.{mode}")
 
-        for x, row in enumerate(self.spec.scene.terrain.grid):
+    def check_scene(self) -> None:
+        scene = self.spec.scene
+        # The spec sets these in fields of its own, so they aren't options as well
+        morph = self.registry.morphs[scene.robot.morph].cls
+        self.check_options(
+            scene.robot.options, morph, {"file", "pos", "quat"}, "scene.robot.options"
+        )
+        for key in ("sim", "rigid"):
+            options_class = self.registry.options[key].cls
+            self.check_options(
+                getattr(scene, key), options_class, {"dt"}, f"scene.{key}"
+            )
+        for name, sensor in scene.sensors.items():
+            self.check_sensor(sensor, f"scene.sensors.{name}")
+        self.check_terrain()
+
+    def check_terrain(self) -> None:
+        terrain = self.spec.scene.terrain
+        layout = self.registry.terrain_layout
+        options = {k: p for k, p in layout.params.items() if k not in ("scene", "grid")}
+        self.check_args(terrain.options, options, False, "scene.terrain.options")
+        for x, row in enumerate(terrain.grid):
             for y, cell in enumerate(row):
                 where = f"scene.terrain.grid[{x}][{y}]"
-                try:
-                    info = self.registry.subterrain(cell["type"])
-                except SpecError as e:
-                    self.error(str(e), where)
-                    continue
-                args = {k: v for k, v in cell.items() if k != "type"}
-                self.check_args(args, info.params, info.accepts_extra, where)
+                self.check_typed(cell, self.registry.subterrains, "subterrain", where)
+
+    def check_sensor(self, sensor: SensorSpec, where: str) -> None:
+        info = self.registry.sensors.get(sensor.type)
+        if info is None:
+            self.error(
+                f"unknown sensor type '{sensor.type}', expected one of "
+                f"{sorted(self.registry.sensors)}",
+                where,
+            )
+            return
+        options = {k: v for k, v in sensor.options.items() if k != "pattern"}
+        placement = {"entity_idx", "link_idx_local", "pos_offset", "euler_offset"}
+        self.check_options(options, info.cls, placement, f"{where}.options")
+        if not info.patterns:
+            if "pattern" in sensor.options:
+                self.error(f"a {sensor.type} takes no pattern", f"{where}.options")
+            return
+        if "pattern" not in sensor.options:
+            if info.cls.model_fields["pattern"].is_required():
+                self.error("'pattern' is required", f"{where}.options")
+            return
+        patterns = {name: self.registry.patterns[name] for name in info.patterns}
+        self.check_typed(
+            sensor.options["pattern"], patterns, "pattern", f"{where}.options.pattern"
+        )
+
+    def check_typed(
+        self, value: Any, kinds: Mapping[str, ManagerInfo], noun: str, where: str
+    ) -> None:
+        """Check a ``{"type": "<class>", ...its arguments}``, for one of ``kinds``."""
+        kind = value.get("type") if isinstance(value, dict) else None
+        if not isinstance(kind, str) or kind not in kinds:
+            self.error(
+                f"unknown {noun} {kind!r}, expected one of {sorted(kinds)}",
+                where,
+            )
+            return
+        args = {k: v for k, v in value.items() if k != "type"}
+        info = kinds[kind]
+        self.check_args(args, info.params, info.accepts_extra, where)
+
+    def check_options(
+        self, options: dict[str, Any], cls: type, left_out: set[str], where: str
+    ) -> None:
+        """
+        Check the options of one of Genesis's option classes: their names, and the names of
+        its enums' members.
+        """
+        known = set(cls.model_fields) - left_out
+        for name, value in options.items():
+            if name not in known:
+                self.error(
+                    f"unknown option '{name}', expected one of {sorted(known)}", where
+                )
+                continue
+            enum_cls = option_enum(cls, name)
+            if enum_cls is None or value is None:
+                continue
+            members = [member.name for member in enum_cls]
+            if value not in members:
+                self.error(
+                    f"expected one of {members}, got {value!r}", f"{where}.{name}"
+                )
 
     def check_args(
         self,
@@ -211,6 +312,13 @@ class _Checker:
         one_each: str | None = None,
     ) -> None:
         """``one_each`` is an argument that may be a group, which runs it once for each."""
+        if not isinstance(args, dict):
+            self.error(f"'args' must be an object, got {args!r}", where)
+            return
+        # Exported code writes them as keyword arguments
+        for name in args:
+            if not name.isidentifier():
+                self.error(f"'{name}' can't be an argument's name", where)
         if not accepts_extra:
             for name in sorted(set(args) - set(params)):
                 self.error(
@@ -229,7 +337,9 @@ class _Checker:
         self, value: Any, annotation: Any, where: str, one_each: bool = False
     ) -> None:
         tag = tag_of(value)
-        if tag == "$ref":
+        if tag in ("$ref", "$fn", "$obj") and not isinstance(value[tag], str):
+            self.error(f"'{tag}' must be a name, got {value[tag]!r}", where)
+        elif tag == "$ref":
             self.check_ref(value["$ref"], annotation, where, one_each)
         elif tag == "$fn":
             try:
@@ -260,14 +370,14 @@ class _Checker:
                 )
         elif tag == "$code":
             path = value["$code"]
-            if not isinstance(path, str) or not re.fullmatch(
-                r"[A-Za-z_][\w.]*(:[A-Za-z_]\w*)?", path
-            ):
+            if not isinstance(path, str) or not CODE_PATH.fullmatch(path):
                 self.error(
                     f"'$code' must be an import path like 'my_pkg.module:name', got {path!r}",
                     where,
                 )
         elif isinstance(value, dict):
+            if "fn" not in value and takes_function_config(annotation):
+                self.error("'fn' is required", where)
             hints = item_hints(annotation)
             for key, item in value.items():
                 self.check_value(item, hints(key), f"{where}.{key}")
@@ -311,7 +421,8 @@ class _Checker:
             return
         for name, item in cfg.items():
             fn = item.get("fn") if isinstance(item, dict) else None
-            if tag_of(fn) != "$fn" or fn["$fn"] not in self.registry.functions:
+            function = fn["$fn"] if tag_of(fn) == "$fn" else None
+            if not isinstance(function, str) or function not in self.registry.functions:
                 continue
             is_duration = (
                 self.registry.functions[fn["$fn"]].category == "duration_event"
@@ -357,13 +468,22 @@ def _union_members(annotation: Any) -> tuple[Any, ...]:
     return args if args is not None else (annotation,)
 
 
+def takes_function_config(annotation: Any) -> bool:
+    """Whether this type is only config items with a function, like a RewardConfig."""
+    members = [m for m in _union_members(annotation) if m is not type(None)]
+    return bool(members) and all(
+        is_typeddict(m) and m.__name__ in CONFIG_FN_CATEGORIES for m in members
+    )
+
+
 def item_hints(annotation: Any):
     """For a dict value: a function from a key to the type of its value."""
     for member in _union_members(annotation):
         if is_typeddict(member):
             try:
                 hints = typing.get_type_hints(member)
-            except Exception:
+            except (NameError, TypeError, SyntaxError) as e:
+                logger.warning("couldn't read the types in %s: %s", member.__name__, e)
                 hints = {}
             return lambda key, hints=hints: _strip_required(hints.get(key))
         origin = get_origin(member)

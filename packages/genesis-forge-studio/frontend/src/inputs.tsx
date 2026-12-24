@@ -57,20 +57,45 @@ export function NoisyNumber({ value, onChange }: { value: unknown; onChange: (v:
  * references to it are renamed once. onRename says whether it was: when it wasn't, as when
  * the name is taken, the field goes back to the name it has.
  */
-export function RenameInput({ value, onRename }: { value: string; onRename: (to: string) => boolean }) {
+export function RenameInput({
+  value,
+  onRename,
+}: {
+  value: string;
+  /** Renames it, or says why it can't be called that */
+  onRename: (to: string) => string | null;
+}) {
   const [draft, setDraft] = useState(value);
+  const [problem, setProblem] = useState<string | null>(null);
   useEffect(() => setDraft(value), [value]);
+
+  const commit = () => {
+    const newName = draft.trim();
+    if (!newName || newName === value) {
+      setDraft(value);
+      return;
+    }
+    const refused = onRename(newName);
+    setProblem(refused);
+    if (refused) setDraft(value);
+  };
+
   return (
-    <input
-      className="input mono key"
-      value={draft}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={() => {
-        const to = draft.trim();
-        if (!to || to === value || !onRename(to)) setDraft(value);
-      }}
-      onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
-    />
+    <>
+      <input
+        className="input mono key"
+        value={draft}
+        onChange={(event) => {
+          setDraft(event.target.value);
+          setProblem(null);
+        }}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") event.currentTarget.blur();
+        }}
+      />
+      {problem && <p className="bad small">{problem}</p>}
+    </>
   );
 }
 

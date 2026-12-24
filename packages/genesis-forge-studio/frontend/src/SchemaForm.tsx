@@ -569,9 +569,9 @@ function ObjectField({ schema, value, onChange, path }: FieldProps) {
 function itemEdits(entries: [string, unknown][], onChange: (value: unknown) => void) {
   return {
     rename: (from: string, to: string) => {
-      if (!to || to === from || entries.some(([k]) => k === to)) return false;
+      if (!to || to === from || entries.some(([k]) => k === to)) return `'${to}' is already here.`;
       onChange(Object.fromEntries(entries.map(([k, v]) => [k === from ? to : k, v])));
-      return true;
+      return null;
     },
     setItem: (key: string, v: unknown) => onChange(Object.fromEntries(entries.map(([k, old]) => [k, k === key ? v : old]))),
     remove: (key: string) => onChange(Object.fromEntries(entries.filter(([k]) => k !== key))),
@@ -716,9 +716,9 @@ function FnItemList({ item, category, value, onChange, path }: Omit<FieldProps, 
                 onToggle={() => setOpen(open === key ? null : key)}
                 onChange={(next) => setItem(key, next)}
                 onRename={(to) => {
-                  const renamed = rename(key, to);
-                  if (renamed) setOpen(to);
-                  return renamed;
+                  const problem = rename(key, to);
+                  if (!problem) setOpen(to);
+                  return problem;
                 }}
                 onRemove={() => remove(key)}
               />
@@ -753,7 +753,7 @@ function Term({
   open: boolean;
   onToggle: () => void;
   onChange: (value: unknown) => void;
-  onRename: (to: string) => boolean;
+  onRename: (to: string) => string | null;
   onRemove: () => void;
 }) {
   const { problems } = useContext(FormContext);
@@ -814,7 +814,7 @@ export function ItemEditor({
   value: unknown;
   path: string;
   onChange: (value: unknown) => void;
-  onRename: (to: string) => boolean;
+  onRename: (to: string) => string | null;
   withWeight?: boolean;
 }) {
   const term = isPlainObject(value) ? value : {};

@@ -12,9 +12,11 @@ something JSON can't describe. After exporting, you edit the code.
 
 from __future__ import annotations
 
+import ast
 import importlib
 import importlib.metadata
 import json
+import keyword
 import os
 import re
 import shutil
@@ -145,11 +147,15 @@ def export(
         out_dir / name: text
         for name, text in project_files(spec, spec_dir, out_dir, registry).items()
     }
-    # A module of your own sits beside the spec and is imported by its top-level name
-    for module in _own_modules(spec):
-        for source in (spec_dir / f"{module}.py", spec_dir / module):
-            if source.exists() and source.resolve() != (out_dir / source.name):
-                files[out_dir / source.name] = source
+    for source in _own_files(spec, spec_dir):
+        if (out_dir / source.name) in files:
+            raise SpecError(
+                f"your module {source.name} has the name of a file the project writes; "
+                "rename it",
+                "imports",
+            )
+        if source.resolve() != out_dir / source.name:
+            files[out_dir / source.name] = source
 
     existing = sorted(str(path) for path in files if path.exists())
     if existing and not overwrite:
@@ -157,7 +163,7 @@ def export(
     out_dir.mkdir(parents=True, exist_ok=True)
     for path, content in files.items():
         if isinstance(content, str):
-            path.write_text(content)
+            path.write_text(content, encoding="utf-8")
         elif content.is_dir():
             shutil.copytree(
                 content,
@@ -198,6 +204,37 @@ def _own_modules(spec: Spec) -> set[str]:
     return modules
 
 
+def _own_files(spec: Spec, spec_dir: Path) -> list[Path]:
+    """
+    The modules and packages beside the spec that it needs: the ones it imports by name, and
+    the ones those import in turn.
+    """
+    found: dict[str, Path] = {}
+    to_find = _own_modules(spec)
+    while to_find:
+        module = to_find.pop()
+        if module in found:
+            continue
+        for path in (spec_dir / f"{module}.py", spec_dir / module):
+            if path.exists():
+                found[module] = path
+                to_find |= _imported_modules(path)
+    return [found[module] for module in sorted(found)]
+
+
+def _imported_modules(path: Path) -> set[str]:
+    """The top-level names of the modules that a module, or a package's modules, import."""
+    modules: set[str] = set()
+    sources = path.rglob("*.py") if path.is_dir() else [path]
+    for source in sources:
+        for node in ast.walk(ast.parse(source.read_bytes())):
+            if isinstance(node, ast.Import):
+                modules |= {alias.name.split(".")[0] for alias in node.names}
+            elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+                modules.add(node.module.split(".")[0])
+    return modules
+
+
 class _EnvironmentWriter:
     """
     Writes ``environment.py``: a ManagedEnvironment that builds what the spec describes.
@@ -221,6 +258,8 @@ class _EnvironmentWriter:
         self.class_name = class_name(spec.name)
         #: Each name imported with ``from <module> import <name>``, by the name it's used as
         self.imported: dict[str, tuple[str, str]] = {}
+        #: The variables of the loops over groups of objects
+        self.loop_names: set[str] = set()
         self.uses_torch = False
 
         taken = set(dir(ManagedEnvironment)) | ENV_ATTRIBUTES
@@ -470,7 +509,7 @@ class _EnvironmentWriter:
         """
         ref = self.refs[group]
         name = ref.removeprefix("self.")
-        each = name[:-1] if name.endswith("s") and len(name) > 1 else f"{name}_entity"
+        each = self._loop_name(name)
         key_source = (
             'f"'
             + json.dumps(key)[1:-1].replace("{", "{{").replace("}", "}}")
@@ -491,6 +530,17 @@ class _EnvironmentWriter:
             self.refs[group] = ref
         pad = " " * inner
         return f"**{{\n{pad}{key_source}{value}\n{pad}{loop}\n{' ' * indent}}}"
+
+    def _loop_name(self, group: str) -> str:
+        """The variable for one object of a group: ``block`` for ``blocks``, if that's free."""
+        singular = group.removesuffix("s")
+        usable = singular.isidentifier() and not keyword.iskeyword(singular)
+        # The loop's index is i
+        taken = singular in {group, "i", "gs", "torch", *self.imported}
+        name = singular if usable and not taken else f"{group}_entity"
+        # What's imported from here on can't take the name
+        self.loop_names.add(name)
+        return name
 
     def _robot_file(self, file: str) -> str:
         """
@@ -750,7 +800,8 @@ class _EnvironmentWriter:
                 return local
         local = name
         n = 2
-        while local in self.imported or local in ("gs", "torch", self.class_name):
+        taken = {"gs", "torch", self.class_name, *self.imported, *self.loop_names}
+        while local in taken:
             local = f"{name}_{n}"
             n += 1
         self.imported[local] = (module, name)
@@ -820,9 +871,12 @@ class _EnvironmentWriter:
     @staticmethod
     def _free_name(name: str, suffix: str, taken: set[str]) -> str:
         """``name``, as an attribute of the env, or ``name_<suffix>`` if the env has one already."""
-        if name.isidentifier() and name not in taken:
+        usable = name.isidentifier() and not keyword.iskeyword(name)
+        if usable and name not in taken:
             return name
         base = re.sub(r"\W", "_", name)
+        if not base[:1].isidentifier():
+            base = f"_{base}"
         candidate = f"{base}_{suffix}"
         n = 2
         while candidate in taken:
@@ -959,7 +1013,9 @@ def _pyproject(spec: Spec, out_dir: Path | None) -> str:
         name=slug,
         # A JSON string is a TOML basic string too, with its quotes and backslashes escaped
         description=json.dumps(
-            f"Trains {spec.name}, written from its Genesis Forge spec."
+            f"Trains {spec.name}, written from its Genesis Forge spec.",
+            # TOML refuses the \ud83e\udd16 pairs JSON escapes an emoji as
+            ensure_ascii=False,
         ),
         version=importlib.metadata.version("genesis-forge"),
     )

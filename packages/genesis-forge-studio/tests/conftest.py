@@ -32,11 +32,11 @@ def forget_written_modules(tmp_path_factory):
     """
     yield
     temporary = tmp_path_factory.getbasetemp()
-    # The studio adds a spec's folder to sys.path to import the modules in it
-    written_in = [f for f in sys.path if Path(f).is_relative_to(temporary)]
-    for folder in written_in:
-        sys.path.remove(folder)
-        forget_modules(Path(folder))
+    files = [getattr(m, "__file__", None) for m in list(sys.modules.values())]
+    folders = {Path(file).parent for file in files if file}
+    for folder in folders:
+        if folder.is_relative_to(temporary):
+            forget_modules(folder)
 
 
 @pytest.fixture

@@ -3,7 +3,7 @@ import { OBJECT_SHAPES, ObjectData, ObjectShape, ParamInfo, Schema } from "./api
 import type { InspectorProps } from "./Inspectors";
 import { RenameInput, Row } from "./inputs";
 import { ParamsForm, Problems } from "./SchemaForm";
-import { countRefs, objectsLabel, renameRefs, vector } from "./spec";
+import { countRefs, nameProblem, objectsLabel, renameRefs, vector } from "./spec";
 
 // The server checks that sizes are positive and the count at least one
 const number: Schema = { type: "number" };
@@ -48,14 +48,14 @@ export function ObjectInspector({ spec, edit, onSelect, name }: InspectorProps &
   const { colors = [], ...settings } = obj;
 
   const rename = (to: string) => {
-    // Written as an attribute in exported code, and after "objects." in a $ref
-    if (!/^[A-Za-z_]\w*$/.test(to) || to === name || to in (spec.scene.objects ?? {})) return false;
+    const problem = nameProblem(to, Object.keys(spec.scene.objects ?? {}));
+    if (problem) return problem;
     edit((d) => {
       d.scene.objects = Object.fromEntries(Object.entries(d.scene.objects ?? {}).map(([k, v]) => [k === name ? to : k, v]));
       d.managers = renameRefs(d.managers, target, `objects.${to}`);
     });
     onSelect({ kind: "object", name: to });
-    return true;
+    return null;
   };
 
   return (

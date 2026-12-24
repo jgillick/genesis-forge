@@ -217,6 +217,23 @@ export function renameRefs<T>(value: T, from: string, to: string): T {
   return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, renameRefs(v, from, to)])) as T;
 }
 
+/** Names a $ref already uses for part of the scene, so a manager can't have one. The server refuses them too. */
+const RESERVED_IDS = ["robot", "terrain", "terrain_layout", "sensors", "camera", "objects"];
+
+/** Why something can't be renamed to `name`, or null if it can. */
+export function nameProblem(name: string, taken: string[]): string | null {
+  if (taken.includes(name)) return `'${name}' is already taken.`;
+  // It's an attribute's name in exported code
+  const isIdentifier = /^[A-Za-z_]\w*$/.test(name);
+  return isIdentifier ? null : "Use letters, digits and _, and don't start with a digit.";
+}
+
+/** Why a manager can't have this id, or null if it can. */
+export function managerIdProblem(id: string, taken: string[]): string | null {
+  if (RESERVED_IDS.includes(id)) return `'${id}' already means part of the scene.`;
+  return nameProblem(id, taken);
+}
+
 /** An id like "reward_manager" for a new RewardManager, not already taken. */
 export function newManagerId(cls: string, taken: string[]): string {
   const base = cls.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();

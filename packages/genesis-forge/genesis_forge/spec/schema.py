@@ -65,6 +65,34 @@ def _object(data: Any, where: str) -> dict[str, Any]:
     return dict(data)
 
 
+def _refuse_unknown(data: dict[str, Any], known: set[str], where: str) -> None:
+    """Raise a SpecError for a key that means nothing here, which is usually a typo."""
+    unknown = sorted(set(data) - known)
+    if unknown:
+        raise SpecError(
+            f"unknown option(s) {unknown}, expected one of {sorted(known)}", where
+        )
+
+
+def _optional_name(data: dict[str, Any], key: str, where: str) -> str | None:
+    name = data.get(key)
+    if name is not None and not isinstance(name, str):
+        raise SpecError(f"'{key}' must be a name, got {name!r}", where)
+    return name
+
+
+def _boolean(data: Any, where: str) -> bool:
+    if not isinstance(data, bool):
+        raise SpecError(f"expected true or false, got {data!r}", where)
+    return data
+
+
+def _positive_whole(data: Any, where: str) -> int:
+    if isinstance(data, bool) or not isinstance(data, int) or data < 1:
+        raise SpecError(f"expected a whole number of 1 or more, got {data!r}", where)
+    return data
+
+
 def _number(data: Any, kind: type[int] | type[float], where: str) -> Any:
     # A bool is an int to Python, but not a number anyone means in a spec
     if isinstance(data, bool) or not isinstance(data, (int, float)):
@@ -89,13 +117,8 @@ class EnvOptions:
     @classmethod
     def from_dict(cls, data: Any, where: str = "env") -> EnvOptions:
         data = _object(data, where)
-        unknown = set(data) - {
-            "dt",
-            "max_episode_length_sec",
-            "max_episode_random_scaling",
-        }
-        if unknown:
-            raise SpecError(f"unknown option(s) {sorted(unknown)}", where)
+        known = {"dt", "max_episode_length_sec", "max_episode_random_scaling"}
+        _refuse_unknown(data, known, where)
         defaults = cls()
         length = data.get("max_episode_length_sec", defaults.max_episode_length_sec)
         options = cls(
@@ -137,6 +160,7 @@ class RobotSpec:
     @classmethod
     def from_dict(cls, data: Any, where: str = "scene.robot") -> RobotSpec:
         data = _object(data, where)
+        _refuse_unknown(data, {"file", "morph", "pos", "quat", "options"}, where)
         morph = data.get("morph", "URDF")
         if morph not in ROBOT_MORPHS:
             raise SpecError(f"'morph' must be URDF or MJCF, got {morph!r}", where)
@@ -173,6 +197,7 @@ class TerrainSpec:
     @classmethod
     def from_dict(cls, data: Any, where: str = "scene.terrain") -> TerrainSpec:
         data = _object(data, where)
+        _refuse_unknown(data, {"type", "grid", "options"}, where)
         terrain_type = data.get("type", "plane")
         if terrain_type == "plane":
             return cls()
@@ -231,6 +256,8 @@ class SensorSpec:
     @classmethod
     def from_dict(cls, data: Any, where: str) -> SensorSpec:
         data = _object(data, where)
+        known = {"type", "link", "site", "pos_offset", "euler_offset", "options"}
+        _refuse_unknown(data, known, where)
         # A site is a link and offsets of its own, so a second placement would be ignored
         placed = sorted({"link", "pos_offset", "euler_offset"} & set(data))
         if data.get("site") is not None and placed:
@@ -241,8 +268,8 @@ class SensorSpec:
             )
         return cls(
             type=str(_require(data, "type", where)),
-            link=data.get("link"),
-            site=data.get("site"),
+            link=_optional_name(data, "link", where),
+            site=_optional_name(data, "site", where),
             pos_offset=_vector(
                 data.get("pos_offset", (0, 0, 0)), 3, f"{where}.pos_offset"
             ),
@@ -318,21 +345,10 @@ class ObjectSpec:
             raise SpecError(
                 f"'shape' must be one of {sorted(OBJECT_SHAPES)}, got {shape!r}", where
             )
-        allowed = {"shape", "count", "pos", "fixed", "colors", *OBJECT_SHAPES[shape]}
-        unknown = sorted(set(data) - allowed)
-        if unknown:
-            raise SpecError(
-                f"unknown option(s) {unknown} for a {shape}, expected {sorted(allowed)}",
-                where,
-            )
-        count = data.get("count", 1)
-        if isinstance(count, bool) or not isinstance(count, int) or count < 1:
-            raise SpecError(
-                f"'count' must be a whole number of 1 or more, got {count!r}", where
-            )
-        fixed = data.get("fixed", False)
-        if not isinstance(fixed, bool):
-            raise SpecError(f"'fixed' must be true or false, got {fixed!r}", where)
+        known = {"shape", "count", "pos", "fixed", "colors", *OBJECT_SHAPES[shape]}
+        _refuse_unknown(data, known, where)
+        count = _positive_whole(data.get("count", 1), f"{where}.count")
+        fixed = _boolean(data.get("fixed", False), f"{where}.fixed")
         colors = data.get("colors", [])
         if not isinstance(colors, list):
             raise SpecError(f"'colors' must be a list, got {colors!r}", where)
@@ -397,9 +413,8 @@ class CameraSpec:
     @classmethod
     def from_dict(cls, data: Any, where: str = "scene.camera") -> CameraSpec:
         data = _object(data, where)
-        unknown = set(data) - {"pos", "lookat", "res", "fov", "follow_robot"}
-        if unknown:
-            raise SpecError(f"unknown option(s) {sorted(unknown)}", where)
+        known = {"pos", "lookat", "res", "fov", "follow_robot"}
+        _refuse_unknown(data, known, where)
         defaults = cls()
         width, height = _vector(data.get("res", defaults.res), 2, f"{where}.res")
         return cls(
@@ -407,7 +422,10 @@ class CameraSpec:
             lookat=_vector(data.get("lookat", defaults.lookat), 3, f"{where}.lookat"),
             res=(int(width), int(height)),
             fov=_number(data.get("fov", defaults.fov), float, f"{where}.fov"),
-            follow_robot=bool(data.get("follow_robot", defaults.follow_robot)),
+            follow_robot=_boolean(
+                data.get("follow_robot", defaults.follow_robot),
+                f"{where}.follow_robot",
+            ),
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -438,6 +456,8 @@ class SceneSpec:
     @classmethod
     def from_dict(cls, data: Any, where: str = "scene") -> SceneSpec:
         data = _object(data, where)
+        known = {"robot", "terrain", "sensors", "objects", "camera", "sim", "rigid"}
+        _refuse_unknown(data, known, where)
         sensors = _object(data.get("sensors"), f"{where}.sensors")
         objects = _object(data.get("objects"), f"{where}.objects")
         for name in objects:
@@ -447,10 +467,12 @@ class SceneSpec:
                     f"an object's name must be a Python identifier, got {name!r}",
                     f"{where}.objects",
                 )
-        if "dt" in _object(data.get("sim"), f"{where}.sim"):
-            raise SpecError(
-                "'dt' is set in env.dt, not in the sim options", f"{where}.sim"
-            )
+        for key in ("sim", "rigid"):
+            options = _object(data.get(key), f"{where}.{key}")
+            if "dt" in options:
+                raise SpecError(
+                    f"'dt' is set in env.dt, not in the {key} options", f"{where}.{key}"
+                )
         return cls(
             robot=RobotSpec.from_dict(_require(data, "robot", where), f"{where}.robot"),
             terrain=TerrainSpec.from_dict(data.get("terrain"), f"{where}.terrain"),
@@ -496,6 +518,7 @@ class ManagerSpec:
     @classmethod
     def from_dict(cls, data: Any, where: str) -> ManagerSpec:
         data = _object(data, where)
+        _refuse_unknown(data, {"id", "class", "args"}, where)
         manager_id = _require(data, "id", where)
         if not isinstance(manager_id, str) or not manager_id.isidentifier():
             raise SpecError(
@@ -525,14 +548,11 @@ class VideoSpec:
     @classmethod
     def from_dict(cls, data: Any, where: str = "training.video") -> VideoSpec:
         data = _object(data, where)
-        unknown = set(data) - {"every_n_iterations", "length_sec"}
-        if unknown:
-            raise SpecError(f"unknown option(s) {sorted(unknown)}", where)
+        _refuse_unknown(data, {"every_n_iterations", "length_sec"}, where)
         defaults = cls()
         return cls(
-            every_n_iterations=_number(
+            every_n_iterations=_positive_whole(
                 data.get("every_n_iterations", defaults.every_n_iterations),
-                int,
                 f"{where}.every_n_iterations",
             ),
             length_sec=_number(
@@ -562,18 +582,28 @@ class TrainingSpec:
     @classmethod
     def from_dict(cls, data: Any, where: str = "training") -> TrainingSpec:
         data = _object(data, where)
+        known = {"runner", "num_envs", "max_iterations", "cfg", "video"}
+        _refuse_unknown(data, known, where)
         runner = data.get("runner", "rsl_rl")
         if runner != "rsl_rl":
             raise SpecError(
                 f"only the rsl_rl runner is supported, got {runner!r}", where
             )
+        defaults = cls()
+        cfg = copy.deepcopy(_object(data.get("cfg"), f"{where}.cfg"))
+        # Recording videos counts steps with it, besides rsl_rl
+        if "num_steps_per_env" in cfg:
+            _positive_whole(cfg["num_steps_per_env"], f"{where}.cfg.num_steps_per_env")
         return cls(
             runner=runner,
-            num_envs=_number(data.get("num_envs", 4096), int, f"{where}.num_envs"),
-            max_iterations=_number(
-                data.get("max_iterations", 500), int, f"{where}.max_iterations"
+            num_envs=_positive_whole(
+                data.get("num_envs", defaults.num_envs), f"{where}.num_envs"
             ),
-            cfg=copy.deepcopy(_object(data.get("cfg"), f"{where}.cfg")),
+            max_iterations=_positive_whole(
+                data.get("max_iterations", defaults.max_iterations),
+                f"{where}.max_iterations",
+            ),
+            cfg=cfg,
             video=VideoSpec.from_dict(data.get("video"), f"{where}.video")
             if data.get("video", {}) is not None
             else None,
@@ -612,6 +642,16 @@ class Spec:
                 f"reads {SCHEMA_VERSION}",
                 "spec",
             )
+        known = {
+            "schema_version",
+            "name",
+            "imports",
+            "env",
+            "scene",
+            "managers",
+            "training",
+        }
+        _refuse_unknown(data, known, "spec")
         raw_managers = data.get("managers", [])
         if not isinstance(raw_managers, list):
             raise SpecError("'managers' must be a list", "spec")
@@ -647,7 +687,7 @@ class Spec:
 
     @classmethod
     def from_file(cls, path: str | Path) -> Spec:
-        return cls.from_json(Path(path).read_text())
+        return cls.from_json(Path(path).read_text(encoding="utf-8"))
 
     def to_dict(self) -> dict[str, Any]:
         return {

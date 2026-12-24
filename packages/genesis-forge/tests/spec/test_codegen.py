@@ -4,6 +4,7 @@ import ast
 import importlib.util
 import json
 import re
+import sys
 
 import pytest
 
@@ -174,3 +175,57 @@ def test_export_brings_your_own_modules_and_robot(basic, tmp_path, monkeypatch):
 )
 def test_class_name(name, expected):
     assert class_name(name) == expected
+
+
+def test_names_python_wont_take(basic):
+    scene = basic["scene"]
+    scene["sensors"] = {
+        "class": {"type": "IMU", "link": "base"},
+        "2nd": {"type": "IMU", "link": "base"},
+    }
+    # The loop over "resets" can't name each one "reset", the module its function is from
+    scene["objects"] = {"resets": {"count": 3}}
+    events = next(m for m in basic["managers"] if m["class"] == "EventManager")
+    events["args"].setdefault("on_reset", {})["scatter"] = {
+        "fn": {
+            "$fn": "reset.position",
+            "args": {"entity": {"$ref": "objects.resets"}, "position": [0, 0, 1]},
+        }
+    }
+    source = environment_of(basic)
+    ast.parse(source)
+    assert "self.class_sensor" in source
+    assert "self._2nd_sensor" in source
+    assert "for i, resets_entity in enumerate(self.resets)" in source
+
+
+def test_an_emoji_in_the_name(basic):
+    basic["name"] = "robot 🤖"
+    files = project_files(Spec.from_dict(basic))
+    # TOML has no escape for half an emoji, which JSON writes one as
+    assert "Trains robot 🤖," in files["pyproject.toml"]
+
+
+def test_export_brings_the_modules_yours_import(basic, tmp_path, monkeypatch):
+    specs = tmp_path / "specs"
+    specs.mkdir()
+    (specs / "my_exported.py").write_text("import my_exported_helpers\n")
+    (specs / "my_exported_helpers.py").write_text("import math\n")
+    (specs / "unrelated.py").write_text("")
+    monkeypatch.syspath_prepend(str(specs))
+    basic["imports"] = ["my_exported"]
+    export(Spec.from_dict(basic), specs / "walk.json", tmp_path / "out")
+    exported = {path.name for path in (tmp_path / "out").iterdir()}
+    assert {"my_exported.py", "my_exported_helpers.py"} <= exported
+    assert "unrelated.py" not in exported
+
+
+def test_a_module_named_like_a_project_file(basic, tmp_path, monkeypatch):
+    specs = tmp_path / "specs"
+    specs.mkdir()
+    (specs / "environment.py").write_text("")
+    monkeypatch.syspath_prepend(str(specs))
+    monkeypatch.delitem(sys.modules, "environment", raising=False)
+    basic["imports"] = ["environment"]
+    with pytest.raises(SpecError, match="rename it"):
+        export(Spec.from_dict(basic), specs / "walk.json", tmp_path / "out")

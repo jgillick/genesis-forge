@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import Any, Literal, TextIO
 
 from .files import write_text
+from .robots import model_files
 
 # Building a robot compiles Genesis's kernels the first time, which can take minutes
 REQUEST_TIMEOUT_SEC = 600
@@ -197,7 +198,9 @@ class Previewer:
         file = cwd / str(robot.get("file", ""))
         # A file from Genesis's own assets isn't in cwd, and doesn't change
         if file.is_file():
-            source["mtime"] = file.stat().st_mtime
+            source["files"] = [
+                (str(path), path.stat().st_mtime_ns) for path in model_files(file)
+            ]
         text = json.dumps(source, sort_keys=True)
         return hashlib.sha1(text.encode()).hexdigest()[:20]
 
@@ -220,7 +223,14 @@ class Previewer:
         Run one of your functions on the spec's robot as it's posed. The first try builds the
         environment, which takes seconds; trying again after changing only code reuses it.
         """
-        return await self._request("try", spec=spec, cwd=str(cwd), fn=fn, joints=joints)
+        return await self._request(
+            "try",
+            spec=spec,
+            robot_key=self.robot_key(spec["scene"]["robot"], cwd),
+            cwd=str(cwd),
+            fn=fn,
+            joints=joints,
+        )
 
     async def check(self, spec_path: Path) -> dict:
         """
@@ -263,37 +273,48 @@ class Previewer:
     async def _request(self, kind: str, **args: Any) -> Any:
         async with self._lock:
             process = await self._worker()
-            assert process.stdin is not None and process.stdout is not None
-            process.stdin.write(
-                (json.dumps({"kind": kind, "args": args}) + "\n").encode()
-            )
-            await process.stdin.drain()
-            deadline = time.monotonic() + REQUEST_TIMEOUT_SEC
             try:
-                # Its stages, then its reply
-                while True:
-                    line = await asyncio.wait_for(
-                        process.stdout.readline(), deadline - time.monotonic()
-                    )
-                    if not line:
-                        # It died, maybe in Genesis's native code; the next request starts another
-                        raise PreviewError(
-                            f"the preview worker exited with code {await process.wait()}"
-                        )
-                    reply = json.loads(line)
-                    if "stage" not in reply:
-                        break
-                    self._set_stage(reply["stage"])
-            except asyncio.TimeoutError:
-                process.kill()
-                raise PreviewError(
-                    "Genesis took too long to build the preview"
-                ) from None
+                reply = await self._answer(process, {"kind": kind, "args": args})
+            except BaseException:
+                # The reply may still come, and the next request would take it for its own.
+                # Stop the worker, so that request starts a new one.
+                if process.returncode is None:
+                    process.kill()
+                self._process = None
+                raise
             finally:
                 self._set_stage(None)
-            if not reply["ok"]:
-                raise PreviewError(reply["error"])
-            return reply["result"]
+        if not reply["ok"]:
+            raise PreviewError(reply["error"])
+        return reply["result"]
+
+    async def _answer(self, process: asyncio.subprocess.Process, request: dict) -> dict:
+        """
+        Send the worker a request, and wait for its reply.
+
+        Raises:
+            PreviewError: If the worker exits or takes too long.
+        """
+        assert process.stdin is not None and process.stdout is not None
+        deadline = time.monotonic() + REQUEST_TIMEOUT_SEC
+        try:
+            process.stdin.write((json.dumps(request) + "\n").encode())
+            await process.stdin.drain()
+            while True:
+                time_left = deadline - time.monotonic()
+                line = await asyncio.wait_for(process.stdout.readline(), time_left)
+                if not line:
+                    # It may have crashed in Genesis's native code
+                    code = await process.wait()
+                    raise PreviewError(f"the preview worker exited with code {code}")
+                reply = json.loads(line)
+                if "stage" not in reply:
+                    return reply
+                self._set_stage(reply["stage"])
+        except ConnectionError as e:
+            raise PreviewError(f"the preview worker stopped: {e}") from None
+        except asyncio.TimeoutError:
+            raise PreviewError("Genesis took too long to build the preview") from None
 
     def _set_stage(self, stage: PreviewStage | None) -> None:
         self.stage = stage
@@ -553,14 +574,27 @@ def pose_robot(
 # takes seconds, and trying a function again after changing its code doesn't change the spec.
 _tried: dict[str, Any] = {}
 
+# The spec folder that the functions tried last were imported from
+_code_folder: str | None = None
 
-def try_function(spec: dict, cwd: str, fn: dict, joints: dict[str, float]) -> dict:
+
+def try_function(
+    spec: dict, robot_key: str, cwd: str, fn: dict, joints: dict[str, float]
+) -> dict:
     """
     Build the spec's environment with one env (or reuse the last one), pose its robot, and
     run ``fn`` on it with its module imported afresh.
 
     Returns ``{"ok": True, "shape", "dtype", "value", "printed"}`` with the value for the one
-    env, and ``"non_finite": True`` if it has NaN or infinity in it, named as strings; or ``{"ok": False, "stage": "build" | "function", "error": {"message", "line"}}``.
+    env, and ``"non_finite": True`` if it has NaN or infinity in it, named as strings; or
+    ``{"ok": False, "stage": "build" | "function", "error": {"message", "line"}}``.
+
+    Args:
+        spec: The whole spec.
+        robot_key: Changes when the robot's own files do, so the environment is built again.
+        cwd: The spec's folder, where its modules are.
+        fn: The function, as ``{"$fn": ..., "args": ...}``.
+        joints: The robot's pose, by joint name. Joints left out are where a reset puts them.
     """
     import contextlib
     import io
@@ -573,27 +607,33 @@ def try_function(spec: dict, cwd: str, fn: dict, joints: dict[str, float]) -> di
 
     from .code import error_report, forget_modules
 
+    # Another spec's folder can have a module of the same name, so only this one is searched
+    global _code_folder
+    if _code_folder is not None:
+        sys.path.remove(_code_folder)
+        forget_modules(Path(_code_folder))
     os.chdir(cwd)
-    if cwd not in sys.path:
-        sys.path.insert(0, cwd)
+    sys.path.insert(0, cwd)
+    _code_folder = cwd
     forget_modules(Path(cwd))
     module = str(fn.get("$fn", "")).rpartition(".")[0]
     file = Path(cwd) / f"{module}.py"
 
     # The imports are left out of the key, so adding the one being written keeps the env
     key = hashlib.sha256(
-        json.dumps({**spec, "imports": None}, sort_keys=True).encode()
+        json.dumps([robot_key, cwd, {**spec, "imports": None}], sort_keys=True).encode()
     ).hexdigest()
     if key not in _tried:
         _tried.clear()
         try:
             env = SpecEnvironment(spec, num_envs=1)
             env.build()
-            env.reset()
         except Exception as e:  # reported to the editor
             return {"ok": False, "stage": "build", "error": error_report(e, file)}
         _tried[key] = env
     env = _tried[key]
+    # The last function tried may have moved the robot
+    env.reset()
 
     robot = env.robot
     placement = env.spec.scene.robot
@@ -612,15 +652,8 @@ def try_function(spec: dict, cwd: str, fn: dict, joints: dict[str, float]) -> di
     try:
         with contextlib.redirect_stdout(printed):
             registry = Registry(spec.get("imports") or [])
-            objects = {
-                "robot": env.robot,
-                "terrain": env.terrain,
-                **{f"sensors.{name}": s for name, s in env.sensors.items()},
-                **env.managers_by_id,
-            }
-            if env.terrain_layout is not None:
-                objects["terrain_layout"] = env.terrain_layout
-            function = Resolver(registry, objects, env.num_envs).decode(fn, None, "fn")
+            resolver = Resolver(registry, env.ref_targets(), env.num_envs)
+            function = resolver.decode(fn, None, "fn")
             envs_idx = torch.arange(env.num_envs, device=robot.get_pos().device)
             function.context(env)
             function.safe_build()

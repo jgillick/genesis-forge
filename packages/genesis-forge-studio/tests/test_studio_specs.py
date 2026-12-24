@@ -2,6 +2,8 @@
 
 import asyncio
 import json
+import os
+import sys
 from pathlib import Path
 from urllib.parse import quote
 
@@ -9,6 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from genesis_forge_studio.preview import Previewer
+from genesis_forge_studio.robots import model_files
 from genesis_forge_studio.server import create_app
 from genesis_forge_studio.workspace import Workspace
 
@@ -232,6 +235,72 @@ def test_robot_previews_are_cached_by_what_they_are_built_from(tmp_path: Path):
     # A file of the project's own is rebuilt when it changes
     (tmp_path / "go2.urdf").write_text("<robot/>")
     assert previewer.robot_key(robot, tmp_path) != key
+
+
+def test_a_robot_is_rebuilt_when_a_file_it_uses_changes(tmp_path: Path):
+    previewer = Previewer(tmp_path / "previews")
+    meshes = tmp_path / "meshes"
+    meshes.mkdir()
+    (meshes / "hip.stl").write_text("solid hip")
+    (tmp_path / "legs.xml").write_text('<mujoco><mesh file="hip.stl"/></mujoco>')
+    (tmp_path / "robot.xml").write_text(
+        '<mujoco><compiler meshdir="meshes"/><include file="legs.xml"/></mujoco>'
+    )
+    robot = {"morph": "MJCF", "file": "robot.xml"}
+    key = previewer.robot_key(robot, tmp_path)
+    assert key == previewer.robot_key(robot, tmp_path)
+    os.utime(meshes / "hip.stl", (1, 1))
+    with_new_mesh = previewer.robot_key(robot, tmp_path)
+    assert with_new_mesh != key
+    os.utime(tmp_path / "legs.xml", (1, 1))
+    assert previewer.robot_key(robot, tmp_path) != with_new_mesh
+
+
+def test_a_urdf_package_path_is_found_in_the_folders_above_it(tmp_path: Path):
+    urdf = tmp_path / "go2" / "urdf" / "go2.urdf"
+    mesh = tmp_path / "go2" / "meshes" / "hip.stl"
+    for file in (urdf, mesh):
+        file.parent.mkdir(parents=True)
+    mesh.write_text("solid hip")
+    urdf.write_text('<robot><mesh filename="package://go2/meshes/hip.stl"/></robot>')
+    assert model_files(urdf) == sorted([urdf.resolve(), mesh.resolve()])
+
+
+# Stands in for the preview worker: answers each request with the text it was sent, slowly
+# the first time it runs
+ECHO_WORKER = """
+import json, pathlib, sys, time
+started = pathlib.Path(sys.argv[1])
+slow = not started.exists()
+started.touch()
+for line in sys.stdin:
+    if slow:
+        time.sleep(0.5)
+    request = json.loads(line)
+    print(json.dumps({"ok": True, "result": request["args"]}), flush=True)
+"""
+
+
+def test_a_cancelled_request_doesnt_leave_its_reply_for_the_next(tmp_path: Path):
+    class EchoPreviewer(Previewer):
+        async def _worker(self):
+            if self._process is None:
+                self._process = await asyncio.create_subprocess_exec(
+                    sys.executable, "-c", ECHO_WORKER, str(tmp_path / "started"),
+                    stdin=asyncio.subprocess.PIPE,
+                    stdout=asyncio.subprocess.PIPE,
+                )  # fmt: skip
+            return self._process
+
+    async def cancel_then_ask() -> dict:
+        previewer = EchoPreviewer(tmp_path / "previews")
+        with pytest.raises(asyncio.TimeoutError):
+            await asyncio.wait_for(previewer._request("rays", asked="first"), 0.2)
+        reply = await previewer._request("rays", asked="second")
+        await previewer.shutdown()
+        return reply
+
+    assert asyncio.run(cancel_then_ask()) == {"asked": "second"}
 
 
 def test_robot_glbs_are_only_served_from_the_cache(tmp_path: Path):

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import threading
 from pathlib import Path
 
@@ -68,8 +69,11 @@ class ScalarReader:
 
     def scalars(
         self, tags: list[str] | None = None, since_step: int = -1
-    ) -> dict[str, list[list[float]]]:
-        """``{tag: [[step, value], ...]}`` for the steps after ``since_step``."""
+    ) -> dict[str, list[list[float | None]]]:
+        """
+        ``{tag: [[step, value], ...]}`` for the steps after ``since_step``. A value that isn't
+        finite is None, since JSON has no NaN or infinity.
+        """
         with self._lock:
             accumulator = self._reload()
             if accumulator is None:
@@ -81,7 +85,7 @@ class ScalarReader:
                     result[tag] = []
                     continue
                 result[tag] = [
-                    [event.step, event.value]
+                    [event.step, event.value if math.isfinite(event.value) else None]
                     for event in accumulator.Scalars(tag)
                     if event.step > since_step
                 ]

@@ -182,8 +182,9 @@ def test_registry_reads_robot_morph_options(registry):
         "items": {"type": "string"},
     }
     assert urdf["merge_fixed_links"]["doc"]
-    # An infinite default reads as none
-    assert urdf["decompose_robot_error_threshold"]["default"] is None
+    # An infinite default is left out, rather than given as null
+    assert "default" not in urdf["decompose_robot_error_threshold"]
+    assert not urdf["decompose_robot_error_threshold"]["required"]
     # The spec's robot sets its file and pose itself
     for name in ("file", "pos", "quat", "euler"):
         assert name not in urdf and name not in morphs["MJCF"]["params"]
@@ -379,6 +380,89 @@ def test_terrain_cells_are_checked(basic, registry):
     assert any("unknown subterrain 'Lava'" in e for e in errors_for(basic, registry))
 
 
+@pytest.mark.parametrize(
+    "path, value, where",
+    [
+        ((), {"manager": []}, "spec"),
+        (("scene",), {"sensor": {}}, "scene"),
+        (("scene", "robot"), {"position": [0, 0, 1]}, "scene.robot"),
+        (("scene", "rigid"), {"dt": 0.01}, "scene.rigid"),
+        (("training",), {"num_env": 64}, "training"),
+        (("training",), {"num_envs": 0}, "training.num_envs"),
+        (("training", "cfg"), {"num_steps_per_env": "24"}, "training.cfg.num_steps"),
+    ],
+)
+def test_a_key_that_means_nothing_is_refused(basic, path, value, where):
+    section = basic
+    for key in path:
+        section = section.setdefault(key, {})
+    section.update(value)
+    with pytest.raises(SpecError) as raised:
+        Spec.from_dict(basic)
+    assert raised.value.where.startswith(where)
+
+
+@pytest.mark.parametrize(
+    "sensor, problem",
+    [
+        ({"type": "Radar"}, "unknown sensor type 'Radar'"),
+        ({"type": "IMU", "options": {"nois": 1}}, "unknown option 'nois'"),
+        (
+            {"type": "Raycaster", "options": {"pattern": {"type": "Spiral"}}},
+            "unknown pattern 'Spiral'",
+        ),
+        (
+            {
+                "type": "Raycaster",
+                "options": {"pattern": {"type": "GridPattern", "step": 1}},
+            },
+            "unknown argument 'step'",
+        ),
+        ({"type": "IMU", "options": {"pattern": {}}}, "takes no pattern"),
+    ],
+)
+def test_sensors_are_checked(basic, registry, sensor, problem):
+    basic["scene"]["sensors"] = {"eye": sensor}
+    problems = errors_for(basic, registry)
+    assert any(problem in e and "scene.sensors.eye" in e for e in problems)
+
+
+def test_genesis_options_are_checked(basic, registry):
+    basic["scene"]["sim"] = {"substep": 2}
+    basic["scene"]["rigid"] = {"constraint_solver": "Newtn"}
+    basic["scene"]["robot"]["options"] = {"scael": 2}
+    problems = errors_for(basic, registry)
+    assert any("scene.sim: unknown option 'substep'" in e for e in problems)
+    assert any("Newton" in e and "'Newtn'" in e for e in problems)
+    assert any("unknown option 'scael'" in e for e in problems)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        {"$ref": ["robot"]},
+        {"$fn": {"name": "rewards.is_alive"}},
+        {"$fn": "rewards.is_alive", "args": [1]},
+        {"$obj": 3},
+        {"$code": "name_with_no_module"},
+        {},
+    ],
+)
+def test_a_malformed_function_is_a_problem(basic, registry, value):
+    rewards_manager = next(
+        m for m in basic["managers"] if m["class"] == "RewardManager"
+    )
+    item = {"weight": 1.0, "fn": value} if value else {"weight": 1.0}
+    rewards_manager["args"]["cfg"] = {"broken": item}
+    assert any("broken" in e for e in errors_for(basic, registry))
+
+
+def test_a_manager_cant_refer_to_itself(basic, registry):
+    actuators = basic["managers"][1]
+    actuators["args"]["entity"] = {"$ref": actuators["id"]}
+    assert any("refer to itself" in e for e in errors_for(basic, registry))
+
+
 """
 Ordering
 """
@@ -511,7 +595,7 @@ def test_objects_write_only_the_sizes_of_their_shape(basic):
     "obj, where",
     [
         ({"shape": "Cone"}, "scene.objects.rocks"),
-        ({"count": 0}, "scene.objects.rocks"),
+        ({"count": 0}, "scene.objects.rocks.count"),
         ({"size": [0.1, 0, 0.1]}, "scene.objects.rocks.size"),
         ({"colors": [[1, 0]]}, "scene.objects.rocks.colors[0]"),
     ],

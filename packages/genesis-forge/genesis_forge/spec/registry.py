@@ -16,6 +16,7 @@ import enum
 import importlib
 import inspect
 import json
+import logging
 import re
 import textwrap
 import types
@@ -38,6 +39,8 @@ from genesis_forge.managers.monitor import MotorSpec
 from genesis_forge.terrain.subterrains import Subterrain
 
 from .schema import ROBOT_MORPHS, SpecError
+
+logger = logging.getLogger(__name__)
 
 # What a function is, and also what a config item asks for: "startup" and "reset" items take
 # an "event", and "event" items, which run on an interval, an "event" or a "duration_event"
@@ -177,13 +180,7 @@ class ParamInfo:
     def to_dict(self) -> dict[str, Any]:
         data: dict[str, Any] = {"required": self.required, "schema": self.schema}
         if self.has_default:
-            try:
-                json.dumps(self.default, allow_nan=False)
-                data["default"] = self.default
-            except ValueError:
-                # JSON has no infinity, so leave out an infinite default, like a contact
-                # sensor's max_force
-                pass
+            data["default"] = self.default
         if self.doc:
             data["doc"] = self.doc
         if self.deprecated:
@@ -295,6 +292,10 @@ class Registry:
                 and cls is not Subterrain
             ):
                 self.subterrains[name] = self._class_info(name, cls, type="subterrain")
+        #: What a terrain made of subterrains takes, besides its grid
+        self.terrain_layout = self._class_info(
+            "TerrainLayout", terrain_module.TerrainLayout, type="terrain"
+        )
         import genesis as gs
 
         for key, (class_name, left_out) in GENESIS_OPTIONS.items():
@@ -560,12 +561,14 @@ class Registry:
     def _param(
         self, name: str, annotation: Any, has_default: bool, default: Any
     ) -> ParamInfo:
+        # A default JSON can't hold, like a contact sensor's infinite max_force, is left unsaid
+        sayable = has_default and self._is_json(default)
         return ParamInfo(
             name=name,
             annotation=annotation,
             required=not has_default,
-            default=self._json_default(default) if has_default else None,
-            has_default=has_default,
+            default=self._listed(default) if sayable else None,
+            has_default=sayable,
             ref_kinds=ref_kinds(annotation),
             schema=type_schema(annotation, self._namespace),
         )
@@ -661,15 +664,19 @@ class Registry:
             docs.update(_parameter_docs(getattr(init, "__doc__", None)))
         return docs
 
-    @classmethod
-    def _json_default(cls, value: Any) -> Any:
-        if isinstance(value, tuple):
-            value = [cls._json_default(v) for v in value]
-        # JSON has no infinity, the default of a morph's decompose_robot_error_threshold
+    @staticmethod
+    def _is_json(value: Any) -> bool:
         try:
             json.dumps(value, allow_nan=False)
         except (TypeError, ValueError):
-            return None
+            return False
+        return True
+
+    @classmethod
+    def _listed(cls, value: Any) -> Any:
+        """The value with its tuples as lists, the only kind JSON has."""
+        if isinstance(value, (tuple, list)):
+            return [cls._listed(v) for v in value]
         return value
 
 
@@ -934,7 +941,8 @@ def type_schema(
             return {"type": "object"}
         try:
             hints = typing.get_type_hints(tp, localns=namespace, include_extras=True)
-        except Exception:
+        except (NameError, TypeError, SyntaxError) as e:
+            logger.warning("couldn't read the types in %s: %s", tp.__name__, e)
             hints = {}
         # __required_keys__ misses NotRequired written as a string annotation, so read it here
         required = []

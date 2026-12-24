@@ -13,6 +13,8 @@ from genesis_forge_studio.metrics import (
     tag_group,
 )
 from genesis_forge_studio.server import create_app
+from genesis_forge_studio.settings import Settings
+from genesis_forge_studio.studio import Studio
 from genesis_forge_studio.tensorboard import logdir_spec
 from genesis_forge_studio.workspace import Workspace
 
@@ -72,6 +74,29 @@ def test_videos_newest_first(tmp_path: Path):
     # Still being recorded
     (videos / ".tmp" / "125.mp4").write_bytes(b"x")
     assert [v["name"] for v in list_videos(tmp_path)] == ["100.mp4", "25.mp4", "50.mp4"]
+
+
+def test_a_value_that_isnt_finite_is_none(tmp_path: Path):
+    writer = SummaryWriter(str(tmp_path))
+    for step, value in enumerate([1.0, float("nan"), float("inf")]):
+        writer.add_scalar("Loss/value", value, step)
+    writer.close()
+    values = ScalarReader(tmp_path).scalars()["Loss/value"]
+    assert values == [[0, 1.0], [1, None], [2, None]]
+
+
+def test_experiments_with_the_same_name_are_both_in_tensorboard(tmp_path: Path):
+    for parent in ("quadruped", "biped"):
+        folder = tmp_path / parent / "walk"
+        folder.mkdir(parents=True)
+        (folder / "train.py").touch()
+        (folder / "environment.py").touch()
+    roots = Studio(Workspace(tmp_path), Settings()).tensorboard_roots()
+    assert {path.parent.parent.name for path in roots.values()} >= {
+        "quadruped",
+        "biped",
+    }
+    assert "walk" in roots
 
 
 def test_logdir_spec():

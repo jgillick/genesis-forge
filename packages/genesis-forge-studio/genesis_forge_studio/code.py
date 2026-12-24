@@ -12,7 +12,10 @@ import importlib.util
 import re
 import sys
 import traceback
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
+from types import ModuleType
 
 from genesis_forge.spec.registry import BUILTIN_FUNCTION_MODULES
 
@@ -27,20 +30,55 @@ class CodeError(Exception):
 
 def forget_modules(folder: Path) -> list[str]:
     """
-    Forget the modules imported from ``folder``, so importing them again reads their files.
+    Forget the modules and packages imported from ``folder``, so importing them again reads
+    their files.
 
     Returns:
         The names of the modules forgotten.
     """
     folder = folder.resolve()
-    forgotten = []
-    for name, module in list(sys.modules.items()):
-        file = getattr(module, "__file__", None)
-        if file and Path(file).resolve().parent == folder:
-            del sys.modules[name]
-            forgotten.append(name)
+    top_level = {
+        name
+        for name, module in sys.modules.items()
+        if "." not in name and _imported_from(module, folder)
+    }
+    forgotten = [name for name in sys.modules if name.partition(".")[0] in top_level]
+    for name in forgotten:
+        del sys.modules[name]
     importlib.invalidate_caches()
     return forgotten
+
+
+def _imported_from(module: ModuleType, folder: Path) -> bool:
+    """Whether a top-level module is a file in ``folder``, or a package there."""
+    file = getattr(module, "__file__", None)
+    if not file:
+        return False
+    path = Path(file).resolve()
+    is_package = path.name == "__init__.py"
+    return (path.parent.parent if is_package else path.parent) == folder
+
+
+def module_times(folder: Path) -> tuple[tuple[str, int], ...]:
+    """When each module and package file in ``folder`` was last changed, to notice an edit."""
+    files = set(folder.glob("*.py"))
+    for package in folder.glob("*/__init__.py"):
+        files.update(package.parent.rglob("*.py"))
+    return tuple((str(file), file.stat().st_mtime_ns) for file in sorted(files))
+
+
+@contextmanager
+def importing_from(folder: Path) -> Iterator[None]:
+    """
+    Look for modules in ``folder`` first, as Python does for a script started there, which is
+    how a spec is trained.
+    """
+    entry = str(folder)
+    sys.path.insert(0, entry)
+    try:
+        yield
+    finally:
+        sys.path.remove(entry)
 
 
 def error_report(error: BaseException, file: Path) -> dict:

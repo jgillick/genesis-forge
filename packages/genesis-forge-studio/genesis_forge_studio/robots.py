@@ -9,6 +9,7 @@ uploaded: a URDF or MJCF finds its meshes by paths relative to itself, which an 
 from __future__ import annotations
 
 import os
+import re
 import shutil
 from pathlib import Path
 
@@ -58,6 +59,51 @@ def is_robot_file(path: Path) -> bool:
             return "<mujoco" in f.read(4096)
     except OSError:
         return False
+
+
+def model_files(file: Path) -> list[Path]:
+    """
+    A URDF or MJCF file, and the files it's made of: its meshes and textures, and the MJCF files
+    it includes with theirs. A file that isn't there is left out.
+    """
+    found: set[Path] = set()
+    to_read = [file.resolve()]
+    # An included file's paths are relative to the main file's folder
+    folders = {file.resolve().parent}
+    while to_read:
+        path = to_read.pop()
+        if path in found:
+            continue
+        found.add(path)
+        if path.suffix.lower() not in ROBOT_SUFFIXES:
+            continue
+        text = path.read_text(errors="replace")
+        # An MJCF can keep its meshes and textures in folders of their own
+        for name in re.findall(
+            r"\b(?:meshdir|texturedir|assetdir)=[\"']([^\"']+)", text
+        ):
+            folders.add(file.resolve().parent / name)
+        for name in re.findall(r"\bfile(?:name)?=[\"']([^\"']+)", text):
+            to_read += _referenced_files(name, folders)
+    return sorted(found)
+
+
+def _referenced_files(name: str, folders: set[Path]) -> list[Path]:
+    """
+    Where a file named in a robot file is. A URDF's ``package://robot/meshes/hip.stl`` is looked
+    for in the folders above the file, since the package's folder is one of them.
+    """
+    package, _, in_package = name.removeprefix("package://").partition("/")
+    is_package = name.startswith("package://")
+    candidates = [folder / name for folder in folders]
+    if is_package:
+        above = {parent for folder in folders for parent in (folder, *folder.parents)}
+        candidates = [
+            path
+            for folder in above
+            for path in (folder / package / in_package, folder / in_package)
+        ]
+    return [path.resolve() for path in candidates if path.is_file()]
 
 
 def built_in_robots() -> list[dict]:

@@ -6,6 +6,7 @@ import asyncio
 import socket
 import subprocess
 import sys
+import tempfile
 from collections.abc import Callable
 from pathlib import Path
 
@@ -59,6 +60,8 @@ class TensorBoardProxy:
         self._process: subprocess.Popen | None = None
         self._client: httpx.AsyncClient | None = None
         self._starting = asyncio.Lock()
+        #: What TensorBoard prints as it starts, to say why when it can't
+        self._errors = tempfile.TemporaryFile()
 
     async def ensure_started(self, reload_roots: bool = False) -> None:
         async with self._starting:
@@ -85,7 +88,7 @@ class TensorBoardProxy:
                     "--reload_interval", "10",
                 ],
                 stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
+                stderr=self._errors,
             )  # fmt: skip
             if self._client is not None:
                 await self._client.aclose()
@@ -96,7 +99,9 @@ class TensorBoardProxy:
             deadline = loop.time() + START_TIMEOUT_SEC
             while loop.time() < deadline:
                 if self._process.poll() is not None:
-                    raise RuntimeError("TensorBoard exited while starting")
+                    raise RuntimeError(
+                        f"TensorBoard exited while starting:\n{self._last_errors()}"
+                    )
                 try:
                     await self._client.get(f"{PATH_PREFIX}/")
                     return
@@ -108,6 +113,10 @@ class TensorBoardProxy:
             raise RuntimeError(
                 f"TensorBoard didn't start in {START_TIMEOUT_SEC} seconds; reload to try again"
             )
+
+    def _last_errors(self) -> str:
+        self._errors.seek(0)
+        return self._errors.read().decode(errors="replace")[-2000:]
 
     async def forward(self, request: Request, path: str) -> Response:
         try:

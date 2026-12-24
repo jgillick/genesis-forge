@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import importlib.machinery
 import json
+import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -25,6 +27,9 @@ SKIP_DIRS = {
     "dist",
     "site",
 }
+
+# How many files :func:`holds_python` looks through before it takes a folder to hold some
+MAX_FILES_SEARCHED = 20_000
 
 # The arguments the studio passes to a code experiment's train.py
 CODE_TRAIN_ARGS = ("--num_envs", "--max_iterations", "--device", "--exp_name")
@@ -146,6 +151,19 @@ class Workspace:
                 if experiment is not None:
                     found.setdefault(experiment.id, experiment)
         return sorted(found.values(), key=lambda e: (e.name.lower(), e.kind))
+
+    def runs_code(self) -> bool:
+        """
+        Whether anything here can run Python that doesn't come with the studio: a code
+        experiment, a file a spec could import, or a spec that names code by its path.
+        """
+        for experiment in self.experiments():
+            if experiment.kind == "code":
+                return True
+            has_modules = holds_python(experiment.path.parent)
+            if has_modules or names_code(experiment.path):
+                return True
+        return False
 
     def experiment(self, experiment_id: str) -> Experiment:
         for experiment in self.experiments():
@@ -300,6 +318,48 @@ class Workspace:
                 if key in training
             },
         )
+
+
+def holds_python(folder: Path) -> bool:
+    """
+    Whether Python could import a file from ``folder`` or any folder in it. A folder with too many
+    files to look through counts as one that does.
+    """
+    suffixes = tuple(importlib.machinery.all_suffixes())
+    searched = 0
+    for _, folders, files in os.walk(folder, followlinks=True):
+        # A module's name can't have a "." in it, so a folder like .git can't be imported from
+        folders[:] = [name for name in folders if "." not in name]
+        if any(name.endswith(suffixes) for name in files):
+            return True
+        searched += len(files) + len(folders)
+        if searched > MAX_FILES_SEARCHED:
+            return True
+    return False
+
+
+def names_code(spec_path: Path) -> bool:
+    """
+    Whether a spec names Python by its path: in its ``imports``, a ``$code`` value, or a
+    ``class_name`` that rsl_rl would import, like ``my_package.models:MyActor``.
+    """
+
+    def search(value: Any) -> bool:
+        if isinstance(value, list):
+            return any(search(item) for item in value)
+        if not isinstance(value, dict):
+            return False
+        class_name = str(value.get("class_name", ""))
+        is_path = "." in class_name or ":" in class_name
+        if "$code" in value or is_path:
+            return True
+        return any(search(item) for item in value.values())
+
+    try:
+        data = json.loads(spec_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False  # it can't be read, so it can't be run
+    return bool(data.get("imports")) or search(data)
 
 
 def walk(root: Path, max_depth: int, suffixes: tuple[str, ...] = (".json",)):

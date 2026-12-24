@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from genesis_forge_studio.code import forget_modules
+from genesis_forge_studio.settings import Settings
 from genesis_forge_studio.workspace import Workspace
 
 CODE_TRAIN_PY = """
@@ -40,7 +41,7 @@ def forget_written_modules(tmp_path_factory):
 
 
 @pytest.fixture
-def workspace(tmp_path: Path) -> Workspace:
+def workspace(tmp_path: Path, own_settings) -> Workspace:
     """A workspace with one code experiment and one spec experiment."""
     code = tmp_path / "walker"
     code.mkdir()
@@ -53,4 +54,6 @@ def workspace(tmp_path: Path) -> Workspace:
         '{"schema_version": 1, "name": "go2", "scene": {"robot": {"file": "go2.urdf"}},'
         ' "training": {"num_envs": 64, "max_iterations": 10}}'
     )
+    # The studio runs a workspace's code only when it's trusted
+    Settings().trust(tmp_path)
     return Workspace(tmp_path)

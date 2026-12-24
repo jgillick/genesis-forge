@@ -65,12 +65,31 @@ def test_tensorboard_and_training_are_refused_to_others(
 
 
 def test_other_sites_are_refused_when_any_host_is_answered(workspace: Workspace):
-    app = create_app(workspace, ("localhost", "*"))
-    with TestClient(app, base_url="http://studio.lan:8765") as client:
+    app = create_app(workspace, any_address=True)
+    with TestClient(app, base_url="http://192.168.1.20:8765") as client:
         response = client.get(
             "/api/experiments", headers={"origin": "https://evil.example"}
         )
         assert response.status_code == 403
+
+
+def test_an_image_or_script_on_another_site_cant_reach_the_api(client: TestClient):
+    # Browsers send these with no origin
+    elsewhere = {"sec-fetch-site": "cross-site"}
+    for path in ("/api/registry", "/mcp", "/tensorboard/"):
+        assert client.get(path, headers=elsewhere).status_code == 403
+    # A link to the studio still opens it
+    assert client.get("/", headers=elsewhere).status_code != 403
+
+
+def test_a_name_pointed_at_this_computer_is_refused_on_every_address(
+    workspace: Workspace,
+):
+    app = create_app(workspace, any_address=True)
+    with TestClient(app, base_url="http://192.168.1.20:8765") as client:
+        assert client.get("/api/experiments").status_code == 200
+        rebound = client.get("/api/experiments", headers={"host": "evil.example:8765"})
+        assert rebound.status_code == 400
 
 
 def test_a_preview_genesis_cant_build_is_reported(

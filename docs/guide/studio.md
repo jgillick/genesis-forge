@@ -15,6 +15,9 @@ gf-studio
 
 It opens in your browser at [http://127.0.0.1:8765](http://127.0.0.1:8765). The first time, it asks you to pick a workspace: the folder where it looks for experiments and keeps its own files. **Choose a folder…** opens your computer's own folder dialog. After that, it opens to the workspace you used last. To change workspaces, open the menu at the top left and click **Switch…**, where the workspaces you've opened before are listed too.
 
+!!! warning "Workspaces from someone else"
+    A workspace can have Python code in it, like your own reward functions, and the studio runs that code when you open, check or train an experiment. The first time you open a workspace that has some, the studio asks if you trust it. If you got the workspace from someone else, look at its `.py` files and specs before you click **Trust**.
+
 The studio remembers your workspaces in `~/.config/genesis-forge-studio/settings.json` (or under `$XDG_CONFIG_HOME`, if you've set it).
 
 | Option | What it does |
@@ -23,6 +26,7 @@ The studio remembers your workspaces in `~/.config/genesis-forge-studio/settings
 | `-p`, `--port PORT` | Serve on another port, if another app already uses 8765, the default. |
 | `--no-browser` | Don't open the browser. |
 | `--host HOST` | Serve on another address. See the caution below. |
+| `--allow-host NAME` | With `--host`, another name people reach this computer by, like `studio.example.com`. The studio refuses names it doesn't know. |
 
 !!! warning "Caution"
     The studio has no login, and it runs code on your computer. Leave `--host` at its default, `127.0.0.1`, which only your own computer can reach. To use the studio on a remote training machine, forward its port over SSH and keep the default address:

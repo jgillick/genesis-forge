@@ -1,6 +1,6 @@
 """
-The studio's own settings, kept for every workspace: the workspace it opens to, and the ones
-opened before it.
+The studio's own settings, kept for every workspace: the workspace it opens to, the ones opened
+before it, and the ones it may run code from.
 
 They're in ``$XDG_CONFIG_HOME/genesis-forge-studio/settings.json``, or under ``~/.config`` when
 that isn't set, so a studio started from any folder opens where the last one was.
@@ -56,12 +56,17 @@ class Settings:
             data = {}
         if not isinstance(data, dict):
             data = {}
-        recent = data.get("recent_workspaces")
-        self.recent: list[str] = (
-            [p for p in recent if isinstance(p, str)]
-            if isinstance(recent, list)
-            else []
-        )
+        self.recent = self._paths(data, "recent_workspaces")
+        #: The workspaces whose code the person has said the studio may run
+        self.trusted = self._paths(data, "trusted_workspaces")
+
+    @staticmethod
+    def _paths(data: dict, key: str) -> list[str]:
+        """A list of paths in the settings, without anything in it that isn't one."""
+        paths = data.get(key)
+        if not isinstance(paths, list):
+            return []
+        return [path for path in paths if isinstance(path, str)]
 
     @property
     def workspace(self) -> Path | None:
@@ -79,6 +84,22 @@ class Settings:
         """Remember a workspace as the one to open next time."""
         path = str(workspace.resolve())
         self.recent = [path, *(p for p in self.recent if p != path)][:MAX_RECENT]
+        self._save()
+
+    def trusts(self, workspace: Path) -> bool:
+        return str(workspace.resolve()) in self.trusted
+
+    def trust(self, workspace: Path) -> None:
+        """Remember that the studio may run the code in a workspace."""
+        if self.trusts(workspace):
+            return
+        self.trusted.append(str(workspace.resolve()))
+        self._save()
+
+    def _save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        text = json.dumps({"recent_workspaces": self.recent}, indent=2) + "\n"
-        write_text(self.path, text)
+        data = {
+            "recent_workspaces": self.recent,
+            "trusted_workspaces": self.trusted,
+        }
+        write_text(self.path, json.dumps(data, indent=2) + "\n")

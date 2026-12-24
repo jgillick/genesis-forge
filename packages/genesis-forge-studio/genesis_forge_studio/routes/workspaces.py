@@ -21,6 +21,11 @@ class OpenWorkspaceRequest(BaseModel):
     create: bool = False
 
 
+class TrustRequest(BaseModel):
+    #: The workspace the person was asked about
+    path: str = Field(min_length=1)
+
+
 @router.get("/workspace")
 def get_workspace(studio: StudioDep):
     return studio.workspace_info()
@@ -29,6 +34,13 @@ def get_workspace(studio: StudioDep):
 @router.post("/workspace")
 async def open_workspace(studio: StudioDep, body: OpenWorkspaceRequest):
     await studio.open_workspace(Path(body.path), body.create)
+    return studio.workspace_info()
+
+
+@router.post("/workspace/trust")
+def trust_workspace(studio: StudioDep, body: TrustRequest):
+    """Let the studio run the workspace's code. See :meth:`Studio.require_trust`."""
+    studio.trust_workspace(body.path)
     return studio.workspace_info()
 
 

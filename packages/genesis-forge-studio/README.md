@@ -48,6 +48,9 @@ workspace is in a Genesis Forge checkout:
 Each run shows its progress, reward and episode length charts (or every metric), the latest
 training video, and TensorBoard, proxied at `/tensorboard/`.
 
+A workspace can hold Python code, which the studio runs when it opens, checks or trains an
+experiment. It asks if you trust the workspace first, and runs none of its code until you do.
+
 Studio state (the run index, logs, and spec runs) is kept in `<workspace>/.studio/`.
 
 ## AI assistants (MCP)
@@ -61,7 +64,8 @@ claude mcp add --transport http genesis-forge-studio http://127.0.0.1:8765/mcp
 ```
 
 The tools are in `genesis_forge_studio/mcp_server.py`. Each calls the same `Studio` methods as
-the routes, and `/mcp` goes through the same host and origin check. An open spec reloads when
+the routes, and `/mcp` goes through the same host and origin check. An assistant can't trust a
+workspace for you. An open spec reloads when
 its file changes, and asks first when it has unsaved edits.
 
 ## Developing the frontend

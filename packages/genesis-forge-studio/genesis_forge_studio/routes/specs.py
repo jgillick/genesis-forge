@@ -83,7 +83,7 @@ def validate_spec(
 @router.post("/spec/check")
 async def check_spec(studio: StudioDep, experiment: str):
     """Build the saved spec's environment, to find what only building it shows."""
-    return await studio.previewer.check(studio.spec_experiment(experiment).path)
+    return await studio.check_build(experiment)
 
 
 @router.post("/specs")

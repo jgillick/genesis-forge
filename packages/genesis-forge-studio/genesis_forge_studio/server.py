@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 from collections.abc import Collection
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -43,14 +44,17 @@ def create_app(
     workspace: Workspace | None,
     allowed_hosts: Collection[str] = LOOPBACK_HOSTS,
     settings: Settings | None = None,
+    any_address: bool = False,
 ) -> FastAPI:
     """
     The studio's app.
 
     Args:
         workspace: Where its experiments are, or ``None`` to ask for a workspace in the browser.
-        allowed_hosts: The names it answers to, without ports. ``*`` answers to any.
+        allowed_hosts: The names it answers to, without ports.
         settings: Where the workspaces opened are remembered. Defaults to the user's settings.
+        any_address: Answer to any IP address too, for a studio served on all of this computer's.
+            A page elsewhere can point its own name at this computer, but not an address.
     """
     studio = Studio(workspace, settings or Settings())
     mcp = create_mcp_server(studio)
@@ -73,6 +77,9 @@ def create_app(
     app = FastAPI(title="Genesis Forge Studio", lifespan=lifespan)
     app.state.studio = studio
 
+    # Browsers send host names in lower case
+    names = {name.lower() for name in allowed_hosts}
+
     @app.middleware("http")
     async def same_site_only(request: Request, call_next):
         """
@@ -81,7 +88,8 @@ def create_app(
         not with both this server's name and an origin of its own.
         """
         host = urlsplit(f"//{request.headers.get('host', '')}").hostname
-        if host not in allowed_hosts and "*" not in allowed_hosts:
+        is_allowed = host in names or (any_address and _is_ip_address(host))
+        if not is_allowed:
             return PlainTextResponse(f"The studio doesn't answer to {host}", 400)
         # Browsers send the page's origin with every request it makes to another site
         origin = request.headers.get("origin")
@@ -90,6 +98,11 @@ def create_app(
             host,
         ):
             return PlainTextResponse(f"Requests from {origin} aren't allowed", 403)
+        # A request for an image or a script comes with no origin, but says it's from elsewhere
+        from_elsewhere = request.headers.get("sec-fetch-site") == "cross-site"
+        is_page = not request.url.path.startswith(("/api", "/mcp", PATH_PREFIX))
+        if from_elsewhere and not is_page:
+            return PlainTextResponse("Requests from other sites aren't allowed", 403)
         return await call_next(request)
 
     def same_workspace(request: Request) -> None:
@@ -152,6 +165,14 @@ def create_app(
             )
 
     return app
+
+
+def _is_ip_address(host: str | None) -> bool:
+    try:
+        ipaddress.ip_address(host or "")
+    except ValueError:
+        return False
+    return True
 
 
 class _Server(uvicorn.Server):

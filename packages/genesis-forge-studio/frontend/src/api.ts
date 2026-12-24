@@ -31,6 +31,8 @@ export interface Example {
 /** The workspace that's open, if one is, and the others opened before, the latest first */
 export interface WorkspaceInfo {
   workspace: string | null;
+  /** It has Python code that the studio won't run until you say it may */
+  needs_trust: boolean;
   recent: string[];
 }
 
@@ -381,6 +383,9 @@ export const api = {
   workspace: () => request<WorkspaceInfo>("/api/workspace"),
 
   openWorkspace: (path: string, create = false) => request<WorkspaceInfo>("/api/workspace", json("POST", { path, create })),
+
+  /** Let the studio run the code in the workspace at `path`, which must be the one that's open */
+  trustWorkspace: (path: string) => request<WorkspaceInfo>("/api/workspace/trust", json("POST", { path })),
 
   /** Ask for a folder with the system's own dialog, which the server opens. Null if cancelled. */
   chooseFolder: () => request<{ path: string | null }>("/api/workspace/choose", { method: "POST" }),

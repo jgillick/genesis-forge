@@ -10,9 +10,10 @@ const PREVIEW_STAGE_POLL_MS = 1000;
 
 /**
  * The catalog of managers and functions, and the modules of your own next to the spec.
- * Both are read again when the spec's imports change, or when ``reread`` says a module was saved.
+ * Both are read again when the spec's imports change, when ``reread`` says a module was saved, or
+ * when the workspace's code is allowed to run, without which your modules can't be imported.
  */
-export function useCatalog(experimentId: string, spec: SpecData | null) {
+export function useCatalog(experimentId: string, spec: SpecData | null, codeAllowed: boolean) {
   const [registry, setRegistry] = useState<Registry | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [modules, setModules] = useState<string[]>([]);
@@ -20,12 +21,14 @@ export function useCatalog(experimentId: string, spec: SpecData | null) {
   const loaded = spec !== null;
   // Compare the imports as JSON, because every spec edit makes a new list
   const imports = JSON.stringify(spec?.imports ?? []);
+  // Without your own modules, the catalog still has everything built in
+  const readable = codeAllowed ? imports : "[]";
 
   useEffect(() => {
     if (!loaded) return;
     // A slow reply for older imports or code must be ignored, or it could replace the newer one
     let current = true;
-    api.registry(experimentId, JSON.parse(imports)).then(
+    api.registry(experimentId, JSON.parse(readable)).then(
       (r) => {
         if (!current) return;
         setRegistry(r);
@@ -36,7 +39,7 @@ export function useCatalog(experimentId: string, spec: SpecData | null) {
     return () => {
       current = false;
     };
-  }, [experimentId, imports, saves, loaded]);
+  }, [experimentId, readable, saves, loaded]);
 
   useEffect(() => {
     let current = true;
@@ -51,7 +54,7 @@ export function useCatalog(experimentId: string, spec: SpecData | null) {
 }
 
 /** What's wrong with the spec, checked again a moment after each edit. Saving sets them too. */
-export function useProblems(experimentId: string, spec: SpecData | null) {
+export function useProblems(experimentId: string, spec: SpecData | null, codeAllowed: boolean) {
   const [problems, setProblems] = useState<SpecProblem[]>([]);
   useEffect(() => {
     if (!spec) return;
@@ -65,7 +68,7 @@ export function useProblems(experimentId: string, spec: SpecData | null) {
       current = false;
       clearTimeout(timer);
     };
-  }, [experimentId, spec]);
+  }, [experimentId, spec, codeAllowed]);
   return [problems, setProblems] as const;
 }
 

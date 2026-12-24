@@ -51,13 +51,17 @@ def test_a_broken_settings_file_is_started_over(tmp_path: Path):
 
 def test_a_studio_with_no_workspace_asks_for_one(tmp_path: Path):
     with TestClient(create_app(None), base_url="http://localhost") as client:
-        assert client.get("/api/workspace").json() == {"workspace": None, "recent": []}
+        assert client.get("/api/workspace").json() == {
+            "workspace": None,
+            "needs_trust": False,
+            "recent": [],
+        }
         assert client.get("/api/experiments").status_code == 409
 
         new = tmp_path / "new"
         assert client.post("/api/workspace", json={"path": str(new)}).status_code == 400
         opened = client.post("/api/workspace", json={"path": str(new), "create": True})
-        assert opened.json() == {"workspace": str(new.resolve()), "recent": []}
+        assert opened.json()["workspace"] == str(new.resolve())
         assert client.get("/api/experiments").json()["experiments"] == []
     assert Settings().workspace == new.resolve()
 

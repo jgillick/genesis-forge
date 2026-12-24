@@ -4,6 +4,7 @@ import { ErrorBoundary } from "./ErrorBoundary";
 import { NO_AUTOFILL } from "./inputs";
 import { arrived, hashParams, navigate, setHash, stay } from "./nav";
 import { RunView } from "./RunView";
+import { TrustBanner } from "./TrustBanner";
 import { WorkspacePicker } from "./Workspaces";
 
 // three.js is most of the builder's weight, so it's loaded only once a spec is opened
@@ -118,7 +119,12 @@ export function App() {
     if (!workspace) return;
     const check = async () => {
       const info = await api.workspace().catch(() => null);
-      if (!info || info.workspace === workspace) return;
+      if (!info) return;
+      if (info.workspace === workspace) {
+        // Code can be added to the workspace, or trusted in another tab
+        setWorkspaceInfo((shown) => (shown?.needs_trust === info.needs_trust ? shown : info));
+        return;
+      }
       if (dirty.current) {
         setError(
           `The studio switched to ${info.workspace}, so your edits here can't be saved. Switch back to ${workspace} to save them.`,
@@ -264,6 +270,7 @@ export function App() {
       </header>
 
       <main className={`main${shownView === "build" ? " wide" : ""}`}>
+        {workspaceInfo.needs_trust && <TrustBanner workspace={workspace} onTrusted={setWorkspaceInfo} />}
         {error && (
           <div className="banner error" role="alert">
             {error}
@@ -282,6 +289,7 @@ export function App() {
                   <Builder
                     key={experiment.id}
                     experiment={experiment}
+                    codeAllowed={!workspaceInfo.needs_trust}
                     onDirtyChange={onDirtyChange}
                     onMissingChange={setMissing}
                     onSaved={loadExperiments}

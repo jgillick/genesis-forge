@@ -14,6 +14,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from .files import NEUTRAL_FOLDER
+
 
 class NoFolderDialog(Exception):
     """There's no dialog to open here, like on a machine with no display."""
@@ -82,7 +84,9 @@ def choose_folder(title: str, start: Path) -> Path | None:
     """
     command, cancelled = _command(title, start)
     try:
-        result = subprocess.run(command, capture_output=True, text=True)
+        result = subprocess.run(
+            command, cwd=NEUTRAL_FOLDER, capture_output=True, text=True
+        )
     except OSError as e:
         raise NoFolderDialog(f"the folder dialog couldn't open: {e}") from None
     if result.returncode in cancelled or "(-128)" in result.stderr:

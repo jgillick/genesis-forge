@@ -15,6 +15,8 @@ from fastapi import Request
 from fastapi.responses import Response, StreamingResponse
 from starlette.background import BackgroundTask
 
+from .files import NEUTRAL_FOLDER
+
 PATH_PREFIX = "/tensorboard"
 
 # How long TensorBoard gets to start answering
@@ -87,6 +89,7 @@ class TensorBoardProxy:
                     "--port", str(self.port),
                     "--reload_interval", "10",
                 ],
+                cwd=NEUTRAL_FOLDER,
                 stdout=subprocess.DEVNULL,
                 stderr=self._errors,
             )  # fmt: skip

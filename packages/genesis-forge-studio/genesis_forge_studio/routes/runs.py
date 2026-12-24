@@ -44,17 +44,13 @@ def list_runs(studio: StudioDep, experiment: str | None = None):
     return [run.to_dict() for run in studio.runs.list_runs(experiment)]
 
 
-# This is async, like the log endpoint below, because the run queue and log buffers may only be
+# This is async, like the event stream below, because the run queue and log buffers may only be
 # used from the event loop
 @router.post("/runs")
 async def create_run(studio: StudioDep, body: RunRequest):
-    experiment = studio.experiment(body.experiment_id)
-    try:
-        run = studio.runs.create(
-            experiment, body.num_envs, body.max_iterations, body.device
-        )
-    except ValueError as e:
-        raise HTTPException(400, str(e)) from e
+    run = studio.start_run(
+        body.experiment_id, body.num_envs, body.max_iterations, body.device
+    )
     return run.to_dict()
 
 

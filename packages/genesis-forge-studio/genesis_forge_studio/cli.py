@@ -29,6 +29,11 @@ def main() -> None:
         help="The address to serve on. The studio has no login and runs code, so anything "
         "other than this computer's own (127.0.0.1) lets anyone who can reach it do that.",
     )  # fmt: skip
+    parser.add_argument(
+        "--allow-host", action="append", default=[], metavar="NAME",
+        help="Another name people reach this computer by, like studio.example.com. Only needed "
+        "with --host. Can be given more than once.",
+    )  # fmt: skip
     parser.add_argument("-p", "--port", type=int, default=8765)
     parser.add_argument(
         "--no-browser", action="store_true", help="Don't open the browser."
@@ -71,12 +76,13 @@ def main() -> None:
         lock.release()
         settings.opened(workspace.root)
 
-    allowed_hosts = LOOPBACK_HOSTS
+    allowed_hosts = [*LOOPBACK_HOSTS, args.host, *args.allow_host]
+    served_everywhere = args.host in ("0.0.0.0", "::")
+    if served_everywhere:
+        # On a home network, a computer is also reached by its name with .local on the end
+        hostname = socket.gethostname()
+        allowed_hosts += [hostname, f"{hostname.removesuffix('.local')}.local"]
     if args.host not in LOOPBACK_HOSTS:
-        # When served on every address, people reach the studio by any of this computer's names,
-        # so allow them all
-        everywhere = args.host in ("0.0.0.0", "::")
-        allowed_hosts = (*LOOPBACK_HOSTS, "*" if everywhere else args.host)
         print(
             f"Warning: the studio is served on {args.host}, with no login. Anyone who "
             "can reach it can run code on this computer."
@@ -91,7 +97,8 @@ def main() -> None:
     print(f"Genesis Forge Studio: {url}  ({where})")
     if not args.no_browser:
         threading.Timer(1.0, webbrowser.open, args=[url]).start()
-    serve(create_app(workspace, allowed_hosts, settings), args.host, args.port)
+    app = create_app(workspace, allowed_hosts, settings, served_everywhere)
+    serve(app, args.host, args.port)
 
 
 if __name__ == "__main__":

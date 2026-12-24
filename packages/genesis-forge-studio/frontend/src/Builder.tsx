@@ -57,6 +57,8 @@ function ContactLinks({ manager, links }: { manager: ManagerData; links: string[
 
 interface BuilderProps {
   experiment: Experiment;
+  /** Whether the workspace is trusted, so its own Python code can run */
+  codeAllowed: boolean;
   onDirtyChange: (dirty: boolean) => void;
   /** The managers it can't train without, for Train to warn of, as NEEDED_TO_TRAIN words them */
   onMissingChange: (missing: string[]) => void;
@@ -68,11 +70,15 @@ interface BuilderProps {
   onSaved: () => void;
 }
 
-export function Builder({ experiment, onDirtyChange, onMissingChange, toolbar, onOpen, onSaved }: BuilderProps) {
+export function Builder({ experiment, codeAllowed, onDirtyChange, onMissingChange, toolbar, onOpen, onSaved }: BuilderProps) {
   // The spec as edited, and what the server says about it
   const { spec, specRef, steps, reset, edit, undo, redo } = useSpecHistory();
-  const { registry, error: registryError, modules: codeModules, reread: rereadCatalog } = useCatalog(experiment.id, spec);
-  const [problems, setProblems] = useProblems(experiment.id, spec);
+  const { registry, error: registryError, modules: codeModules, reread: rereadCatalog } = useCatalog(
+    experiment.id,
+    spec,
+    codeAllowed,
+  );
+  const [problems, setProblems] = useProblems(experiment.id, spec, codeAllowed);
   const {
     preview,
     error: previewError,

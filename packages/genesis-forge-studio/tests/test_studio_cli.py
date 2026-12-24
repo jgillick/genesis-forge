@@ -70,3 +70,13 @@ def test_other_sites_are_refused_when_served_on_every_address(serve):
     client = serve("--host", "0.0.0.0")
     status = workspace_status(client, "192.168.1.20", origin="https://evil.example")
     assert status == 403
+
+
+def test_this_computers_names_are_answered_when_served_on_every_address(
+    serve, monkeypatch
+):
+    monkeypatch.setattr(socket, "gethostname", lambda: "Workshop")
+    client = serve("--host", "0.0.0.0", "--allow-host", "studio.example.com")
+    for name in ("192.168.1.20", "workshop", "workshop.local", "studio.example.com"):
+        assert workspace_status(client, name) == 200
+    assert workspace_status(client, "evil.example") == 400

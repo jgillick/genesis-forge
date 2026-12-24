@@ -5,8 +5,13 @@ from __future__ import annotations
 import fcntl
 import hashlib
 import os
+import sys
 import tempfile
 from pathlib import Path
+
+# Where the studio starts the programs it runs for itself. ``python -m`` imports from the folder
+# it's started in first, so in someone else's folder, a file named like a library would run.
+NEUTRAL_FOLDER = sys.prefix
 
 
 class FileChangedError(Exception):

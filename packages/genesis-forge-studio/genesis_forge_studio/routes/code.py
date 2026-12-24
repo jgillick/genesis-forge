@@ -37,8 +37,9 @@ def list_code(studio: StudioDep, experiment: str):
 @router.post("/try")
 async def try_function(studio: StudioDep, body: TryRequest):
     """Run a function on the robot as it's posed, in the preview worker."""
-    folder = studio.spec_folder(body.experiment_id)
-    return await studio.previewer.try_function(body.spec, folder, body.fn, body.joints)
+    return await studio.try_function(
+        body.experiment_id, body.spec, body.fn, body.joints
+    )
 
 
 @router.get("/{module}")

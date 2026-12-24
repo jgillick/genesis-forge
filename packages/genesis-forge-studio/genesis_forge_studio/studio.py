@@ -131,11 +131,63 @@ class Studio:
                 409, "The studio has switched to another workspace. Reload the page."
             )
 
+    """
+    Trust
+
+    A spec can import the Python files beside it, so opening one from someone else could run
+    their code. The studio runs none of a workspace's code until the person says it may.
+    """
+
+    def needs_trust(self) -> bool:
+        """Whether the open workspace has code that the person hasn't said may run."""
+        if self._workspace is None or self.settings.trusts(self._workspace.root):
+            return False
+        return self._workspace.runs_code()
+
+    def require_trust(self) -> None:
+        """Refuse to go on when that would run code the person hasn't said may run."""
+        if self.needs_trust():
+            raise HTTPException(
+                403,
+                f"{self.workspace.root} has Python code that the studio won't run until "
+                "you trust this workspace. Look at where it came from, then click Trust "
+                "in the studio.",
+            )
+
+    def trust_workspace(self, path: str) -> None:
+        """
+        Let the studio run the open workspace's code, from now on.
+
+        Args:
+            path: The workspace the person was asked about. It's refused if another one has been
+                opened since.
+        """
+        self.check_workspace(path)
+        self.settings.trust(self.workspace.root)
+        # The catalogs were read without the workspace's own code
+        self._forget_code()
+
+    def _trust_own_code(self) -> None:
+        """
+        Trust the workspace before the studio writes its first code there. All of its code is
+        then the person's own.
+        """
+        self.require_trust()
+        self.settings.trust(self.workspace.root)
+
+    """
+    Workspaces
+    """
+
     def workspace_info(self) -> dict:
-        """The workspace that's open, if one is, and the others opened before."""
+        """
+        The workspace that's open, if one is, whether it needs the person's trust to run its
+        code, and the others opened before.
+        """
         current = str(self._workspace.root) if self._workspace else None
         return {
             "workspace": current,
+            "needs_trust": self.needs_trust(),
             "recent": [p for p in self.settings.recent_workspaces() if p != current],
         }
 
@@ -209,6 +261,31 @@ class Studio:
         """A name without the commas and colons that separate folders in ``--logdir_spec``."""
         return re.sub(r"[,:]", "-", name)
 
+    def start_run(
+        self, experiment_id: str, num_envs: int, max_iterations: int, device: str
+    ) -> Run:
+        """Queue a training run of an experiment, as it's saved."""
+        experiment = self.experiment(experiment_id)
+        self.require_trust()
+        try:
+            return self.runs.create(experiment, num_envs, max_iterations, device)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from None
+
+    async def check_build(self, experiment_id: str) -> dict:
+        """Build a saved spec's environment. See :meth:`Previewer.check`."""
+        path = self.spec_experiment(experiment_id).path
+        self.require_trust()
+        return await self.previewer.check(path)
+
+    async def try_function(
+        self, experiment_id: str, spec: dict, fn: dict, joints: dict[str, float]
+    ) -> dict:
+        """Run one function on a spec's robot. See :meth:`Previewer.try_function`."""
+        folder = self.spec_folder(experiment_id)
+        self.require_trust()
+        return await self.previewer.try_function(spec, folder, fn, joints)
+
     def run(self, run_id: str) -> Run:
         try:
             return self.runs.get(run_id)
@@ -250,6 +327,7 @@ class Studio:
         if experiment is None or not key:
             return self._read_registry(key)
         folder = self.spec_folder(experiment)
+        self.require_trust()
         with self._importing:
             self._use_code(folder)
             with importing_from(folder):
@@ -353,6 +431,7 @@ class Studio:
                 refused if the file has changed since, because it would undo that change.
         """
         files = self.code_files(experiment_id)
+        self._trust_own_code()
         with self._importing:
             # Another spec's module of the same name would look like one that's taken
             self._use_code(files.folder)
@@ -408,6 +487,7 @@ class Studio:
             if folder
             else self.export_folder(experiment_id)
         )
+        self._trust_own_code()
         try:
             spec = Spec.from_file(path)
             catalog = self.registry(spec.imports, experiment_id)
@@ -442,6 +522,8 @@ class Studio:
             return [{"message": e.message, "where": e.where}]
         try:
             catalog = self.registry(spec.imports, experiment)
+        except HTTPException as e:  # the workspace isn't trusted
+            return [{"message": e.detail, "where": "imports"}]
         except Exception as e:  # an import that fails can fail any way at all
             return [{"message": f"{type(e).__name__}: {e}", "where": "imports"}]
         return [

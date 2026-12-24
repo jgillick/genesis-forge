@@ -33,7 +33,7 @@ import time
 from pathlib import Path
 from typing import Any, Literal, TextIO
 
-from .files import write_text
+from .files import NEUTRAL_FOLDER, write_text
 from .robots import model_files
 
 # Building a robot compiles Genesis's kernels the first time, which can take minutes
@@ -337,6 +337,7 @@ class Previewer:
             self._set_stage("starting")
             self._process = await asyncio.create_subprocess_exec(
                 sys.executable, "-m", "genesis_forge_studio.preview", "--serve",
+                cwd=NEUTRAL_FOLDER,
                 env=self._worker_env(),
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,

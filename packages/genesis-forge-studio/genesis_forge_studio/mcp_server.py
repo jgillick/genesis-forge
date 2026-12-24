@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import functools
 import inspect
-import json
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -21,9 +20,13 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
+from genesis_forge.spec import Registry
+from genesis_forge.spec.registry import ManagerInfo
+
 from .code import CodeError
-from .metrics import TRAINING_TAGS, group_tags
+from .metrics import TRAINING_TAGS, group_tags, list_videos
 from .preview import PreviewError
+from .robots import RobotFiles, built_in_robots, bundled_robots
 from .studio import Studio
 
 INSTRUCTIONS = """
@@ -47,6 +50,20 @@ A spec has a `scene` (the robot, terrain, sensors, objects and camera), a list o
   unless its "entity" says otherwise. Built-in ones are named like "rewards.base_height"; your
   own like "my_rewards.stay_upright", for a module next to the spec, which the spec
   lists in its "imports".
+- {"$obj": "<value>", "args": {...}} is a value class, like NoisyValue or MotorSpec.
+- {"$tensor": [...]} is a tensor, with "per_env": true for one row in each environment.
+- {"$code": "my_package.module:name"} is anything else Python can import.
+
+The scene, besides objects:
+- scene.sensors is {"<name>": {"type": "<sensor>", ...its options}}, on a "link" with
+  offsets, or on a "site". A sensor that casts rays takes a "pattern", {"type":
+  "<pattern>", ...its options}.
+- scene.terrain is {"type": "plane"}, or {"type": "layout", "grid": [[...], ...], "args":
+  {...TerrainLayout's options}}, where each cell of the grid is a subterrain, {"type":
+  "<subterrain>", ...its options}.
+- scene.sim and scene.rigid are Genesis's simulation settings, the "option" entries.
+search_catalog lists the sensors, patterns, subterrains, values and options there are, and
+describe gives their settings.
 
 To change an environment: read_spec, find what to add with search_catalog and describe,
 then save_spec with the whole edited spec, which returns any problems it finds. Some
@@ -57,12 +74,32 @@ add it to the spec. Then start_run, and follow it with get_run and run_metrics.
 When the person would rather go on in code, export_to_code writes the spec out as a plain
 Python project, which is then a code experiment of its own.
 
+A workspace with Python code runs none of it until the person trusts the workspace. Tools
+that need it say so. You can't grant that: ask the person to look at where the workspace
+came from, and to click Trust in the studio.
+
 The person may have the same spec open in the studio. It reloads a spec that changed on
 disk when it has no unsaved edits of its own, and asks them first when it does.
 """
 
 READ_ONLY = ToolAnnotations(readOnlyHint=True)
+#: It adds something, or runs the workspace's own code, which can do anything
 EDITS = ToolAnnotations(readOnlyHint=False, destructiveHint=False)
+#: It replaces what's in a file, or ends a run
+DESTRUCTIVE = ToolAnnotations(readOnlyHint=False, destructiveHint=True)
+
+
+def _tables(catalog: Registry) -> dict[str, dict[str, ManagerInfo]]:
+    """What a catalog lists besides functions, which have categories of their own."""
+    return {
+        "manager": catalog.managers,
+        "sensor": catalog.sensors,
+        "pattern": catalog.patterns,
+        "subterrain": catalog.subterrains,
+        "value": catalog.values,
+        "morph": catalog.morphs,
+        "option": catalog.options,
+    }
 
 
 def create_mcp_server(studio: Studio) -> MCPServer:
@@ -110,11 +147,12 @@ def create_mcp_server(studio: Studio) -> MCPServer:
         """The catalog a spec sees: the built-in one, plus its imports and its own modules."""
         if experiment is None:
             return studio.registry([])
-        path = studio.spec_experiment(experiment).path
-        imports = json.loads(path.read_text()).get("imports", [])
+        imports = studio.read_spec(experiment)["spec"].get("imports", [])
         modules = studio.code_files(experiment).modules()
         try:
             return studio.registry([*imports, *modules], experiment)
+        except HTTPException:  # the workspace isn't trusted
+            raise
         except Exception as e:  # an import that fails can fail any way at all
             raise ToolError(f"{type(e).__name__}: {e}") from e
 
@@ -167,7 +205,7 @@ def create_mcp_server(studio: Studio) -> MCPServer:
         except FileExistsError as e:
             raise ToolError(str(e)) from None
 
-    @tool(READ_ONLY)
+    @tool(EDITS)
     def read_spec(experiment: str) -> dict:
         """
         A spec experiment's JSON, as saved, and the problems found in it. Pass its "revision"
@@ -176,7 +214,7 @@ def create_mcp_server(studio: Studio) -> MCPServer:
         saved = studio.read_spec(experiment)
         return {**saved, "errors": studio.spec_errors(saved["spec"], experiment)}
 
-    @tool(EDITS)
+    @tool(DESTRUCTIVE)
     def save_spec(experiment: str, spec: dict[str, Any], revision: str) -> dict:
         """
         Replace a spec experiment's JSON with this one, the whole spec. A spec that can't be
@@ -188,14 +226,14 @@ def create_mcp_server(studio: Studio) -> MCPServer:
         """
         return studio.save_spec(experiment, spec, revision)
 
-    @tool(READ_ONLY)
+    @tool(EDITS)
     async def check_build(experiment: str) -> dict:
         """
         Build the saved spec's environment once, with one env on the CPU, to find what only
         building it shows, like a link name the robot doesn't have. Takes a few seconds to a
         minute. Returns the observation and action sizes when it builds, or the error.
         """
-        return await studio.previewer.check(studio.spec_experiment(experiment).path)
+        return await studio.check_build(experiment)
 
     @tool(READ_ONLY)
     async def describe_robot(experiment: str) -> dict:
@@ -210,9 +248,8 @@ def create_mcp_server(studio: Studio) -> MCPServer:
         changing default_pos, set it there, so it starts on the ground rather than in it or
         above it. A reset.position function without a position puts it back there.
         """
-        spec_experiment = studio.spec_experiment(experiment)
-        spec = json.loads(spec_experiment.path.read_text())
-        cwd = spec_experiment.path.parent
+        spec = studio.read_spec(experiment)["spec"]
+        cwd = studio.spec_folder(experiment)
         _, preview = await studio.previewer.robot(spec["scene"]["robot"], cwd)
         return {
             "links": [
@@ -227,7 +264,33 @@ def create_mcp_server(studio: Studio) -> MCPServer:
             "ground_height": await studio.previewer.ground_height(spec, cwd),
         }
 
+    @tool(READ_ONLY)
+    def list_robots(experiment: str) -> dict:
+        """
+        Robot models the spec can use. "built_in" come with Genesis, and "workspace" are the
+        robot files in the workspace. Each has the "file" and "morph" for scene.robot.
+        "bundled" come with the studio, and add_bundled_robot copies one into the workspace.
+        """
+        files = RobotFiles(studio.workspace, studio.spec_folder(experiment))
+        return {
+            "built_in": built_in_robots(),
+            "bundled": bundled_robots(),
+            "workspace": files.in_workspace(),
+        }
+
     @tool(EDITS)
+    def add_bundled_robot(experiment: str, robot: str) -> dict:
+        """
+        Copy a robot that comes with the studio into the workspace, by its id from
+        list_robots. Returns the "file" and "morph" to put in scene.robot.
+        """
+        files = RobotFiles(studio.workspace, studio.spec_folder(experiment))
+        try:
+            return files.add_bundled(robot)
+        except KeyError as e:
+            raise ToolError(e.args[0]) from None
+
+    @tool(DESTRUCTIVE)
     def export_to_code(
         experiment: str, folder: str | None = None, overwrite: bool = False
     ) -> dict:
@@ -249,7 +312,7 @@ def create_mcp_server(studio: Studio) -> MCPServer:
     The catalog: what a spec can name
     """
 
-    @tool(READ_ONLY)
+    @tool(EDITS)
     def search_catalog(
         query: str = "",
         category: Literal[
@@ -259,22 +322,30 @@ def create_mcp_server(studio: Studio) -> MCPServer:
             "observation",
             "event",
             "duration_event",
+            "sensor",
+            "pattern",
+            "subterrain",
+            "value",
+            "morph",
+            "option",
         ]
         | None = None,
         experiment: str | None = None,
     ) -> list[dict]:
         """
-        Search the managers and MDP functions a spec can use, by words in their name,
-        documentation or tags (like "posture", "contact" or "gait"). An empty query lists
-        everything in the category. Give a spec experiment to include its own functions and
+        Search what a spec can use, by words in its name, documentation or tags (like
+        "posture", "contact" or "gait"): managers, MDP functions, sensors and their ray
+        patterns, subterrains, value classes ($obj), robot file formats (morph) and
+        simulation options. An empty query lists everything in the category. Give a spec experiment to include its own functions and
         imports. Use describe for an entry's settings. What's deprecated is left out.
         "event" also finds the "duration_event" ones, which last and only run on_interval.
         """
         catalog = catalog_for(experiment)
         words = query.lower().split()
         entries = [
-            {"name": name, "category": "manager", "doc": info.doc}
-            for name, info in catalog.managers.items()
+            {"name": name, "category": kind, "doc": info.doc}
+            for kind, table in _tables(catalog).items()
+            for name, info in table.items()
             if not info.deprecated
         ] + [
             {
@@ -304,20 +375,21 @@ def create_mcp_server(studio: Studio) -> MCPServer:
                 found.append(entry)
         return found
 
-    @tool(READ_ONLY)
+    @tool(EDITS)
     def describe(name: str, experiment: str | None = None) -> dict:
         """
-        A manager or MDP function from the catalog, by the name search_catalog gives: what
-        it's for, and each of its settings with its JSON schema, its default and whether
+        Anything from the catalog, by the name search_catalog gives, or "TerrainLayout" for
+        scene.terrain's args: what it's for, and each of its settings with its JSON schema, its default and whether
         it's required. A setting with "x-ref" in its schema takes a {"$ref": ...} to
         one of those kinds.
         """
         catalog = catalog_for(experiment)
-        for kind, entries in (
-            ("manager", catalog.managers),
-            ("function", catalog.functions),
-            ("sensor", catalog.sensors),
-        ):
+        tables = {
+            **_tables(catalog),
+            "function": catalog.functions,
+            "terrain_layout": {"TerrainLayout": catalog.terrain_layout},
+        }
+        for kind, entries in tables.items():
             if name in entries:
                 return {"name": name, "kind": kind, **entries[name].to_dict()}
         raise ToolError(f"there's nothing named '{name}' in the catalog")
@@ -337,7 +409,7 @@ def create_mcp_server(studio: Studio) -> MCPServer:
             return {"folder": str(files.folder), "modules": files.modules()}
         return studio.read_code(experiment, module)
 
-    @tool(EDITS)
+    @tool(DESTRUCTIVE)
     def write_code(
         experiment: str, module: str, source: str, revision: str | None = None
     ) -> dict:
@@ -367,7 +439,7 @@ def create_mcp_server(studio: Studio) -> MCPServer:
         """
         return studio.save_code(experiment, module, source, revision)
 
-    @tool(READ_ONLY)
+    @tool(EDITS)
     async def try_function(
         experiment: str,
         fn: dict[str, Any],
@@ -380,17 +452,14 @@ def create_mcp_server(studio: Studio) -> MCPServer:
         left out stay at their starting positions. The first try builds the environment,
         which takes a few seconds.
         """
-        spec_experiment = studio.spec_experiment(experiment)
-        spec = json.loads(spec_experiment.path.read_text())
+        spec = studio.read_spec(experiment)["spec"]
         # You can try a function before the spec imports its module, so add the import for
         # this run, as the studio's Try it button does.
         module = str(fn.get("$fn", "")).rpartition(".")[0]
         imports = spec.get("imports", [])
         if module in studio.code_files(experiment).modules() and module not in imports:
             spec["imports"] = [*imports, module]
-        return await studio.previewer.try_function(
-            spec, spec_experiment.path.parent, fn, joints or {}
-        )
+        return await studio.try_function(experiment, spec, fn, joints or {})
 
     """
     Training
@@ -411,10 +480,7 @@ def create_mcp_server(studio: Studio) -> MCPServer:
         found = studio.experiment(experiment)
         num_envs = num_envs or found.defaults.get("num_envs", 4096)
         max_iterations = max_iterations or found.defaults.get("max_iterations", 500)
-        try:
-            run = studio.runs.create(found, num_envs, max_iterations, device)
-        except ValueError as e:
-            raise ToolError(str(e)) from None
+        run = studio.start_run(found.id, num_envs, max_iterations, device)
         return run.to_dict()
 
     @tool(READ_ONLY)
@@ -427,7 +493,8 @@ def create_mcp_server(studio: Studio) -> MCPServer:
         """
         A run's status ("queued", "running", "completed", "failed", "stopped", or
         "interrupted" when the studio stopped while it ran), the iteration it's on and about
-        how long it has left, and the last lines it printed. Training only logs the mean
+        how long it has left, and the last lines it printed. Also the paths of its videos,
+        newest first, and its checkpoints, the latest last. Training only logs the mean
         reward and episode length once episodes start ending, which a very short run may
         not reach.
         """
@@ -435,9 +502,19 @@ def create_mcp_server(studio: Studio) -> MCPServer:
         log = studio.runs.log(run.id)
         _, count = log.since(0, 0)
         lines, _ = log.since(max(0, count - log_lines), log_lines)
-        return {**run.to_dict(), "output": lines}
+        videos = [
+            str(Path(run.log_dir) / "videos" / video["name"])
+            for video in list_videos(Path(run.log_dir))
+        ]
+        checkpoints = run.trained_with()["checkpoints"]
+        return {
+            **run.to_dict(),
+            "output": lines,
+            "videos": videos,
+            "checkpoints": checkpoints,
+        }
 
-    @tool(EDITS)
+    @tool(DESTRUCTIVE)
     async def stop_run(run_id: str) -> dict:
         """Stop a run, or take it out of the queue. Its checkpoints so far are kept."""
         run = studio.run(run_id)

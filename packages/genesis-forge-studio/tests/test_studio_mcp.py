@@ -275,3 +275,40 @@ def test_it_answers_at_mcp_like_the_rest_of_the_studio(workspace: Workspace):
             headers={**headers, "origin": "https://evil.example"},
         )
         assert response.status_code == 403
+
+
+def test_the_catalog_has_everything_a_spec_can_name(call):
+    for category, name in {
+        "sensor": "Raycaster",
+        "pattern": "GridPattern",
+        "subterrain": "Stairs",
+        "value": "NoisyValue",
+        "option": "sim",
+    }.items():
+        found = result(call("search_catalog", category=category))
+        assert name in [entry["name"] for entry in found]
+        assert result(call("describe", name=name))["kind"] == category
+    assert "grid" in result(call("describe", name="TerrainLayout"))["params"]
+
+
+def test_adding_a_robot_that_comes_with_the_studio(call, workspace: Workspace):
+    robots = result(call("list_robots", experiment=SPEC_ID))
+    robot = robots["bundled"][0]["id"]
+    added = result(call("add_bundled_robot", experiment=SPEC_ID, robot=robot))
+    assert (workspace.root / "specs" / added["file"]).is_file()
+    assert "no robot" in error(
+        call("add_bundled_robot", experiment=SPEC_ID, robot="nope")
+    )
+
+
+def test_tools_that_replace_things_say_so(studio: Studio):
+    async def scenario():
+        async with Client(create_mcp_server(studio)) as client:
+            return (await client.list_tools()).tools
+
+    hints = {tool.name: tool.annotations for tool in asyncio.run(scenario())}
+    destructive = {name for name, hint in hints.items() if hint.destructive_hint}
+    assert destructive == {"save_spec", "write_code", "export_to_code", "stop_run"}
+    # These run the workspace's own code
+    for name in ("read_spec", "check_build", "search_catalog", "try_function"):
+        assert not hints[name].read_only_hint

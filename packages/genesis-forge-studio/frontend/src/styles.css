@@ -127,6 +127,7 @@ h4 {
   padding: 0;
 }
 .main.wide > .banner {
+  width: auto;
   margin: 10px 12px;
 }
 .main.wide > * {
@@ -400,6 +401,19 @@ h4 {
 .banner.error {
   background: var(--bad-soft);
   color: var(--bad);
+}
+.banner.trust {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  background: var(--surface);
+  border: 1px solid var(--accent);
+}
+.banner.trust > div {
+  flex: 1;
+}
+.banner.trust p {
+  margin: 4px 0 0;
 }
 
 /* Runs */

@@ -148,7 +148,7 @@ class CodeFiles:
         """A module's code, or None if there's no such module yet."""
         path = self.path(module)
         exists = path.exists()
-        return path.read_text() if exists else None
+        return path.read_text(encoding="utf-8") if exists else None
 
     def write(self, module: str, source: str, based_on: str | None) -> None:
         """

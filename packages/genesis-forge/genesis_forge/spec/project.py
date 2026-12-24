@@ -207,7 +207,7 @@ def _imported_by_file(path: Path) -> set[str]:
 def _template(name: str) -> Template:
     """A template from ``templates/``, for one of the project's files."""
     path = resources.files(__package__).joinpath("templates", name)
-    return Template(path.read_text())
+    return Template(path.read_text(encoding="utf-8"))
 
 
 def _slug(spec_name: str) -> str:

@@ -70,7 +70,7 @@ def model_files(file: Path) -> list[Path]:
         if not is_robot_model:
             # A mesh or a texture, which names no other files
             continue
-        text = path.read_text(errors="replace")
+        text = path.read_text(encoding="utf-8", errors="replace")
         for name in ASSET_FOLDER.findall(text):
             folders.add(file.resolve().parent / name)
         for name in FILE_REFERENCE.findall(text):
@@ -130,7 +130,7 @@ class RobotFiles:
         if suffix not in ROBOT_SUFFIXES:
             return False
         try:
-            with path.open(errors="replace") as file:
+            with path.open(encoding="utf-8", errors="replace") as file:
                 return "<mujoco" in file.read(MJCF_TAG_SEARCH_CHARS)
         except OSError:
             return False
@@ -164,7 +164,7 @@ class RobotFiles:
         """
         How a spec refers to ``file``. The path is relative to the spec's folder when both are in
         the workspace, or both in the checkout, so the spec still works when that folder is moved.
-        Otherwise it's absolute.
+        Otherwise it's absolute. Either way it has forward slashes, which work on every system.
         """
         file = file.resolve()
         for base in (self.workspace.root, self.workspace.repo_root):
@@ -174,8 +174,8 @@ class RobotFiles:
                 base
             )
             if holds_both:
-                return os.path.relpath(file, self.spec_dir)
-        return str(file)
+                return Path(os.path.relpath(file, self.spec_dir)).as_posix()
+        return file.as_posix()
 
     def choices(self) -> dict:
         """Every robot offered for the spec: Genesis's, the studio's and the workspace's."""

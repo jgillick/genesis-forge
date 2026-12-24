@@ -3,13 +3,14 @@ import { useState } from "react";
 import { api, errorMessage } from "../shared/api";
 import type { WorkspaceInfo } from "../shared/api";
 import { Dialog } from "../shared/Dialog";
+import { fileName } from "../shared/words";
 import { FolderBrowser } from "./FolderBrowser";
 import { useFolderListing } from "./useFolderListing";
 
 // How the server's error ends when a path isn't a folder, from open_workspace in studio.py
 const NOT_A_FOLDER = "isn't a folder";
 
-const folderName = (path: string) => path.split("/").pop();
+const folderName = (path: string) => fileName(path) || path;
 
 interface WorkspacePickerProps {
   info: WorkspaceInfo;

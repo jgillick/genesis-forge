@@ -51,6 +51,14 @@ export interface Example {
   name: string;
 }
 
+/** What the studio is doing, as it affects quitting it */
+export interface AppStatus {
+  /** Whether a run is training or waiting to */
+  training: boolean;
+  /** Whether closing this page quits the studio, and so stops the run */
+  closing_stops_training: boolean;
+}
+
 export interface WorkspaceInfo {
   /** The path of the open workspace, or null if none is open */
   workspace: string | null;

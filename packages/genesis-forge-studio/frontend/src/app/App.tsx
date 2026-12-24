@@ -5,9 +5,12 @@ import { ExperimentPicker } from "./ExperimentPicker";
 import { LaunchForm } from "./LaunchForm";
 import { writeHash } from "./pageHash";
 import type { View } from "./pageHash";
+import { QuitDialog } from "./QuitDialog";
 import { RunsPage } from "./RunsPage";
+import { StoppedPage } from "./StoppedPage";
 import { TrustBanner } from "./TrustBanner";
 import { useExperiments } from "./useExperiments";
+import { useLifetime } from "./useLifetime";
 import { useOpenPage } from "./useOpenPage";
 import { useRuns } from "./useRuns";
 import { useUnsavedEdits } from "./useUnsavedEdits";
@@ -26,6 +29,7 @@ export function App() {
   const { hasEdits, setHasEdits, confirmLeave } = unsavedEdits;
   const { workspaceInfo, showWorkspace, updateTrust } = useWorkspace(setError);
   const workspace = workspaceInfo?.workspace;
+  const lifetime = useLifetime(unsavedEdits, setError);
   const page = useOpenPage(unsavedEdits);
   const { clearPage } = page;
   const { experiments, examples, loaded, loadExperiments, clearExperiments } = useExperiments(
@@ -83,6 +87,7 @@ export function App() {
     page.openExperiment(id);
   };
 
+  if (lifetime.stopped) return <StoppedPage />;
   if (!workspaceInfo) {
     return error ? <div className="banner error">{error}</div> : null;
   }
@@ -93,6 +98,7 @@ export function App() {
       {switching && (
         <WorkspacePicker info={workspaceInfo} onOpened={openWorkspace} onCancel={() => setSwitching(false)} />
       )}
+      {lifetime.asking && <QuitDialog onQuit={lifetime.quit} onCancel={lifetime.stopAsking} />}
       <header className="topbar">
         <span className="brand-mark" title="Genesis Forge Studio" aria-hidden />
         <ExperimentPicker
@@ -104,6 +110,7 @@ export function App() {
           onSelect={(id) => page.openExperiment(id)}
           onCreated={showNewSpec}
           onSwitchWorkspace={switchWorkspace}
+          onQuit={lifetime.askToQuit}
         />
         {isSpec && <ViewTabs view={shownView} runCount={runs.length} onOpen={page.openView} />}
         <div className="topbar-tools" ref={setToolbar} />
@@ -154,6 +161,7 @@ export function App() {
             experiment={experiment}
             runs={runs}
             selectedRun={selectedRun}
+            closingStopsTraining={lifetime.closingStopsTraining}
             onSelect={page.setRunId}
             onRunChange={updateRun}
           />

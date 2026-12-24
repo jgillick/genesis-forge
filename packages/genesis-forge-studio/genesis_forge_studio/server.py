@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import ipaddress
-from collections.abc import Collection
+import signal
+from collections.abc import Callable, Collection
 from contextlib import asynccontextmanager
 from pathlib import Path
 from types import FrameType
@@ -23,6 +26,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 
 from .mcp_server import create_mcp_server
 from .preview import PreviewError
+from .routes import app as app_routes
 from .routes import code, robot, runs, specs, workspaces
 from .settings import Settings
 from .studio import Studio
@@ -71,8 +75,10 @@ def create_app(
     async def lifespan(app: FastAPI):
         """Start the studio's background work with the server, and stop it at the end."""
         studio.start()
+        watching = asyncio.create_task(studio.lifetime.watch())
         async with mcp.session_manager.run():
             yield
+        watching.cancel()
         await studio.shutdown()
 
     app = FastAPI(title="Genesis Forge Studio", lifespan=lifespan)
@@ -133,6 +139,7 @@ def _add_api(app: FastAPI, studio: Studio) -> None:
             shown_workspace = unquote(shown_workspace)
         studio.check_workspace(shown_workspace)
 
+    app.include_router(app_routes.router)
     app.include_router(workspaces.router)
     for module in (runs, specs, robot, code):
         app.include_router(module.router, dependencies=[Depends(same_workspace)])
@@ -197,18 +204,52 @@ def _is_ip_address(host: str | None) -> bool:
 
 
 class _Server(uvicorn.Server):
-    """A web server that tells the studio when Ctrl+C is pressed."""
+    """
+    A web server that tells the studio when it's stopping.
+
+    Args:
+        config: uvicorn's settings, with the studio's app.
+        on_ready: Called once the server answers requests.
+    """
+
+    def __init__(self, config: uvicorn.Config, on_ready: Callable[[], None]):
+        super().__init__(config)
+        self._on_ready = on_ready
+        self._studio: Studio = config.app.state.studio
+        self._studio.lifetime.on_quit = self.stop
+
+    async def startup(self, sockets: list | None = None) -> None:
+        await super().startup(sockets)
+        self._on_ready()
+
+    def stop(self) -> None:
+        """Stop serving, once the requests being answered are done."""
+        self._say_stopping()
+        self.should_exit = True
 
     # uvicorn names the parameter sig, so it keeps that name here
     def handle_exit(self, sig: int, frame: FrameType | None) -> None:
-        if not self.should_exit:
-            print("Stopping the studio, and its run if one is training…")
-        self.config.app.state.studio.closing = True
+        self._say_stopping()
         super().handle_exit(sig, frame)
 
+    def _say_stopping(self) -> None:
+        if not self.should_exit:
+            # There's nowhere to print to when the terminal has been closed
+            with contextlib.suppress(OSError):
+                print("Stopping the studio, and its run if one is training…")
+        self._studio.closing = True
 
-def serve(app: FastAPI, host: str, port: int) -> None:
-    """Serve the studio until it's stopped."""
+
+def serve(app: FastAPI, host: str, port: int, on_ready: Callable[[], None]) -> None:
+    """
+    Serve the studio until it's stopped.
+
+    Args:
+        app: The studio's app, from :func:`create_app`.
+        host: The address to serve on.
+        port: The port to serve on.
+        on_ready: Called once the studio answers requests.
+    """
     config = uvicorn.Config(
         app,
         host=host,
@@ -216,8 +257,15 @@ def serve(app: FastAPI, host: str, port: int) -> None:
         log_level="warning",
         timeout_graceful_shutdown=SHUTDOWN_TIMEOUT_SEC,
     )
+    server = _Server(config, on_ready)
+    # Closing the terminal hangs up on the studio, which would end it without stopping its run.
+    # Leave it alone when it's ignored, which is how nohup keeps a program going.
+    # Windows has no such signal, and ends the studio's run along with it.
+    hangup = getattr(signal, "SIGHUP", None)
+    if hangup is not None and signal.getsignal(hangup) is signal.SIG_DFL:
+        signal.signal(hangup, server.handle_exit)
     try:
-        _Server(config).run()
+        server.run()
     except KeyboardInterrupt:
         # uvicorn raises Ctrl+C again after shutting down. The studio has already stopped.
         pass

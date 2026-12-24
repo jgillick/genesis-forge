@@ -112,10 +112,8 @@ def test_experiments_with_the_same_name_are_both_in_tensorboard(tmp_path: Path):
 
 
 def test_logdir_spec():
-    assert (
-        TensorBoardProxy.logdir_spec({"b": Path("/x/b"), "a": Path("/x/a")})
-        == "a:/x/a,b:/x/b"
-    )
+    a, b = Path("/x/a"), Path("/x/b")
+    assert TensorBoardProxy.logdir_spec({"b": b, "a": a}) == f"a:{a},b:{b}"
 
 
 def test_api(workspace: Workspace):

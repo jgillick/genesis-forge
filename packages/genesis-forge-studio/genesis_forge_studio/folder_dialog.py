@@ -3,7 +3,8 @@ The system's own folder dialog, opened by the server for the browser.
 
 A web page can't learn the path of a folder picked in the browser's own dialog, but the studio
 runs on the computer its folders are on, so the server opens the dialog instead: Finder's on
-macOS, zenity's or kdialog's on Linux, and Tk's anywhere else that has it.
+macOS, zenity's or kdialog's on Linux, and Tk's on Windows, which is the system's own there, and
+anywhere else that has it.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ import sys
 from pathlib import Path
 
 from .files import NEUTRAL_FOLDER
+from .processes import python_env
 
 # The exit code zenity and kdialog use when the person cancels
 CANCELLED_EXIT_CODE = 1
@@ -102,7 +104,11 @@ def choose_folder(title: str, start: Path) -> Path | None:
     command, cancelled_codes = _command(title, start)
     try:
         result = subprocess.run(
-            command, cwd=NEUTRAL_FOLDER, capture_output=True, text=True
+            command,
+            cwd=NEUTRAL_FOLDER,
+            env=python_env(),
+            capture_output=True,
+            encoding="utf-8",
         )
     except OSError as error:
         raise NoFolderDialog(f"the folder dialog couldn't open: {error}") from None

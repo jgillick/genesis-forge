@@ -87,7 +87,8 @@ studio-dev:
         echo "Port 8765 is already in use. Stop the app that has it, which may be another gf-studio." >&2
         exit 1
     fi
-    uv run gf-studio --no-browser & pid=$!
+    # Without a port, it would use any free one if this one were taken
+    uv run gf-studio --no-browser --port 8765 & pid=$!
     trap 'kill $pid' EXIT
     cd packages/genesis-forge-studio/frontend && npm install
     # The studio takes a few seconds to start, and until it does, every API request Vite

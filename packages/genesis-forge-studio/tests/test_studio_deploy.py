@@ -202,7 +202,7 @@ def test_files_changed_since_training_are_pointed_out(
 def test_the_tool_exports_the_latest_checkpoint(call, studio, workspace, exports):  # noqa: F811
     run = add_run(studio.runs, workspace)
     made = result(call("deploy_run", run_id="r"))
-    assert made["path"].endswith("deploy/model_50/my-go2.zip")
+    assert Path(made["path"]).as_posix().endswith("deploy/model_50/my-go2.zip")
     assert made["download"] == "/api/runs/r/deploy/model_50.pt/my-go2.zip"
     for checkpoint in Path(run.log_dir).glob("model_*.pt"):
         checkpoint.unlink()

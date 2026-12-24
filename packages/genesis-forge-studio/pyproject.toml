@@ -19,13 +19,15 @@ dependencies = [
   "opentelemetry-api<1.46",
   "uvicorn>=0.30",
   "httpx>=0.27",
+  # What mcp's client makes its requests with
+  "httpx2",
   "tensorboard>=2.22",
   "mcp>=2.3,<3",
 ]
 classifiers = [
   "Programming Language :: Python :: 3",
-  # Stopping a run and locking a workspace use calls Windows doesn't have
   "Operating System :: MacOS",
+  "Operating System :: Microsoft :: Windows",
   "Operating System :: POSIX :: Linux",
 ]
 license = "Apache-2.0"

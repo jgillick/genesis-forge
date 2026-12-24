@@ -40,7 +40,7 @@ def test_a_file_outside_the_workspace_is_absolute(robots: RobotFiles, tmp_path: 
     elsewhere = tmp_path.parent / f"{tmp_path.name}-elsewhere.urdf"
     elsewhere.write_text(URDF)
     try:
-        assert robots.spec_path(elsewhere) == str(elsewhere.resolve())
+        assert robots.spec_path(elsewhere) == elsewhere.resolve().as_posix()
     finally:
         elsewhere.unlink()
 

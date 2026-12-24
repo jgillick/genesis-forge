@@ -12,9 +12,11 @@ import json
 import logging
 import os
 import shutil
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
-from .files import write_text
+from .files import FileLock, write_text
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +34,9 @@ class Settings:
 
     def __init__(self, path: Path | None = None):
         self.path = path or self.default_path()
+        self._load()
+
+    def _load(self) -> None:
         data = self._read()
         #: The workspaces opened before, the latest first
         self.recent = self._paths(data, "recent_workspaces")
@@ -41,8 +46,13 @@ class Settings:
     @staticmethod
     def default_path() -> Path:
         """The settings file in the user's config folder."""
-        config_folder = os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config"
-        return Path(config_folder) / "genesis-forge-studio" / "settings.json"
+        return Settings.config_folder() / "settings.json"
+
+    @staticmethod
+    def config_folder() -> Path:
+        """Where the studio keeps what it remembers between workspaces."""
+        parent = os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config"
+        return Path(parent) / "genesis-forge-studio"
 
     def _read(self) -> dict:
         """What's in the settings file, or an empty dict if there's nothing usable in it."""
@@ -86,9 +96,9 @@ class Settings:
     def opened(self, workspace: Path) -> None:
         """Remember a workspace as the one to open next time."""
         opened = str(workspace.resolve())
-        others = [path for path in self.recent if path != opened]
-        self.recent = [opened, *others][:MAX_RECENT]
-        self._save()
+        with self._latest():
+            others = [path for path in self.recent if path != opened]
+            self.recent = [opened, *others][:MAX_RECENT]
 
     def trusts(self, workspace: Path) -> bool:
         return str(workspace.resolve()) in self.trusted
@@ -98,8 +108,21 @@ class Settings:
         already_trusted = self.trusts(workspace)
         if already_trusted:
             return
-        self.trusted.append(str(workspace.resolve()))
-        self._save()
+        with self._latest():
+            # Another studio may have added it since this one read the file
+            if not self.trusts(workspace):
+                self.trusted.append(str(workspace.resolve()))
+
+    @contextmanager
+    def _latest(self) -> Iterator[None]:
+        """
+        Change the settings as they are in the file now, then save them. Another studio can have
+        changed the file since this one read it, and those changes would be lost otherwise.
+        """
+        with FileLock(self.path.with_suffix(".lock")):
+            self._load()
+            yield
+            self._save()
 
     def _save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)

@@ -263,7 +263,7 @@ class Workspace:
         """The examples a new spec can start from, by the id :meth:`starting_point` takes."""
         examples = []
         for path in sorted(EXAMPLES_DIR.glob("*.json")):
-            spec = json.loads(path.read_text())
+            spec = json.loads(path.read_text(encoding="utf-8"))
             examples.append(
                 {"id": f"{EXAMPLE_PREFIX}{path.stem}", "name": spec["name"]}
             )
@@ -304,7 +304,7 @@ class Workspace:
         is_taken = path.exists()
         if is_taken:
             raise FileExistsError(f"{self.label(path)} already exists")
-        data = json.loads((source or BLANK_SPEC).read_text())
+        data = json.loads((source or BLANK_SPEC).read_text(encoding="utf-8"))
         data["name"] = name
         path.parent.mkdir(parents=True, exist_ok=True)
         write_text(path, spec_json(data))
@@ -325,7 +325,7 @@ class Workspace:
         """A path as typed into the studio: relative to the workspace when it's in it."""
         path = path.resolve()
         is_inside = path.is_relative_to(self.root)
-        return str(path.relative_to(self.root)) if is_inside else str(path)
+        return path.relative_to(self.root).as_posix() if is_inside else str(path)
 
     def typed_path(self, typed: str) -> Path:
         """A path typed into the studio: relative to the workspace, unless it's absolute."""
@@ -336,7 +336,8 @@ class Workspace:
     def label(self, path: Path) -> str:
         """
         A path as people would recognize it: relative to the workspace or the checkout, or
-        starting at the extra folder it was found in (``examples/basic``).
+        starting at the extra folder it was found in (``examples/basic``). It has forward slashes on
+        every system, since it's part of an experiment's id.
         """
         bases = [
             self.root,
@@ -346,7 +347,7 @@ class Workspace:
         for base in bases:
             is_inside = base is not None and path.is_relative_to(base)
             if is_inside:
-                return str(path.relative_to(base))
+                return path.relative_to(base).as_posix()
         return str(path)
 
     def _code_experiment(self, folder: Path) -> Experiment:

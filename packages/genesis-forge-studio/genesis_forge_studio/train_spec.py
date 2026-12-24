@@ -51,7 +51,7 @@ def main() -> None:
 
     log_dir: Path = args.log_dir
     log_dir.mkdir(parents=True, exist_ok=True)
-    (log_dir / "spec.json").write_text(spec.to_json())
+    (log_dir / "spec.json").write_text(spec.to_json(), encoding="utf-8")
     print(f"Logging to: {log_dir}")
 
     env = SpecEnvironment(spec, num_envs=num_envs, headless=True)

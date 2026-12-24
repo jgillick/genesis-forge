@@ -9,7 +9,6 @@ import os
 import re
 import secrets
 import shutil
-import signal
 import sys
 import time
 from collections import deque
@@ -21,6 +20,7 @@ from typing import Literal, TypedDict
 from genesis_forge.spec import SpecError
 
 from .files import write_text
+from .processes import ProcessTree, python_env
 from .workspace import Experiment, ExperimentKind, Workspace, complete_spec
 
 logger = logging.getLogger(__name__)
@@ -147,7 +147,9 @@ class Run:
         """
         repositories = []
         for diff in sorted((log_dir / "git").glob("*.diff")):
-            sections = dict(GIT_SECTION.findall(diff.read_text(errors="replace")))
+            sections = dict(
+                GIT_SECTION.findall(diff.read_text(encoding="utf-8", errors="replace"))
+            )
             status = sections.get("status", "")
             branch = GIT_BRANCH.search(status)
             # git status indents each file with a tab, like "\tmodified:   train.py"
@@ -250,7 +252,8 @@ class RunManager:
         self.runs: dict[str, Run] = {}
         self.logs: dict[str, RunLog] = {}
         self._queue: asyncio.Queue[str] = asyncio.Queue()
-        self._process: asyncio.subprocess.Process | None = None
+        #: The run that's training
+        self._training: ProcessTree | None = None
         self._running_id: str | None = None
         #: The ids of the runs being stopped, which end as "stopped" rather than "failed"
         self._stopping: set[str] = set()
@@ -389,14 +392,16 @@ class RunManager:
         if run.status == "queued":
             # The worker skips it when it comes up in the queue
             self._finish(run, "stopped", None)
-        elif run.status == "running" and self._running_id == run_id and self._process:
+        elif run.status == "running" and self._running_id == run_id and self._training:
             self._stopping.add(run_id)
-            process = self._process
-            self._signal_group(process.pid, signal.SIGTERM)
+            training = self._training
+            training.stop()
             try:
-                await asyncio.wait_for(self._wait_for_exit(process), STOP_TIMEOUT_SEC)
+                await asyncio.wait_for(
+                    self._wait_for_exit(training.process), STOP_TIMEOUT_SEC
+                )
             except asyncio.TimeoutError:
-                self._signal_group(process.pid, signal.SIGKILL)
+                training.kill()
         return run
 
     """
@@ -423,7 +428,7 @@ class RunManager:
 
     def _environment(self, experiment: Experiment) -> dict[str, str]:
         """The environment variables an experiment is trained with."""
-        env = {**os.environ, "PYTHONUNBUFFERED": "1"}
+        env = python_env()
         if experiment.kind == "code":
             # This points at the studio's own venv. A code experiment uses the one in its folder.
             env.pop("VIRTUAL_ENV", None)
@@ -446,29 +451,27 @@ class RunManager:
         cwd = experiment.path if experiment.kind == "code" else experiment.path.parent
 
         log.append(f"[studio] $ {' '.join(run.command)}")
-        process = await asyncio.create_subprocess_exec(
+        training = await ProcessTree.start(
             *run.command,
             cwd=cwd,
             env=self._environment(experiment),
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT,
-            # Its own process group, so stopping it also stops what uv starts
-            start_new_session=True,
             limit=MAX_LINE_BYTES,
         )
         if run.status != "queued":
             # The run was stopped while its process was starting, and is already marked stopped
-            self._signal_group(process.pid, signal.SIGKILL)
-            await process.wait()
+            training.kill()
+            await training.process.wait()
             return
-        self._process = process
+        self._training = training
         self._running_id = run.id
         run.status = "running"
         run.started_at = run.stage_at = time.time()
         run.stage = "loading"
         self._save()
 
-        exit_code = await self._follow(run, process)
+        exit_code = await self._follow(run, training)
         if run.id in self._stopping:
             status: RunStatus = "stopped"
         else:
@@ -476,13 +479,13 @@ class RunManager:
         log.append(f"[studio] exited with code {exit_code}")
         self._finish(run, status, exit_code)
 
-    async def _follow(self, run: Run, process: asyncio.subprocess.Process) -> int:
+    async def _follow(self, run: Run, training: ProcessTree) -> int:
         """
         Read a run's output until its training exits, and return the exit code. Nothing that the
         training started is left running afterwards.
         """
-        reading = asyncio.create_task(self._read_output(run, process))
-        exiting = asyncio.create_task(self._wait_for_exit(process))
+        reading = asyncio.create_task(self._read_output(run, training.process))
+        exiting = asyncio.create_task(self._wait_for_exit(training.process))
         try:
             await asyncio.wait({reading, exiting}, return_when=asyncio.FIRST_COMPLETED)
             has_read_all = reading.done()
@@ -497,7 +500,7 @@ class RunManager:
         finally:
             # This also runs when the output can't be read, like when a line is over the limit.
             # The run is then marked failed, so its training must not go on.
-            self._signal_group(process.pid, signal.SIGKILL)
+            training.kill()
             reading.cancel()
             exiting.cancel()
 
@@ -568,7 +571,7 @@ class RunManager:
         run.ended_at = time.time()
         if self._running_id == run.id:
             self._running_id = None
-            self._process = None
+            self._training = None
         self._stopping.discard(run.id)
         self._save()
 
@@ -582,7 +585,7 @@ class RunManager:
         if not has_index:
             return
         try:
-            saved_runs = json.loads(self.index_path.read_text())
+            saved_runs = json.loads(self.index_path.read_text(encoding="utf-8"))
             runs = [Run.from_dict(saved_run) for saved_run in saved_runs]
         except (ValueError, TypeError, AttributeError) as error:
             # Move a broken index aside, so the studio can start and you can still look at it
@@ -613,15 +616,3 @@ class RunManager:
     def slug(name: str) -> str:
         """An experiment's name as a folder name."""
         return re.sub(r"[^A-Za-z0-9_.-]+", "-", name).strip("-") or "spec"
-
-    @staticmethod
-    def _signal_group(pid: int, signal_number: signal.Signals) -> None:
-        """
-        Signal a run's process and everything it started. The run is started in a group of its
-        own, whose id is the process's, and the group can outlive the process.
-        """
-        try:
-            os.killpg(pid, signal_number)
-        except (ProcessLookupError, PermissionError):
-            # Everything has exited. macOS reports that as "not permitted".
-            pass

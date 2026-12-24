@@ -3,11 +3,11 @@
 import asyncio
 import errno
 import json
-import os
 import sys
 import time
 from pathlib import Path
 
+import psutil
 import pytest
 from fastapi.testclient import TestClient
 
@@ -55,6 +55,13 @@ async def wait_until_done(
         await asyncio.sleep(0.05)
 
 
+def wait_until_gone(pid: int) -> None:
+    deadline = time.monotonic() + 5
+    while psutil.pid_exists(pid):
+        assert time.monotonic() < deadline, f"process {pid} is still running"
+        time.sleep(0.05)
+
+
 def test_a_run_reports_progress_and_output(workspace: Workspace):
     async def scenario():
         manager = RunManager(workspace)
@@ -73,7 +80,7 @@ def test_a_run_reports_progress_and_output(workspace: Workspace):
     assert (run.iteration, run.total_iterations, run.eta) == (3, 3, "0:00:01")
     # Its stages ended with the first iteration
     assert (run.stage, run.stage_at) == (None, None)
-    assert run.log_dir.endswith(f"walker/logs/studio-{run.id}")
+    assert Path(run.log_dir) == workspace.root / "walker" / "logs" / f"studio-{run.id}"
     assert command == [
         "uv", "run", "--directory", str(workspace.root / "walker"),
         "python", "train.py",
@@ -170,8 +177,7 @@ def test_output_that_cant_be_read_stops_the_training(workspace: Workspace):
 
     run = asyncio.run(scenario())
     assert run.status == "failed"
-    with pytest.raises(ProcessLookupError):
-        os.kill(int(pid_file.read_text()), 0)
+    assert not psutil.pid_exists(int(pid_file.read_text()))
 
 
 def test_a_run_stopped_while_it_starts_stays_stopped(
@@ -364,12 +370,35 @@ def test_what_training_leaves_running_doesnt_hold_up_the_queue(workspace: Worksp
 
     run = asyncio.run(scenario())
     assert (run.status, run.exit_code) == ("completed", 0)
-    helper = int(pid_file.read_text())
-    deadline = time.monotonic() + 5
-    with pytest.raises(ProcessLookupError):
-        while time.monotonic() < deadline:
-            os.kill(helper, 0)
-            time.sleep(0.05)
+    wait_until_gone(int(pid_file.read_text()))
+
+
+def test_stopping_a_run_stops_what_it_started(workspace: Workspace):
+    pid_file = workspace.root / "pid"
+    # Like uv, which starts the Python that trains
+    starts_a_helper = (
+        "import subprocess, sys, time; "
+        "helper = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']); "
+        f"open({str(pid_file)!r}, 'w').write(str(helper.pid)); "
+        "print('Logging to: logs', flush=True); time.sleep(60)"
+    )
+
+    async def scenario():
+        manager = RunManager(workspace)
+        manager.start()
+        run = manager.create(workspace.experiment("code:walker"), 16, 3, "cpu")
+        run.command = [sys.executable, "-c", starts_a_helper]
+        while run.stage != "building":
+            assert run.status in ("queued", "running")
+            await asyncio.sleep(0.05)
+        assert psutil.pid_exists(int(pid_file.read_text()))
+        await manager.stop(run.id)
+        await wait_until_done(manager, run.id)
+        await manager.shutdown()
+        return run
+
+    assert asyncio.run(scenario()).status == "stopped"
+    wait_until_gone(int(pid_file.read_text()))
 
 
 def test_a_full_disk_doesnt_stop_the_queue(

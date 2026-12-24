@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 import sys
 from pathlib import Path
+
+from .processes import python_env
 
 # Building an environment compiles Genesis's kernels the first time, which can take minutes
 TIMEOUT_SEC = 600
@@ -33,7 +34,7 @@ async def run_module(module: str, *args: str, cwd: Path) -> dict:
     process = await asyncio.create_subprocess_exec(
         sys.executable, "-m", f"{__package__}.{module}", *args,
         cwd=cwd,
-        env={**os.environ, "PYTHONUNBUFFERED": "1"},
+        env=python_env(),
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.STDOUT,
     )  # fmt: skip

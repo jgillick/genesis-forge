@@ -1,5 +1,6 @@
 // Requests to the studio's server, and the types of what it sends
 import type {
+  AppStatus,
   CheckResult,
   CodeSave,
   DeployContents,
@@ -99,7 +100,22 @@ export const errorMessage = (error: unknown) => (error instanceof Error ? error.
 
 const runPath = (runId: string) => `/api/runs/${encodeURIComponent(runId)}`;
 
+const pagePath = (pageId: string) => `/api/app/pages/${pageId}`;
+
 export const api = {
+  /** Tell the server that this page is open. Without this, it counts the page as gone. */
+  checkIn: (pageId: string, unsavedEdits: boolean) =>
+    request<AppStatus>(pagePath(pageId), json("POST", { unsaved_edits: unsavedEdits })),
+
+  /** Tell the server that this page is closing. A beacon is sent even though the page is going away. */
+  sayClosed: (pageId: string, warned: boolean) => {
+    const body = new Blob([JSON.stringify({ warned })], { type: "application/json" });
+    navigator.sendBeacon(`${pagePath(pageId)}/closed`, body);
+  },
+
+  /** Quit the studio, which stops the run that's training. */
+  quit: () => request<object>("/api/app/quit", { method: "POST" }),
+
   experiments: () => request<{ workspace: string; experiments: Experiment[]; examples: Example[] }>("/api/experiments"),
 
   workspace: () => request<WorkspaceInfo>("/api/workspace"),

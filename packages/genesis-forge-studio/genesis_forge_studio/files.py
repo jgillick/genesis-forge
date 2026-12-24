@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
-import fcntl
 import hashlib
 import os
 import sys
 import tempfile
+import time
 from pathlib import Path
+
+if sys.platform == "win32":
+    import msvcrt
+else:
+    import fcntl
 
 # Where the studio starts the programs it runs for itself. ``python -m`` imports from the folder
 # it's started in first, so in someone else's folder, a file named like a library would run.
@@ -20,6 +25,11 @@ NEW_FILE_PERMISSIONS = 0o644
 
 # How many characters of the hash to keep, which is enough to tell versions of a file apart
 REVISION_LENGTH = 16
+
+# How long to keep trying to replace a file that another program is reading, which Windows
+# refuses. Virus scanners and editors do that for a moment after a file changes.
+REPLACE_TIMEOUT_SEC = 1.0
+RETRY_SEC = 0.05
 
 
 class FileChangedError(Exception):
@@ -43,19 +53,34 @@ def write_text(path: Path, text: str) -> None:
         dir=path.parent, prefix=f".{path.name}.", suffix=".tmp"
     )
     try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as file:
+        # The same line endings on every system, so a shared file only changes where it's edited
+        with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as file:
             file.write(text)
-        # mkstemp makes files that only you can read. Use the permissions the file had, or
-        # the usual ones for a new file.
-        permissions = NEW_FILE_PERMISSIONS
-        exists = path.exists()
-        if exists:
-            permissions = path.stat().st_mode & PERMISSION_BITS
-        os.chmod(temporary, permissions)
-        os.replace(temporary, path)
+        if sys.platform != "win32":
+            # mkstemp makes files that only you can read. Use the permissions the file had, or
+            # the usual ones for a new file. On Windows, they come from the folder.
+            permissions = NEW_FILE_PERMISSIONS
+            exists = path.exists()
+            if exists:
+                permissions = path.stat().st_mode & PERMISSION_BITS
+            os.chmod(temporary, permissions)
+        _replace(temporary, path)
     except BaseException:
         os.unlink(temporary)
         raise
+
+
+def _replace(source: str, target: Path) -> None:
+    deadline = time.monotonic() + REPLACE_TIMEOUT_SEC
+    while True:
+        try:
+            os.replace(source, target)
+            return
+        except PermissionError:
+            may_be_in_use = sys.platform == "win32"
+            if not may_be_in_use or time.monotonic() >= deadline:
+                raise
+        time.sleep(RETRY_SEC)
 
 
 def revision(text: str) -> str:
@@ -63,41 +88,96 @@ def revision(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()[:REVISION_LENGTH]
 
 
+class FileLocked(Exception):
+    """Another process has the lock."""
+
+
+class FileLock:
+    """
+    A lock that one process can have at a time. The system lets go of it when the process exits,
+    even if it crashes.
+
+    Args:
+        path: The file to lock, which is made if it isn't there.
+    """
+
+    def __init__(self, path: Path):
+        self.path = path
+        self._descriptor: int | None = None
+
+    def acquire(self, wait: bool = False) -> None:
+        """
+        Args:
+            wait: Wait for the process that has the lock, instead of raising.
+
+        Raises:
+            FileLocked: If another process has the lock.
+        """
+        if self._descriptor is not None:
+            return
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        descriptor = os.open(self.path, os.O_RDWR | os.O_CREAT, NEW_FILE_PERMISSIONS)
+        while not self._try_lock(descriptor):
+            if not wait:
+                os.close(descriptor)
+                raise FileLocked(f"{self.path} is locked")
+            time.sleep(RETRY_SEC)
+        self._descriptor = descriptor
+
+    @staticmethod
+    def _try_lock(descriptor: int) -> bool:
+        try:
+            if sys.platform == "win32":
+                # Windows locks a range of bytes, which doesn't have to be in the file yet
+                msvcrt.locking(descriptor, msvcrt.LK_NBLCK, 1)
+            else:
+                fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except (BlockingIOError, PermissionError):
+            return False
+        return True
+
+    def release(self) -> None:
+        if self._descriptor is not None:
+            if sys.platform == "win32":
+                # Closing the file unlocks it too, but Windows doesn't say how soon
+                msvcrt.locking(self._descriptor, msvcrt.LK_UNLCK, 1)
+            os.close(self._descriptor)
+            self._descriptor = None
+
+    def __enter__(self) -> FileLock:
+        self.acquire(wait=True)
+        return self
+
+    def __exit__(self, *error: object) -> None:
+        self.release()
+
+
 class WorkspaceLock:
     """
     Keeps two copies of the studio from opening the same workspace.
 
     Each copy would write its own list of runs over the other's, and train on the same GPU at
-    the same time. The system lets go of the lock when the studio exits, even if it crashes.
+    the same time.
 
     Args:
         state_dir: The workspace's ``.studio`` folder.
     """
 
     def __init__(self, state_dir: Path):
-        self.path = state_dir / "lock"
-        self._descriptor: int | None = None
+        self.folder = state_dir.parent
+        self._lock = FileLock(state_dir / "lock")
 
     def acquire(self) -> None:
         """
         Raises:
             WorkspaceInUseError: If another copy of the studio has the workspace open.
         """
-        if self._descriptor is not None:
-            return
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        descriptor = os.open(self.path, os.O_RDWR | os.O_CREAT, NEW_FILE_PERMISSIONS)
         try:
-            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            os.close(descriptor)
-            folder = self.path.parent.parent
+            self._lock.acquire()
+        except FileLocked:
             raise WorkspaceInUseError(
-                f"{folder} is already open in another copy of the studio"
+                f"{self.folder} is already open in another copy of the studio"
             ) from None
-        self._descriptor = descriptor
 
     def release(self) -> None:
-        if self._descriptor is not None:
-            os.close(self._descriptor)
-            self._descriptor = None
+        self._lock.release()

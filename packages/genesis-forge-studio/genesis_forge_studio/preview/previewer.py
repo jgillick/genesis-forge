@@ -6,7 +6,6 @@ import asyncio
 import hashlib
 import json
 import math
-import os
 import sys
 import time
 from pathlib import Path
@@ -14,6 +13,7 @@ from typing import Any
 
 from ..files import NEUTRAL_FOLDER, write_text
 from ..one_off import run_module
+from ..processes import python_env
 from ..robots import model_files
 from .default_pose import default_pose
 from .stages import PreviewStage
@@ -87,7 +87,7 @@ class Previewer:
             )
             # Write this after the GLB. It marks the preview as finished.
             write_text(metadata_path, json.dumps(metadata))
-        return key, json.loads(metadata_path.read_text())
+        return key, json.loads(metadata_path.read_text(encoding="utf-8"))
 
     async def pose(self, robot: dict, cwd: Path, joints: dict[str, float]) -> dict:
         """
@@ -310,7 +310,7 @@ class Previewer:
             self._process = await asyncio.create_subprocess_exec(
                 sys.executable, "-m", "genesis_forge_studio.preview", "--serve",
                 cwd=NEUTRAL_FOLDER,
-                env=self._worker_env(),
+                env=python_env(),
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 # Genesis's own output goes to the studio's terminal, where its errors help
@@ -318,7 +318,3 @@ class Previewer:
                 limit=MAX_REPLY_BYTES,
             )  # fmt: skip
         return self._process
-
-    @staticmethod
-    def _worker_env() -> dict[str, str]:
-        return {**os.environ, "PYTHONUNBUFFERED": "1"}

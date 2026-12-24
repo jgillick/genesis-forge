@@ -110,6 +110,14 @@
   padding: 6px 8px;
 }
 
+/* Quitting while a run trains */
+.modal.quit-dialog {
+  width: min(420px, calc(100vw - 32px));
+}
+.modal.quit-dialog p {
+  margin: 0;
+}
+
 /* Exporting a policy for a robot */
 .modal.deploy {
   width: min(480px, calc(100vw - 32px));

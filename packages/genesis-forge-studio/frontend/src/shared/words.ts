@@ -25,6 +25,11 @@ export function moduleOf(functionName: string): string {
   return lastDot === -1 ? "" : functionName.slice(0, lastDot);
 }
 
+/** The last part of a path, which has backslashes when the studio runs on Windows. Empty for a drive's root. */
+export function fileName(path: string): string {
+  return path.split(/[\\/]/).pop() ?? "";
+}
+
 // Words in argument names that read better spelled out
 const WORDS: Record<string, string> = {
   pos: "position",

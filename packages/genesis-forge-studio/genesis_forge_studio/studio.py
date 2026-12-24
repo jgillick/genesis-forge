@@ -29,6 +29,7 @@ from .files import (
     revision,
     write_text,
 )
+from .lifetime import Lifetime
 from .metrics import ScalarReader
 from .preview import Previewer
 from .runs import ACTIVE_STATUSES, Device, Run, RunManager
@@ -68,10 +69,18 @@ class Studio:
         self._code_times: tuple[tuple[str, int], ...] = ()
         #: Held while importing. Python's modules are shared by every request.
         self._importing = threading.RLock()
+        #: Who's using the studio, and when it quits by itself
+        self.lifetime = Lifetime(self.has_active_run)
         #: True once the studio is stopping, which ends the event streams that pages keep open
         self.closing = False
         #: Held while checking that a file hasn't changed and saving it
         self._saving = threading.Lock()
+
+    def has_active_run(self) -> bool:
+        """Whether a run is training or waiting to."""
+        return self._runs is not None and any(
+            run.status in ACTIVE_STATUSES for run in self._runs.list_runs()
+        )
 
     def _use_workspace(self, workspace: Workspace) -> None:
         self._workspace = workspace
@@ -247,10 +256,7 @@ class Studio:
         """
         folder = folder.expanduser().resolve()
         self._require_folder(folder, create)
-        has_active_run = self._runs is not None and any(
-            run.status in ACTIVE_STATUSES for run in self._runs.list_runs()
-        )
-        if has_active_run:
+        if self.has_active_run():
             raise HTTPException(
                 409, "A run is training in this workspace. Stop it before switching."
             )
@@ -314,7 +320,9 @@ class Studio:
     @staticmethod
     def _tensorboard_name(name: str) -> str:
         """A name without the commas and colons that separate folders in ``--logdir_spec``."""
-        return re.sub(r"[,:]", "-", name)
+        name = re.sub(r"[,:]", "-", name)
+        # TensorBoard would take a single letter for a Windows drive
+        return f"{name}-" if len(name) == 1 else name
 
     """
     Runs, experiments, and trying a spec out
@@ -567,7 +575,7 @@ class Studio:
     def export_folder(self, experiment_id: str) -> Path:
         """Where a spec's code goes by default: see :meth:`Workspace.code_folder`."""
         path = self.spec_experiment(experiment_id).path
-        name = json.loads(path.read_text()).get("name") or path.stem
+        name = json.loads(path.read_text(encoding="utf-8")).get("name") or path.stem
         return self.workspace.code_folder(path, str(name))
 
     def export_spec(

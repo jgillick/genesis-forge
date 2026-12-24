@@ -1,6 +1,6 @@
 import { Picker } from "../forms/Picker";
 import type { ObjectShape, SensorData } from "../shared/api";
-import { objectsLabel } from "../shared/words";
+import { fileName, objectsLabel } from "../shared/words";
 import { useBuilder } from "./BuilderContext";
 import { ManagerItems } from "./ManagerItems";
 import { sensorChoices, shapeChoices } from "./outlineChoices";
@@ -32,7 +32,7 @@ export function WorldItems({ onAddObjects, onAddManager }: WorldItemsProps) {
   const baseLink = preview?.links[0]?.name ?? null;
   return (
     <>
-      <ScenePartItem part="robot" label="Robot" detail={robot.file.split("/").pop()} />
+      <ScenePartItem part="robot" label="Robot" detail={fileName(robot.file)} />
       {sensors.map(([name, sensor]) => (
         <OutlineItem
           key={name}

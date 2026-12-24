@@ -83,6 +83,8 @@ export function useRobotPreview(experimentId: string, robot: SpecData["scene"]["
     if (!body) return;
     let current = true;
     setLoading(true);
+    // The last robot's error would hide this one's progress
+    setError(null);
     const timer = setTimeout(() => {
       api.robotPreview(experimentId, body).then(
         (p) => {

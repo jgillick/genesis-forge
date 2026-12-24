@@ -7,7 +7,10 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Body, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from genesis_forge.spec import SpecError
+
 from ..studio import StudioDep
+from ..workspace import complete_spec
 
 router = APIRouter(prefix="/api")
 
@@ -41,8 +44,20 @@ def get_registry(
 
 @router.get("/spec")
 def get_spec(studio: StudioDep, experiment: str):
-    """A spec and its revision. See :meth:`Studio.read_spec`."""
-    return studio.read_spec(experiment)
+    """
+    A spec and its revision, with what it leaves out filled in. See :meth:`Studio.read_spec`.
+    """
+    saved = studio.read_spec(experiment)
+    try:
+        return {**saved, "spec": complete_spec(saved["spec"])}
+    except SpecError as e:
+        raise HTTPException(
+            400,
+            {
+                "message": f"{e.message}. Fix it in {saved['path']}, and it opens here.",
+                "where": e.where,
+            },
+        ) from None
 
 
 @router.put("/spec")

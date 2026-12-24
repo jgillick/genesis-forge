@@ -283,7 +283,13 @@ def test_spec_runs_log_into_the_workspace(workspace: Workspace):
 
 
 def test_what_a_run_trained_with(tmp_path):
-    (tmp_path / "spec.json").write_text(json.dumps({"training": {"cfg": {"seed": 7}}}))
+    spec = {
+        "schema_version": 1,
+        "name": "n",
+        "scene": {"robot": {"file": "go2.urdf"}},
+        "training": {"cfg": {"seed": 7}},
+    }
+    (tmp_path / "spec.json").write_text(json.dumps(spec))
     (tmp_path / "git").mkdir()
     # What rsl_rl's store_code_state writes
     (tmp_path / "git" / "repo.diff").write_text(
@@ -307,7 +313,7 @@ def test_what_a_run_trained_with(tmp_path):
     trained = run.trained_with()
 
     assert trained["seed"] == 7
-    assert trained["spec"] == {"training": {"cfg": {"seed": 7}}}
+    assert trained["spec"]["training"]["cfg"] == {"seed": 7}
     assert trained["git"] == [
         {
             "name": "repo",

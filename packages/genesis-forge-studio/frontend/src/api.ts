@@ -207,7 +207,7 @@ export interface RobotJoint {
 
 /** What the preview worker is doing, and since when */
 export interface PreviewStage {
-  stage: "starting" | "building" | "exporting" | null;
+  stage: "starting" | "building" | "exporting" | "running" | null;
   stage_at: number | null;
 }
 

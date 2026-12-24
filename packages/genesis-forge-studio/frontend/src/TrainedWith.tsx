@@ -45,12 +45,24 @@ export function TrainedWith({ run }: { run: Run }) {
   const [viewing, setViewing] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
 
+  // Read again as the run's status changes, since checkpoints are written as it trains. The last
+  // reply is shown while this loads, so an open panel stays open.
   useEffect(() => {
-    // Keep showing the last reply while this loads, so an open panel stays open
-    api.trainedWith(run.id).then(setData, () => undefined);
-    // A spec run is compared with the spec as it's saved now
-    if (run.experiment_kind === "spec") api.spec(run.experiment_id).then((r) => setCurrent(r.spec), () => setCurrent(null));
-    // Checkpoints are written as it trains
+    let latest = true;
+    api.trainedWith(run.id).then(
+      (reply) => latest && setData(reply),
+      () => undefined,
+    );
+    if (run.experiment_kind === "spec") {
+      // A spec run is compared with the spec as it's saved now
+      api.spec(run.experiment_id).then(
+        (reply) => latest && setCurrent(reply.spec),
+        () => latest && setCurrent(null),
+      );
+    }
+    return () => {
+      latest = false;
+    };
   }, [run.id, run.experiment_id, run.experiment_kind, run.status]);
 
   if (!data) return null;

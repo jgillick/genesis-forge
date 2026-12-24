@@ -1,6 +1,7 @@
 """Finding experiments in a workspace, and adding specs to it."""
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -25,7 +26,6 @@ def test_finds_code_and_spec_experiments(workspace: Workspace):
 
 def test_other_json_is_not_a_spec(workspace: Workspace):
     (workspace.root / "specs" / "notes.json").write_text('{"hello": "world"}')
-    (workspace.root / "specs" / "broken.json").write_text("{not json")
     assert {e.id for e in workspace.experiments()} == {
         "code:walker",
         "spec:specs/go2.json",
@@ -120,3 +120,23 @@ def test_specs_keep_short_lists_on_one_line():
 def test_brackets_inside_a_string_are_saved_as_typed():
     data = {"joint_names": ["joint_[1e5]", "leg_[ab]{2}"], "name": "a [1,2] b"}
     assert json.loads(spec_json(data)) == data
+
+
+def test_every_example_can_be_trained():
+    examples = Path(__file__).parents[3] / "examples"
+    found = [e for e in Workspace(examples).experiments() if e.kind == "code"]
+    assert len(found) > 10
+    # This one trains with a runner of its own, which takes other arguments
+    assert [e.name for e in found if e.unsupported] == ["multi_agent_rl"]
+    navigation = next(e for e in found if e.name == "wheeled_robot_navigation")
+    assert navigation.defaults == {"num_envs": 2048, "max_iterations": 250}
+
+
+@pytest.mark.parametrize("content", [b'{"name": ', b'{"name": "caf\xe9"}'])
+def test_a_spec_that_cant_be_read_is_listed_with_why(
+    workspace: Workspace, content: bytes
+):
+    (workspace.root / "specs" / "broken.json").write_bytes(content)
+    experiments = {e.id: e for e in workspace.experiments()}
+    assert "couldn't be read" in experiments["spec:specs/broken.json"].unsupported
+    assert experiments["spec:specs/go2.json"].unsupported is None

@@ -18,8 +18,10 @@ from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
+from genesis_forge.spec import SpecError
+
 from .files import write_text
-from .workspace import Experiment, Workspace
+from .workspace import Experiment, Workspace, complete_spec
 
 logger = logging.getLogger(__name__)
 
@@ -108,8 +110,16 @@ class Run:
         """
         log_dir = Path(self.log_dir)
         spec_file = log_dir / "spec.json"
-        spec = json.loads(spec_file.read_text()) if spec_file.is_file() else None
-        seed = ((spec or {}).get("training") or {}).get("cfg", {}).get("seed")
+        spec = None
+        seed = None
+        if spec_file.is_file():
+            spec = json.loads(spec_file.read_text(encoding="utf-8"))
+            try:
+                spec = complete_spec(spec)
+                seed = spec["training"]["cfg"].get("seed")
+            except SpecError:
+                # From another version of Genesis Forge. It's still worth showing.
+                pass
 
         # rsl_rl writes one file per repository: its commit, `git status`, then `git diff`
         repos = []
@@ -258,6 +268,11 @@ class RunManager:
             )
         run_id = f"{datetime.now():%Y%m%d-%H%M%S}-{secrets.token_hex(2)}"
         if experiment.kind == "code":
+            if shutil.which("uv") is None:
+                raise ValueError(
+                    "Training a code experiment needs uv, which runs it with its own "
+                    "packages. Install it from https://docs.astral.sh/uv/"
+                )
             # train.py clears logs/<exp_name> when it starts, so every run gets its own name
             exp_name = f"studio-{run_id}"
             log_dir = experiment.path / "logs" / exp_name
@@ -333,7 +348,9 @@ class RunManager:
                 await self._execute(run)
             except Exception as e:  # keep the queue going whatever one run does
                 logger.exception("Run %s failed in the studio", run.id)
-                self.log(run.id).append(f"[studio] the run failed in the studio: {e}")
+                self.log(run.id).append(
+                    f"[studio] the run failed in the studio: {type(e).__name__}: {e}"
+                )
                 self._finish(run, "failed", None)
 
     async def _execute(self, run: Run) -> None:

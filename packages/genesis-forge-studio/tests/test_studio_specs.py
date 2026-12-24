@@ -352,3 +352,28 @@ def test_the_ground_height_is_measured_in_the_default_pose(tmp_path: Path):
         "FR_knee": 0.5,
         "tail": 0.0,
     }
+
+
+"""
+Specs written by hand
+"""
+
+
+def test_a_spec_is_opened_with_what_it_leaves_out(client: TestClient):
+    spec = client.get("/api/spec", params={"experiment": SPEC_ID}).json()["spec"]
+    assert spec["scene"]["terrain"] == {"type": "plane"}
+    assert spec["managers"] == []
+    assert spec["training"]["num_envs"] == 64
+
+
+@pytest.mark.parametrize(
+    "text, problem",
+    [("{", "couldn't be read"), ('{"schema_version": 1, "scene": {}}', "required")],
+)
+def test_a_broken_spec_says_whats_wrong(
+    client: TestClient, workspace: Workspace, text: str, problem: str
+):
+    (workspace.root / "specs" / "go2.json").write_text(text)
+    reply = client.get("/api/spec", params={"experiment": SPEC_ID})
+    assert reply.status_code == 400
+    assert problem in str(reply.json()["detail"])

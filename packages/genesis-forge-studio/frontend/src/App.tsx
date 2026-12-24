@@ -1,5 +1,6 @@
 import { FormEvent, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, errorMessage, Example, Experiment, isActive, Run, setShownWorkspace, WorkspaceInfo } from "./api";
+import { ErrorBoundary } from "./ErrorBoundary";
 import { NO_AUTOFILL } from "./inputs";
 import { arrived, hashParams, navigate, setHash, stay } from "./nav";
 import { RunView } from "./RunView";
@@ -276,6 +277,7 @@ export function App() {
             {/* Kept while the runs are shown, so its edits and 3D view stay as they were */}
             {experiment.kind === "spec" && (
               <div className="builder-host" hidden={shownView !== "build"}>
+                <ErrorBoundary key={experiment.id}>
                 <Suspense fallback={<p className="muted">Loading the builder…</p>}>
                   <Builder
                     key={experiment.id}
@@ -290,6 +292,7 @@ export function App() {
                     }}
                   />
                 </Suspense>
+                </ErrorBoundary>
               </div>
             )}
             {shownView === "runs" && (
@@ -304,7 +307,8 @@ export function App() {
                     <h2>No runs yet</h2>
                     {experiment.unsupported ? (
                       <p className="muted">
-                        The studio can't train it until its train.py takes the settings the studio passes: {CODE_TRAIN_ARGS}.
+                        The studio can't train it: {experiment.unsupported}.
+                        {experiment.kind === "code" && ` It passes train.py ${CODE_TRAIN_ARGS}.`}
                       </p>
                     ) : (
                       <p className="muted">Start one with Train, above. Its progress, charts and videos will show here.</p>

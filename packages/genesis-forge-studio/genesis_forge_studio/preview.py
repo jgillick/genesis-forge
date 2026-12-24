@@ -38,14 +38,17 @@ from .robots import model_files
 
 # Building a robot compiles Genesis's kernels the first time, which can take minutes
 REQUEST_TIMEOUT_SEC = 600
+# A function being tried answers right away, unless it never will, like one with an endless loop
+FUNCTION_TIMEOUT_SEC = 30
 # Bumped when the GLB or its metadata change, so older cached previews aren't served
 PREVIEW_FORMAT = 4
 # The preview is built without these and then posed with them, so moving the robot doesn't
 # rebuild it
 PLACEMENT_KEYS = ("pos", "quat")
 
-# What the worker is doing: loading Genesis, building a robot's scene, or writing its meshes
-PreviewStage = Literal["starting", "building", "exporting"]
+# What the worker is doing: loading Genesis, building a robot's scene, writing its meshes, or
+# running a function being tried
+PreviewStage = Literal["starting", "building", "exporting", "running"]
 
 
 class PreviewError(Exception):
@@ -311,10 +314,18 @@ class Previewer:
                 if "stage" not in reply:
                     return reply
                 self._set_stage(reply["stage"])
+                if reply["stage"] == "running":
+                    deadline = time.monotonic() + FUNCTION_TIMEOUT_SEC
         except ConnectionError as e:
             raise PreviewError(f"the preview worker stopped: {e}") from None
         except asyncio.TimeoutError:
-            raise PreviewError("Genesis took too long to build the preview") from None
+            if self.stage == "running":
+                message = (
+                    f"the function didn't finish in {FUNCTION_TIMEOUT_SEC} seconds"
+                )
+            else:
+                message = "Genesis took too long to build the preview"
+            raise PreviewError(message) from None
 
     def _set_stage(self, stage: PreviewStage | None) -> None:
         self.stage = stage
@@ -377,7 +388,10 @@ def serve() -> None:
         request = json.loads(line)
         try:
             reply = {"ok": True, "result": handlers[request["kind"]](**request["args"])}
-        except Exception as e:  # reported to the studio, and the worker keeps going
+        except (
+            Exception,
+            SystemExit,
+        ) as e:  # reported to the studio, and the worker keeps going
             reply = {"ok": False, "error": f"{type(e).__name__}: {e}"}
         replies.write(json.dumps(reply) + "\n")
 
@@ -625,10 +639,11 @@ def try_function(
     ).hexdigest()
     if key not in _tried:
         _tried.clear()
+        _report_stage("building")
         try:
             env = SpecEnvironment(spec, num_envs=1)
             env.build()
-        except Exception as e:  # reported to the editor
+        except (Exception, SystemExit) as e:  # reported to the editor
             return {"ok": False, "stage": "build", "error": error_report(e, file)}
         _tried[key] = env
     env = _tried[key]
@@ -650,6 +665,7 @@ def try_function(
 
     printed = io.StringIO()
     try:
+        _report_stage("running")
         with contextlib.redirect_stdout(printed):
             registry = Registry(spec.get("imports") or [])
             resolver = Resolver(registry, env.ref_targets(), env.num_envs)
@@ -669,7 +685,7 @@ def try_function(
                 value = None
             else:
                 value = function(env)
-    except Exception as e:  # reported to the editor
+    except (Exception, SystemExit) as e:  # reported to the editor
         return {
             "ok": False,
             "stage": "function",
@@ -722,12 +738,18 @@ def check(spec_path: Path) -> dict:
         import genesis as gs
         import torch
 
-        from genesis_forge.spec import SpecEnvironment
+        from genesis_forge.spec import SpecEnvironment, SpecError
 
         torch.set_default_device("cpu")
         gs.init(backend=gs.cpu, logging_level="warning")
         env = SpecEnvironment.from_file(spec_path, num_envs=1)
         env.build()
+        if env.action_space is None:
+            raise SpecError(
+                "the environment has no action manager, so a policy can't move the robot. "
+                "Add one, like PositionActionManager.",
+                "managers",
+            )
         env.reset()
         observations = {
             manager.name: int(manager.observation_space.shape[-1])
@@ -745,9 +767,8 @@ def check(spec_path: Path) -> dict:
             "actions": int(env.action_space.shape[-1]),
             "observations": observations,
             "observation_items": observation_items,
-            "managers": list(env.managers_by_id),
         }
-    except Exception as e:
+    except (Exception, SystemExit) as e:
         return {
             "ok": False,
             "error": f"{type(e).__name__}: {e}",

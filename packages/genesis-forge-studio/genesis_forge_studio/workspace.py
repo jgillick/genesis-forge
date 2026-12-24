@@ -8,6 +8,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
+from genesis_forge.spec import Spec
+
 from .files import write_text
 
 ExperimentKind = Literal["code", "spec"]
@@ -83,6 +85,17 @@ def spec_json(data: dict) -> str:
         return json.dumps(value)
 
     return formatted(data, "") + "\n"
+
+
+def complete_spec(data: dict) -> dict:
+    """
+    A spec with every section it leaves out filled in with its defaults, which is what the
+    builder reads. One written by hand can leave out most of them.
+
+    Raises:
+        SpecError: If it can't be read as a spec.
+    """
+    return Spec.from_dict(data).to_dict()
 
 
 def find_repo_root(start: Path) -> Path | None:
@@ -227,15 +240,19 @@ class Workspace:
         return str(path)
 
     def _code_experiment(self, folder: Path) -> Experiment:
-        source = (folder / "train.py").read_text(errors="replace")
+        source = (folder / "train.py").read_text(encoding="utf-8", errors="replace")
+        # genesis_forge.training.train_parser adds every argument the studio passes
+        parser_call = re.search(r"\btrain_parser\(([^)]*)\)", source)
         missing = [arg for arg in CODE_TRAIN_ARGS if arg not in source]
-        defaults = {}
+        if parser_call:
+            missing = []
+        defaults = {"num_envs": 4096} if parser_call else {}
         # Fill the launch form with the defaults in the project's train.py, if they're plain numbers
-        for arg, key in (
-            ("--num_envs", "num_envs"),
-            ("--max_iterations", "max_iterations"),
-        ):
-            match = re.search(rf'"{arg}"[^)]*?default=([\d_]+)\s*[,)]', source)
+        for key in ("num_envs", "max_iterations"):
+            if parser_call:
+                match = re.search(rf"\b{key}=([\d_]+)", parser_call.group(1))
+            else:
+                match = re.search(rf'"--{key}"[^)]*?default=([\d_]+)\s*[,)]', source)
             if match:
                 defaults[key] = int(match.group(1).replace("_", ""))
         return Experiment(
@@ -250,10 +267,18 @@ class Workspace:
         )
 
     def _spec_experiment(self, path: Path) -> Experiment | None:
+        experiment_id = f"spec:{self.label(path)}"
         try:
-            data = json.loads(path.read_text())
-        except (OSError, json.JSONDecodeError):
-            return None
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as e:
+            # Listed with what's wrong, since a typo made by hand shouldn't make a spec vanish
+            return Experiment(
+                id=experiment_id,
+                kind="spec",
+                name=path.stem,
+                path=path,
+                unsupported=f"{path.name} couldn't be read: {e}",
+            )
         # Other JSON files can sit in a specs/ folder too
         if (
             not isinstance(data, dict)
@@ -261,9 +286,11 @@ class Workspace:
             or "scene" not in data
         ):
             return None
-        training = data.get("training") or {}
+        training = data.get("training")
+        if not isinstance(training, dict):
+            training = {}
         return Experiment(
-            id=f"spec:{self.label(path)}",
+            id=experiment_id,
             kind="spec",
             name=str(data.get("name") or path.parent.name),
             path=path,

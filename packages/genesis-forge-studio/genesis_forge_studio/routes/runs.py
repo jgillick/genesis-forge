@@ -75,17 +75,6 @@ async def stop_run(studio: StudioDep, run_id: str):
     return run.to_dict()
 
 
-@router.get("/runs/{run_id}/log")
-async def run_log(
-    studio: StudioDep,
-    run_id: str,
-    after: int = 0,
-    limit: Annotated[int, Query(le=5000)] = 500,
-):
-    lines, count = studio.runs.log(studio.run(run_id).id).since(after, limit)
-    return {"lines": lines, "count": count}
-
-
 @router.get("/runs/{run_id}/events")
 async def run_events(
     studio: StudioDep, run_id: str, request: Request, log_after: int = 0

@@ -288,12 +288,12 @@ class Studio:
     def read_spec(self, experiment_id: str) -> dict:
         """A spec as saved, with its path, and the revision to give :meth:`save_spec`."""
         path = self.spec_experiment(experiment_id).path
-        text = path.read_text(encoding="utf-8")
-        return {
-            "path": str(path),
-            "spec": json.loads(text),
-            "revision": revision(text),
-        }
+        try:
+            text = path.read_text(encoding="utf-8")
+            data = json.loads(text)
+        except ValueError as e:  # not JSON, or not UTF-8 text
+            raise HTTPException(400, f"{path} couldn't be read: {e}") from None
+        return {"path": str(path), "spec": data, "revision": revision(text)}
 
     def save_spec(self, experiment_id: str, data: Any, based_on: str) -> dict:
         """
@@ -418,6 +418,8 @@ class Studio:
             raise HTTPException(
                 409, f"{workspace.shown_path(target)} already has a project in it"
             ) from None
+        except Exception as e:  # the spec's own modules can fail any way at all
+            raise HTTPException(400, f"{type(e).__name__}: {e}") from e
         found = next(
             (
                 e.id

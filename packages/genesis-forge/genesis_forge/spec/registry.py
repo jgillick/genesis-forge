@@ -321,6 +321,11 @@ class Registry:
                 raise SpecError(
                     f"couldn't import '{module_path}': {e}", "imports"
                 ) from e
+            except SystemExit as e:
+                # A script, like a train.py, that ran and exited. It must not end this process too.
+                raise SpecError(
+                    f"'{module_path}' calls sys.exit() when it's imported", "imports"
+                ) from e
             self._add_functions(module, module_path, None, builtin=False)
             for name, cls in vars(module).items():
                 if self._is_manager(cls) and cls.__module__ == module.__name__:

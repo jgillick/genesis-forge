@@ -149,6 +149,12 @@ def test_an_error_is_reported_with_its_line(client: TestClient):
     }
 
 
+def test_a_module_that_exits_doesnt_close_the_studio(client: TestClient):
+    reply = save(client, "studio_code_test_f", "import sys\nsys.exit(3)\n").json()
+    assert reply["error"]["line"] == 2
+    assert client.get("/api/workspace").status_code == 200
+
+
 def test_a_module_cant_hide_another(client: TestClient):
     reply = save(client, "json", "x = 1\n")
     assert reply.status_code == 400

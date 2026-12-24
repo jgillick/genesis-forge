@@ -95,9 +95,16 @@ interface RobotViewProps {
   viewRef: MutableRefObject<ViewHandle | null>;
 }
 
+/**
+ * True once something other than the robot has aimed the view's camera: an object that was
+ * picked, or the spec's camera. A robot that finishes loading after that leaves the view alone.
+ */
+type CameraPlaced = MutableRefObject<boolean>;
+
 export function RobotView(props: RobotViewProps) {
   const { preview, loading, stage, error, selection, onSelect } = props;
   const [mode, setMode] = useState<"translate" | "rotate">("translate");
+  const cameraPlaced = useRef(false);
   const [showLinks, setShowLinks] = useState(false);
   // View settings only, to reach sensors behind a panel. They aren't saved in the spec.
   const [hidden, setHidden] = useState<Set<string>>(new Set());
@@ -145,14 +152,14 @@ export function RobotView(props: RobotViewProps) {
         <axesHelper args={[0.25]} />
         {preview && (
           <Suspense fallback={null}>
-            <Robot {...props} preview={preview} selectedLink={selectedLink ?? selectedSite?.link ?? null} hidden={hidden} xray={xray} />
+            <Robot {...props} preview={preview} selectedLink={selectedLink ?? selectedSite?.link ?? null} hidden={hidden} xray={xray} cameraPlaced={cameraPlaced} />
             <Sites preview={preview} selected={selectedSite?.name ?? null} onSelect={onSelect} />
             <Sensors {...props} preview={preview} selectedSensor={selectedSensor} movable={movable} mode={mode} />
           </Suspense>
         )}
-        <Objects objects={props.objects} selected={selection?.kind === "object" ? selection.name : null} onSelect={onSelect} />
+        <Objects cameraPlaced={cameraPlaced} objects={props.objects} selected={selection?.kind === "object" ? selection.name : null} onSelect={onSelect} />
         <OrbitControls makeDefault />
-        <CameraRig viewRef={props.viewRef} framing={framing} onFrame={setFraming} />
+        <CameraRig cameraPlaced={cameraPlaced} viewRef={props.viewRef} framing={framing} onFrame={setFraming} />
       </Canvas>
       {framing && (
         <div className="camera-frame" style={{ "--aspect": framing.aspect } as React.CSSProperties}>
@@ -307,7 +314,9 @@ function Objects({
   objects,
   selected,
   onSelect,
+  cameraPlaced,
 }: {
+  cameraPlaced: CameraPlaced;
   objects: Record<string, ObjectData>;
   selected: string | null;
   onSelect: (s: Selection) => void;
@@ -328,6 +337,7 @@ function Objects({
     orbit.target.copy(center);
     camera.position.copy(center).add(new THREE.Vector3(1, -1.2, 0.8).normalize().multiplyScalar(size * 1.5));
     orbit.update();
+    cameraPlaced.current = true;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected, controls]);
   return (
@@ -434,7 +444,14 @@ function Robot({
   onSelect,
   hidden,
   xray,
-}: RobotViewProps & { preview: RobotPreview; selectedLink: string | null; hidden: Set<string>; xray: boolean }) {
+  cameraPlaced,
+}: RobotViewProps & {
+  preview: RobotPreview;
+  selectedLink: string | null;
+  hidden: Set<string>;
+  xray: boolean;
+  cameraPlaced: CameraPlaced;
+}) {
   const gltf = useGLTF(api.robotGlbUrl(preview.key));
   const [hovered, setHovered] = useState<string | null>(null);
 
@@ -455,6 +472,19 @@ function Robot({
     });
     return copy;
   }, [gltf]);
+
+  // Every preview has its own meshes and materials, which three.js keeps on the graphics card until
+  // they're disposed of
+  useEffect(
+    () => () => {
+      scene.traverse((object) => {
+        if (object instanceof THREE.Mesh) (object.material as THREE.Material).dispose();
+      });
+    },
+    [scene],
+  );
+  const glbUrl = api.robotGlbUrl(preview.key);
+  useEffect(() => () => useGLTF.clear(glbUrl), [glbUrl]);
 
   // The GLB is built at the origin; each link goes where Genesis posed it
   useEffect(() => {
@@ -502,7 +532,7 @@ function Robot({
     return null;
   }
 
-  useFitCamera(scene, preview.key, preview.links);
+  useFitCamera(scene, preview.key, preview.links, cameraPlaced);
 
   return (
     <primitive
@@ -530,7 +560,9 @@ function CameraRig({
   viewRef,
   framing,
   onFrame,
+  cameraPlaced,
 }: {
+  cameraPlaced: CameraPlaced;
   viewRef: MutableRefObject<ViewHandle | null>;
   framing: { aspect: number; fov: number } | null;
   onFrame: (framing: { aspect: number; fov: number }) => void;
@@ -548,6 +580,7 @@ function CameraRig({
         orbit.update();
         // Counts as moving it by hand, so the view stops following the robot's pose
         orbit.dispatchEvent({ type: "start" });
+        cameraPlaced.current = true;
         onFrame({ aspect: res[0] / res[1], fov });
       },
       current: () => ({ pos: view.position.toArray(), lookat: orbit?.target.toArray() ?? [0, 0, 0] }),
@@ -573,7 +606,7 @@ function CameraRig({
  * Point the camera at a robot, from far enough to see all of it. It's shown before Genesis has
  * posed it, so the camera follows each new pose until it's moved by hand.
  */
-function useFitCamera(object: THREE.Object3D, key: string, links: RobotPreview["links"]) {
+function useFitCamera(object: THREE.Object3D, key: string, links: RobotPreview["links"], cameraPlaced: CameraPlaced) {
   const { camera, controls } = useThree();
   const movedByHand = useRef<string | null>(null);
   const aimedAt = useRef<{ key: string; center: THREE.Vector3 } | null>(null);
@@ -593,11 +626,13 @@ function useFitCamera(object: THREE.Object3D, key: string, links: RobotPreview["
     const aimed = aimedAt.current;
     if (aimed?.key === key && aimed.center.distanceTo(center) < size * 0.25) return;
     aimedAt.current = { key, center };
+    // The first robot to load doesn't take the view from what was picked while it was loading
+    if (!aimed && cameraPlaced.current) return;
     const target = controls as unknown as { target: THREE.Vector3; update: () => void };
     target.target.copy(center);
     camera.position.copy(center).add(new THREE.Vector3(1, -1.2, 0.8).normalize().multiplyScalar(size * 1.6));
     target.update();
-  }, [object, key, links, camera, controls]);
+  }, [object, key, links, camera, controls, cameraPlaced]);
 }
 
 function Sensors({

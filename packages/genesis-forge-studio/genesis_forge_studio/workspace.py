@@ -200,7 +200,7 @@ class Workspace:
             has_modules = self._holds_python(experiment.path.parent)
             if has_modules:
                 return True
-            has_code_paths = self._names_code(experiment.path)
+            has_code_paths = self.names_code(experiment.path)
             if has_code_paths:
                 return True
         return False
@@ -225,7 +225,7 @@ class Workspace:
         return False
 
     @staticmethod
-    def _names_code(spec_path: Path) -> bool:
+    def names_code(spec_path: Path) -> bool:
         """
         Whether a spec names Python by its path: in its ``imports``, a ``$code`` value, or a
         ``class_name`` that rsl_rl would import, like ``my_package.models:MyActor``.

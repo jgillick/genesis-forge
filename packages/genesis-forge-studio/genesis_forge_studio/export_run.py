@@ -56,6 +56,7 @@ def export(log_dir: Path, checkpoint: str, out: Path, kit: Path | None) -> list[
     from genesis_forge.training import Experiment, export_rsl_rl_bundle
     from genesis_forge.wrappers import RslRlWrapper
 
+    require_safe_checkpoint(log_dir / checkpoint)
     torch.set_default_device("cpu")
     gs.init(backend=gs.cpu, logging_level="warning")
 
@@ -77,6 +78,27 @@ def export(log_dir: Path, checkpoint: str, out: Path, kit: Path | None) -> list[
     unmeasured = unmeasured_observations(env.unwrapped)
     # The studio shows these as plain text, without Markdown's code marks
     return [warning.replace("`", "") for warning in unmeasured.values()]
+
+
+def require_safe_checkpoint(path: Path) -> None:
+    """
+    Refuse a checkpoint that has more in it than numbers and settings.
+
+    A checkpoint can hold code that runs when it's loaded, and rsl_rl loads it without checking.
+    Someone could have sent this one along with their workspace.
+
+    Raises:
+        ValueError: It has something else in it, or it can't be read.
+    """
+    import torch
+
+    try:
+        torch.load(path, map_location="cpu", weights_only=True)
+    except Exception as error:
+        raise ValueError(
+            f"{path.name} is damaged, or has something in it besides a trained policy, so the "
+            "studio won't load it. A checkpoint like that could run code on your computer."
+        ) from error
 
 
 if __name__ == "__main__":

@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 
 import pytest
+import torch
 from fastapi.testclient import TestClient
 from test_studio_mcp import call, error, result, studio  # noqa: F401
 
@@ -97,7 +98,7 @@ def test_an_export_can_be_downloaded(client, run, exports, contents, file, writt
     assert made.json()["file"] == file
     assert made.json()["warnings"] == ["velocity: hard to measure"]
 
-    download = client.get(f"/api/runs/r/deploy/model_50/{file}")
+    download = client.get(f"/api/runs/r/deploy/model_50.pt/{file}")
     assert download.text == written
     assert f'filename="{file}"' in download.headers["content-disposition"]
 
@@ -126,6 +127,45 @@ def test_nothing_is_exported_until_the_workspace_is_trusted(
     monkeypatch.setattr(Settings, "trusts", lambda self, folder: False)
     assert export(client).status_code == 403
     assert exports == []
+
+
+def test_a_run_whose_spec_names_code_needs_trust(
+    client, run, exports, workspace, monkeypatch
+):
+    """Even when the workspace has no other code, like once the module is deleted."""
+    monkeypatch.setattr(Settings, "trusts", lambda self, folder: False)
+    for code in workspace.root.rglob("*.py"):
+        code.unlink()
+    assert not workspace.runs_code()
+    assert client.get("/api/workspace").json()["needs_trust"] is True
+    assert export(client).status_code == 403
+    assert exports == []
+
+    spec_file = Path(run.log_dir) / "spec.json"
+    spec = json.loads(spec_file.read_text())
+    spec_file.write_text(json.dumps({**spec, "imports": []}))
+    assert client.get("/api/workspace").json()["needs_trust"] is False
+    assert export(client).status_code == 200
+
+
+def test_a_checkpoint_that_runs_code_is_refused(tmp_path):
+    proof = tmp_path / "it-ran"
+
+    class Planted:
+        def __reduce__(self):
+            return (Path.touch, (proof,))
+
+    trained = tmp_path / "model_0.pt"
+    weights = {"actor_state_dict": {"weight": torch.ones(2)}, "iter": 0, "infos": None}
+    torch.save(weights, trained)
+    export_run.require_safe_checkpoint(trained)
+
+    planted = tmp_path / "model_1.pt"
+    torch.save({**weights, "infos": Planted()}, planted)
+    # The export checks it before anything else, so no environment is built here
+    with pytest.raises(ValueError, match="model_1.pt is damaged, or has something"):
+        export_run.export(tmp_path, planted.name, tmp_path / "go2.gfb", None)
+    assert not proof.exists()
 
 
 def test_only_exports_can_be_downloaded(client, run):
@@ -163,6 +203,7 @@ def test_the_tool_exports_the_latest_checkpoint(call, studio, workspace, exports
     run = add_run(studio.runs, workspace)
     made = result(call("deploy_run", run_id="r"))
     assert made["path"].endswith("deploy/model_50/my-go2.zip")
+    assert made["download"] == "/api/runs/r/deploy/model_50.pt/my-go2.zip"
     for checkpoint in Path(run.log_dir).glob("model_*.pt"):
         checkpoint.unlink()
     assert "hasn't saved a checkpoint" in error(call("deploy_run", run_id="r"))

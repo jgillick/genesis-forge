@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Annotated
+from urllib.parse import quote
 
 from fastapi import HTTPException
 from pydantic import Field
@@ -91,15 +92,20 @@ class RunTools(ToolGroup):
         the policy and how to use it, for a robot that already has a control program. A
         "starter_kit" is a .zip file with the bundle, a README, and a run.py where only
         reading the sensors and sending to the motors is left to write. Returns the file's
-        path, and warnings to tell the person about, such as observations that most robots
-        can't measure.
+        path, where to download it from the address that serves these tools, and warnings to
+        tell the person about, such as observations that most robots can't measure.
+
+        run.py moves a real robot. Read the README in the .zip file before helping with it, and
+        leave running it to the person. `python run.py --check` is safe, since it moves nothing.
         """
         if checkpoint is None:
             checkpoints = self.studio.run(run_id).trained_with()["checkpoints"]
             if not checkpoints:
                 raise HTTPException(400, "The run hasn't saved a checkpoint yet")
             checkpoint = checkpoints[-1]["file"]
-        return await self.studio.deploy_run(run_id, checkpoint, contents)
+        made = await self.studio.deploy_run(run_id, checkpoint, contents)
+        location = "/".join(map(quote, (run_id, "deploy", checkpoint, made["file"])))
+        return {**made, "download": f"/api/runs/{location}"}
 
     @tool(READ_ONLY)
     def run_metrics(

@@ -160,7 +160,18 @@ class Studio:
         is_trusted = self.settings.trusts(self._workspace.root)
         if is_trusted:
             return False
-        return self._workspace.runs_code()
+        return self._workspace.runs_code() or self._runs_name_code()
+
+    def _runs_name_code(self) -> bool:
+        """
+        Whether a run's own copy of its spec names Python by its path. An export builds that copy,
+        and the spec it came from may be gone, or have changed since.
+        """
+        return any(
+            self.workspace.names_code(Path(run.log_dir) / "spec.json")
+            for run in self.runs.list_runs()
+            if run.experiment_kind == "spec"
+        )
 
     def require_trust(self) -> None:
         """Refuse to go on when that would run code the person hasn't said may run."""
@@ -354,7 +365,8 @@ class Studio:
             raise HTTPException(
                 400,
                 f"{run.name} is a code experiment, which the studio can't export. The "
-                "deployment guide shows how to do it with a short script.",
+                "deployment guide shows how to do it with a short script: "
+                "https://docs.genesisforge.io/en/latest/guide/deployment.html",
             )
         checkpoints = [saved["file"] for saved in run.trained_with()["checkpoints"]]
         if checkpoint not in checkpoints:

@@ -74,22 +74,24 @@ def run(bundle: Bundle) -> None:
     stop_motors()
     print("Running. Press Ctrl-C to stop.")
     try:
-        next_step = time.monotonic()
+        last_step = time.monotonic()
         while True:
-            readings = read_sensors()
-$previous_actions            observation = observation_assembler.assemble(readings)
+$readings            observation = observation_assembler.assemble(readings)
+
+            # Get and handle actions
             actions = policy(observation)
             targets = action_processor.process(actions)
             send_to_motors(targets.by_joint)
 
-            next_step += step_time
-            time_left = next_step - time.monotonic()
+            # Keep loop timing aligned with the policy's training rate
+            time_left = (last_step + step_time) - time.monotonic()
             if time_left > 0:
                 time.sleep(time_left)
+                last_step += step_time
                 continue
-            # This step took too long. Start timing again from now, rather than rushing the next
-            # steps to catch up.
-            next_step = time.monotonic()
+            last_step = time.monotonic()
+
+            # If this step took longer than the training rate, warn once
             if not warned_slow:
                 print(f"Warning: a step took longer than {step_time * 1000:.0f} ms")
                 warned_slow = True

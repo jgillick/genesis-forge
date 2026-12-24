@@ -1,12 +1,14 @@
 # Run $name on your robot
 
-This runs a policy trained with [Genesis Forge](https://github.com/jgillick/genesis-forge) on a real robot. Your robot doesn't need Genesis or torch.
+This folder has your trained policy, and a program that runs it on a real robot. The only parts
+left to write are the ones that read your robot's sensors and move its motors.
 
-| File | What it is |
-| --- | --- |
-| `$bundle_file` | The trained policy, and how to use it: what it observes, and how its actions become joint targets. |
-| `run.py` | The program that runs the policy. You fill in the parts that talk to your robot. |
-| `requirements.txt` | The Python packages it needs. |
+- `$bundle_file` is the trained policy, along with how to use it
+- `run.py` is the program that runs the policy
+- `requirements.txt` lists the Python packages it needs
+
+It was made with Genesis Forge (https://github.com/jgillick/genesis-forge), but you don't need
+to install Genesis Forge, Genesis or torch on your robot.
 
 ## Set it up
 
@@ -18,7 +20,8 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-Check that the install works. This doesn't use the sensors or motors:
+Next, check that the policy runs on your robot's computer. This doesn't use the sensors or
+motors, so nothing will move:
 
 ```bash
 python run.py --check
@@ -26,42 +29,37 @@ python run.py --check
 $custom_processors
 ## Fill in run.py
 
-There are three functions to write, each marked with a `TODO`:
+There are three functions for you to write, each marked with a `TODO`:
 
-- **`read_sensors`** returns what the policy observes, from the table below. A table entry that mentions `JOINTS` means the list at the top of `run.py`.
-- **`send_to_motors`** sends each joint its target.
-- **`stop_motors`** makes the robot safe. It's called before the first step, and whenever the program stops.
+- `read_sensors` returns what the policy observes. Each value has a comment that says what it is.
+- `send_to_motors` moves each joint to its target.
+- `stop_motors` makes the robot safe. It's called before the first step, and whenever the
+  program stops.
 
-Until you write them, the program stops with an error that says what's missing.
+If you start the program before they're written, it stops with an error that says what's missing.
 
-### What the policy observes
+### Reading the sensors
 
-| Name | Values | What it is |
-| --- | --- | --- |
-$observations
-
-Use the same units, directions and order as in training. Genesis uses metres, radians and seconds. A wrong unit or a flipped sign is the most common reason a robot misbehaves, and nothing can detect it for you.
+Your sensor values need the same units, directions and order as in training. Genesis uses
+meters, radians and seconds. A wrong unit or a flipped sign is the most common reason a robot
+misbehaves, and the program can't detect it for you.
 $warnings
-### What it controls
+### Moving the motors
 
 $joints
-
-Set your motor controllers to the same gains. The policy learned how the joints respond with them.
 $randomized
 ## The first run
 
-A policy that works in the simulator can still make sudden, strong movements on a real robot.
+A policy that works in the simulator can still make sudden, strong movements on a real robot, so
+take these steps the first time:
 
-1. Put the robot on a stand or in a harness, with its feet or wheels off the ground.
-${starting_pose}1. Keep a hand on the power switch.
-1. Start the program:
+$first_run_steps
 
-    ```bash
-    python run.py
-    ```
+The policy was trained to run $control_hz times a second. The program keeps that rate, and prints a
+warning if a step takes too long.
 
-The policy was trained to run $control_hz times a second. The program keeps that rate, and prints a warning if a step takes too long.
+## If the robot misbehaves
 
-## If it misbehaves
-
-Look at the observations first: their units, directions and order. The [deployment guide](https://docs.genesisforge.io/en/latest/guide/deployment.html#troubleshooting) has more to check.
+Check the units, directions and order of your sensor values first. If they're right, the
+deployment guide has more to try:
+https://docs.genesisforge.io/en/latest/guide/deployment.html#troubleshooting

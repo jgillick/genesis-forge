@@ -27,10 +27,10 @@ from .errors import ExportError
 
 # What each kind of action manager's targets are, by its deploy_type
 TARGET_UNITS = {
-    "position": "position, in radians (metres for a sliding joint)",
-    "position_within_limits": "position, in radians (metres for a sliding joint)",
-    "velocity": "velocity, in radians per second (metres per second for a sliding joint)",
-    "torque": "torque, in newton metres (newtons for a sliding joint)",
+    "position": "position, in radians (meters for a sliding joint)",
+    "position_within_limits": "position, in radians (meters for a sliding joint)",
+    "velocity": "velocity, in radians per second (meters per second for a sliding joint)",
+    "torque": "torque, in newton meters (newtons for a sliding joint)",
 }
 
 # The observations that most robots have no sensor for, and what to do about each
@@ -49,7 +49,9 @@ NO_SENSOR = {
     ),
 }
 
+# How long the lines of run.py's comments and the README can be
 LINE_LENGTH = 88
+README_LINE_LENGTH = 96
 
 
 def unmeasured_observations(env: Any) -> dict[str, str]:
@@ -239,11 +241,11 @@ class _StarterKit:
             name=self.name,
             bundle_file=self._quoted(self.bundle.path.name),
             joints=self._joints_constant(),
-            sensors="\n".join(self._sensor_lines(entry) for entry in self.sensed),
+            sensors="\n\n".join(self._sensor_lines(entry) for entry in self.sensed),
             control_hz=self._control_hz,
             targets=self._targets_doc(),
             policy=self._template(f"{policy}.py.tmpl").substitute().rstrip(),
-            previous_actions=self._previous_actions_lines(),
+            readings=self._readings_lines(),
         )
 
     def _is_recurrent(self) -> bool:
@@ -323,15 +325,15 @@ class _StarterKit:
         """What an action manager's targets are, like "velocity, in radians per second"."""
         return TARGET_UNITS.get(spec.deploy_type, f"{spec.deploy_type} target")
 
-    def _previous_actions_lines(self) -> str:
-        """The lines that add the policy's own actions to the sensor readings."""
-        if not self.previous_actions:
-            return ""
-        indent = " " * 12
-        lines = [f"{indent}# The policy also observes what it did in the last step"]
+    def _readings_lines(self) -> str:
+        """The lines that read the sensors, and add the policy's own actions if it observes them."""
+        comment = "# Assemble observations"
+        if self.previous_actions:
+            comment += ", including the actions from the last step"
+        lines = [comment, "readings = read_sensors()"]
         for name, source in self.previous_actions.items():
-            lines.append(f"{indent}readings[{self._quoted(name)}] = {source}")
-        return "\n".join(lines) + "\n"
+            lines.append(f"readings[{self._quoted(name)}] = {source}")
+        return textwrap.indent("\n".join(lines), " " * 12) + "\n"
 
     """
     README.md and requirements.txt
@@ -342,13 +344,12 @@ class _StarterKit:
             name=self.name,
             bundle_file=self.bundle.path.name,
             custom_processors=self._custom_processors_text(),
-            observations="\n".join(self._observation_rows()),
             warnings=self._warnings_text(),
             joints="\n\n".join(
-                self._joint_table(spec) for spec in self.manifest.actions
+                self._joints_text(spec) for spec in self.manifest.actions
             ),
             randomized=self._randomized_text(),
-            starting_pose=self._starting_pose_text(),
+            first_run_steps=self._first_run_steps(),
             control_hz=self._control_hz,
         )
 
@@ -364,52 +365,69 @@ class _StarterKit:
         if not modules:
             return ""
         names = ", ".join(f"`{module}`" for module in modules)
-        return (
-            f"\nThis bundle uses your own action processor, from {names}. Copy that code to the "
-            f"robot too, where Python can import it.\n"
+        text = (
+            f"This policy also uses your own action processor, from {names}. Copy that code to "
+            f"your robot too, and put it where Python can import it."
         )
-
-    def _observation_rows(self) -> list[str]:
-        rows = []
-        for entry in self.manifest.observations.entries:
-            if entry.padding:
-                continue
-            if entry.name in self.previous_actions:
-                description = (
-                    "The policy's own last actions. `run.py` fills this in for you."
-                )
-            else:
-                parts = [self._description(entry), self._values_text(entry)]
-                description = " ".join(part for part in parts if part)
-            rows.append(self._table_row([f"`{entry.name}`", entry.size, description]))
-        return rows
+        return f"\n{self._wrapped(text)}\n"
 
     def _warnings_text(self) -> str:
         unmeasured = unmeasured_observations(self.env)
         if not unmeasured:
             return ""
-        lines = [f"- **`{name}`:** {reason}" for name, reason in unmeasured.items()]
-        return "\nSome of these need more than a sensor:\n\n" + "\n".join(lines) + "\n"
+        items = [
+            self._wrapped(f"`{name}`: {reason}", bullet="- ")
+            for name, reason in unmeasured.items()
+        ]
+        return "\nSome values need more than a sensor:\n\n" + "\n".join(items) + "\n"
 
-    def _joint_table(self, action_spec: ActionManagerSpec) -> str:
+    def _joints_text(self, action_spec: ActionManagerSpec) -> str:
         """An action manager's joints, with the actuator settings each was trained with."""
+        target = self._wrapped(f"Each target is a {self._target_text(action_spec)}.")
         settings = [
-            (actuator, name)
+            name
             for actuator in self.manifest.actuators
             for name in actuator.values
             if set(actuator.joint_names) & set(action_spec.joint_names)
         ]
+        if not settings:
+            joints = [f"- `{joint}`" for joint in action_spec.joint_names]
+            return f"{target} The joints are:\n\n" + "\n".join(joints)
         # Two actuator managers can each set the same thing for different joints
-        columns = list(dict.fromkeys(name for _, name in settings))
-        rows = [
-            self._table_row(["Joint", *(f"`{column}`" for column in columns)]),
-            self._table_row(["---"] * (len(columns) + 1)),
-        ]
+        columns = list(dict.fromkeys(settings))
+        rows = [["joint", *columns]]
         for joint in action_spec.joint_names:
             values = [self._actuator_value(joint, column) for column in columns]
-            rows.append(self._table_row([f"`{joint}`", *values]))
-        target = self._target_text(action_spec)
-        return f"Each target is a {target}.\n\n" + "\n".join(rows)
+            rows.append([joint, *values])
+        advice = self._wrapped(
+            "The policy learned how the joints respond with the settings below, so set your "
+            "motor controllers to the same gains and limits:"
+        )
+        return f"{target}\n\n{advice}\n\n```text\n{self._aligned(rows)}\n```"
+
+    @staticmethod
+    def _aligned(rows: list[list[str]]) -> str:
+        """Rows of text, with spaces between the columns so they line up."""
+        widths = [
+            max(len(cell) for cell in column) for column in zip(*rows, strict=True)
+        ]
+        lines = []
+        for row in rows:
+            cells = [cell.ljust(width) for cell, width in zip(row, widths, strict=True)]
+            lines.append("   ".join(cells).rstrip())
+        return "\n".join(lines)
+
+    @staticmethod
+    def _wrapped(text: str, bullet: str = "") -> str:
+        """A paragraph or list item of the README, wrapped so it's easy to read as plain text."""
+        return textwrap.fill(
+            text,
+            README_LINE_LENGTH,
+            initial_indent=bullet,
+            subsequent_indent=" " * len(bullet),
+            break_long_words=False,
+            break_on_hyphens=False,
+        )
 
     def _actuator_value(self, joint: str, name: str) -> str:
         """One actuator setting of a joint, or an empty string if nothing sets it."""
@@ -421,32 +439,38 @@ class _StarterKit:
         return ""
 
     def _randomized_text(self) -> str:
-        """Which actuator settings training varied, so the values in the table are the middle."""
+        """Which actuator settings training varied, so the values shown are the middle."""
         names = self._randomized_names(self.manifest.actuators)
         if not names:
             return ""
         settings = ", ".join(f"`{name}`" for name in names)
-        return f"\nTraining varied these around the values above: {settings}.\n"
+        text = f"Training varied some of these around the values above: {settings}."
+        return f"\n{self._wrapped(text)}\n"
 
-    def _starting_pose_text(self) -> str:
-        """The step of the first run that puts the robot in its default pose, if it has one."""
+    def _first_run_steps(self) -> str:
+        """The numbered steps of the first run."""
+        steps = [
+            "Put the robot on a stand or in a harness, with its feet or wheels off the ground."
+        ]
         has_default_pose = any(
             "default_pos" in actuator.values for actuator in self.manifest.actuators
         )
-        if not has_default_pose:
-            return ""
-        return (
-            "1. Move the joints to the `default_pos` in the table above, slowly. The policy "
-            "expects to start near it, and can jump if the robot is far from it.\n"
+        if has_default_pose:
+            steps.append(
+                "Slowly move the joints to the `default_pos` values above. The policy expects to "
+                "start near them, and the robot can jump if it starts far away."
+            )
+        steps.append("Keep a hand on the power switch.")
+        steps.append(
+            "Start the program with `python run.py`, and press Ctrl-C to stop it."
         )
+        items = [
+            self._wrapped(step, bullet=f"{number}. ")
+            for number, step in enumerate(steps, start=1)
+        ]
+        return "\n".join(items)
 
     @staticmethod
     def _randomized_names(actuators: tuple[ActuatorSpec, ...]) -> list[str]:
         names = [name for actuator in actuators for name in actuator.randomized]
         return list(dict.fromkeys(names))
-
-    @staticmethod
-    def _table_row(cells: list[Any]) -> str:
-        """A row of a Markdown table. A | in a cell would start another one, so it's escaped."""
-        escaped = [str(cell).replace("|", "\\|") for cell in cells]
-        return f"| {' | '.join(escaped)} |"

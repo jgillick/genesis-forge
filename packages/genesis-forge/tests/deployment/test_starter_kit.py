@@ -176,6 +176,25 @@ def test_the_loop_runs_the_policy_and_stops_the_motors(
     assert events == ["stop", "send", "send", "send", "stop"]
 
 
+def test_the_loop_keeps_the_rate_the_policy_was_trained_at(
+    make_env, make_kit, load_program, walking_cfg, monkeypatch
+):
+    program = load_program(make_kit(make_env(cfg=walking_cfg, dt=0.02)))
+    now = 0.0
+    slept = []
+
+    def sleep(seconds):
+        nonlocal now
+        now += seconds
+        slept.append(seconds)
+
+    clock = SimpleNamespace(monotonic=lambda: now, sleep=sleep)
+    monkeypatch.setattr(program, "time", clock)
+    run_for(program, 4, {"gyro": [0.1, 0.2, 0.3]})
+    # Every step waits, not only the first
+    assert slept == pytest.approx([0.02] * 4)
+
+
 def test_the_policy_gets_its_own_last_actions(
     make_env, make_kit, load_program, walking_cfg, monkeypatch
 ):
@@ -232,13 +251,13 @@ def test_each_observation_is_described(make_env, make_kit, walking_cfg):
     walking_cfg["mystery"] = {"fn": lambda env: torch.zeros(env.num_envs, 2)}
     kit = make_kit(make_env(cfg=walking_cfg))
     program = (kit / "run.py").read_text()
-    readme = (kit / "README.md").read_text()
     assert "# Body-frame angular velocity, in rad/s. 3 values." in program
     # Nothing says what this one is
-    assert '        # 2 values.\n        "mystery": ...,' in program
+    # There's a blank line before it, so it's clear which value each comment is for
+    assert '\n\n        # 2 values.\n        "mystery": ...,' in program
     # The policy's own actions are filled in, so they aren't asked for
     assert '"last_actions": ...' not in program
-    assert "| `last_actions` | 3 | The policy's own last actions." in readme
+    assert 'readings["last_actions"] = action_processor.last_raw_actions' in program
 
 
 def test_a_command_says_what_its_values_are(make_env, make_kit):
@@ -256,9 +275,10 @@ def test_a_command_says_what_its_values_are(make_env, make_kit):
 
 def test_the_readme_has_the_gains(make_env, make_kit):
     readme = (make_kit(make_env()) / "README.md").read_text()
-    assert "| Joint | `kp` | `kv` | `default_pos` |" in readme
-    assert "| `FL_knee` | 50 | 0.5 | 0.2 |" in readme
-    assert "Move the joints to the `default_pos`" in readme
+    # The columns line up as plain text
+    assert "joint     kp   kv    default_pos" in readme
+    assert "FL_knee   50   0.5   0.2" in readme
+    assert "2. Slowly move the joints to the `default_pos`" in readme
 
 
 def test_observations_without_a_sensor_are_pointed_out(
@@ -272,7 +292,7 @@ def test_observations_without_a_sensor_are_pointed_out(
     walking_cfg["velocity"] = {"fn": velocity()}
     env = make_env(cfg=walking_cfg)
     assert list(unmeasured_observations(env)) == ["velocity"]
-    assert "- **`velocity`:** Most robots" in (make_kit(env) / "README.md").read_text()
+    assert "- `velocity`: Most robots" in (make_kit(env) / "README.md").read_text()
 
 
 def test_a_bundle_without_an_onnx_policy_is_refused(make_env, tmp_path):

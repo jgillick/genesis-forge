@@ -79,7 +79,7 @@ The zip file has everything to copy to your robot:
 | ---- | ---------- |
 | `go2_walk.gfb` | The bundle |
 | `run.py` | Runs the policy at the rate it was trained at, and stops the motors when the program ends |
-| `README.md` | How to set it up, with tables of the observations, the joints and their gains |
+| `README.md` | How to set it up, the motor gains it was trained with, and what to do on the first run |
 | `requirements.txt` | The Python packages it needs |
 
 There are three functions to fill in, because they depend on your hardware: `read_sensors`, `send_to_motors` and `stop_motors`. `read_sensors` lists each value the policy needs, with a comment that says what it is. For example:
@@ -91,6 +91,7 @@ def read_sensors() -> dict:
         # The command the policy is asked to follow, like a target velocity or pose,
         # from a command manager. In order: lin_vel_x, lin_vel_y, ang_vel_z.
         "velocity_cmd": ...,
+
         # The position of the entity's DOFs. One value for each joint, in the order of
         # JOINTS.
         "dof_position": ...,

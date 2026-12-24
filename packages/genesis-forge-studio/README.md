@@ -2,6 +2,29 @@
 
 A local web app for running and watching [Genesis Forge](https://github.com/jgillick/genesis-forge) experiments.
 
+## Install
+
+Install it into the same environment as your Genesis Forge project:
+
+```bash
+pip install genesis-forge-studio
+```
+
+Or with uv:
+
+```bash
+uv add genesis-forge-studio
+```
+
+This installs Genesis Forge too, if you don't have it yet. You'll need Python 3.10 or newer. The
+exact versions depend on [Genesis](https://genesis-world.readthedocs.io/en/latest/user_guide/overview/installation.html),
+and uv or pip will tell you if yours isn't supported. To train code experiments, you'll also need
+[uv](https://docs.astral.sh/uv/), which the studio runs them with.
+
+To run it from a checkout of the repository instead, see [Developing the frontend](#developing-the-frontend).
+
+## Start it
+
 ```bash
 gf-studio                     # serves http://127.0.0.1:8765, for the workspace opened last
 gf-studio --workspace ./my-experiments --port 9000
@@ -40,7 +63,17 @@ its file changes, and asks first when it has unsaved edits.
 
 ## Developing the frontend
 
+In a checkout, the frontend has to be built once before `gf-studio` can serve it. You'll need
+Node.js for this:
+
 ```bash
-just studio        # build the frontend into genesis_forge_studio/static/
-just studio-dev    # Vite dev server on :5173, proxying the API to gf-studio on :8765
+uv sync
+uv run just studio        # build the frontend into genesis_forge_studio/static/
+uv run gf-studio
+```
+
+To work on it, use the dev server, which reloads as you edit:
+
+```bash
+uv run just studio-dev    # Vite dev server on :5173, proxying the API to gf-studio on :8765
 ```

@@ -373,7 +373,7 @@ class RunManager:
         the spec, so editing the spec while the run is queued doesn't change what it trains.
         """
         runs_dir = self.workspace.state_dir / "runs"
-        log_dir = runs_dir / self._slug(experiment.name) / run_id
+        log_dir = runs_dir / self.slug(experiment.name) / run_id
         log_dir.mkdir(parents=True)
         spec_copy = log_dir / "spec.json"
         shutil.copyfile(experiment.path, spec_copy)
@@ -610,7 +610,7 @@ class RunManager:
             logger.warning("Couldn't save the list of runs: %s", error)
 
     @staticmethod
-    def _slug(name: str) -> str:
+    def slug(name: str) -> str:
         """An experiment's name as a folder name."""
         return re.sub(r"[^A-Za-z0-9_.-]+", "-", name).strip("-") or "spec"
 

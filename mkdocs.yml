@@ -249,6 +249,7 @@ nav:
       - Deployment:
           - Overview: api/deployment/index.md
           - export: api/deployment/export.md
+          - Robot starter kit: api/deployment/starter_kit.md
           - Parity: api/deployment/parity.md
           - Contract: api/deployment/contract.md
       - Runtime:

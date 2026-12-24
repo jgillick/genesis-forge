@@ -353,7 +353,7 @@ Paths in this section and the next are relative to
 | Terrain layouts and subterrain types | `terrain/` |
 | Wrappers | `wrappers/` |
 | Helpers for example train/eval/play scripts (`Experiment`, `run_policy`, ...) | `training/` — RSL-RL-specific code only in `training/rsl_rl.py` |
-| Deployment export | `deployment/` — reads the contract off managers, gates it on parity |
+| Deployment export | `deployment/` — reads the contract off managers, gates it on parity. The robot starter kit's files are in `deployment/templates/` |
 | Robot-side runtime | `packages/genesis-forge-runtime/genesis_forge_runtime/` (from the repo root) |
 | JSON environment specs | `spec/` — the format, a registry read off the managers and MDP functions, `SpecEnvironment`, and `project.py`, which writes a spec out as a plain-Python project (`codegen.py` writes its `environment.py`) |
 | The studio web app | `packages/genesis-forge-studio/genesis_forge_studio/` (from the repo root); its tools for AI assistants are in `mcp_tools/`, and `mcp_server.py` serves them at `/mcp` |

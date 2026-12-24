@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from ..files import NEUTRAL_FOLDER, write_text
+from ..one_off import run_module
 from ..robots import model_files
 from .default_pose import default_pose
 from .stages import PreviewStage
@@ -33,8 +34,6 @@ PLACEMENT_KEYS = ("pos", "quat")
 CACHE_KEY_LENGTH = 20
 # The longest reply the studio can read from the worker
 MAX_REPLY_BYTES = 2**24
-# How much to show of the output of a check that crashed
-CHECK_OUTPUT_LINES = 40
 
 MM_PER_METRE = 1000
 # Genesis measures in float32, so a robot that's already on the ground can measure a tiny bit
@@ -210,31 +209,9 @@ class Previewer:
         Returns ``{"ok": True, "observations": …, "observation_items": …, "actions": …}``,
         or ``{"ok": False, "error": …}`` with the error and the end of the output.
         """
-        process = await asyncio.create_subprocess_exec(
-            sys.executable, "-m", "genesis_forge_studio.preview",
-            "--check", str(spec_path),
-            cwd=spec_path.parent,
-            env=self._worker_env(),
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.STDOUT,
-        )  # fmt: skip
-        try:
-            output, _ = await asyncio.wait_for(
-                process.communicate(), REQUEST_TIMEOUT_SEC
-            )
-        except asyncio.TimeoutError:
-            process.kill()
-            return {"ok": False, "error": "building the environment timed out"}
-        lines = output.decode(errors="replace").splitlines()
-        # The result is the last line. The lines before it are Genesis's log output.
-        try:
-            return json.loads(lines[-1])
-        except (IndexError, json.JSONDecodeError):
-            return {
-                "ok": False,
-                "error": f"the check exited with code {process.returncode}",
-                "output": "\n".join(lines[-CHECK_OUTPUT_LINES:]),
-            }
+        return await run_module(
+            "preview", "--check", str(spec_path), cwd=spec_path.parent
+        )
 
     async def shutdown(self) -> None:
         if self._process is not None and self._process.returncode is None:

@@ -42,6 +42,8 @@ problems only show when Genesis builds the environment, so check_build afterward
 no built-in function fits, write_code a module next to the spec, try_function it, and
 add it to the spec. Then start_run, and follow it with get_run and run_metrics.
 
+When a run has trained well, deploy_run exports its policy to run on a real robot.
+
 When the person would rather go on in code, export_to_code writes the spec out as a plain
 Python project, which is then a code experiment of its own.
 

@@ -46,7 +46,8 @@ workspace is in a Genesis Forge checkout:
   JSON (see `genesis_forge.spec`).
 
 Each run shows its progress, reward and episode length charts (or every metric), the latest
-training video, and TensorBoard, proxied at `/tensorboard/`.
+training video, and TensorBoard, proxied at `/tensorboard/`. When a spec's run has trained, **Deploy**
+downloads its policy for a real robot.
 
 A workspace can hold Python code, which the studio runs when it opens, checks or trains an
 experiment. It asks if you trust the workspace first, and runs none of its code until you do.
@@ -57,7 +58,8 @@ Studio state (the run index, logs, and spec runs) is kept in `<workspace>/.studi
 
 The studio serves an MCP server at `/mcp`, so an assistant like Claude Code can work on the
 same experiments: read and save specs, search the function catalog, write and try your own
-functions, check the build, start and watch runs, and export a spec to code. Connect it while the studio is running:
+functions, check the build, start and watch runs, deploy a run to a robot, and export a spec to code.
+Connect it while the studio is running:
 
 ```bash
 claude mcp add --transport http genesis-forge-studio http://127.0.0.1:8765/mcp

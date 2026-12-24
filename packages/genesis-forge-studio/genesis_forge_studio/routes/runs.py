@@ -11,6 +11,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
+from ..deploy import DeployContents
 from ..metrics import TRAINING_TAGS, group_tags, list_videos
 from ..runs import Device
 from ..studio import StudioDep
@@ -21,6 +22,9 @@ EVENT_INTERVAL_SEC = 1.0
 # and the browser closes the connection for being idle
 KEEPALIVE_SEC = 15.0
 
+# The files an export makes: a bundle, and a starter kit
+EXPORT_SUFFIXES = (".gfb", ".zip")
+
 router = APIRouter(prefix="/api")
 
 
@@ -29,6 +33,11 @@ class RunRequest(BaseModel):
     num_envs: int = Field(gt=0)
     max_iterations: int = Field(gt=0)
     device: Device = "gpu"
+
+
+class DeployRequest(BaseModel):
+    checkpoint: str
+    contents: DeployContents
 
 
 @router.get("/experiments")
@@ -66,6 +75,23 @@ async def stop_run(studio: StudioDep, run_id: str):
     run = studio.run(run_id)
     await studio.runs.stop(run.id)
     return run.to_dict()
+
+
+@router.post("/runs/{run_id}/deploy")
+async def deploy_run(studio: StudioDep, run_id: str, body: DeployRequest):
+    """Export a checkpoint for a robot. The file is then ready to download, below."""
+    return await studio.deploy_run(run_id, body.checkpoint, body.contents)
+
+
+@router.get("/runs/{run_id}/deploy/{checkpoint}/{name}")
+def deployed_file(studio: StudioDep, run_id: str, checkpoint: str, name: str):
+    folder = studio.deployer.export_dir(studio.run(run_id), checkpoint).resolve()
+    path = (folder / name).resolve()
+    # Only serve the files an export makes, which are directly in the checkpoint's folder
+    is_export = path.parent == folder and path.suffix in EXPORT_SUFFIXES
+    if not is_export or not path.is_file():
+        raise HTTPException(404, f"no export '{name}'")
+    return FileResponse(path, filename=path.name)
 
 
 @router.get("/runs/{run_id}/events")

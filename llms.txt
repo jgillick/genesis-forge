@@ -127,6 +127,7 @@ API reference to look up the exact settings of a class or function.
 - [Contract](https://docs.genesisforge.io/en/latest/api/deployment/contract.md)
 - [export](https://docs.genesisforge.io/en/latest/api/deployment/export.md)
 - [Parity](https://docs.genesisforge.io/en/latest/api/deployment/parity.md)
+- [Robot starter kit](https://docs.genesisforge.io/en/latest/api/deployment/starter_kit.md)
 
 ## API reference: Runtime
 

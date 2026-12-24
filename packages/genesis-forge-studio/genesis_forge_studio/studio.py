@@ -21,6 +21,7 @@ from .code import (
     importing_from,
     module_times,
 )
+from .deploy import DeployContents, Deployer, DeployError
 from .files import (
     FileChangedError,
     WorkspaceInUseError,
@@ -55,6 +56,7 @@ class Studio:
         if workspace is not None:
             self._use_workspace(workspace)
             self._lock = WorkspaceLock(workspace.state_dir)
+        self.deployer = Deployer()
         self.tensorboard = TensorBoardProxy(self.tensorboard_roots)
         #: The metrics readers in use, by run id
         self.readers: dict[str, ScalarReader] = {}
@@ -337,6 +339,32 @@ class Studio:
             return self.runs.get(run_id)
         except KeyError:
             raise HTTPException(404, f"no run '{run_id}'") from None
+
+    async def deploy_run(
+        self, run_id: str, checkpoint: str, contents: DeployContents
+    ) -> dict:
+        """
+        Export one of a run's checkpoints for a robot. See :meth:`Deployer.export`.
+
+        Raises:
+            HTTPException: If it can't be exported, with the reason.
+        """
+        run = self.run(run_id)
+        if run.experiment_kind != "spec":
+            raise HTTPException(
+                400,
+                f"{run.name} is a code experiment, which the studio can't export. The "
+                "deployment guide shows how to do it with a short script.",
+            )
+        checkpoints = [saved["file"] for saved in run.trained_with()["checkpoints"]]
+        if checkpoint not in checkpoints:
+            raise HTTPException(404, f"The run has no checkpoint '{checkpoint}'")
+        folder = self.spec_folder(run.experiment_id)
+        self.require_trust()
+        try:
+            return await self.deployer.export(run, folder, checkpoint, contents)
+        except DeployError as error:
+            raise HTTPException(422, str(error)) from None
 
     def reader(self, run: Run) -> ScalarReader:
         """

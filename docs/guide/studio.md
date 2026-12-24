@@ -195,6 +195,19 @@ The **Runs** view shows each run of the experiment, newest first. For the one yo
 
 **Open TensorBoard** opens TensorBoard for all your runs, if you want to compare them side by side.
 
+## Deploy to a robot
+
+When a policy is ready for a real robot, choose **Deploy** on the run's page. Pick a checkpoint, and what to download:
+
+- **Robot starter kit:** a zip file with the policy and a Python script that runs it. The script is written for your environment, so the only parts left to fill in are reading your robot's sensors and moving its motors. Start with this one if your robot doesn't have a control program yet.
+- **Bundle only:** the `.gfb` file on its own, for a robot that already has a control program. It holds the policy, and how to use it.
+
+The studio builds the environment again and checks that the exported policy gives the same actions as the trained one, so it can take a minute. If they don't match, you get an error instead of a download.
+
+It also warns you about anything to sort out before you run it on the robot. For example, most robots can't measure their own linear velocity, so a policy that observes it won't work without an estimate.
+
+[Deploy to Robot](deployment.md) explains how to run the policy, and what to check when the robot doesn't behave the way it did in training. To deploy a code experiment, use the short script on that page.
+
 ## Export to code
 
 When your environment needs something the studio can't do, or you'd just rather work in code, choose **Export to code**. The studio writes your spec out as a project folder, like the [examples](examples.md):
@@ -210,7 +223,7 @@ The exported code doesn't read the spec, so from then on, the code is what you c
 
 ## Work with an AI assistant
 
-The studio has an [MCP](https://modelcontextprotocol.io) server built in, so an AI assistant like Claude Code can help with your environment. It works on the same experiments you see in the studio: it can read and change your specs, look up the built-in functions, write your own, check the build, start and watch training runs, and export a spec to code.
+The studio has an [MCP](https://modelcontextprotocol.io) server built in, so an AI assistant like Claude Code can help with your environment. It works on the same experiments you see in the studio: it can read and change your specs, look up the built-in functions, write your own, check the build, start and watch training runs, deploy a run to a robot, and export a spec to code.
 
 With the studio running, add it to Claude Code:
 

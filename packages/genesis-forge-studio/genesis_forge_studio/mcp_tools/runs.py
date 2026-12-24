@@ -5,8 +5,10 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Annotated
 
+from fastapi import HTTPException
 from pydantic import Field
 
+from ..deploy import DeployContents
 from ..metrics import TRAINING_TAGS, group_tags, list_videos
 from ..runs import Device
 from .tool_group import DESTRUCTIVE, EDITS, READ_ONLY, ToolGroup, tool
@@ -75,6 +77,29 @@ class RunTools(ToolGroup):
         run = self.studio.run(run_id)
         await self.studio.runs.stop(run.id)
         return run.to_dict()
+
+    @tool(EDITS)
+    async def deploy_run(
+        self,
+        run_id: str,
+        contents: DeployContents = "starter_kit",
+        checkpoint: str | None = None,
+    ) -> dict:
+        """
+        Export a spec's trained run for a robot, from its latest checkpoint unless you name
+        another, like "model_100.pt". Takes up to a minute. A "bundle" is a .gfb file with
+        the policy and how to use it, for a robot that already has a control program. A
+        "starter_kit" is a .zip file with the bundle, a README, and a run.py where only
+        reading the sensors and sending to the motors is left to write. Returns the file's
+        path, and warnings to tell the person about, such as observations that most robots
+        can't measure.
+        """
+        if checkpoint is None:
+            checkpoints = self.studio.run(run_id).trained_with()["checkpoints"]
+            if not checkpoints:
+                raise HTTPException(400, "The run hasn't saved a checkpoint yet")
+            checkpoint = checkpoints[-1]["file"]
+        return await self.studio.deploy_run(run_id, checkpoint, contents)
 
     @tool(READ_ONLY)
     def run_metrics(

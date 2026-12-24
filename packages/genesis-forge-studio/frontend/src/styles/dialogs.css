@@ -110,6 +110,84 @@
   padding: 6px 8px;
 }
 
+/* Exporting a policy for a robot */
+.modal.deploy {
+  width: min(480px, calc(100vw - 32px));
+  overflow-y: auto;
+}
+.modal.deploy p {
+  margin: 0;
+}
+.deploy-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.deploy-form > .button {
+  align-self: flex-start;
+}
+.deploy-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.deploy-choices legend {
+  margin-bottom: 8px;
+  padding: 0;
+  color: var(--text-muted);
+}
+.deploy-choice {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 10px;
+  align-items: center;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.deploy-choice:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.deploy-choice > span {
+  /* Below the name, past the radio button */
+  grid-column: 2;
+}
+.deploy-checkpoint {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-muted);
+}
+.deploy-checkpoint select {
+  flex: 1;
+  min-width: 0;
+}
+.deploy-error {
+  overflow-wrap: anywhere;
+}
+.deploy-result {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.deploy-result ul {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding-left: 18px;
+}
+.deploy-result li {
+  overflow-wrap: anywhere;
+}
+
 /* Writing your own functions */
 .fn-pick {
   display: flex;

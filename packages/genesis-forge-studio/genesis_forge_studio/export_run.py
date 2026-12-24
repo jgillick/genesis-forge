@@ -1,0 +1,82 @@
+"""
+Export a trained run for a robot, as a deployment bundle or a robot starter kit.
+
+    python -m genesis_forge_studio.export_run runs/go2/20260101-120000 --checkpoint model_100.pt --out go2.gfb
+
+Run it in the experiment's folder, since the spec's files are relative to that. The last line it
+prints is the result as JSON.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import traceback
+from pathlib import Path
+
+# How many of the innermost calls to show of an error's traceback
+TRACEBACK_FRAMES = 6
+
+parser = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])
+parser.add_argument("log_dir", type=Path)
+parser.add_argument("--checkpoint", required=True, help="a file in the run's folder")
+parser.add_argument("--out", type=Path, required=True, help="the .gfb file to write")
+parser.add_argument(
+    "--kit", type=Path, help="also write a robot starter kit, to this .zip file"
+)
+
+
+def main() -> None:
+    args = parser.parse_args()
+    try:
+        warnings = export(args.log_dir, args.checkpoint, args.out, args.kit)
+        result = {"ok": True, "warnings": warnings}
+    except (Exception, SystemExit) as error:
+        result = {
+            "ok": False,
+            "error": str(error) or type(error).__name__,
+            "output": traceback.format_exc(limit=-TRACEBACK_FRAMES),
+        }
+    print(json.dumps(result))
+
+
+def export(log_dir: Path, checkpoint: str, out: Path, kit: Path | None) -> list[str]:
+    """
+    Write the bundle, and the starter kit if there's a path for one.
+
+    Returns:
+        What the policy observes that a robot may not be able to measure, a sentence for each.
+    """
+    # Imported here, so that main reports an error in importing them
+    import genesis as gs
+    import torch
+
+    from genesis_forge.deployment import unmeasured_observations, write_starter_kit
+    from genesis_forge.spec import Spec, SpecEnvironment
+    from genesis_forge.training import Experiment, export_rsl_rl_bundle
+    from genesis_forge.wrappers import RslRlWrapper
+
+    torch.set_default_device("cpu")
+    gs.init(backend=gs.cpu, logging_level="warning")
+
+    # The run's own copy of the spec, since the experiment's may have been edited since
+    spec = Spec.from_file(log_dir / "spec.json")
+    env = RslRlWrapper(SpecEnvironment(spec, num_envs=1))
+    env.build()
+    env.reset()
+
+    experiment = Experiment(
+        name=spec.name,
+        log_dir=log_dir,
+        cfg=spec.training.cfg,
+        checkpoint=log_dir / checkpoint,
+    )
+    bundle = export_rsl_rl_bundle(env, experiment, out, overwrite=True)
+    if kit is not None:
+        write_starter_kit(env.unwrapped, bundle, kit)
+    unmeasured = unmeasured_observations(env.unwrapped)
+    return [f"{name}: {reason}" for name, reason in unmeasured.items()]
+
+
+if __name__ == "__main__":
+    main()

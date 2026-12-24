@@ -2,6 +2,8 @@
 import type {
   CheckResult,
   CodeSave,
+  DeployContents,
+  Deployed,
   Example,
   Experiment,
   ExportResult,
@@ -122,6 +124,16 @@ export const api = {
   trainedWith: (runId: string) => request<TrainedWith>(`${runPath(runId)}/trained-with`),
 
   stopRun: (runId: string) => request<Run>(`${runPath(runId)}/stop`, { method: "POST" }),
+
+  /** Export a checkpoint for a robot. It takes up to a minute. */
+  deployRun: (runId: string, checkpoint: string, contents: DeployContents) =>
+    request<Deployed>(`${runPath(runId)}/deploy`, json("POST", { checkpoint, contents })),
+
+  /** Where to download what `deployRun` made. */
+  deployedFileUrl: (runId: string, checkpoint: string, file: string) => {
+    const folder = checkpoint.replace(/\.pt$/, "");
+    return `${runPath(runId)}/deploy/${encodeURIComponent(folder)}/${encodeURIComponent(file)}`;
+  },
 
   tags: (runId: string) => request<{ training: string[]; groups: TagGroup[] }>(`${runPath(runId)}/tags`),
 

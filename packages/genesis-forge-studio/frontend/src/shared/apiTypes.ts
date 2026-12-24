@@ -7,6 +7,21 @@ export type Vector3 = [number, number, number];
 /** w, x, y, z */
 export type Quaternion = [number, number, number, number];
 
+export interface Checkpoint {
+  iteration: number;
+  file: string;
+}
+
+/** What to export for a robot: the bundle alone, or in a zip file with a program that runs it */
+export type DeployContents = "bundle" | "starter_kit";
+
+/** An export that's ready to download */
+export interface Deployed {
+  file: string;
+  /** What to look out for on the robot, a sentence or two each */
+  warnings: string[];
+}
+
 /** What a run trained with, read from its log directory */
 export interface TrainedWith {
   log_dir: string;
@@ -15,7 +30,8 @@ export interface TrainedWith {
   seed: number | null;
   /** The git repositories rsl_rl recorded. `changed` lists the files changed or added since the commit. */
   git: { name: string; commit: string | null; branch: string | null; changed: string[] }[];
-  checkpoints: { iteration: number; file: string }[];
+  /** The latest is last */
+  checkpoints: Checkpoint[];
 }
 
 export interface Experiment {

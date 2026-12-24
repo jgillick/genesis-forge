@@ -62,10 +62,9 @@ class FakeTerrainManager:
         self.last_usable_ratio = usable_ratio
         return self._pos[envs_idx]
 
-    def generate_center_env_pos(self, envs_idx, subterrain, radius, height_offset):
+    def generate_center_env_pos(self, envs_idx, subterrain, height_offset):
         """Record the call, and return the stored positions for those envs."""
         self.last_call = (list(envs_idx), subterrain, height_offset)
-        self.last_radius = radius
         return self._pos[envs_idx]
 
 
@@ -350,7 +349,6 @@ def test_subterrain_center_places_the_entity_where_the_terrain_manager_says(env)
         reset.subterrain_center(
             terrain_manager=terrain,
             subterrain="stairs",
-            radius=0.5,
             height_offset=0.4,
             entity=entity,
         ),
@@ -360,7 +358,6 @@ def test_subterrain_center_places_the_entity_where_the_terrain_manager_says(env)
     fn(env, [0])
 
     assert terrain.last_call == ([0], "stairs", 0.4)
-    assert terrain.last_radius == 0.5
     assert entity.pos_calls[0][0].tolist() == [[1.0, 2.0, 3.0]]
 
 
@@ -402,17 +399,6 @@ def test_subterrain_center_validates_the_subterrain_at_build(env):
     )
 
     assert terrain.validated == [(["flat", "rough"], None)]
-
-
-def test_subterrain_center_rejects_a_negative_radius_at_build(env):
-    terrain = FakeTerrainManager(torch.zeros((1, 3)))
-    with pytest.raises(ValueError, match="radius"):
-        built(
-            reset.subterrain_center(
-                terrain_manager=terrain, radius=-1.0, entity=FakeEntity()
-            ),
-            env,
-        )
 
 
 """

@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any
 
 import genesis as gs
 import torch
@@ -26,15 +26,12 @@ from genesis_forge.genesis_env import GenesisEnv
 from genesis_forge.managers.config import (
     CurriculumMdpFn,
     MdpFn,
-    PerEnvCurriculumMdpFn,
     RewardConfigItem,
 )
 from genesis_forge.managers.config.config_item import directional_clamp
 from genesis_forge.managers.curriculum.config import is_per_env
 
 if TYPE_CHECKING:
-    from genesis.engine.entities import RigidEntity
-
     from genesis_forge.managers.command.command_manager import (
         CommandManager,
         CommandRangeValue,
@@ -159,7 +156,7 @@ class reward_weight(_change):
         "action_rate": {
             "fn": curriculum.reward_weight(
                 reward="action_rate",
-                iterations={0: -0.1, 500: -0.4, 1500: -1.0},
+                iterations={500: -0.4, 1500: -1.0},
             ),
         },
 
@@ -236,7 +233,7 @@ class fn_param(_change):
                     "fn": curriculum.fn_param(
                         target=air_time,
                         param="time_threshold",
-                        iterations={0: 0.3, 1000: 0.5},
+                        iterations={1000: 0.5},
                     ),
                 },
             },
@@ -354,7 +351,6 @@ class command_range(_change):
             "fn": curriculum.command_range(
                 command=self.velocity_command,
                 iterations={
-                    0: {"lin_vel_x": (-0.2, 0.2)},
                     1000: {"lin_vel_x": (-0.4, 0.4), "ang_vel_z": (-1.0, 1.0)},
                 },
             ),
@@ -457,7 +453,7 @@ class command_range(_change):
 
 
 @dataclass(kw_only=True, eq=False)
-class terrain_level(PerEnvCurriculumMdpFn):
+class terrain_level(CurriculumMdpFn):
     """
     Move each environment up or down a list of terrain levels when its episode ends,
     based on how well it did.
@@ -500,7 +496,6 @@ class terrain_level(PerEnvCurriculumMdpFn):
                     "fn": reset.subterrain_center(
                         terrain_manager=self.terrain_manager,
                         subterrain=self.terrain_curriculum.subterrain,
-                        radius=0.5,
                     ),
                 },
             },
@@ -521,7 +516,8 @@ class terrain_level(PerEnvCurriculumMdpFn):
         demote: A per-env condition, of ``(env, envs_idx)``, that is true where an
                 environment should move down.
         demote_terminated: Move an environment down when its episode was terminated, like
-                           when the robot falls, rather than timed out.
+                           when the robot falls, rather than timed out. Set it to False if
+                           a termination can mean success, like reaching a goal.
         start_level: The level every environment starts on. Defaults to the lowest.
     """
 
@@ -790,79 +786,6 @@ class reward_below(_reward_condition):
 
     def _passes(self, mean):
         return mean < self.threshold
-
-
-@dataclass(kw_only=True, eq=False)
-class _distance_condition(MdpFn):
-    """Compares how far each environment's entity is from where its episode started."""
-
-    distance: float
-    """The distance, in meters, across the ground (x and y)."""
-
-    entity: RigidEntity | None = None
-    """The entity to measure. Defaults to ``env.robot``."""
-
-    per_env: ClassVar[bool] = True
-
-    def build(self):
-        entity = self.resolve_entity(self.entity)
-        # Keep the start positions through a param change, since the episodes carry on
-        if getattr(self, "_entity", None) is not entity:
-            self._entity = entity
-            self._start = entity.get_pos()[:, :2].clone()
-
-    def reset(self, envs_idx: torch.Tensor) -> None:
-        # The curriculum resets after the reset events, so the entity is already where its
-        # new episode starts
-        self._start[envs_idx] = self._entity.get_pos()[envs_idx, :2]
-
-    def __call__(self, env: GenesisEnv, envs_idx: torch.Tensor) -> torch.Tensor:
-        moved = self._entity.get_pos()[envs_idx, :2] - self._start[envs_idx]
-        return self._passes(torch.linalg.norm(moved, dim=-1))
-
-    def _passes(self, moved: torch.Tensor) -> torch.Tensor:
-        raise NotImplementedError
-
-
-@dataclass(kw_only=True, eq=False)
-class distance_at_least(_distance_condition):
-    """
-    A per-env condition that's true where the robot got at least this far from where its
-    episode started.
-
-    It measures the distance across the ground, in x and y, from where the robot was
-    placed to where it is when its episode ends. The start is recorded after your reset
-    events place the robot, so it works with any placement function.
-
-    On a terrain curriculum, a robot that gets far enough to reach the edge of its
-    subterrain has learned to cross that ground, whichever way it walked. For a
-    subterrain 12m across with the robot starting in the middle, that's 6m.
-
-    Args:
-        distance: How far the robot must get, in meters.
-        entity: The entity to measure. Defaults to ``env.robot``.
-    """
-
-    def _passes(self, moved: torch.Tensor) -> torch.Tensor:
-        return moved >= self.distance
-
-
-@dataclass(kw_only=True, eq=False)
-class distance_below(_distance_condition):
-    """
-    A per-env condition that's true where the robot ended its episode closer than this to
-    where it started.
-
-    It measures the distance the same way as `distance_at_least`. On a terrain
-    curriculum, use it to move a robot down a level when it barely got anywhere.
-
-    Args:
-        distance: The distance, in meters, the robot didn't reach.
-        entity: The entity to measure. Defaults to ``env.robot``.
-    """
-
-    def _passes(self, moved: torch.Tensor) -> torch.Tensor:
-        return moved < self.distance
 
 
 """

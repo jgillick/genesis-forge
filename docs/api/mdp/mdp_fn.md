@@ -17,10 +17,9 @@ class my_reward(MdpFn):
 | `ResetMdpFn`         | Deprecated: use `EventMdpFn` with an `entity` param      |
 | `EventMdpFn`         | Events that happen all at once                           |
 | `DurationEventMdpFn` | Events that last, with `start`, `step` and `end` methods |
-| `CurriculumMdpFn`    | Curriculum changes made for all environments at once     |
-| `PerEnvCurriculumMdpFn` | Curriculum changes made for each environment as its episode ends |
+| `CurriculumMdpFn`    | Curriculum changes, like a new reward weight             |
 
-The two event classes are documented with the [EventManager](../managers/event.md), and the two curriculum classes with the [CurriculumManager](../managers/curriculum.md).
+The two event classes are documented with the [EventManager](../managers/event.md), and `CurriculumMdpFn` with the [CurriculumManager](../managers/curriculum.md).
 
 ::: genesis_forge.managers.MdpFn
 

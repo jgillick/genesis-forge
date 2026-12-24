@@ -293,12 +293,13 @@ with keyword-only dataclass fields.
 ### Curriculum
 
 A `CurriculumManager` item is a change (`fn`), an optional `when` condition and, for a
-gated global item, `cooldown_iterations`. A global change (`CurriculumMdpFn`, or a plain
-`fn(env)`) runs once per training iteration. A per-env change (`PerEnvCurriculumMdpFn`,
-or `fn(env, envs_idx)`) runs in `CurriculumManager.end_episodes()` for the envs whose
-episodes just ended, before any other manager clears that episode's data. The curriculum
-functions' `reset()` runs later, after the reset events place the robot, so a condition
-like `distance_at_least` records where each episode starts there. A curriculum changes an
+gated global item, `cooldown_iterations`. The change is a `CurriculumMdpFn` or a plain
+function, and its arguments decide when it runs. A global change, `(env)`, runs once per
+training iteration. A per-env change, `(env, envs_idx)`, runs in
+`CurriculumManager.end_episodes()` for the envs whose episodes just ended, before any
+other manager clears that episode's data. The curriculum functions' `reset()` runs later,
+after the reset events place the robot, so a function can record where each episode
+starts there. A curriculum changes an
 MDP function by assigning its declared params, which rebuilds it, so it needs no
 mechanism of its own. `curriculum.fn_param` only targets MDP functions; a custom manager
 changes its own state in a method of `(env)`, passed as the item's `fn`. `reward_weight`,
@@ -365,7 +366,6 @@ Paths in this section and the next are relative to
 | `EventMdpFn` | `managers/config/mdp_fn.py` | Base for instant event functions (`__call__`), in any `EventManager` mode |
 | `DurationEventMdpFn` | `managers/config/mdp_fn.py` | Base for event functions that last (`start`/`step`/`end`) |
 | `EventManager` | `managers/event/event_manager.py` | Startup, reset and interval events: randomization, reset poses, pushes |
-| `CurriculumMdpFn` | `managers/config/mdp_fn.py` | Base for curriculum changes made once per training iteration, for every env |
-| `PerEnvCurriculumMdpFn` | `managers/config/mdp_fn.py` | Base for curriculum changes made per env, as its episode ends |
+| `CurriculumMdpFn` | `managers/config/mdp_fn.py` | Base for curriculum changes: `(env)` runs once per training iteration, `(env, envs_idx)` as episodes end |
 | `CurriculumManager` | `managers/curriculum/curriculum_manager.py` | Changes weights, params, command ranges and terrain levels as training progresses |
 | `EntityManager` | `managers/entity_manager.py` | Deprecated: pass `entity` to an MDP function instead |

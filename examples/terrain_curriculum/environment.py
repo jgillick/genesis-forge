@@ -20,10 +20,6 @@ HEIGHT_OFFSET = 0.4  # How high above the terrain the robot should be placed
 # The terrain levels, from flat ground to big bumps
 TERRAIN_LEVELS = 5
 
-# How well (0 to 1) a robot must follow its velocity commands to move up, or below which it moves down
-MOVE_UP_TRACKING = 0.8
-MOVE_DOWN_TRACKING = 0.5
-
 INITIAL_BODY_POSITION = [0.0, 0.0, HEIGHT_OFFSET]
 INITIAL_QUAT = [1.0, 0.0, 0.0, 0.0]
 
@@ -114,12 +110,12 @@ class Go2TerrainCurriculumEnv(ManagedEnvironment):
             # command_linear_velocity reward, which follows every command the episode had
             promote=curriculum.reward_at_least(
                 reward="command_linear_velocity",
-                threshold=MOVE_UP_TRACKING,
+                threshold=0.8,
                 per_env=True,
             ),
             demote=curriculum.reward_below(
                 reward="command_linear_velocity",
-                threshold=MOVE_DOWN_TRACKING,
+                threshold=0.5,
                 per_env=True,
             ),
             # Evaluate on the hardest level
@@ -132,13 +128,11 @@ class Go2TerrainCurriculumEnv(ManagedEnvironment):
         self.event_manager = EventManager(
             self,
             on_reset={
-                # Place each robot near the center of its level's subterrain, so every
-                # robot has the same distance to cross to reach the edge
+                # Place each robot at the center of its level's subterrain
                 "position": {
                     "fn": reset.subterrain_center(
                         terrain_manager=self.terrain_manager,
                         subterrain=self.terrain_curriculum.subterrain,
-                        radius=0.5,
                         height_offset=HEIGHT_OFFSET,
                     ),
                 },
@@ -339,12 +333,12 @@ class Go2TerrainCurriculumEnv(ManagedEnvironment):
         # Curriculum
         self.curriculum_manager = CurriculumManager(
             self,
+            # Only move robots between levels while training
+            enabled=self._mode == "train",
             cfg={
                 "terrain": {"fn": self.terrain_curriculum},
             },
         )
-        # Only move robots between levels while training
-        self.curriculum_manager.enabled = self._mode == "train"
 
     def create_terrain(self, scene: gs.Scene) -> terrain.TerrainLayout:
         """
@@ -354,7 +348,6 @@ class Go2TerrainCurriculumEnv(ManagedEnvironment):
         grid = []
         for level in range(TERRAIN_LEVELS):
             rough = terrain.RandomUniform(
-                name=f"level_{level}",
                 level=level,  # <~ the order robots move through them
                 min_height=0.0,
                 max_height=0.05 * level,

@@ -643,6 +643,23 @@ def test_levels_survive_a_param_change(make_managed_env):
     assert fn.level.tolist() == [2, 1, 1, 1]
 
 
+@dataclass(kw_only=True, eq=False)
+class recording_condition(MdpFn):
+    def __call__(self, env, envs_idx):
+        return torch.zeros_like(envs_idx, dtype=torch.bool)
+
+    def reset(self, envs_idx):
+        self.last_reset = envs_idx.tolist()
+
+
+def test_terrain_level_resets_its_conditions(make_managed_env):
+    """So a condition can keep a value for each episode, like where it started."""
+    promote = recording_condition()
+    env, _ = terrain_env(make_managed_env, promote=promote)
+    end_episodes(env, 0.0, envs=[1, 3])
+    assert promote.last_reset == [1, 3]
+
+
 """
 reward_at_least and reward_below
 """
@@ -688,80 +705,3 @@ def test_a_reward_condition_can_compare_after_the_weight(make_managed_env):
     condition.safe_build()
     end_episodes(env, 0.0)
     assert condition(env)
-
-
-"""
-distance_at_least and distance_below
-"""
-
-
-class FakeEntity:
-    """An entity whose position in each environment is set directly."""
-
-    def __init__(self, num_envs=4):
-        self.pos = torch.zeros(num_envs, 3)
-
-    def get_pos(self):
-        return self.pos
-
-
-def distance_env(make_managed_env, entity):
-    """A terrain_level that moves up on distance, and down on a short one."""
-    fn = curriculum.terrain_level(
-        terrain_manager=FakeTerrainManager(["flat", "bumpy", "rough"]),
-        levels=["flat", "bumpy", "rough"],
-        start_level=1,
-        promote=curriculum.distance_at_least(distance=5.0, entity=entity),
-        demote=curriculum.distance_below(distance=1.0, entity=entity),
-    )
-    env = build_env(make_managed_env, lambda env: {"terrain": {"fn": fn}})
-    return env, fn
-
-
-def test_distance_conditions_measure_from_where_each_episode_started(
-    make_managed_env,
-):
-    entity = FakeEntity()
-    entity.pos[:, 0] = 10.0
-    env, fn = distance_env(make_managed_env, entity)
-    # Reset again, so the start is recorded where the robots are now
-    env.reset()
-
-    # Across the ground only, so a drop in height doesn't count
-    entity.pos[:] = torch.tensor(
-        [[16.0, 0.0, 0.0], [13.0, 4.0, 0.0], [10.5, 0.0, -9.0], [12.0, 0.0, 0.0]]
-    )
-    end_episodes(env, 0.0)
-    assert fn.level.tolist() == [2, 2, 0, 1]
-
-    # Each new episode starts where its robot is now
-    entity.pos[0, 0] += 0.5
-    end_episodes(env, 0.0, envs=[0])
-    assert fn.level[0] == 1
-
-
-def test_distance_conditions_are_per_env(make_managed_env):
-    """A distance condition answers for each robot, so it can't gate a global item."""
-    with pytest.raises(ValueError, match="must be global"):
-        build_env(
-            make_managed_env,
-            lambda env: {
-                "w": {
-                    "when": curriculum.distance_at_least(
-                        distance=5.0, entity=FakeEntity()
-                    ),
-                    "fn": curriculum.reward_weight(reward="penalty", increment=0.1),
-                }
-            },
-        )
-
-
-def test_distance_conditions_keep_their_start_through_a_param_change(
-    make_managed_env,
-):
-    entity = FakeEntity()
-    env, fn = distance_env(make_managed_env, entity)
-    entity.pos[:, 0] = 6.0
-    fn.promote.distance = 5.5
-    end_episodes(env, 0.0, envs=[0])
-    assert fn.level[0] == 2

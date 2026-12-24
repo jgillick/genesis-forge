@@ -44,7 +44,6 @@ from .config import (
     DurationEventMdpFn,
     EventMdpFn,
     MdpFn,
-    PerEnvCurriculumMdpFn,
     ResetMdpFn,
 )
 from .contact import ContactManager
@@ -91,7 +90,6 @@ __all__ = [
     "DofMonitor",
     "MotorSpec",
     "ObservationManager",
-    "PerEnvCurriculumMdpFn",
     "Pose2dCommand",
     "PositionActionManager",
     "PositionWithinLimitsActionManager",

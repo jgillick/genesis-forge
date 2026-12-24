@@ -14,6 +14,7 @@ import torch
 
 from genesis_forge.managers import (
     CurriculumManager,
+    CurriculumMdpFn,
     MdpFn,
     RewardManager,
     TerminationManager,
@@ -21,7 +22,13 @@ from genesis_forge.managers import (
 from genesis_forge.mdp import curriculum
 
 
-def build_env(make_managed_env, curriculum_cfg, steps_per_iteration=1, rewards=None):
+def build_env(
+    make_managed_env,
+    curriculum_cfg,
+    steps_per_iteration=1,
+    rewards=None,
+    enabled=True,
+):
     """
     An env with a "tracking" reward that reads ``env.reward_value``, a "penalty" reward of
     1.0 at weight -0.1, and a termination that ends the episodes where ``env.done`` is set.
@@ -44,7 +51,9 @@ def build_env(make_managed_env, curriculum_cfg, steps_per_iteration=1, rewards=N
         env.termination_manager = TerminationManager(
             env, term_cfg={"done": {"fn": lambda env: env.done}}
         )
-        env.curriculum_manager = CurriculumManager(env, cfg=curriculum_cfg(env))
+        env.curriculum_manager = CurriculumManager(
+            env, cfg=curriculum_cfg(env), enabled=enabled
+        )
 
     env = make_managed_env(configure)
     env.steps_per_iteration = steps_per_iteration
@@ -241,6 +250,30 @@ def test_cooldown_needs_a_condition(make_managed_env):
         )
 
 
+@dataclass(kw_only=True, eq=False)
+class global_change(CurriculumMdpFn):
+    def __call__(self, env):
+        env.global_calls = getattr(env, "global_calls", 0) + 1
+
+
+@dataclass(kw_only=True, eq=False)
+class per_env_change(CurriculumMdpFn):
+    def __call__(self, env, envs_idx):
+        env.changed = envs_idx.tolist()
+
+
+def test_the_arguments_of_a_curriculum_function_decide_when_it_runs(make_managed_env):
+    env = build_env(
+        make_managed_env,
+        lambda env: {"all": {"fn": global_change()}, "each": {"fn": per_env_change()}},
+        steps_per_iteration=100,
+    )
+    end_episodes(env, 0.5, envs=[1, 3])
+    assert env.changed == [1, 3]
+    # Only at the build, since the next iteration hasn't started
+    assert env.global_calls == 1
+
+
 def test_cooldown_does_not_apply_to_a_per_env_item(make_managed_env):
     with pytest.raises(ValueError, match="per-env"):
         build_env(
@@ -343,13 +376,12 @@ def test_a_disabled_manager_changes_nothing(make_managed_env):
             **grading_cfg(graded)(env),
             "penalty": {
                 "fn": curriculum.reward_weight(
-                    reward="penalty", iterations={0: -0.1, 2: -1.0}
+                    reward="penalty", iterations={0: -0.4, 2: -1.0}
                 )
             },
         }
 
-    env = build_env(make_managed_env, cfg)
-    env.curriculum_manager.enabled = False
+    env = build_env(make_managed_env, cfg, enabled=False)
     run_to(env, 3)
     end_episodes(env, 0.5)
 

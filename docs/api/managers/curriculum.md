@@ -11,5 +11,3 @@ for how to use it, and [Curriculum functions](../mdp/curriculum.md) for the chan
 ::: genesis_forge.managers.curriculum.CurriculumConfigItem
 
 ::: genesis_forge.managers.CurriculumMdpFn
-
-::: genesis_forge.managers.PerEnvCurriculumMdpFn

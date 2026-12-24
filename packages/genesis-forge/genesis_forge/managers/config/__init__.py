@@ -11,7 +11,6 @@ from .mdp_fn import (
     DurationEventMdpFn,
     EventMdpFn,
     MdpFn,
-    PerEnvCurriculumMdpFn,
     ResetMdpFn,
 )
 
@@ -24,7 +23,6 @@ __all__ = [
     "GatedConfigItem",
     "MdpFn",
     "ObservationConfigItem",
-    "PerEnvCurriculumMdpFn",
     "ResetMdpFn",
     "RewardConfigItem",
     "TerminationConfigItem",

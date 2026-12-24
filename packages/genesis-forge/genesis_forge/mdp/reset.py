@@ -275,11 +275,9 @@ class subterrain_center(_terrain_placement):
     """
     Place the entity at the center of a subterrain for each environment.
 
-    Starting every robot at the center gives it the same distance to every edge of its
-    subterrain, and puts it on the flat platform at the center of the pyramid stairs and
-    slopes, rather than partway up a flight of stairs. This is the usual start for a
-    terrain curriculum. Use `randomize_terrain_position` to spread robots across the whole
-    subterrain instead.
+    The center is as far as a robot can be from every edge, and on the pyramid stairs and
+    slopes it's the flat platform. Use `randomize_terrain_position` to spread robots across
+    the subterrain instead.
 
     Args:
         terrain_manager: The terrain manager to place the entity with.
@@ -296,10 +294,6 @@ class subterrain_center(_terrain_placement):
             Names are checked when the environment is built.
             The subterrain each environment lands on is recorded in
             `TerrainManager.env_subterrain`.
-        radius: Place the entity at a random point up to this many meters from the center,
-                so each episode starts in a slightly different spot. 0 is exactly the
-                center. Keep it within the subterrain's flat center, like a pyramid's
-                ``platform_size`` / 2.
         height_offset: The height above the terrain to place the entity at.
         rotation: The X/Y/Z rotation to set the entity to. Defaults to a random rotation around the z-axis.
                   Set to None to not set a rotation.
@@ -316,7 +310,6 @@ class subterrain_center(_terrain_placement):
                     "fn": reset.subterrain_center(
                         terrain_manager=self.terrain_manager,
                         subterrain="stairs",
-                        radius=0.5,
                         height_offset=0.4,
                     ),
                 },
@@ -324,20 +317,12 @@ class subterrain_center(_terrain_placement):
         )
     """
 
-    radius: float = 0.0
-
-    def build(self):
-        if self.radius < 0:
-            raise ValueError(f"radius must be 0 or more, got {self.radius}")
-        super().build()
-
     def _generate_positions(
         self, envs_idx: torch.Tensor, subterrain: SubterrainSelection
     ) -> torch.Tensor:
         return self.terrain_manager.generate_center_env_pos(
             envs_idx=envs_idx,
             subterrain=subterrain,
-            radius=self.radius,
             height_offset=self.height_offset,
         )
 

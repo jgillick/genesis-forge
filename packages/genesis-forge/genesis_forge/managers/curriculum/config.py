@@ -23,10 +23,10 @@ class CurriculumConfig(ConfigItemDict):
 
     fn: Callable[..., None] | CurriculumMdpFn  # pyright: ignore[reportIncompatibleVariableOverride]
     """
-    The change to make, either a constructed `CurriculumMdpFn` or `PerEnvCurriculumMdpFn`,
-    or a plain function. A plain function of ``(env)`` is global, and runs at the start of
-    each training iteration. A function with an ``envs_idx`` argument is per-env, and runs
-    for the environments whose episodes just ended.
+    The change to make, either a constructed `CurriculumMdpFn` or a plain function. A
+    function of ``(env)`` is global, and runs at the start of each training iteration. A
+    function with an ``envs_idx`` argument is per-env, and runs for the environments whose
+    episodes just ended.
     """
 
     when: NotRequired[Condition]
@@ -49,8 +49,8 @@ def is_per_env(fn: Any) -> bool:
     """
     Whether a curriculum function or condition acts on each environment separately.
 
-    Read from its ``per_env`` attribute, or else from its signature: a function with an
-    ``envs_idx`` argument is per-env.
+    A function with an ``envs_idx`` argument is per-env. A ``per_env`` attribute decides
+    it instead for one that can do either, like `reward_at_least`.
     """
     per_env = getattr(fn, "per_env", None)
     if isinstance(per_env, bool):

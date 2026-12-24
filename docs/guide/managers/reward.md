@@ -263,7 +263,7 @@ Change rewards as training progresses with a [Curriculum Manager](../curriculum.
 ```python
 class MyEnv(ManagedEnvironment):
     def config(self):
-        height = rewards.base_height(target_height=0.3)
+        height_reward_fn = rewards.base_height(target_height=0.3)
         self.reward_manager = RewardManager(
             self,
             cfg={
@@ -277,7 +277,7 @@ class MyEnv(ManagedEnvironment):
                 },
                 "height": {
                     "weight": -50.0,
-                    "fn": height,
+                    "fn": height_reward_fn,
                 },
             },
         )
@@ -288,20 +288,20 @@ class MyEnv(ManagedEnvironment):
                 # Mid training: focus more on speed
                 "forward_vel": {
                     "fn": curriculum.reward_weight(
-                        reward="forward_vel", iterations={0: 1.0, 800: 2.0}
+                        reward="forward_vel", iterations={800: 2.0}
                     ),
                 },
                 "upright": {
                     "fn": curriculum.reward_weight(
-                        reward="upright", iterations={0: -1.5, 800: -2.0}
+                        reward="upright", iterations={800: -2.0}
                     ),
                 },
                 # Late training: ask the robot to stand taller
                 "height": {
                     "fn": curriculum.fn_param(
-                        target=height,
+                        target=height_reward_fn,
                         param="target_height",
-                        iterations={0: 0.3, 2000: 0.35},
+                        iterations={2000: 0.35},
                     ),
                 },
             },

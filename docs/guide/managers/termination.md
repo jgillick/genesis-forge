@@ -163,14 +163,14 @@ class MyEnv(ManagedEnvironment):
                     "fn": curriculum.fn_param(
                         target=bad_orientation,
                         param="limit_angle",
-                        iterations={0: 25, 800: 20, 2000: 17},
+                        iterations={800: 20, 2000: 17},
                     ),
                 },
                 "too_low": {
                     "fn": curriculum.fn_param(
                         target=too_low,
                         param="minimum_height",
-                        iterations={0: 0.05, 800: 0.10, 2000: 0.15},
+                        iterations={800: 0.10, 2000: 0.15},
                     ),
                 },
             },

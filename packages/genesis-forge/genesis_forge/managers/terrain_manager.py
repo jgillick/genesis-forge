@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import math
 import warnings
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING
@@ -479,7 +478,6 @@ class TerrainManager(BaseManager):
         self,
         envs_idx: torch.Tensor | Sequence[int] | None = None,
         subterrain: SubterrainSelection = None,
-        radius: float = 0.0,
         height_offset: float = 0.1e-3,
     ) -> torch.Tensor:
         """
@@ -494,32 +492,16 @@ class TerrainManager(BaseManager):
                         A tensor selection has the shape ``(num_envs,)``, one index for every
                         environment, of which only the ``envs_idx`` entries are read.
                         If None, each position is at the center of the entire terrain.
-            radius: Place each position at a random point up to this many meters from the
-                    center, spread evenly over the circle. 0 is exactly the center.
             height_offset: The offset to add to the terrain height.
 
         Returns:
             The position tensor of shape (len(envs_idx), 3)
         """
-        if radius < 0:
-            raise ValueError(f"radius must be 0 or more, got {radius}")
         envs_idx, subterrain_idx = self._place_envs(envs_idx, subterrain)
-        num = envs_idx.shape[0]
 
         x_min, x_max, y_min, y_max = self._bounds_table[subterrain_idx].unbind(dim=-1)
         x = (x_min + x_max) / 2
         y = (y_min + y_max) / 2
-        if radius > 0:
-            # Uniform over the circle's area, so positions don't cluster at the center
-            distance = (
-                radius * torch.rand(num, device=gs.device, dtype=gs.tc_float).sqrt()
-            )
-            angle = torch.empty(num, device=gs.device, dtype=gs.tc_float).uniform_(
-                0, 2 * math.pi
-            )
-            x = x + distance * torch.cos(angle)
-            y = y + distance * torch.sin(angle)
-
         self._env_pos_buffer[envs_idx, 0] = x
         self._env_pos_buffer[envs_idx, 1] = y
         self._env_pos_buffer[envs_idx, 2] = (

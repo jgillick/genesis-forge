@@ -36,11 +36,10 @@ class CurriculumManager(BaseManager):
     ``env.steps_per_iteration`` before training). Without it, every step counts as an
     iteration, and every stage comes far too early.
 
-    Set ``enabled`` to False to stop all changes, like when you evaluate a policy.
-
     Args:
         env: The environment.
         cfg: The curriculum items.
+        enabled: Whether to make any changes. Set it to False when you evaluate a policy.
         logging_enabled: Whether to log the values the curriculum sets.
         logging_tag: The section name the values are logged under.
 
@@ -56,7 +55,7 @@ class CurriculumManager(BaseManager):
                         "action_rate": {
                             "fn": curriculum.reward_weight(
                                 reward="action_rate",
-                                iterations={0: -0.1, 500: -0.4, 1500: -1.0},
+                                iterations={500: -0.4, 1500: -1.0},
                             ),
                         },
                         # Widen the forward velocity commands
@@ -64,7 +63,6 @@ class CurriculumManager(BaseManager):
                             "fn": curriculum.command_range(
                                 command=self.velocity_command,
                                 iterations={
-                                    0: {"lin_vel_x": (-0.2, 0.2)},
                                     1000: {"lin_vel_x": (-0.4, 0.4)},
                                 },
                             ),
@@ -87,10 +85,12 @@ class CurriculumManager(BaseManager):
         self,
         env: GenesisEnv,
         cfg: dict[str, CurriculumConfig],
+        enabled: bool = True,
         logging_enabled: bool = True,
         logging_tag: str = "Curriculum",
     ):
         super().__init__(env, type="curriculum")
+        self.enabled = enabled
         self.logging_enabled = logging_enabled
         self.logging_tag = logging_tag
 
@@ -164,7 +164,7 @@ class CurriculumManager(BaseManager):
         Reset the curriculum functions for the new episodes.
 
         Runs after the reset events have placed the robots, so a function can record where
-        each episode starts, like `curriculum.distance_at_least` does.
+        each episode starts.
         """
         if envs_idx is None:
             envs_idx = self.env.all_envs_idx

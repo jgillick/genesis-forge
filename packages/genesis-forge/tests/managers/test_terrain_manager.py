@@ -618,19 +618,6 @@ def test_generate_center_env_pos_without_a_subterrain_is_the_terrains_center(env
     assert torch.allclose(result[:, 2], torch.full((4,), 0.05))
 
 
-def test_generate_center_env_pos_stays_within_the_radius(env):
-    mgr = make_manager(env, make_subterrain_setup())
-    x_min, x_max, y_min, y_max = mgr.get_bounds("stairs")
-    center = torch.tensor([(x_min + x_max) / 2, (y_min + y_max) / 2])
-
-    for _ in range(25):
-        result = mgr.generate_center_env_pos(subterrain="stairs", radius=1.5)
-        distance = torch.linalg.norm(result[:, :2] - center, dim=-1)
-        assert torch.all(distance <= 1.5 + 1e-5)
-    # Not every position is the center
-    assert torch.any(distance > 0)
-
-
 def test_generate_center_env_pos_records_each_envs_subterrain_and_position(env):
     mgr = make_manager(env, make_subterrain_setup())
     mgr._env_pos_buffer[:] = -1.0
@@ -640,13 +627,6 @@ def test_generate_center_env_pos_records_each_envs_subterrain_and_position(env):
     assert mgr.env_subterrain.tolist() == [2, -1, 2, -1]
     assert torch.equal(mgr._env_pos_buffer[[0, 2]], result)
     assert torch.all(mgr._env_pos_buffer[[1, 3]] == -1.0)
-
-
-def test_generate_center_env_pos_rejects_a_negative_radius(env):
-    mgr = make_manager(env, make_subterrain_setup())
-
-    with pytest.raises(ValueError, match="radius"):
-        mgr.generate_center_env_pos(radius=-0.5)
 
 
 """

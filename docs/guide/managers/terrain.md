@@ -1,6 +1,6 @@
 # Terrain Manager
 
-The Terrain Manager loads a terrain and provides helpful functions, like calculating your robot's height above a varied terrain, or placing it at random places around a specific subterrain.
+The Terrain Manager loads a terrain and provides helpful functions, like calculating your robot's height above a varied terrain, or placing it on a specific subterrain.
 
 You can see a full example in [examples/rough_terrain](https://github.com/jgillick/genesis-forge/tree/main/examples/rough_terrain).
 
@@ -35,12 +35,12 @@ class MyEnv(ManagedEnvironment):
         # Load your terrain into the manager
         self.terrain_manager = TerrainManager(self, layout=self.terrain_layout)
 
-        # Place the robot at random places on the flat subterrain
+        # Place the robot at the center of the flat subterrain
         self.event_manager = EventManager(
             self,
             on_reset={
                 "position": {
-                    "fn": reset.randomize_terrain_position(
+                    "fn": reset.subterrain_center(
                         entity=self.robot,
                         terrain_manager=self.terrain_manager,
                         subterrain="flat",  # <~ the subterrain name from your grid
@@ -168,53 +168,51 @@ class ChoppyWaves(terrain.Subterrain):
 
 ## Placing robots
 
-Using reset functions, like `randomize_terrain_position`, you can specify which subterrains you want robots placed on by name.
+Use `subterrain_center` to start each robot at the center of a subterrain, picked by name:
 
 ```python
-reset.randomize_terrain_position(
+reset.subterrain_center(
     terrain_manager=self.terrain_manager,
-    subterrain=["start", "rough"],  # <~ a random pick for each robot
+    subterrain="rough",
+    height_offset=0.4,  # <~ place the robot this high above the terrain
 )
 ```
 
-It can also be a lambda:
+`subterrain` can also be a list, for a random pick for each robot:
 
 ```python
-reset.randomize_terrain_position(
+reset.subterrain_center(
+    terrain_manager=self.terrain_manager,
+    subterrain=["flat", "rough"],
+)
+```
+
+Or a lambda, which is called on every reset:
+
+```python
+reset.subterrain_center(
     terrain_manager=self.terrain_manager,
     subterrain=lambda: "rough" if is_advanced else "flat",
 )
 ```
 
-Or specify the subterrain per environment:
+### Spread robots out
+
+Use `randomize_terrain_position` to place each robot at a random spot instead. It takes the same `subterrain` options, or leave `subterrain` out to use the whole terrain:
 
 ```python
-flat_idx = self.terrain_manager.index("flat")
-self.env_terrain = torch.full((self.num_envs,), flat_idx)
-
-...
-
 reset.randomize_terrain_position(
-    terrain_manager=self.terrain_manager, subterrain=self.env_terrain
-)
-```
-
-### Start at the center
-
-A robot placed at a random spot can start right next to the edge of its subterrain, or partway up a flight of pyramid stairs, so some robots get a much easier start than others. For a terrain curriculum, use `subterrain_center` to start each robot at the center of its subterrain instead. Every robot then has the same distance to cross to reach the edge, and on pyramid stairs and slopes it starts on the flat platform in the middle:
-
-```python
-reset.subterrain_center(
     terrain_manager=self.terrain_manager,
-    subterrain="stairs",
-    # Up to 50cm from the center, so each episode starts in a slightly different spot
-    radius=0.5,
+    subterrain="rough",
+    usable_ratio=0.5,  # <~ stay in the middle half, away from the edges
 )
 ```
 
-Keep `radius` inside the flat center of your subterrain. For the pyramid stairs and slopes, that's half their `platform_size`, which is 1 m by default. Use `randomize_terrain_position` when you'd rather spread robots across the whole subterrain, like on flat or evenly rough ground.
+This works best on flat or evenly rough ground. On pyramid stairs, a robot could start partway up the steps.
 
 ### A subterrain for each robot
+
+To choose where each robot goes, pass a tensor with one subterrain index for each environment:
 
 ```python
 def config(self):
@@ -227,7 +225,7 @@ def config(self):
         self,
         on_reset={
             "position": {
-                "fn": reset.randomize_terrain_position(
+                "fn": reset.subterrain_center(
                     entity=self.robot,
                     terrain_manager=self.terrain_manager,
                     subterrain=self.env_terrain,
@@ -244,7 +242,7 @@ def promote(self, envs_idx):
     self.env_terrain[envs_idx] = self.terrain_manager.index("rough")
 ```
 
-For a terrain curriculum, give each subterrain a `level`, like `terrain.RandomUniform(level=2, ...)`. Then `curriculum.terrain_level` keeps this tensor for you, and moves each robot up or down a level as its episodes end. See [One level for each robot](../curriculum.md#one-level-for-each-robot). The [terrain curriculum example](https://github.com/jgillick/genesis-forge/tree/main/examples/terrain_curriculum) puts this together: robots start on flat ground and move to rougher levels as they get better at walking.
+For a terrain curriculum, give each subterrain a `level`, like `terrain.RandomUniform(level=2, ...)`. Then `curriculum.terrain_level` keeps this tensor for you, and moves each robot up or down a level as its episodes end. See [One terrain level for each robot](../curriculum.md#one-terrain-level-for-each-robot). The [terrain curriculum example](https://github.com/jgillick/genesis-forge/tree/main/examples/terrain_curriculum) puts this together: robots start on flat ground and move to rougher levels as they get better at walking.
 
 ## Height scan
 

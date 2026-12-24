@@ -652,8 +652,8 @@ def test_reset_runs_the_curriculum_before_any_episode_data_is_cleared():
 
 
 def test_reset_resets_the_curriculum_after_the_reset_events():
-    """A curriculum function records where each episode starts, like a distance
-    condition, so it resets after the reset events have placed the robot."""
+    """A curriculum function can record where each episode starts, so it resets after the
+    reset events have placed the robot."""
     log = []
 
     def configure(env):

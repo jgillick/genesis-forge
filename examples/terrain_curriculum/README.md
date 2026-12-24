@@ -6,13 +6,12 @@ Teaches the Go2 robot to walk on rough ground by starting it on flat ground and 
 
 ## The terrain
 
-The terrain has 5 levels, from flat ground (`level_0`) to 20cm bumps (`level_4`). Each level is one 12×12m subterrain, and its `level` tells the curriculum which order to move the robots through them:
+The terrain has 5 levels, from flat ground to 20cm bumps. Each one is a 12×12m subterrain, and its `level` sets the order robots move through them:
 
 ```python
 grid = []
 for level in range(TERRAIN_LEVELS):
     rough = terrain.RandomUniform(
-        name=f"level_{level}",
         level=level,  # <~ the order robots move through them
         min_height=0.0,
         max_height=0.05 * level,  # <~ flat at level 0, up to 20cm bumps at level 4
@@ -59,14 +58,13 @@ self.curriculum_manager = CurriculumManager(
 )
 ```
 
-The reset event then places each robot near the center of the subterrain for its level:
+The reset event then places each robot at the center of the subterrain for its level:
 
 ```python
 "position": {
     "fn": reset.subterrain_center(
         terrain_manager=self.terrain_manager,
         subterrain=self.terrain_curriculum.subterrain,  # <~ one subterrain for each robot
-        radius=0.5,  # <~ up to 50cm from the center
         height_offset=HEIGHT_OFFSET,
     ),
 },

@@ -168,6 +168,13 @@ runner.learn(num_learning_iterations=100)  # <~ 100 more iterations
 
 Write to a new log folder, so the run you're loading from isn't deleted.
 
+If your environment uses the training iteration, for a [curriculum](curriculum.md) or to [record videos](recording.md#choose-when-to-record), tell it where the last run left off before you call `learn()`:
+
+```python
+runner.load(str(previous.checkpoint))
+env.iteration = runner.current_learning_iteration  # <~ continue from the last run's iteration
+```
+
 ## Troubleshooting
 
 ### Training stops with a NaN error

@@ -369,6 +369,80 @@ class DurationEventMdpFn(EventMdpFn):
         """
 
 
+@dataclass(kw_only=True, eq=False)
+class CurriculumMdpFn(MdpFn):
+    """
+    Base class for a `CurriculumManager` change made for every environment at once, like
+    a reward weight.
+
+    It runs at the start of each training iteration (see `GenesisEnv.iteration`), when its
+    ``when`` condition is true, if it has one. For a change made to each environment
+    separately, like its terrain level, see `PerEnvCurriculumMdpFn`.
+
+    Example - Lengthen the episodes over training::
+
+        @dataclass(kw_only=True, eq=False)
+        class episode_length(CurriculumMdpFn):
+            iterations: dict[int, float]
+
+            def __call__(self, env):
+                stage = curriculum.current_stage(self.iterations, env.iteration)
+                if stage is not None:
+                    env.set_max_episode_length(self.iterations[stage])
+    """
+
+    per_env: ClassVar[bool] = False
+    """Whether this changes each environment separately, at the end of its episode."""
+
+    def __call__(self, env: GenesisEnv) -> None:  # pyright: ignore[reportIncompatibleMethodOverride]
+        """
+        Called once per training iteration, when the ``when`` condition allows.
+
+        Args:
+            env: The Genesis Forge environment.
+        """
+        raise NotImplementedError(
+            f"{type(self).__name__} must implement __call__(self, env)"
+        )
+
+    def logging_values(self) -> dict[str, float | torch.Tensor]:
+        """
+        Optional. Return the values to log for this change, like the weight it sets.
+
+        The `CurriculumManager` logs them as ``"Curriculum / <item name> / <key>"``.
+        """
+        return {}
+
+
+@dataclass(kw_only=True, eq=False)
+class PerEnvCurriculumMdpFn(CurriculumMdpFn):
+    """
+    Base class for a `CurriculumManager` change made to each environment separately, like
+    the terrain level it trains on.
+
+    It runs for the environments whose episodes just ended, before any of their episode
+    data is cleared, so it can check how those episodes went with
+    `RewardManager.episode_mean_reward_for_envs` or `TerminationManager.terminated`.
+    """
+
+    per_env: ClassVar[bool] = True
+
+    def __call__(  # pyright: ignore[reportIncompatibleMethodOverride]
+        self, env: GenesisEnv, envs_idx: torch.Tensor
+    ) -> None:
+        """
+        Called for the environments whose episodes just ended.
+
+        Args:
+            env: The Genesis Forge environment.
+            envs_idx: The environments whose episodes just ended, and whose ``when``
+                      condition is true, if the item has one.
+        """
+        raise NotImplementedError(
+            f"{type(self).__name__} must implement __call__(self, env, envs_idx)"
+        )
+
+
 @deprecated(
     reason="Subclass EventMdpFn, declare entity as a param, and change "
     "__call__(self, env, entity, envs_idx) to __call__(self, env, envs_idx)"

@@ -61,6 +61,11 @@ class RecordingManager(BaseManager):
         episode's starting state is set."""
         self.log.append(("reset_events", self.type, envs_idx))
 
+    def end_episodes(self, envs_idx=None):
+        """Only a curriculum manager gets this early hook, to grade the episodes that
+        just ended before anything clears them."""
+        self.log.append(("end_episodes", self.type, envs_idx))
+
 
 class RecordingActionManager(BaseManager):
     """`_build_action_managers` also reads `.action_space` to merge action spaces."""
@@ -213,6 +218,7 @@ def test_build_calls_managers_in_the_documented_order():
         RecordingManager(env, "command", log)
         RecordingManager(env, "entity", log)
         RecordingManager(env, "event", log)
+        RecordingManager(env, "curriculum", log)
         RecordingObservationManager(env, log)
 
     env = ConfigurableEnv(configure=configure, num_envs=4)
@@ -230,6 +236,7 @@ def test_build_calls_managers_in_the_documented_order():
         "command",
         "entity",
         "event",
+        "curriculum",
         "observation",
     ]
 
@@ -613,6 +620,73 @@ def test_reset_runs_reset_events_where_entity_state_is_set():
         "action",
         "event:reset_events",  # the starting state
         "entity",
+    ]
+
+
+def test_reset_runs_the_curriculum_before_any_episode_data_is_cleared():
+    """The per-env curriculum grades the episodes that just ended, from their rewards,
+    terminations and lengths, so it runs before anything clears them."""
+    log = []
+    lengths = []
+
+    class GradingManager(RecordingManager):
+        def end_episodes(self, envs_idx=None):
+            super().end_episodes(envs_idx)
+            lengths.append(self.env.episode_length[envs_idx].tolist())
+
+    def configure(env):
+        RecordingManager(env, "event", log)
+        RecordingTerminationManager(env, log)
+        RecordingRewardManager(env, log)
+        GradingManager(env, "curriculum", log)
+
+    env = ConfigurableEnv(configure=configure, num_envs=4)
+    env.build()
+    env.step(torch.zeros(4, 0))
+    log.clear()
+
+    env.reset([0, 2])
+
+    assert log[0][:2] == ("end_episodes", "curriculum")
+    assert lengths == [[1, 1]]
+
+
+def test_reset_resets_the_curriculum_after_the_reset_events():
+    """A curriculum function records where each episode starts, like a distance
+    condition, so it resets after the reset events have placed the robot."""
+    log = []
+
+    def configure(env):
+        RecordingManager(env, "event", log)
+        RecordingManager(env, "curriculum", log)
+
+    env = ConfigurableEnv(configure=configure, num_envs=4)
+    env.build()
+    log.clear()
+
+    env.reset([0, 2])
+
+    order = [entry[:2] for entry in log]
+    assert order.index(("reset", "curriculum")) > order.index(("reset_events", "event"))
+
+
+def test_step_runs_the_curriculum_before_the_actions():
+    """A change made at the start of an iteration applies to all of its steps."""
+    log = []
+
+    def configure(env):
+        RecordingActionManager(env, log)
+        RecordingManager(env, "curriculum", log)
+
+    env = ConfigurableEnv(configure=configure, num_envs=4)
+    env.build()
+    log.clear()
+
+    env.step(torch.zeros(4, 1))
+
+    assert [entry[:2] for entry in log][:2] == [
+        ("step", "curriculum"),
+        ("step", "action"),
     ]
 
 

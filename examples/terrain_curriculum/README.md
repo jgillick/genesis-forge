@@ -6,13 +6,14 @@ Teaches the Go2 robot to walk on rough ground by starting it on flat ground and 
 
 ## The terrain
 
-The terrain has 5 levels, from flat ground (`level_0`) to 20cm bumps (`level_4`). Each level is one 12×12m subterrain, so a robot's level is also the index of the subterrain it's placed on:
+The terrain has 5 levels, from flat ground (`level_0`) to 20cm bumps (`level_4`). Each level is one 12×12m subterrain, and its `level` tells the curriculum which order to move the robots through them:
 
 ```python
 grid = []
 for level in range(TERRAIN_LEVELS):
     rough = terrain.RandomUniform(
         name=f"level_{level}",
+        level=level,  # <~ the order robots move through them
         min_height=0.0,
         max_height=0.05 * level,  # <~ flat at level 0, up to 20cm bumps at level 4
         step=0.01,
@@ -37,19 +38,41 @@ When a robot's episode ends, its level changes based on how well it followed its
 - Otherwise, it stays where it is.
 - Robots that make it past the top level start over at a random level, so the policy doesn't forget the easier ground.
 
-Each robot's level goes into a tensor, which the reset function reads to place it:
+This is all one `curriculum.terrain_level` item in the environment's `CurriculumManager`:
+
+```python
+self.terrain_curriculum = curriculum.terrain_level(
+    terrain_manager=self.terrain_manager,
+    promote=curriculum.reward_at_least(
+        reward="command_linear_velocity", threshold=0.8, per_env=True
+    ),
+    demote=curriculum.reward_below(
+        reward="command_linear_velocity", threshold=0.5, per_env=True
+    ),
+)
+
+self.curriculum_manager = CurriculumManager(
+    self,
+    cfg={
+        "terrain": {"fn": self.terrain_curriculum},
+    },
+)
+```
+
+The reset event then places each robot near the center of the subterrain for its level:
 
 ```python
 "position": {
-    "fn": reset.randomize_terrain_position(
+    "fn": reset.subterrain_center(
         terrain_manager=self.terrain_manager,
-        subterrain=self.env_subterrain_idx,  # <~ one subterrain index for each robot
+        subterrain=self.terrain_curriculum.subterrain,  # <~ one subterrain for each robot
+        radius=0.5,  # <~ up to 50cm from the center
         height_offset=HEIGHT_OFFSET,
     ),
 },
 ```
 
-All of this happens in `reset()` and `update_terrain_levels()` in [environment.py](./environment.py).
+You can see it all in [environment.py](./environment.py), and read more in the [Curriculum guide](https://docs.genesisforge.io/en/latest/guide/curriculum.html).
 
 ## Training
 
@@ -95,7 +118,7 @@ You can view the training progress with:
 tensorboard --logdir ./logs/
 ```
 
-`Curriculum / terrain_level_avg` shows the average level of all the robots, so you can watch them work their way up, and `Curriculum / terrain_level_max` the highest level any of them has reached.
+`Curriculum / terrain / level_mean` shows the average level of all the robots, so you can watch them work their way up, and `Curriculum / terrain / level_max` the highest level any of them has reached.
 
 ## Training videos
 

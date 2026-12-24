@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import warnings
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING
@@ -164,10 +165,20 @@ class TerrainManager(BaseManager):
     def env_subterrain(self) -> torch.Tensor:
         """
         The index of the subterrain each environment was last placed on by
-        `generate_random_env_pos`, in the shape ``(num_envs,)``.
-        ``-1`` means the whole terrain (or not placed yet).
+        `generate_random_env_pos` or `generate_center_env_pos`, in the shape
+        ``(num_envs,)``. ``-1`` means the whole terrain (or not placed yet).
         """
         return self._env_subterrain
+
+    @property
+    def subterrain_levels(self) -> tuple[int, ...] | None:
+        """
+        The ``level`` of each subterrain, in index order, or None when the terrain isn't
+        from a `TerrainLayout`.
+        """
+        if self._layout is None:
+            return None
+        return tuple(sub.level for sub in self._layout.subterrains.values())
 
     """
     Subterrain lookup
@@ -454,17 +465,7 @@ class TerrainManager(BaseManager):
         Returns:
             The position tensor of shape (len(envs_idx), 3)
         """
-        if envs_idx is None:
-            envs_idx = self.env.all_envs_idx
-        elif isinstance(envs_idx, list):
-            envs_idx = torch.tensor(envs_idx, device=gs.device, dtype=torch.long)
-
-        # Pick each environment's subterrain here, so it can be recorded
-        subterrain_idx = self.sample_subterrains(
-            envs_idx.shape[0], subterrain, envs_idx
-        )
-        self._env_subterrain[envs_idx] = subterrain_idx
-
+        envs_idx, subterrain_idx = self._place_envs(envs_idx, subterrain)
         self.generate_random_positions(
             output=self._env_pos_buffer,
             out_idx=envs_idx,
@@ -474,9 +475,84 @@ class TerrainManager(BaseManager):
         )
         return self._env_pos_buffer[envs_idx]
 
+    def generate_center_env_pos(
+        self,
+        envs_idx: torch.Tensor | Sequence[int] | None = None,
+        subterrain: SubterrainSelection = None,
+        radius: float = 0.0,
+        height_offset: float = 0.1e-3,
+    ) -> torch.Tensor:
+        """
+        Generate one X/Y/Z position for each environment, at the center of its subterrain.
+        The Z position is at the terrain height at that point.
+        The chosen subterrain is recorded in `env_subterrain`.
+
+        Args:
+            envs_idx: The indices of the environments to generate positions for.
+                      If None, positions will be generated for all environments.
+            subterrain: The subterrain(s) to place the environments on. See `SubterrainSelection`.
+                        A tensor selection has the shape ``(num_envs,)``, one index for every
+                        environment, of which only the ``envs_idx`` entries are read.
+                        If None, each position is at the center of the entire terrain.
+            radius: Place each position at a random point up to this many meters from the
+                    center, spread evenly over the circle. 0 is exactly the center.
+            height_offset: The offset to add to the terrain height.
+
+        Returns:
+            The position tensor of shape (len(envs_idx), 3)
+        """
+        if radius < 0:
+            raise ValueError(f"radius must be 0 or more, got {radius}")
+        envs_idx, subterrain_idx = self._place_envs(envs_idx, subterrain)
+        num = envs_idx.shape[0]
+
+        x_min, x_max, y_min, y_max = self._bounds_table[subterrain_idx].unbind(dim=-1)
+        x = (x_min + x_max) / 2
+        y = (y_min + y_max) / 2
+        if radius > 0:
+            # Uniform over the circle's area, so positions don't cluster at the center
+            distance = (
+                radius * torch.rand(num, device=gs.device, dtype=gs.tc_float).sqrt()
+            )
+            angle = torch.empty(num, device=gs.device, dtype=gs.tc_float).uniform_(
+                0, 2 * math.pi
+            )
+            x = x + distance * torch.cos(angle)
+            y = y + distance * torch.sin(angle)
+
+        self._env_pos_buffer[envs_idx, 0] = x
+        self._env_pos_buffer[envs_idx, 1] = y
+        self._env_pos_buffer[envs_idx, 2] = (
+            self.get_terrain_height(x, y) + height_offset
+        )
+        return self._env_pos_buffer[envs_idx]
+
     """
     Implementation
     """
+
+    def _place_envs(
+        self,
+        envs_idx: torch.Tensor | Sequence[int] | None,
+        subterrain: SubterrainSelection,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """
+        Pick the subterrain each of these environments is placed on, and record it in
+        `env_subterrain`.
+
+        Returns:
+            The environment indices as a tensor, and the subterrain index for each.
+        """
+        if envs_idx is None:
+            envs_idx = self.env.all_envs_idx
+        elif isinstance(envs_idx, list):
+            envs_idx = torch.tensor(envs_idx, device=gs.device, dtype=torch.long)
+
+        subterrain_idx = self.sample_subterrains(
+            envs_idx.shape[0], subterrain, envs_idx
+        )
+        self._env_subterrain[envs_idx] = subterrain_idx
+        return envs_idx, subterrain_idx
 
     def _is_unknown_name(self, selection: SubterrainSelection) -> bool:
         """

@@ -199,6 +199,20 @@ reset.randomize_terrain_position(
 )
 ```
 
+### Start at the center
+
+A robot placed at a random spot can start right next to the edge of its subterrain, or partway up a flight of pyramid stairs, so some robots get a much easier start than others. For a terrain curriculum, use `subterrain_center` to start each robot at the center of its subterrain instead. Every robot then has the same distance to cross to reach the edge, and on pyramid stairs and slopes it starts on the flat platform in the middle:
+
+```python
+reset.subterrain_center(
+    terrain_manager=self.terrain_manager,
+    subterrain="stairs",
+    # Up to 50cm from the center, so each episode starts in a slightly different spot
+    radius=0.5,
+)
+```
+
+Keep `radius` inside the flat center of your subterrain. For the pyramid stairs and slopes, that's half their `platform_size`, which is 1 m by default. Use `randomize_terrain_position` when you'd rather spread robots across the whole subterrain, like on flat or evenly rough ground.
 
 ### A subterrain for each robot
 
@@ -230,7 +244,7 @@ def promote(self, envs_idx):
     self.env_terrain[envs_idx] = self.terrain_manager.index("rough")
 ```
 
-The [terrain curriculum example](https://github.com/jgillick/genesis-forge/tree/main/examples/terrain_curriculum) puts this together: robots start on flat ground and move to rougher levels as they get better at walking.
+For a terrain curriculum, give each subterrain a `level`, like `terrain.RandomUniform(level=2, ...)`. Then `curriculum.terrain_level` keeps this tensor for you, and moves each robot up or down a level as its episodes end. See [One level for each robot](../curriculum.md#one-level-for-each-robot). The [terrain curriculum example](https://github.com/jgillick/genesis-forge/tree/main/examples/terrain_curriculum) puts this together: robots start on flat ground and move to rougher levels as they get better at walking.
 
 ## Height scan
 

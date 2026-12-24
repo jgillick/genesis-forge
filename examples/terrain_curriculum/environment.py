@@ -1,12 +1,10 @@
-from collections.abc import Sequence
-
 import genesis as gs
-import torch
 
 from genesis_forge import EnvMode, ManagedEnvironment, terrain
 from genesis_forge.managers import (
     ActuatorManager,
     ContactManager,
+    CurriculumManager,
     EventManager,
     ObservationManager,
     PositionActionManager,
@@ -15,7 +13,7 @@ from genesis_forge.managers import (
     TerrainManager,
     VelocityCommandManager,
 )
-from genesis_forge.mdp import observations, reset, rewards, terminations
+from genesis_forge.mdp import curriculum, observations, reset, rewards, terminations
 
 HEIGHT_OFFSET = 0.4  # How high above the terrain the robot should be placed
 
@@ -53,15 +51,6 @@ class Go2TerrainCurriculumEnv(ManagedEnvironment):
             max_episode_random_scaling=0.1,
         )
         self._mode = mode
-
-        # Track the subterrain level for each environment
-        self.env_subterrain_idx = torch.full(
-            (self.num_envs,),
-            0 if mode == "train" else TERRAIN_LEVELS - 1,
-            device=gs.device,
-            dtype=torch.long,
-        )
-        self.env_subterrain_max = self.env_subterrain_idx.clone()
 
         # Construct the scene
         self.scene = gs.Scene(
@@ -113,18 +102,44 @@ class Go2TerrainCurriculumEnv(ManagedEnvironment):
         Configure the environment managers
         """
         self.terrain_manager = TerrainManager(self, layout=self.terrain_layout)
+
+        ##
+        # Terrain levels
+        # When its episode ends, each robot moves up a level if it followed its velocity
+        # commands well, or down a level if it followed them poorly or fell. Walking off
+        # its level is a time out, so it doesn't count as a fall.
+        self.terrain_curriculum = curriculum.terrain_level(
+            terrain_manager=self.terrain_manager,
+            # How well each robot followed its velocity commands, from 0 to 1: its average
+            # command_linear_velocity reward, which follows every command the episode had
+            promote=curriculum.reward_at_least(
+                reward="command_linear_velocity",
+                threshold=MOVE_UP_TRACKING,
+                per_env=True,
+            ),
+            demote=curriculum.reward_below(
+                reward="command_linear_velocity",
+                threshold=MOVE_DOWN_TRACKING,
+                per_env=True,
+            ),
+            # Evaluate on the hardest level
+            start_level=0 if self._mode == "train" else TERRAIN_LEVELS - 1,
+        )
+
         ##
         # Events
         # i.e. what happens to the robot at the start of an episode
         self.event_manager = EventManager(
             self,
             on_reset={
-                # Place each robot on its level's subterrain
+                # Place each robot near the center of its level's subterrain, so every
+                # robot has the same distance to cross to reach the edge
                 "position": {
-                    "fn": reset.randomize_terrain_position(
-                        height_offset=HEIGHT_OFFSET,
+                    "fn": reset.subterrain_center(
                         terrain_manager=self.terrain_manager,
-                        subterrain=self.env_subterrain_idx,
+                        subterrain=self.terrain_curriculum.subterrain,
+                        radius=0.5,
+                        height_offset=HEIGHT_OFFSET,
                     ),
                 },
             },
@@ -320,6 +335,17 @@ class Go2TerrainCurriculumEnv(ManagedEnvironment):
             },
         )
 
+        ##
+        # Curriculum
+        self.curriculum_manager = CurriculumManager(
+            self,
+            cfg={
+                "terrain": {"fn": self.terrain_curriculum},
+            },
+        )
+        # Only move robots between levels while training
+        self.curriculum_manager.enabled = self._mode == "train"
+
     def create_terrain(self, scene: gs.Scene) -> terrain.TerrainLayout:
         """
         Create the terrain levels, and add them to the scene
@@ -329,6 +355,7 @@ class Go2TerrainCurriculumEnv(ManagedEnvironment):
         for level in range(TERRAIN_LEVELS):
             rough = terrain.RandomUniform(
                 name=f"level_{level}",
+                level=level,  # <~ the order robots move through them
                 min_height=0.0,
                 max_height=0.05 * level,
                 step=0.01,
@@ -342,55 +369,3 @@ class Go2TerrainCurriculumEnv(ManagedEnvironment):
             vertical_scale=0.001,  # the Go2 robot is small
             grid=grid,
         )
-
-    def reset(
-        self, env_ids: torch.Tensor | Sequence[int] | None = None
-    ) -> tuple[torch.Tensor, dict]:
-        if env_ids is None:
-            envs_idx = self.all_envs_idx
-        elif isinstance(env_ids, torch.Tensor):
-            envs_idx = env_ids
-        else:
-            envs_idx = torch.as_tensor(env_ids, device=gs.device, dtype=torch.long)
-
-        # Move the robots whose episodes just ended up or down a level
-        if self._mode == "train" and self.step_count > 0:
-            self.update_terrain_levels(envs_idx)
-
-        obs, extras = super().reset(env_ids)
-
-        extras[self.extras_logging_key]["Curriculum / terrain_level_avg"] = (
-            self.env_subterrain_idx.float().mean()
-        )
-        extras[self.extras_logging_key]["Curriculum / terrain_level_max"] = (
-            self.env_subterrain_max.float().max()
-        )
-        return obs, extras
-
-    def update_terrain_levels(self, envs_idx: torch.Tensor):
-        """
-        Move each robot up a level if it followed its velocity commands well for the whole
-        episode, or down a level if it followed them poorly or its episode ended early.
-        """
-        # How well each robot followed its velocity commands, from 0 to 1: its average
-        # command_linear_velocity reward, which follows every command the episode had
-        tracking = self.reward_manager.episode_mean_reward_for_envs(
-            "command_linear_velocity", envs_idx
-        )
-        # Fell over. Walking off the level is a time out, so it isn't counted here.
-        ended_early = self.termination_manager.terminated[envs_idx]
-
-        move_up = (tracking >= MOVE_UP_TRACKING) & ~ended_early
-        move_down = (tracking < MOVE_DOWN_TRACKING) | ended_early
-        level = self.env_subterrain_idx[envs_idx] + move_up.long() - move_down.long()
-
-        # Track the highest level each robot has reached
-        self.env_subterrain_max[envs_idx] = torch.maximum(
-            self.env_subterrain_max[envs_idx], level.clamp(max=TERRAIN_LEVELS - 1)
-        )
-
-        # Past the top level, start over at a random level, so the easier ones aren't forgotten
-        random_level = torch.randint_like(level, TERRAIN_LEVELS)
-        level = torch.where(level >= TERRAIN_LEVELS, random_level, level.clamp(min=0))
-
-        self.env_subterrain_idx[envs_idx] = level

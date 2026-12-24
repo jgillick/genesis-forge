@@ -29,12 +29,14 @@ class Go2StandUpEnv(ManagedEnvironment):
         dt: float = 1 / 50,
         max_episode_length_s: int | None = 5,
         headless: bool = True,
+        steps_per_iteration: int | None = None,
     ):
         super().__init__(
             num_envs=num_envs,
             dt=dt,
             max_episode_length_sec=max_episode_length_s,
             max_episode_random_scaling=0.1,
+            steps_per_iteration=steps_per_iteration,
         )
 
         self.scene = gs.Scene(

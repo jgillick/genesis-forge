@@ -60,7 +60,12 @@ def main():
     print(f"Logging to: {exp.log_dir}")
 
     # Create the environment
-    env = Go2GaitTrainingEnv(num_envs=args.num_envs, headless=True)
+    env = Go2GaitTrainingEnv(
+        num_envs=args.num_envs,
+        headless=True,
+        # Each training iteration steps the environment this many times
+        steps_per_iteration=exp.cfg["num_steps_per_env"],
+    )
 
     # Record videos at regular intervals
     env = VideoWrapper(
@@ -68,7 +73,6 @@ def main():
         video_length_sec=12,
         out_dir=exp.log_dir / "videos",
         iteration_trigger=lambda i: i > 0 and i % 2 == 0,
-        steps_per_iteration=exp.cfg["num_steps_per_env"],
     )
 
     # Build the environment

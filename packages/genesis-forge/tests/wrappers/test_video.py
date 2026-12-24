@@ -5,6 +5,7 @@ import torch
 
 from genesis_forge.genesis_env import GenesisEnv
 from genesis_forge.wrappers import VideoFilename, VideoWrapper
+from genesis_forge.wrappers.wrapper import Wrapper
 
 
 class FakeCamera:
@@ -43,6 +44,7 @@ class FakeEnv(GenesisEnv):
 
     def step(self, actions):
         self.step_num += 1
+        self.step_count += 1
         zeros = torch.zeros(self.num_envs)
         done = torch.zeros(self.num_envs, dtype=torch.bool)
         if self._episode_length and self.step_num % self._episode_length == 0:
@@ -70,10 +72,12 @@ def recording_names(env) -> list[str]:
 
 
 def test_iteration_trigger_requires_steps_per_iteration(tmp_path):
-    with pytest.raises(AssertionError):
-        VideoWrapper(
-            FakeEnv(), out_dir=str(tmp_path), iteration_trigger=lambda it: True
-        )
+    env = VideoWrapper(
+        FakeEnv(), out_dir=str(tmp_path), iteration_trigger=lambda it: True
+    )
+    env.build()
+    with pytest.raises(ValueError, match="steps_per_iteration"):
+        env.step(None)
 
 
 def test_only_one_trigger_allowed(tmp_path):
@@ -83,7 +87,6 @@ def test_only_one_trigger_allowed(tmp_path):
             out_dir=str(tmp_path),
             step_trigger=lambda s: True,
             iteration_trigger=lambda it: True,
-            steps_per_iteration=4,
         )
 
 
@@ -170,9 +173,9 @@ def test_iteration_trigger_called_once_per_iteration(tmp_path):
         out_dir=str(tmp_path),
         video_length_sec=0.02,  # one step
         iteration_trigger=lambda it: seen.append(it) or False,
-        steps_per_iteration=4,
     )
     env.build()
+    env.steps_per_iteration = 4
     run_steps(env, 12)
     assert seen == [0, 1, 2]
 
@@ -185,9 +188,9 @@ def test_iteration_trigger_fires_on_the_first_step_of_the_iteration(tmp_path):
         video_length_sec=0.08,  # four steps
         fps=50,  # one frame per step
         iteration_trigger=lambda it: it == 1,
-        steps_per_iteration=4,
     )
     env.build()
+    env.steps_per_iteration = 4
     run_steps(env, 12)
     assert recording_names(env) == ["1.mp4"]
     assert env.unwrapped.camera.frame_steps == [5, 6, 7, 8]
@@ -199,9 +202,9 @@ def test_video_named_for_iteration_recording_started_on(tmp_path):
         out_dir=str(tmp_path),
         video_length_sec=0.02,  # one step
         iteration_trigger=lambda it: it % 2 == 0,
-        steps_per_iteration=4,
     )
     env.build()
+    env.steps_per_iteration = 4
     run_steps(env, 20)
     assert recording_names(env) == ["0.mp4", "2.mp4", "4.mp4"]
 
@@ -213,27 +216,92 @@ def test_iteration_offset_shifts_iteration_and_filename(tmp_path):
         out_dir=str(tmp_path),
         video_length_sec=0.02,  # one step
         iteration_trigger=lambda it: seen.append(it) or it % 2 == 0,
-        steps_per_iteration=4,
-        iteration_offset=1000,
     )
     env.build()
+    env.steps_per_iteration = 4
+    env.iteration = 1000
     run_steps(env, 12)
     assert seen == [1000, 1001, 1002]
     assert recording_names(env) == ["1000.mp4", "1002.mp4"]
 
 
-def test_iteration_offset_can_be_set_after_construction(tmp_path):
-    # The runner (and so the checkpoint's iteration) usually exists only after the wrapper does.
+def test_resuming_continues_from_the_iteration_set_on_the_env(tmp_path):
+    # The runner, and so the checkpoint's iteration, usually exists only after the env is built
     env = VideoWrapper(
         FakeEnv(),
         out_dir=str(tmp_path),
         video_length_sec=0.02,  # one step
         iteration_trigger=lambda it: True,
-        steps_per_iteration=4,
     )
     env.build()
-    env.iteration_offset = 250
-    assert env.iteration_offset == 250
+    env.steps_per_iteration = 4
+    env.iteration = 250
+    run_steps(env, 8)
+    assert recording_names(env) == ["250.mp4", "251.mp4"]
+
+
+def test_iteration_is_the_one_on_the_unwrapped_env(tmp_path):
+    # Set through an outer wrapper, the way a training script sets it
+    video = VideoWrapper(
+        FakeEnv(),
+        out_dir=str(tmp_path),
+        video_length_sec=0.02,  # one step
+        iteration_trigger=lambda it: True,
+    )
+    env = Wrapper(video)
+    env.build()
+    env.steps_per_iteration = 4
+    env.iteration = 7
+    run_steps(env, 4)
+    assert video.unwrapped.steps_per_iteration == 4
+    assert recording_names(video) == ["7.mp4"]
+
+
+def test_changing_steps_per_iteration_mid_run_triggers_each_iteration_once(tmp_path):
+    seen = []
+    env = VideoWrapper(
+        FakeEnv(),
+        out_dir=str(tmp_path),
+        video_length_sec=0.02,  # one step
+        iteration_trigger=lambda it: seen.append(it) or False,
+    )
+    env.build()
+    env.steps_per_iteration = 4
+    run_steps(env, 6)  # iteration 0, and half of iteration 1
+    # Iteration 1 starts over with 2 steps (7-8), so it isn't triggered a second time
+    env.steps_per_iteration = 2
+    run_steps(env, 6)
+    assert seen == [0, 1, 2, 3]
+
+
+def test_deprecated_constructor_args_set_the_env_clock(tmp_path):
+    seen = []
+    with pytest.warns(DeprecationWarning):
+        env = VideoWrapper(
+            FakeEnv(),
+            out_dir=str(tmp_path),
+            video_length_sec=0.02,  # one step
+            iteration_trigger=lambda it: seen.append(it) or False,
+            steps_per_iteration=4,
+            iteration_offset=1000,
+        )
+    assert env.unwrapped.steps_per_iteration == 4
+    env.build()
+    run_steps(env, 8)
+    assert seen == [1000, 1001]
+
+
+def test_deprecated_iteration_offset_property_sets_the_env_iteration(tmp_path):
+    env = VideoWrapper(
+        FakeEnv(),
+        out_dir=str(tmp_path),
+        video_length_sec=0.02,  # one step
+        iteration_trigger=lambda it: True,
+    )
+    env.build()
+    env.steps_per_iteration = 4
+    with pytest.warns(DeprecationWarning):
+        env.iteration_offset = 250
     run_steps(env, 4)
     assert recording_names(env) == ["250.mp4"]
 
@@ -247,9 +315,9 @@ def test_recording_spanning_iterations_does_not_restart_mid_iteration(tmp_path):
         out_dir=str(tmp_path),
         video_length_sec=0.12,  # six steps
         iteration_trigger=lambda it: True,
-        steps_per_iteration=4,
     )
     env.build()
+    env.steps_per_iteration = 4
     run_steps(env, 9)
     assert recording_names(env) == ["0.mp4", "2.mp4"]
 
@@ -262,9 +330,9 @@ def test_recording_ending_on_iteration_boundary_restarts_on_that_boundary(tmp_pa
         out_dir=str(tmp_path),
         video_length_sec=0.08,  # four steps
         iteration_trigger=lambda it: True,
-        steps_per_iteration=4,
     )
     env.build()
+    env.steps_per_iteration = 4
     run_steps(env, 12)
     assert recording_names(env) == ["0.mp4", "1.mp4", "2.mp4"]
 
@@ -292,10 +360,10 @@ def test_wait_for_episode_start_delays_recording_to_next_episode(tmp_path):
         video_length_sec=0.08,  # four steps
         fps=50,  # one frame per step
         iteration_trigger=lambda it: it == 1,
-        steps_per_iteration=4,
         wait_for_episode_start=True,
     )
     env.build()
+    env.steps_per_iteration = 4
     run_steps(env, 16)
     assert env.unwrapped.camera.frame_steps == [7, 8, 9, 10]
 
@@ -307,11 +375,11 @@ def test_wait_for_episode_start_names_video_for_iteration_it_started_on(tmp_path
         out_dir=str(tmp_path),
         video_length_sec=0.02,  # one step
         iteration_trigger=lambda it: it == 11,
-        steps_per_iteration=4,
-        iteration_offset=10,
         wait_for_episode_start=True,
     )
     env.build()
+    env.steps_per_iteration = 4
+    env.iteration = 10
     run_steps(env, 20)
     assert recording_names(env) == ["12.mp4"]
 
@@ -324,10 +392,10 @@ def test_wait_for_episode_start_starts_immediately_on_an_episode_boundary(tmp_pa
         video_length_sec=0.04,  # two steps
         fps=50,  # one frame per step
         iteration_trigger=lambda it: it == 0,
-        steps_per_iteration=4,
         wait_for_episode_start=True,
     )
     env.build()
+    env.steps_per_iteration = 4
     run_steps(env, 10)
     assert recording_names(env) == ["0.mp4"]
     assert env.unwrapped.camera.frame_steps == [1, 2]
@@ -342,10 +410,10 @@ def test_wait_for_episode_start_ignores_triggers_while_waiting(tmp_path):
         out_dir=str(tmp_path),
         video_length_sec=0.04,  # two steps
         iteration_trigger=lambda it: True,
-        steps_per_iteration=4,
         wait_for_episode_start=True,
     )
     env.build()
+    env.steps_per_iteration = 4
     run_steps(env, 20)
     assert recording_names(env) == ["0.mp4", "3.mp4"]
 
@@ -391,23 +459,25 @@ def test_filename_enum_names_video_for_that_count(tmp_path, filename, expected):
         out_dir=str(tmp_path),
         video_length_sec=0.02,  # one step
         step_trigger=lambda step: step == 7,
-        steps_per_iteration=4,
-        iteration_offset=100,
         filename=filename,
     )
     env.build()
+    env.steps_per_iteration = 4
+    env.iteration = 100
     run_steps(env, 8)
     assert recording_names(env) == [expected]
 
 
 def test_filename_iteration_requires_steps_per_iteration(tmp_path):
-    with pytest.raises(AssertionError):
-        VideoWrapper(
-            FakeEnv(),
-            out_dir=str(tmp_path),
-            step_trigger=lambda step: True,
-            filename=VideoFilename.ITERATION,
-        )
+    env = VideoWrapper(
+        FakeEnv(),
+        out_dir=str(tmp_path),
+        step_trigger=lambda step: True,
+        filename=VideoFilename.ITERATION,
+    )
+    env.build()
+    with pytest.raises(ValueError, match="steps_per_iteration"):
+        env.step(None)
 
 
 def test_filename_function_receives_step_episode_and_iteration(tmp_path):
@@ -416,12 +486,12 @@ def test_filename_function_receives_step_episode_and_iteration(tmp_path):
         out_dir=str(tmp_path),
         video_length_sec=0.02,  # one step
         iteration_trigger=lambda it: it == 1,
-        steps_per_iteration=4,
         filename=lambda step, episode, iteration: (
             f"s{step}_e{episode}_i{iteration}.mp4"
         ),
     )
     env.build()
+    env.steps_per_iteration = 4
     run_steps(env, 8)
     assert recording_names(env) == ["s5_e2_i1.mp4"]
 
@@ -446,13 +516,13 @@ def test_filename_function_called_when_waiting_recording_starts(tmp_path):
         out_dir=str(tmp_path),
         video_length_sec=0.02,  # one step
         iteration_trigger=lambda it: it == 1,
-        steps_per_iteration=4,
         wait_for_episode_start=True,
         filename=lambda step, episode, iteration: (
             f"s{step}_e{episode}_i{iteration}.mp4"
         ),
     )
     env.build()
+    env.steps_per_iteration = 4
     run_steps(env, 12)
     assert recording_names(env) == ["s7_e2_i1.mp4"]
 

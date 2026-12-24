@@ -146,12 +146,13 @@ class GaitCommandManager(CommandManager):
         )
 
     """
-    Curriculum operations
+    Curriculum changes, passed to the CurriculumManager as an item's fn
     """
 
-    def increment_num_gaits(self):
+    def add_gait(self, env: GenesisEnv):
         """
-        If training is going well, increase the number of available gaits by 1.
+        Train on the next gait. Once every gait is in training, the next call switches to
+        picking each gait equally often.
         """
         if self._all_gaits_learned:
             return
@@ -163,9 +164,9 @@ class GaitCommandManager(CommandManager):
         else:
             self._num_gaits = min(self._num_gaits + 1, len(GAIT_OFFSETS))
 
-    def increment_gait_period_range(self):
+    def widen_gait_period_range(self, env: GenesisEnv):
         """
-        If training is going well, increase the possible gait period range by 0.05.
+        Widen the gait period range by 0.05 seconds at each end, up to GAIT_PERIOD_RANGE.
         """
         self._gait_period_range[0] = max(
             self._gait_period_range[0] - 0.05, GAIT_PERIOD_RANGE[0]
@@ -174,9 +175,10 @@ class GaitCommandManager(CommandManager):
             self._gait_period_range[1] + 0.05, GAIT_PERIOD_RANGE[1]
         )
 
-    def increment_foot_clearance_range(self):
+    def widen_foot_clearance_range(self, env: GenesisEnv):
         """
-        If training is going well, increase the possible foot clearance range by 0.05.
+        Widen the foot clearance range by 0.01 meters at each end, up to
+        FOOT_CLEARANCE_RANGE.
         """
         self._foot_clearance_range[0] = max(
             self._foot_clearance_range[0] - 0.01, FOOT_CLEARANCE_RANGE[0]
@@ -442,9 +444,12 @@ class GaitCommandManager(CommandManager):
         self.gait_period[env_idx, 0] = mid_gait_period
 
     def _log_metrics(self):
-        self.env.extras[self.env.extras_logging_key]["Metrics / num_gaits"] = (
-            self._num_gaits
-        )
+        logs = self.env.extras[self.env.extras_logging_key]
+        logs["Metrics / num_gaits"] = self._num_gaits
+        logs["Metrics / gait_period_min"] = self._gait_period_range[0]
+        logs["Metrics / gait_period_max"] = self._gait_period_range[1]
+        logs["Metrics / foot_clearance_min"] = self._foot_clearance_range[0]
+        logs["Metrics / foot_clearance_max"] = self._foot_clearance_range[1]
 
         # Log gait distribution if multiple gaits are active
         gait_names = list(GAIT_OFFSETS.keys())

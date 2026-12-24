@@ -190,6 +190,7 @@ nav:
           - ActuatorManager: api/managers/actuator.md
           - NoisyValue: api/managers/noisy_value.md
           - ContactManager: api/managers/contact.md
+          - CurriculumManager: api/managers/curriculum.md
           - EntityManager: api/managers/entity.md
           - EventManager: api/managers/event.md
           - Monitors: api/managers/monitor.md
@@ -214,6 +215,7 @@ nav:
       - MDP:
           - Overview: api/mdp/index.md
           - MdpFn Base Classes: api/mdp/mdp_fn.md
+          - Curriculum: api/mdp/curriculum.md
           - Events: api/mdp/events.md
           - Observations: api/mdp/observations.md
           - Randomizers: api/mdp/randomize.md

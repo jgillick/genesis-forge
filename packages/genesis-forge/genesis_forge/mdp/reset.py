@@ -143,39 +143,14 @@ class position(EventMdpFn):
 
 
 @dataclass(kw_only=True, eq=False)
-class randomize_terrain_position(EventMdpFn):
+class _terrain_placement(EventMdpFn):
     """
-    Place the entity in a random position on the terrain for each environment.
-
-    Args:
-        terrain_manager: The terrain manager to use to generate the random position.
-        height_offset: The height offset to add to the random position.
-        subterrain: The subterrain(s) to place the entity on. Any of:
-
-            - ``None``: anywhere on the whole terrain.
-            - ``"flat"``: that subterrain.
-            - ``["flat", "rough"]``: a random choice per environment.
-            - A long tensor in the shape ``(num_envs,)`` holding each environment's
-                subterrain index (see `TerrainManager.index`).
-            - A callable, with no arguments, that returns any of the above.
-                It is called on every reset.
-
-            Names are checked when the environment is built.
-            The subterrain each environment lands on is recorded in
-            `TerrainManager.env_subterrain`.
-        usable_ratio: How much of the subterrain area to place the entity in, centered.
-                      For example, 0.5 keeps the entity out of the outer quarter on each side.
-        rotation: The X/Y/Z rotation to set the entity to. Defaults to a random rotation around the z-axis.
-                  Set to None to not set a rotation.
-        zero_velocity: Whether to zero the velocity of all the entity's dofs.
-                       Defaults to True. This is a safety measure after a sudden change in entity pose.
-        entity: The entity to act on. Defaults to ``env.robot``.
+    Places the entity on the terrain, and sets its rotation. Subclasses pick the position.
     """
 
     terrain_manager: TerrainManager
-    height_offset: float = 0.1e-3
     subterrain: SubterrainSelection | Callable[[], SubterrainSelection] = None
-    usable_ratio: float = 0.5
+    height_offset: float = 0.1e-3
     rotation: XYZRotation | None = field(
         default_factory=lambda: {"z": (0, 2 * math.pi)}
     )
@@ -227,19 +202,19 @@ class randomize_terrain_position(EventMdpFn):
             torch.Tensor, xyz_to_quat(self._rotation_buffer[envs_idx])
         )
 
+    def _generate_positions(
+        self, envs_idx: torch.Tensor, subterrain: SubterrainSelection
+    ) -> torch.Tensor:
+        """The position of each of these environments, from the terrain manager."""
+        raise NotImplementedError
+
     def __call__(self, env: GenesisEnv, envs_idx: torch.Tensor):
         # Get the subterrain
         subterrain = self.subterrain
         if callable(subterrain):
             subterrain = subterrain()
 
-        # Randomize positions on the terrain
-        pos = self.terrain_manager.generate_random_env_pos(
-            envs_idx=envs_idx,
-            subterrain=subterrain,
-            usable_ratio=self.usable_ratio,
-            height_offset=self.height_offset,
-        )
+        pos = self._generate_positions(envs_idx, subterrain)
         self._entity.set_pos(pos, envs_idx=envs_idx, zero_velocity=self.zero_velocity)
 
         # Rotation
@@ -250,6 +225,121 @@ class randomize_terrain_position(EventMdpFn):
                 envs_idx=envs_idx,
                 zero_velocity=self.zero_velocity,
             )
+
+
+@dataclass(kw_only=True, eq=False)
+class randomize_terrain_position(_terrain_placement):
+    """
+    Place the entity in a random position on the terrain for each environment.
+
+    Args:
+        terrain_manager: The terrain manager to use to generate the random position.
+        subterrain: The subterrain(s) to place the entity on. Any of:
+
+            - ``None``: anywhere on the whole terrain.
+            - ``"flat"``: that subterrain.
+            - ``["flat", "rough"]``: a random choice per environment.
+            - A long tensor in the shape ``(num_envs,)`` holding each environment's
+                subterrain index (see `TerrainManager.index`).
+            - A callable, with no arguments, that returns any of the above.
+                It is called on every reset.
+
+            Names are checked when the environment is built.
+            The subterrain each environment lands on is recorded in
+            `TerrainManager.env_subterrain`.
+        usable_ratio: How much of the subterrain area to place the entity in, centered.
+                      For example, 0.5 keeps the entity out of the outer quarter on each side.
+        height_offset: The height offset to add to the random position.
+        rotation: The X/Y/Z rotation to set the entity to. Defaults to a random rotation around the z-axis.
+                  Set to None to not set a rotation.
+        zero_velocity: Whether to zero the velocity of all the entity's dofs.
+                       Defaults to True. This is a safety measure after a sudden change in entity pose.
+        entity: The entity to act on. Defaults to ``env.robot``.
+    """
+
+    usable_ratio: float = 0.5
+
+    def _generate_positions(
+        self, envs_idx: torch.Tensor, subterrain: SubterrainSelection
+    ) -> torch.Tensor:
+        return self.terrain_manager.generate_random_env_pos(
+            envs_idx=envs_idx,
+            subterrain=subterrain,
+            usable_ratio=self.usable_ratio,
+            height_offset=self.height_offset,
+        )
+
+
+@dataclass(kw_only=True, eq=False)
+class subterrain_center(_terrain_placement):
+    """
+    Place the entity at the center of a subterrain for each environment.
+
+    Starting every robot at the center gives it the same distance to every edge of its
+    subterrain, and puts it on the flat platform at the center of the pyramid stairs and
+    slopes, rather than partway up a flight of stairs. This is the usual start for a
+    terrain curriculum. Use `randomize_terrain_position` to spread robots across the whole
+    subterrain instead.
+
+    Args:
+        terrain_manager: The terrain manager to place the entity with.
+        subterrain: The subterrain(s) to place the entity on. Any of:
+
+            - ``None``: the center of the whole terrain.
+            - ``"flat"``: that subterrain.
+            - ``["flat", "rough"]``: a random choice per environment.
+            - A long tensor in the shape ``(num_envs,)`` holding each environment's
+                subterrain index (see `TerrainManager.index`).
+            - A callable, with no arguments, that returns any of the above.
+                It is called on every reset.
+
+            Names are checked when the environment is built.
+            The subterrain each environment lands on is recorded in
+            `TerrainManager.env_subterrain`.
+        radius: Place the entity at a random point up to this many meters from the center,
+                so each episode starts in a slightly different spot. 0 is exactly the
+                center. Keep it within the subterrain's flat center, like a pyramid's
+                ``platform_size`` / 2.
+        height_offset: The height above the terrain to place the entity at.
+        rotation: The X/Y/Z rotation to set the entity to. Defaults to a random rotation around the z-axis.
+                  Set to None to not set a rotation.
+        zero_velocity: Whether to zero the velocity of all the entity's dofs.
+                       Defaults to True. This is a safety measure after a sudden change in entity pose.
+        entity: The entity to act on. Defaults to ``env.robot``.
+
+    Example::
+
+        self.event_manager = EventManager(
+            self,
+            on_reset={
+                "position": {
+                    "fn": reset.subterrain_center(
+                        terrain_manager=self.terrain_manager,
+                        subterrain="stairs",
+                        radius=0.5,
+                        height_offset=0.4,
+                    ),
+                },
+            },
+        )
+    """
+
+    radius: float = 0.0
+
+    def build(self):
+        if self.radius < 0:
+            raise ValueError(f"radius must be 0 or more, got {self.radius}")
+        super().build()
+
+    def _generate_positions(
+        self, envs_idx: torch.Tensor, subterrain: SubterrainSelection
+    ) -> torch.Tensor:
+        return self.terrain_manager.generate_center_env_pos(
+            envs_idx=envs_idx,
+            subterrain=subterrain,
+            radius=self.radius,
+            height_offset=self.height_offset,
+        )
 
 
 @dataclass(kw_only=True, eq=False)

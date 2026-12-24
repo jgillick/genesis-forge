@@ -64,17 +64,25 @@ To record on your own schedule, pass one of these three triggers. Each is a func
 | `step_trigger`      | The step number            | On every step                        |
 | `iteration_trigger` | The training iteration     | At the start of every iteration      |
 
-Training iterations are the easiest to line up with your charts. The wrapper can't see your training loop, so tell it how many steps are in each iteration:
+Training iterations are the easiest to line up with your charts. Your environment can't see your training loop, so tell it how many steps are in each iteration when you create it:
 
 ```python
+env = MyEnv(
+    num_envs=4096,
+    # Each training iteration steps the environment this many times
+    steps_per_iteration=train_cfg["num_steps_per_env"],
+)
 env = VideoWrapper(
     env,
     out_dir="./logs/my-robot/videos",
     iteration_trigger=lambda it: it % 50 == 0,  # <~ every 50 iterations
-    steps_per_iteration=train_cfg["num_steps_per_env"],
     wait_for_episode_start=True,  # <~ start each video at the beginning of an episode
 )
+env = RslRlWrapper(env)
+env.build()
 ```
+
+Your environment passes `steps_per_iteration` on to `super().__init__()`, as shown in [Tell it the training iteration](curriculum.md#tell-it-the-training-iteration). This is the same training iteration a curriculum uses, so the videos line up with its stages. When you [continue training](training.md#continue-training) from a checkpoint, set `env.iteration` too, so the video names pick up where the last run left off.
 
 Each video is named for the count its trigger uses, like `50.mp4` for iteration 50.
 

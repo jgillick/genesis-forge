@@ -3,6 +3,7 @@ from __future__ import annotations
 import atexit
 import math
 import os
+import warnings
 from collections.abc import Callable
 from enum import Enum
 from typing import TYPE_CHECKING, Any
@@ -24,7 +25,7 @@ class VideoFilename(Enum):
     EPISODE = "episode"
     """Name the video for the episode number of the watched environment."""
     ITERATION = "iteration"
-    """Name the video for the training iteration. Requires ``steps_per_iteration``."""
+    """Name the video for the training iteration. Requires ``env.steps_per_iteration``."""
 
 
 def capped_cubic_episode_trigger(episode_id: int) -> bool:
@@ -59,11 +60,11 @@ class VideoWrapper(Wrapper):
     so the first environment step is step 1 of episode 1. If no trigger is passed, a default ``episode_trigger``
     will be used, which records at the episode indices 1, 8, 27, ..., :math:`k^3`, ..., 729, 1000, 2000, 3000,.
 
-    The training iteration is derived from the step count: each learning iteration steps the environment a fixed
-    number of times (``num_steps_per_env`` in RSL-RL). Pass that value as ``steps_per_iteration`` and ``iteration_trigger``
-    will be called once at the start of every iteration. The iteration count starts at ``iteration_offset`` (default 0).
-    When resuming from a checkpoint, set ``iteration_offset`` to the checkpoint's iteration so the count, and the video filenames,
-    line up with the framework's (see the example below).
+    The training iteration comes from the environment, `GenesisEnv.iteration`, so the videos line up with anything
+    else that uses it, like a curriculum. Pass ``steps_per_iteration`` when your training script creates the
+    environment (``num_steps_per_env`` in RSL-RL), and ``iteration_trigger`` is called once at the start of every
+    iteration. When you resume from a checkpoint, set ``env.iteration`` to the checkpoint's iteration, so the count
+    and the video filenames line up with your training library's (see the example below).
 
     Set ``wait_for_episode_start`` to have every video begin at the start of an episode. A trigger then no longer
     starts the recording immediately; it waits for the next episode of the watched environment to begin. The video
@@ -78,13 +79,9 @@ class VideoWrapper(Wrapper):
                          should be started at this episode. Only called on the first step of an episode.
         step_trigger: Function that accepts a step count integer (starting at 1) and returns ``True`` if a recording should be started at this step
         iteration_trigger: Function that accepts a training iteration integer and returns ``True`` if a recording should be started at this iteration.
-                           Requires ``steps_per_iteration``.
-        steps_per_iteration: The number of environment steps per training iteration (RSL-RL's ``num_steps_per_env``).
-                             Required by ``iteration_trigger`` and ``VideoFilename.ITERATION``, and when set, the
-                             iteration is also passed to a ``filename`` function.
-        iteration_offset: The training iteration the first step belongs to. Set this when resuming from a checkpoint.
-                          Only used when ``steps_per_iteration`` is set. Can also be assigned after construction via the
-                          `iteration_offset` property, as long as it is set before the first step.
+                           Requires ``env.steps_per_iteration`` to be set before the first step.
+        steps_per_iteration: Deprecated: pass ``steps_per_iteration`` to your environment instead.
+        iteration_offset: Deprecated: set ``env.iteration`` instead.
         wait_for_episode_start: Delay each triggered recording until the next episode of the watched environment begins.
                                 Has no effect with ``episode_trigger``, which always starts on the first step of an episode.
         video_length_sec: Length of each video, in seconds. ``None`` records until the environment is closed, through
@@ -95,7 +92,7 @@ class VideoWrapper(Wrapper):
         filename: How to name each video, from the step, episode, and iteration the recording started on.
                   - A ``VideoFilename`` names the video for that count, e.g. ``VideoFilename.STEP`` gives ``1500.mp4``.
                   - A function is called as ``filename(step, episode, iteration)`` and returns the filename, including
-                    its extension. ``iteration`` is ``None`` unless ``steps_per_iteration`` is set.
+                    its extension. ``iteration`` is ``None`` unless ``env.steps_per_iteration`` is set.
                   - A string is used as the filename for every video, so each one overwrites the last.
                   - ``None`` (the default) names the video for whichever count the trigger uses.
 
@@ -165,30 +162,31 @@ class VideoWrapper(Wrapper):
     Record every 50 RSL-RL training iterations::
 
         train_cfg = {"num_steps_per_env": 24, ...}
-        env = MyEnv()
+        env = MyEnv(steps_per_iteration=train_cfg["num_steps_per_env"])
         env = VideoWrapper(
             env,
             camera_attr="camera",
             out_dir="./videos",
             iteration_trigger=lambda it: it % 50 == 0,
-            steps_per_iteration=train_cfg["num_steps_per_env"],
         )
+        env = RslRlWrapper(env)
+        env.build()
 
-    Resuming from a checkpoint with and iteration offset from RSL-RL::
+    Resuming from a checkpoint with RSL-RL::
 
-        video_env = VideoWrapper(
+        env = MyEnv(steps_per_iteration=train_cfg["num_steps_per_env"])
+        env = VideoWrapper(
             env,
             camera_attr="camera",
             out_dir="./videos",
             iteration_trigger=lambda it: it % 50 == 0,
-            steps_per_iteration=train_cfg["num_steps_per_env"],
         )
-        env = RslRlWrapper(video_env)
+        env = RslRlWrapper(env)
         env.build()
 
         runner = OnPolicyRunner(env, train_cfg, log_dir)
         runner.load("./logs/model_1000.pt")
-        video_env.iteration_offset = runner.current_learning_iteration
+        env.iteration = runner.current_learning_iteration
         runner.learn(num_learning_iterations=500)
     """
 
@@ -201,7 +199,7 @@ class VideoWrapper(Wrapper):
         step_trigger: Callable[[int], bool] | None = None,
         iteration_trigger: Callable[[int], bool] | None = None,
         steps_per_iteration: int | None = None,
-        iteration_offset: int = 0,
+        iteration_offset: int | None = None,
         wait_for_episode_start: bool = False,
         out_dir: str = "./videos",
         fps: int = 60,
@@ -246,10 +244,6 @@ class VideoWrapper(Wrapper):
             x is not None for x in [episode_trigger, step_trigger, iteration_trigger]
         )
         assert trigger_count == 1, "Must specify only one trigger"
-        if iteration_trigger is not None:
-            assert steps_per_iteration is not None and steps_per_iteration > 0, (
-                "steps_per_iteration is required with iteration_trigger"
-            )
 
         # Determine how to name the file
         if filename is None:
@@ -259,17 +253,32 @@ class VideoWrapper(Wrapper):
                 filename = VideoFilename.STEP
             else:
                 filename = VideoFilename.EPISODE
-        if filename == VideoFilename.ITERATION:
-            assert steps_per_iteration is not None and steps_per_iteration > 0, (
-                "steps_per_iteration is required with VideoFilename.ITERATION"
-            )
         self._filename = filename
 
         self.episode_trigger = episode_trigger
         self.step_trigger = step_trigger
         self.iteration_trigger = iteration_trigger
-        self._steps_per_iteration = steps_per_iteration
-        self._iteration_offset = iteration_offset
+
+        # Whether the most recent step was the first of its iteration
+        self._last_iteration: int | None = None
+        self._iteration_started: bool = False
+
+        if steps_per_iteration is not None:
+            warnings.warn(
+                "VideoWrapper's steps_per_iteration is deprecated. Pass "
+                "steps_per_iteration to your environment when you create it instead.",
+                DeprecationWarning,
+                stacklevel=2,
+            )
+            self.steps_per_iteration = steps_per_iteration
+        if iteration_offset is not None:
+            warnings.warn(
+                "VideoWrapper's iteration_offset is deprecated. Set env.iteration in "
+                "your training script instead.",
+                DeprecationWarning,
+                stacklevel=2,
+            )
+            self.iteration = iteration_offset
 
         # Videos are encoded into a scratch directory and moved into place once complete.
         self._tmp_dir = os.path.join(self._out_dir, ".tmp")
@@ -285,15 +294,22 @@ class VideoWrapper(Wrapper):
 
     @property
     def iteration_offset(self) -> int:
-        """
-        The training iteration the first step belongs to.
-        Set this when resuming from a checkpoint so the iteration count, and the video filenames, match the framework's.
-        """
-        return self._iteration_offset
+        """Deprecated: use `iteration`, which is the environment's own training iteration."""
+        warnings.warn(
+            "VideoWrapper.iteration_offset is deprecated. Use env.iteration instead.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return self.iteration
 
     @iteration_offset.setter
     def iteration_offset(self, value: int) -> None:
-        self._iteration_offset = value
+        warnings.warn(
+            "VideoWrapper.iteration_offset is deprecated. Set env.iteration instead.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        self.iteration = value
 
     def build(self) -> None:
         """Load the camera from the environment."""
@@ -323,6 +339,8 @@ class VideoWrapper(Wrapper):
             # The session is ending (e.g. the viewer was closed), so save what was recorded
             self.finish_recording()
             raise
+
+        self._update_iteration()
 
         # Stop recording if the recording stop step is reached
         if (
@@ -432,21 +450,39 @@ class VideoWrapper(Wrapper):
             return self.episode_trigger(self._current_episode)
         if self.step_trigger is not None:
             return self.step_trigger(self._current_step)
-        if self.iteration_trigger is not None and self._steps_per_iteration is not None:
+        if self.iteration_trigger is not None:
             # Only trigger on the first step of each iteration
-            step_idx = self._current_step - 1  # make step 0-based count
-            if step_idx % self._steps_per_iteration != 0:
+            if not self._iteration_started:
                 return False
             return self.iteration_trigger(self._current_iteration())
         return False
 
+    def _update_iteration(self) -> None:
+        """
+        Note whether the step just taken was the first of its training iteration, and
+        check the clock is set if a trigger or filename needs it.
+        """
+        if self.steps_per_iteration is None:
+            if (
+                self.iteration_trigger is not None
+                or self._filename == VideoFilename.ITERATION
+            ):
+                raise ValueError(
+                    "VideoWrapper needs the training iteration for iteration_trigger or "
+                    "VideoFilename.ITERATION, so pass steps_per_iteration when you create "
+                    'the environment, for example MyEnv(steps_per_iteration=cfg["num_steps_per_env"]) '
+                    "for RSL-RL."
+                )
+            return
+        iteration = self.iteration
+        self._iteration_started = iteration != self._last_iteration
+        self._last_iteration = iteration
+
     def _current_iteration(self) -> int | None:
-        """The training iteration the current step belongs to, or None without ``steps_per_iteration``"""
-        if self._steps_per_iteration is None:
+        """The training iteration the current step belongs to, or None without ``env.steps_per_iteration``"""
+        if self.steps_per_iteration is None:
             return None
-        # Iterations are counted from `iteration_offset`
-        iteration = (self._current_step - 1) // self._steps_per_iteration
-        return self._iteration_offset + iteration
+        return self.iteration
 
     def _video_filename(self) -> str:
         """The filename for a video starting on the current step"""

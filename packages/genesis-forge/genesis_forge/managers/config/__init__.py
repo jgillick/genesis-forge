@@ -6,16 +6,25 @@ from .config_item import (
     RewardConfigItem,
     TerminationConfigItem,
 )
-from .mdp_fn import DurationEventMdpFn, EventMdpFn, MdpFn, ResetMdpFn
+from .mdp_fn import (
+    CurriculumMdpFn,
+    DurationEventMdpFn,
+    EventMdpFn,
+    MdpFn,
+    PerEnvCurriculumMdpFn,
+    ResetMdpFn,
+)
 
 __all__ = [
     "ConfigItem",
     "ConfigItemDict",
+    "CurriculumMdpFn",
     "DurationEventMdpFn",
     "EventMdpFn",
     "GatedConfigItem",
     "MdpFn",
     "ObservationConfigItem",
+    "PerEnvCurriculumMdpFn",
     "ResetMdpFn",
     "RewardConfigItem",
     "TerminationConfigItem",

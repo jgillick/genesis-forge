@@ -17,6 +17,7 @@ Available managers:
 - `ActuatorManager` — PD controller gains and default joint positions
 - `EntityManager` — deprecated: pass ``entity`` to an MDP function instead
 - `EventManager` — startup, reset and interval events: randomization, reset poses, pushes
+- `CurriculumManager` — changes rewards, params, commands and terrain levels as training progresses
 - `ContactManager` — per-link contact force tracking
 - `TerrainManager` — terrain height queries and bounds
 - `Monitor` / `DofMonitor` / `PowerMonitor` / `ActuatorMonitor` — values calculated and logged each step
@@ -39,12 +40,15 @@ from .command import (
     VelocityCommandManager,
 )
 from .config import (
+    CurriculumMdpFn,
     DurationEventMdpFn,
     EventMdpFn,
     MdpFn,
+    PerEnvCurriculumMdpFn,
     ResetMdpFn,
 )
 from .contact import ContactManager
+from .curriculum import CurriculumManager
 from .delay_buffer import DelayBuffer
 from .entity_manager import EntityManager
 from .event import EventManager
@@ -72,6 +76,8 @@ __all__ = [
     "AttitudeCommandManager",
     "CommandManager",
     "ContactManager",
+    "CurriculumManager",
+    "CurriculumMdpFn",
     "DelayBuffer",
     "DurationEventMdpFn",
     "EntityManager",
@@ -85,6 +91,7 @@ __all__ = [
     "DofMonitor",
     "MotorSpec",
     "ObservationManager",
+    "PerEnvCurriculumMdpFn",
     "Pose2dCommand",
     "PositionActionManager",
     "PositionWithinLimitsActionManager",

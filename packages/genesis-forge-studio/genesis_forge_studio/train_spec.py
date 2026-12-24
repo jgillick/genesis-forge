@@ -33,14 +33,14 @@ def main() -> None:
     from genesis_forge.spec.schema import DEFAULT_STEPS_PER_ENV
     from genesis_forge.wrappers import RslRlWrapper, VideoWrapper
 
-    from .wandb_logging import logs_to_wandb, prepare_wandb
+    from .wandb_logging import prepare_wandb
 
     spec = Spec.from_file(args.spec)
     training = spec.training
     num_envs = args.num_envs or training.num_envs
     max_iterations = args.max_iterations or training.max_iterations
 
-    if logs_to_wandb(training.cfg):
+    if training.logs_to_wandb:
         prepare_wandb(args.log_dir)
 
     backend = gs.gpu

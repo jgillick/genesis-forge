@@ -44,6 +44,11 @@ add it to the spec. Then start_run, and follow it with get_run and run_metrics.
 
 When a run has trained well, deploy_run exports its policy to run on a real robot.
 
+To log a spec's runs to Weights & Biases, set "logger" to "wandb" and "wandb_project" to the
+project's name in training.cfg, and keep the rest of cfg. The person has to run `wandb login`
+in a terminal once. Every run then uploads its metrics, videos and checkpoints, along with the
+uncommitted changes of the git repository it's in, so ask the person before turning it on.
+
 When the person would rather go on in code, export_to_code writes the spec out as a plain
 Python project, which is then a code experiment of its own.
 

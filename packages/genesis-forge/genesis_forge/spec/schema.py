@@ -678,6 +678,14 @@ class TrainingSpec:
             video=video,
         )
 
+    @property
+    def logs_to_wandb(self) -> bool:
+        """Whether ``cfg`` logs to Weights & Biases, in any form rsl_rl takes."""
+        logger = self.cfg.get("logger")
+        if isinstance(logger, dict):
+            logger = logger.get("class_name")
+        return logger in ("wandb", "WandbLogWriter")
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "runner": self.runner,

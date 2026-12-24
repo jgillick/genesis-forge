@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from genesis_forge_studio.wandb_logging import logs_to_wandb, prepare_wandb
+from genesis_forge_studio.wandb_logging import prepare_wandb
 
 
 @pytest.fixture(autouse=True)
@@ -33,19 +33,6 @@ def have_wandb(monkeypatch: pytest.MonkeyPatch, mode: str, logged_in: bool) -> N
         errors=SimpleNamespace(UsageError=UsageError),
     )
     monkeypatch.setitem(sys.modules, "wandb", fake)
-
-
-@pytest.mark.parametrize(
-    ("cfg", "expected"),
-    [
-        ({}, False),
-        ({"logger": "tensorboard"}, False),
-        ({"logger": "wandb", "wandb_project": "go2"}, True),
-        ({"logger": {"class_name": "WandbLogWriter", "project_name": "go2"}}, True),
-    ],
-)
-def test_which_configs_log_to_wandb(cfg: dict, expected: bool):
-    assert logs_to_wandb(cfg) is expected
 
 
 def test_wandb_not_installed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):

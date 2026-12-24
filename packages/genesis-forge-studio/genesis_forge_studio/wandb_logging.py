@@ -4,15 +4,6 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Any
-
-
-def logs_to_wandb(runner_cfg: dict[str, Any]) -> bool:
-    """Whether an rsl_rl runner config logs to wandb, in either form rsl_rl takes."""
-    logger = runner_cfg.get("logger")
-    if isinstance(logger, dict):
-        logger = logger.get("class_name")
-    return logger in ("wandb", "WandbLogWriter")
 
 
 def prepare_wandb(log_dir: Path) -> None:

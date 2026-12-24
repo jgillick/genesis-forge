@@ -217,6 +217,7 @@ def test_a_project_that_logs_to_wandb_depends_on_it(basic, logger):
         files = project_files(Spec.from_dict(basic))
         return tomllib.loads(files["pyproject.toml"])["project"]["dependencies"]
 
+    basic["training"]["cfg"]["logger"] = "tensorboard"
     assert "wandb" not in dependencies()
     basic["training"]["cfg"]["logger"] = logger
     assert "wandb" in dependencies()

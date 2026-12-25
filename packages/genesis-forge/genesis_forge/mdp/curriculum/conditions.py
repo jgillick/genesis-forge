@@ -87,6 +87,8 @@ class reward_at_least(RewardConditionMdpFn):
         reward: The name of the reward in the `RewardManager`.
         threshold: The mean reward per second it must reach.
         before_weight: Compare the reward before its weight is applied.
+
+    Tags: rewards
     """
 
     def __call__(
@@ -106,6 +108,8 @@ class reward_below(RewardConditionMdpFn):
         reward: The name of the reward in the `RewardManager`.
         threshold: The mean reward per second it must stay under.
         before_weight: Compare the reward before its weight is applied.
+
+    Tags: rewards
     """
 
     def __call__(

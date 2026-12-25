@@ -168,6 +168,8 @@ class reward_weight(ValueCurriculumMdpFn):
             ),
             "cooldown_iterations": 5,
         },
+
+    Tags: rewards, schedule
     """
 
     reward: str
@@ -235,6 +237,8 @@ class fn_param(ValueCurriculumMdpFn):
             ),
             "cooldown_iterations": 10,
         },
+
+    Tags: schedule
     """
 
     target: MdpFn
@@ -338,6 +342,8 @@ class command_range(ValueCurriculumMdpFn):
             ),
             "cooldown_iterations": 5,
         },
+
+    Tags: commands, schedule
     """
 
     command: CommandManager

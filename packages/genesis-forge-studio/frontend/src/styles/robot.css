@@ -1,0 +1,239 @@
+/* The steps of something slow, with the current one's time */
+.stage-list {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-align: left;
+  font-size: 13px;
+}
+.stage {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+.stage-mark {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  border-radius: 50%;
+  border: 1.5px solid var(--border);
+  display: grid;
+  place-items: center;
+  font-size: 10px;
+  line-height: 1;
+}
+.stage.done .stage-mark {
+  border-color: var(--ok);
+  background: var(--ok);
+  color: var(--surface);
+}
+.stage.current .stage-mark {
+  border-color: var(--accent);
+  border-top-color: transparent;
+  animation: spin 0.9s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.stage-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.stage.todo .stage-label,
+.stage.done .stage-label {
+  color: var(--text-muted);
+}
+.stage.current .stage-label {
+  color: var(--text);
+  font-weight: 500;
+}
+.stage-elapsed {
+  margin-left: 8px;
+  color: var(--text-muted);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.stage-hint {
+  color: var(--text-muted);
+  font-size: 12px;
+  max-width: 420px;
+}
+.viewer-overlay.error {
+  color: var(--bad);
+  pointer-events: auto;
+}
+.viewer-overlay .mono {
+  max-width: 520px;
+  overflow-wrap: anywhere;
+}
+.link-panel {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  width: 220px;
+  max-height: calc(100% - 60px);
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.link-tree {
+  list-style: none;
+  margin: 0;
+  padding: 4px 0;
+  overflow-y: auto;
+  border-top: 1px solid var(--border);
+}
+.link-tree button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: 12px var(--font-mono);
+  padding: 3px 10px;
+  text-align: left;
+  cursor: pointer;
+}
+.link-tree button:hover {
+  background: var(--surface-2);
+}
+.link-tree button.selected {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.link-tree li {
+  display: flex;
+}
+.link-tree button.link-visibility {
+  width: auto;
+  flex: none;
+  font: 11px var(--font-sans);
+  color: var(--text-muted);
+  /* Not display or visibility, which would keep the keyboard from reaching it */
+  opacity: 0;
+}
+.link-tree li:hover .link-visibility,
+.link-tree li:focus-within .link-visibility,
+.link-tree li.hidden-link .link-visibility {
+  opacity: 1;
+}
+.link-tree li.hidden-link button:first-child {
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+.viewer-view {
+  margin-left: auto;
+}
+
+/* Posing the joints */
+
+.joint-sliders {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 4px 0 6px;
+}
+.joint-slider {
+  display: grid;
+  grid-template-columns: minmax(0, 9em) minmax(60px, 1fr) 76px;
+  align-items: center;
+  gap: 8px;
+}
+.joint-name {
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.joint-slider input[type="range"] {
+  width: 100%;
+  accent-color: var(--accent);
+}
+.joint-slider .input {
+  padding: 3px 6px;
+  font: 12px var(--font-mono);
+}
+.sensor-label {
+  font: 11px var(--font-mono);
+  color: #fff;
+  background: rgba(20, 20, 20, 0.75);
+  padding: 2px 6px;
+  border-radius: 4px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.inspector {
+  position: relative;
+  border-left: 1px solid var(--border);
+  overflow-y: auto;
+}
+.inspector-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+}
+.inspector-empty {
+  padding: 20px 16px;
+}
+.inspector-body {
+  padding: 18px 20px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.inspector-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 12px;
+  padding-right: 28px;
+}
+.inspector-head h2 {
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}
+/* What it is, said quietly above its name */
+.inspector-head .kind {
+  padding: 0;
+  background: none;
+  font: 11px var(--font-mono);
+  text-transform: none;
+  letter-spacing: 0;
+}
+.inspector-foot {
+  margin-top: 20px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+.inspector h4 {
+  margin: 16px 0 6px;
+}
+.doc {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.sensor-adds {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+.cfg {
+  min-height: 280px;
+  resize: vertical;
+  line-height: 1.45;
+}

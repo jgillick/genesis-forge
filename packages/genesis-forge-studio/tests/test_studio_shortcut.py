@@ -1,0 +1,108 @@
+"""Adding the studio to the computer's apps, and what the shortcut runs."""
+
+import platform
+import plistlib
+import shlex
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from genesis_forge_studio import launcher, shortcut
+from genesis_forge_studio.running import StudioNotStarted, StudioRegistry
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="runs a Mac app's program")
+def test_the_mac_app_runs_the_launcher(tmp_path: Path, monkeypatch):
+    # Stands in for Python, in a folder whose name a shell would trip on
+    python = tmp_path / "it's a $HOME" / "python"
+    python.parent.mkdir()
+    python.write_text('#!/bin/sh\necho "$@"\n')
+    python.chmod(0o755)
+    monkeypatch.setattr(shortcut.sys, "executable", str(python))
+
+    # Adding it again updates it
+    for _ in range(2):
+        app = shortcut._add_mac_app(tmp_path / "Applications")
+    info = plistlib.loads((app / "Contents" / "Info.plist").read_bytes())
+    # Or macOS would stop the studio when the launcher exits
+    assert info["LSUIElement"] is True
+    assert (app / "Contents" / "Resources" / info["CFBundleIconFile"]).is_file()
+    program = app / "Contents" / "MacOS" / info["CFBundleExecutable"]
+    output = subprocess.run([program], capture_output=True, text=True, check=True)
+    assert shlex.split(output.stdout) == ["-m", "genesis_forge_studio.launcher"]
+
+
+def test_the_linux_entry_quotes_the_path(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(shortcut.sys, "executable", "/opt/50% $new/python")
+    entry = shortcut._add_linux_entry(tmp_path)
+    lines = entry.read_text(encoding="utf-8").splitlines()
+    launched = "-m genesis_forge_studio.launcher"
+    assert f'Exec="/opt/50%% \\\\$new/python" {launched}' in lines
+    icon = next(line for line in lines if line.startswith("Icon="))
+    assert Path(icon.removeprefix("Icon=")).is_file()
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="runs a Mac app's program")
+def test_the_mac_app_runs_python_for_this_processor(tmp_path: Path, monkeypatch):
+    # Stands in for a Python that's built for both processors
+    python = tmp_path / "python"
+    python.write_text("#!/bin/sh\nuname -m\n")
+    python.chmod(0o755)
+    monkeypatch.setattr(shortcut.sys, "executable", str(python))
+    app = shortcut._add_mac_app(tmp_path)
+    info = plistlib.loads((app / "Contents" / "Info.plist").read_bytes())
+    assert info["LSArchitecturePriority"] == [platform.machine()]
+
+    program = app / "Contents" / "MacOS" / info["CFBundleExecutable"]
+    as_intel = ["/usr/bin/arch", "-x86_64", "/bin/sh"]
+    if subprocess.run([*as_intel, "-c", "true"], capture_output=True).returncode != 0:
+        pytest.skip("needs Rosetta")
+    output = subprocess.run(
+        [*as_intel, program], capture_output=True, text=True, check=True
+    )
+    assert output.stdout.strip() == platform.machine()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="makes a Windows shortcut")
+def test_the_start_menu_shortcut(monkeypatch):
+    # A name of the test's own, so it doesn't replace a real one
+    monkeypatch.setattr(shortcut, "APP_TITLE", "Genesis Forge Studio test")
+    path = shortcut.add_shortcut()
+    try:
+        assert path.name == "Genesis Forge Studio test.lnk"
+        assert path.is_file()
+    finally:
+        path.unlink()
+
+
+def test_a_studio_that_doesnt_start_is_shown_in_a_dialog(monkeypatch):
+    def fail(self, *args):
+        raise StudioNotStarted("why it failed")
+
+    shown = []
+    monkeypatch.setattr(StudioRegistry, "start", fail)
+    monkeypatch.setattr(launcher, "_show_error", lambda *args: shown.append(args))
+    monkeypatch.setenv("PATH", "")
+    with pytest.raises(SystemExit) as exited:
+        launcher.main()
+    assert exited.value.code == 1
+    assert shown == [("Genesis Forge Studio didn't start", "why it failed")]
+
+
+def test_any_other_failure_is_shown_too(monkeypatch):
+    def fail(self, *args):
+        raise PermissionError("no access to the log")
+
+    shown = []
+    monkeypatch.setattr(StudioRegistry, "start", fail)
+    monkeypatch.setattr(launcher, "_show_error", lambda *args: shown.append(args))
+    with pytest.raises(SystemExit):
+        launcher.main()
+    assert "no access to the log" in shown[0][1]
+
+
+def test_starting_says_why_it_failed(tmp_path: Path):
+    with pytest.raises(StudioNotStarted, match="unrecognized arguments: --no-such"):
+        StudioRegistry(folder=tmp_path).start("test.log", "--no-such")

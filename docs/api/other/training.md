@@ -10,4 +10,6 @@ Helpers for the scripts that train a policy, and the ones that run it afterward.
 
 ::: genesis_forge.training.load_rsl_rl_policy
 
+::: genesis_forge.training.export_rsl_rl_bundle
+
 ::: genesis_forge.training.run_policy

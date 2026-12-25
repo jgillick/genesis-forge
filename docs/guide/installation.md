@@ -37,6 +37,10 @@ uv add genesis-forge
 pip install genesis-forge
 ```
 
+## Genesis Forge Studio
+
+The [studio](../studio/index.md) is an app to build and train environments without writing code. It has its own installer, and you don't need Python or anything else on this page first. See [Install and start](../studio/guide.md#install-and-start).
+
 ## Add a training library
 
 Genesis Forge builds the environment, and a training library trains the policy in it. We recommend [RSL-RL](https://github.com/leggedrobotics/rsl_rl), which is what the examples use:

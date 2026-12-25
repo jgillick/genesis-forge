@@ -1,0 +1,15 @@
+class Policy:
+    """The trained policy, which turns an observation into actions."""
+
+    def __init__(self, bundle: Bundle):
+        with bundle.unpacked() as folder:
+            self.session = onnxruntime.InferenceSession(
+                str(folder / bundle.policy_path), providers=["CPUExecutionProvider"]
+            )
+        self.input_name = self.session.get_inputs()[0].name
+
+    def __call__(self, observation: np.ndarray) -> np.ndarray:
+        # The policy takes a batch of observations, so give it a batch of one
+        batch = observation[None, :].astype(np.float32)
+        [actions] = self.session.run(None, {self.input_name: batch})
+        return actions[0]

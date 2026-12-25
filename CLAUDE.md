@@ -3,12 +3,24 @@
 A modular robotics RL training framework built on the Genesis physics simulator.
 Provides a manager-based architecture for building Gymnasium-compatible parallel environments.
 
-A uv workspace publishing two packages, released together by default:
+A uv workspace publishing two packages, released together by default, plus the
+studio, which is released on its own:
 
 | Path | Package | Runs on |
 |------|---------|---------|
 | `packages/genesis-forge/` | `genesis-forge` | the training machine; needs Genesis and torch |
 | `packages/genesis-forge-runtime/` | `genesis-forge-runtime` | the robot; numpy only, never imports torch or Genesis |
+| `packages/genesis-forge-studio/` | `genesis-forge-studio` | the training machine; a local web app (FastAPI + React) for running and watching experiments |
+
+The studio's frontend lives in `packages/genesis-forge-studio/frontend/` and is
+built into the package (gitignored) before `gf-studio` can serve it:
+
+```bash
+just studio                  # build the frontend
+uv run gf-studio -w .        # serve it for this folder, plus the repo's examples
+just studio-dev              # or develop it: Vite on :5173, the API on :8765
+just studio-check            # its frontend's types, lint, formatting and tests, as CI runs them
+```
 
 ## Setup
 
@@ -61,7 +73,7 @@ Rebuild docs and regenerate `llms.txt` / `llms-full.txt`:
 
 ```bash
 just docs        # builds docs + copies llms files to repo root
-just serve       # live-reloading docs preview
+just docs-serve  # live-reloading docs preview
 ```
 
 When a subterrain type is added or its defaults change, re-render the terrain
@@ -99,6 +111,16 @@ A new major or minor always goes through `just version`. The rules live in
 ```bash
 just version-runtime 1.1.1   # runtime patch alone, tag genesis-forge-runtime-v1.1.1
 just deploy-runtime          # uploads only genesis-forge-runtime
+```
+
+The studio has versions of its own, tagged `genesis-forge-studio-vX.Y.Z`. Its
+`genesis-forge` requirement has to accept the workspace's version, so release
+genesis-forge first when the studio needs a newer one:
+
+```bash
+just version-studio 0.1.0    # set its version, commit, tag genesis-forge-studio-v0.1.0
+just build-studio            # lint + test + build it with its frontend
+just deploy-studio           # uploads only genesis-forge-studio
 ```
 
 ## Architecture
@@ -176,6 +198,25 @@ applies it automatically via `__init_subclass__` as a backstop for a forgotten
 decorator, but that backstop is invisible to griffe (which builds the
 published API reference from source): an undecorated class still works
 correctly, but its rendered constructor signature comes out empty.
+
+End each MDP function's docstring with a `Tags:` line, after a blank line, so the
+studio can group and find functions by it:
+
+```python
+    """
+    Penalize joint poses far away from the default pose.
+
+    Args:
+        actuator_manager: ...
+
+    Tags: posture, joints
+    """
+```
+
+Use the tags already in use where one fits: survival, posture, motion, smoothness,
+joints, energy, limits, commands, navigation, contact, gait, sensors, terrain,
+randomization. The line must come last: `genesis_forge.spec.docstrings` reads it only
+there, and `scripts/griffe_tags.py` drops it from the API reference.
 
 Return shape conventions:
 - Rewards and terminations: `(num_envs,)` — one scalar per parallel env
@@ -349,8 +390,10 @@ Paths in this section and the next are relative to
 | Terrain layouts and subterrain types | `terrain/` |
 | Wrappers | `wrappers/` |
 | Helpers for example train/eval/play scripts (`Experiment`, `run_policy`, ...) | `training/` — RSL-RL-specific code only in `training/rsl_rl.py` |
-| Deployment export | `deployment/` — reads the contract off managers, gates it on parity |
+| Deployment export | `deployment/` — reads the contract off managers, gates it on parity. The robot starter kit's files are in `deployment/templates/` |
 | Robot-side runtime | `packages/genesis-forge-runtime/genesis_forge_runtime/` (from the repo root) |
+| JSON environment specs | `spec/` — the format, a registry read off the managers and MDP functions, `SpecEnvironment`, and `project.py`, which writes a spec out as a plain-Python project (`codegen.py` writes its `environment.py`) |
+| The studio web app | `packages/genesis-forge-studio/genesis_forge_studio/` (from the repo root); its tools for AI assistants are in `mcp_tools/`, and `mcp_server.py` serves them at `/mcp` |
 | Examples | `examples/<name>/environment.py` (from the repo root) |
 
 ## Key classes at a glance

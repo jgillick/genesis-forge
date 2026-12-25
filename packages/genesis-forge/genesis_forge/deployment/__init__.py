@@ -22,6 +22,7 @@ The modules behind it:
 * `sampling` -- the inputs parity compares on
 * `parity` -- the gate itself
 * `exporter` -- ``export()``
+* `starter_kit` -- a program for the robot that runs the bundle
 """
 
 from .capture import Capture, capture_environment
@@ -29,6 +30,7 @@ from .comparison import PIPELINE_ATOL, PIPELINE_RTOL
 from .errors import ExportError, ParityError
 from .exporter import export
 from .parity import ParityReport, check_parity
+from .starter_kit import unmeasured_observations, write_starter_kit
 
 __all__ = [
     "PIPELINE_ATOL",
@@ -40,4 +42,6 @@ __all__ = [
     "capture_environment",
     "check_parity",
     "export",
+    "unmeasured_observations",
+    "write_starter_kit",
 ]

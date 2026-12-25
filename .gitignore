@@ -213,6 +213,11 @@ trained_bundle
 .trained_bundle
 *.gfb
 
+# Genesis Forge Studio: its run state, and the built frontend
+.studio/
+packages/genesis-forge-studio/genesis_forge_studio/static/
+node_modules/
+
 # Other
 .DS_Store
 logs

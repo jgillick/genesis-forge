@@ -2,7 +2,7 @@
 
 Your environment defines the task. A training script runs it, and an evaluation script lets you watch the result. Every [example](examples.md) has both, as `train.py` and `eval.py`, and the ones in [examples/basic](https://github.com/jgillick/genesis-forge/tree/main/examples/basic) are a good starting point for your own.
 
-The examples train with [RSL-RL](https://github.com/leggedrobotics/rsl_rl), so this page does too.
+The examples train with [RSL-RL](https://github.com/leggedrobotics/rsl_rl), so this page does too. You can also train from an app, with [Genesis Forge Studio](../studio/index.md).
 
 ## The training script
 

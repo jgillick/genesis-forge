@@ -1,0 +1,503 @@
+/* The builder */
+
+/* Fills what's left of the page under the top bar */
+.builder-host {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.builder-host[hidden] {
+  display: none;
+}
+.builder {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.topbar-tools {
+  /* As wide as its buttons at least, so they get a line of their own when they don't fit */
+  flex: 1 1 auto;
+  display: flex;
+  justify-content: flex-end;
+  min-width: 0;
+}
+.builder-tools {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+}
+.builder-tools .icon-button {
+  font-size: 17px;
+}
+.icon-button:disabled {
+  opacity: 0.35;
+  cursor: default;
+  background: none;
+}
+.status-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 6px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: default;
+}
+.status-button.has-problems {
+  color: var(--bad);
+  cursor: pointer;
+}
+.status-button.has-problems:hover {
+  background: var(--bad-soft);
+}
+.tool-error {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.problem-list {
+  list-style: none;
+  margin: 0;
+  padding: 6px;
+  width: min(460px, calc(100vw - 32px));
+  max-height: 320px;
+  overflow: auto;
+}
+.problem-list button {
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  padding: 4px 8px;
+  width: 100%;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.problem-list button:hover {
+  background: var(--surface-2);
+}
+.problem-list .mono {
+  color: var(--bad);
+  margin-right: 6px;
+}
+.check-banner {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  width: min(460px, calc(100vw - 32px));
+  font-size: 13px;
+}
+.check-banner.ok strong {
+  color: var(--ok);
+}
+.check-banner.error strong {
+  color: var(--bad);
+}
+.check-banner .link {
+  margin-left: 0;
+  align-self: flex-start;
+}
+/* A spec whose file changed while it had unsaved edits: which to keep */
+.check-banner.disk-change {
+  flex-direction: column;
+}
+.check-banner.disk-change strong {
+  color: var(--warn);
+}
+.disk-change-actions {
+  display: flex;
+  gap: 8px;
+}
+.check-banner pre {
+  font: 11px/1.45 var(--font-mono);
+  white-space: pre-wrap;
+  color: var(--text);
+  max-height: 260px;
+  overflow: auto;
+}
+
+/*
+ * Two layouts, picked by what's selected. Editing the robot or what's around it, the 3D view
+ * takes what the outline and inspector leave; editing anything else, the settings take that
+ * room and the 3D view shrinks to a preview in the corner. The view is placed over the grid
+ * rather than in it, so it can slide between the two.
+ */
+.builder-body {
+  --outline-w: 184px;
+  --inspector-w: max(340px, 30%);
+  position: relative;
+  flex: 1;
+  min-height: 420px;
+  display: grid;
+  grid-template-columns: var(--outline-w) minmax(0, 1fr) var(--inspector-w);
+  /* So a long outline or inspector scrolls, rather than make the row taller */
+  grid-template-rows: minmax(0, 1fr);
+  background: var(--surface);
+  overflow: hidden;
+}
+.builder-body.scene .inspector {
+  grid-column: 3;
+}
+.builder-body.no-inspector {
+  grid-template-columns: var(--outline-w) minmax(0, 1fr);
+}
+.builder-body.editor {
+  grid-template-columns: var(--outline-w) minmax(0, 1fr);
+}
+/* Too narrow for three columns: the inspector opens over the 3D view */
+@media (max-width: 1100px) {
+  .builder-body.scene {
+    grid-template-columns: var(--outline-w) minmax(0, 1fr);
+  }
+  .builder-body.scene .viewer-host {
+    right: 0;
+  }
+  .builder-body.scene .inspector {
+    position: absolute;
+    z-index: 5;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: min(380px, 88%);
+    background: var(--surface);
+    box-shadow: -8px 0 24px rgb(0 0 0 / 0.25);
+  }
+}
+
+.outline {
+  border-right: 1px solid var(--border);
+  overflow-y: auto;
+  padding: 4px 8px 16px;
+}
+.outline-group {
+  padding-top: 12px;
+}
+/* A line between groups, so where one ends is plain; adding a manager sits within the line */
+.outline-group + .outline-group:not(.outline-adds) {
+  margin-top: 10px;
+  border-top: 1px solid var(--border);
+}
+/* Set apart from the items under it, which are the same size */
+.outline-heading {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  padding: 0 8px 6px;
+}
+.outline-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 6px;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.outline-item:hover {
+  background: var(--surface-2);
+}
+.outline-item.selected {
+  background: var(--surface-2);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.outline-label {
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.outline-detail {
+  grid-column: 1;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.outline-item .dot {
+  grid-column: 2;
+  grid-row: 1;
+}
+.add-manager .fn-picker-button {
+  width: 100%;
+  text-align: left;
+  font-size: 12px;
+  color: var(--text-muted);
+  border-style: dashed;
+  background: none;
+}
+/* A manager the environment can't train without, which it doesn't have yet */
+.needed-manager {
+  margin: 2px 0;
+}
+.needed-manager .fn-picker-button {
+  border: 1.5px dashed var(--bad);
+  color: var(--bad);
+  font-size: 13px;
+}
+
+.viewer-host {
+  position: absolute;
+  z-index: 4;
+  top: 0;
+  bottom: 0;
+  left: var(--outline-w);
+  right: var(--inspector-w);
+  display: flex;
+  overflow: hidden;
+  transition:
+    top 0.25s ease,
+    left 0.25s ease,
+    right 0.25s ease,
+    bottom 0.25s ease,
+    border-radius 0.25s ease;
+}
+.builder-body.no-inspector .viewer-host {
+  right: 0;
+}
+.viewer-host > .viewer {
+  flex: 1;
+  min-width: 0;
+}
+.builder-body.editor .viewer-host {
+  top: calc(100% - 196px);
+  left: calc(100% - 300px);
+  right: 20px;
+  bottom: 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+  /* No transition when the view shrinks. An animated shrink covers the form being opened, and
+     redraws the 3D view at every size. */
+  transition: none;
+}
+/* The preview shows the robot and nothing to work with */
+.builder-body.editor .viewer-toolbar,
+.builder-body.editor .link-panel,
+.builder-body.editor .pose-float,
+.builder-body.editor .viewer-overlay span,
+.builder-body.editor .viewer-overlay .stage-list {
+  display: none;
+}
+.mini-expand {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  cursor: zoom-in;
+}
+.mini-expand:hover {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+/* Actions on the robot: over the large view's corner, or just above the small one */
+.viewer-actions {
+  position: absolute;
+  z-index: 5;
+  top: 10px;
+  left: calc(var(--outline-w) + 10px);
+  display: flex;
+  gap: 6px;
+}
+.viewer-actions:empty {
+  display: none;
+}
+.viewer-actions .button {
+  font-size: 12px;
+  padding: 4px 10px;
+}
+.builder-body.editor .viewer-actions {
+  top: auto;
+  left: auto;
+  right: 20px;
+  bottom: 204px;
+}
+/* The settings at a width that reads well, clear of the preview below them */
+.inspector.wide {
+  grid-column: 2;
+  border-left: 0;
+}
+.inspector.wide .inspector-body {
+  max-width: 760px;
+  padding: 28px 36px 230px;
+}
+.inspector.wide .inspector-head h2 {
+  font-size: 20px;
+}
+/* Posing the joints, over the 3D view where the robot moves */
+.pose-float {
+  position: absolute;
+  z-index: 2;
+  left: 10px;
+  bottom: 10px;
+  width: min(340px, calc(100% - 250px));
+  min-width: 200px;
+  max-height: calc(100% - 60px);
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.pose-float:not(.open) {
+  width: auto;
+  min-width: 0;
+}
+.pose-float:not(.open) .panel-title {
+  gap: 16px;
+}
+.pose-float-body {
+  overflow-y: auto;
+  padding: 8px 12px 12px;
+  border-top: 1px solid var(--border);
+}
+.pose-float-body h4:first-of-type {
+  margin-top: 14px;
+}
+.viewer {
+  position: relative;
+  min-width: 0;
+  background: var(--surface-2);
+  /* The camera's frame is sized from it */
+  container-type: size;
+}
+/* What the spec's camera records, as large as fits, with the rest of the view dimmed */
+.camera-frame {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(100cqw, calc(100cqh * var(--aspect)));
+  aspect-ratio: var(--aspect);
+  box-shadow: 0 0 0 100vmax rgb(0 0 0 / 0.45);
+  outline: 1px solid var(--accent);
+  pointer-events: none;
+}
+.camera-frame-label {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px 2px 10px;
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: 12px;
+  pointer-events: auto;
+}
+.camera-frame-label button {
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.camera-frame-label button:hover {
+  color: var(--text);
+  background: var(--surface-2);
+}
+.viewer canvas {
+  display: block;
+}
+.viewer-toolbar {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  right: 10px;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  pointer-events: none;
+}
+.viewer-toolbar > * {
+  pointer-events: auto;
+}
+.viewer-hint {
+  font-size: 12px;
+  color: var(--text-muted);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 4px 10px;
+}
+.segmented {
+  display: inline-flex;
+  align-items: center;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+  font-size: 12px;
+}
+.segmented-label {
+  padding: 0 8px;
+  color: var(--text-muted);
+}
+.segmented button {
+  border: 0;
+  border-left: 1px solid var(--border);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  padding: 5px 10px;
+  cursor: pointer;
+}
+.segmented button:first-child {
+  border-left: 0;
+}
+.segmented button:hover {
+  background: var(--surface-2);
+}
+.segmented button:disabled {
+  color: var(--text-muted);
+  opacity: 0.5;
+  cursor: default;
+  background: none;
+}
+.segmented button.on {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.viewer-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 24px;
+  color: var(--text-muted);
+  background: color-mix(in srgb, var(--surface-2) 70%, transparent);
+  pointer-events: none;
+}

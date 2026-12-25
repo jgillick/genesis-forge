@@ -189,6 +189,8 @@ class friction(LinkRandomizer):
         "friction": {
             "fn": randomize.friction(link_names=".*_foot", ratio_range=(0.7, 1.3)),
         },
+
+    Tags: randomization, contact
     """
 
     ratio_range: tuple[float, float] = (1.0, 1.0)
@@ -234,6 +236,8 @@ class link_mass(LinkRandomizer):
         "mass": {
             "fn": randomize.link_mass(link_names="base", scale_range=(0.9, 1.1)),
         },
+
+    Tags: randomization
     """
 
     scale_range: tuple[float, float] = (1.0, 1.0)
@@ -298,6 +302,8 @@ class link_mass_shift(LinkRandomizer):
         "mass_shift": {
             "fn": randomize.link_mass_shift(link_names="base", mass_range=(-1.0, 1.0)),
         },
+
+    Tags: randomization
     """
 
     mass_range: Range = 0.0
@@ -385,6 +391,8 @@ class link_com(LinkRandomizer):
         "com": {
             "fn": randomize.link_com(link_names="base", offset_range=0.01),
         },
+
+    Tags: randomization
     """
 
     offset_range: Range = 0.0

@@ -28,12 +28,14 @@ Today, modern robots learn to balance, walk, and manipulate objects using [Reinf
 ## Where to start
 
 - 👋 **New to this?** Run the [Quick Start](https://docs.genesisforge.io/en/latest/guide/quick_start.html), then work through the [Examples](https://docs.genesisforge.io/en/latest/guide/examples.html) one at a time. [How It Works](https://docs.genesisforge.io/en/latest/guide/index.html) explains the terms along the way.
+- 🖥️ **Rather not write code?** Train [your first robot in the studio](https://docs.genesisforge.io/en/latest/studio/first_robot.html), an app for building and training environments.
 - 📦 **Building an environment?** Start with [Building an Environment](https://docs.genesisforge.io/en/latest/guide/environment.html) and [Training and Evaluating](https://docs.genesisforge.io/en/latest/guide/training.html), then look up each [manager](https://docs.genesisforge.io/en/latest/guide/managers/index.html).
 - 🤖 **Have a robot?** Read [Sim to Real](https://docs.genesisforge.io/en/latest/guide/sim_to_real.html), then [Deploy to Robot](https://docs.genesisforge.io/en/latest/guide/deployment.html).
 - 🔁 **Used Isaac Lab?** [Coming from Isaac Lab](https://docs.genesisforge.io/en/latest/guide/isaac_lab.html) shows where everything moved.
 
 ## Key features
 
+- 🖥️ [Studio](https://docs.genesisforge.io/en/latest/studio/index.html) - An app to build, train and watch your environments, without writing code
 - 🦿 [Action managers](https://docs.genesisforge.io/en/latest/guide/managers/action.html) - Control your joints and actuators, within limits and with domain randomization
 - 🏆 [Reward](https://docs.genesisforge.io/en/latest/guide/managers/reward.html)/[Termination](https://docs.genesisforge.io/en/latest/guide/managers/termination.html) managers - Simple and extensible reward/termination handling with automatic logging
 - ↪️ [Command managers](https://docs.genesisforge.io/en/latest/guide/managers/command.html) - Command your robot, with debug visualization
@@ -66,6 +68,10 @@ If you used Genesis Forge in your research, we would appreciate it if you could 
 In this guide you'll train a Go2 robot dog to walk forward, watch the result, and then change the environment to make it your own.
 
 You'll need Python 3.10 or newer and [uv](https://docs.astral.sh/uv/). You don't need an NVIDIA GPU, and you don't need to know reinforcement learning yet. If you've trained RL agents before, skip ahead to [How the environment works](#how-the-environment-works).
+
+Rather not write code?
+
+[Your First Robot in the Studio](https://docs.genesisforge.io/en/latest/studio/first_robot.html) trains the same robot in an app, with nothing to clone or set up.
 
 ## Run the example
 
@@ -540,6 +546,10 @@ uv add genesis-forge
 pip install genesis-forge
 ```
 
+## Genesis Forge Studio
+
+The [studio](https://docs.genesisforge.io/en/latest/studio/index.html) is an app to build and train environments without writing code. It has its own installer, and you don't need Python or anything else on this page first. See [Install and start](https://docs.genesisforge.io/en/latest/studio/guide.html#install-and-start).
+
 ## Add a training library
 
 Genesis Forge builds the environment, and a training library trains the policy in it. We recommend [RSL-RL](https://github.com/leggedrobotics/rsl_rl), which is what the examples use:
@@ -687,6 +697,703 @@ The Go2 learns to stand up from the ground.
 - Read [How It Works](https://docs.genesisforge.io/en/latest/guide/index.html) to see what happens in each training step
 - Learn how [managers](https://docs.genesisforge.io/en/latest/guide/environment.html) are configured
 - Look up the details of each [manager](https://docs.genesisforge.io/en/latest/guide/managers/index.html)
+# Studio
+
+# Genesis Forge Studio
+
+Genesis Forge Studio is an app for training robots with reinforcement learning. You build your robot's environment, train it, and watch it learn, all in one place and without writing code.
+
+It runs on your own computer, on a Mac with Apple silicon, Linux or Windows (Windows + GPU is still untested, so let us know if you try it). You don't need an NVIDIA GPU to run the studio.
+
+👋 **[Train your first robot](https://docs.genesisforge.io/en/latest/studio/first_robot.html)**  ·  ⚙️ **[Install the studio](https://docs.genesisforge.io/en/latest/studio/guide.html#install-and-start)**
+
+## What you can do
+
+- **[Build an environment](https://docs.genesisforge.io/en/latest/studio/guide.html#build-an-environment).** Pick a robot, or bring your own URDF or MJCF file. Then choose what it can sense and control, and what it's rewarded for.
+- **[Write your own functions](https://docs.genesisforge.io/en/latest/studio/guide.html#write-your-own).** When none of the built-in rewards, observations or terminations fit, write one in Python and try it on your robot, without leaving the studio.
+- **[Watch it learn](https://docs.genesisforge.io/en/latest/studio/guide.html#watch-it-learn).** Follow the charts and videos of each run as it trains, and see what you changed since the last one.
+- **[Deploy it to a robot](https://docs.genesisforge.io/en/latest/studio/guide.html#deploy-to-a-robot).** Download your trained policy, with a Python script to run it on your robot.
+- **[Get help from an AI assistant](https://docs.genesisforge.io/en/latest/studio/guide.html#work-with-an-ai-assistant).** Connect one like Claude Code, and it can change your environment, write rewards and start training runs for you.
+
+## How it works
+
+The studio is built on Genesis Forge, so it uses the same [managers](https://docs.genesisforge.io/en/latest/guide/managers/index.html) and training as the Python framework. There are four words you'll see a lot:
+
+- **Workspace:** the folder on your computer where your environments and training runs are kept.
+- **Experiment:** one environment that you train. It's either a spec or a Python project.
+- **Spec:** a JSON file that describes an environment, and how to train it. The studio writes it for you.
+- **Run:** one training session of an experiment, with its charts, videos and trained policies.
+
+## Should I use the Studio or Python?
+
+**Start in the Studio** if you're new to this, or you want to try out ideas without setting up a project.
+
+**Start in Python** if you want to train with a library other than RSL-RL, or your environment needs its own code in each step, beyond rewards, observations and terminations. The [Quick Start](https://docs.genesisforge.io/en/latest/guide/quick_start.html) shows you how.
+
+You can also move from one to the other. [Export to code](https://docs.genesisforge.io/en/latest/studio/guide.html#export-to-code) turns a spec into a regular Python project, but there's no way to turn Python back into a spec. The Studio can also train and chart the Python projects you already have.
+
+## Next steps
+
+- [Your First Robot in the Studio](https://docs.genesisforge.io/en/latest/studio/first_robot.html): go from installing the studio to a walking robot.
+- [Studio Guide](https://docs.genesisforge.io/en/latest/studio/guide.html): everything the studio can do, its options, and troubleshooting.
+- [Spec Files](https://docs.genesisforge.io/en/latest/studio/specs.html): the spec format, and using a spec in your own Python.
+
+# Your First Robot in the Studio
+
+In this guide you'll train a Go2 robot dog to walk, watch it learn, and then change one number to get a very different walk. You won't write any code, and you don't need to know reinforcement learning yet.
+
+If you'd rather work in Python, the [Quick Start](https://docs.genesisforge.io/en/latest/guide/quick_start.html) does the same with code.
+
+## Install the studio
+
+On a Mac with Apple silicon, or on Linux:
+
+```
+curl -LsSf https://docs.genesisforge.io/en/latest/install.sh | sh
+```
+
+On Windows, in PowerShell:
+
+```
+irm https://docs.genesisforge.io/en/latest/install.ps1 | iex
+```
+
+When it's done, it asks if you want to open the studio. You can also open it from your apps, or with `gf-studio` in a terminal.
+
+If you'd rather install the studio with pip, see [Install and start](https://docs.genesisforge.io/en/latest/studio/guide.html#install-and-start).
+
+## Pick a workspace
+
+The studio keeps your environments and training runs in a folder called the workspace. Click **Choose a folder…** and make a new, empty one.
+
+## Start from the example
+
+The studio then asks you to start your first spec. A spec is the description of your environment: the robot, what it can sense and control, and what it's rewarded for.
+
+1. Name it `go2-walk`.
+1. Under **Start from**, choose **Go2 walking**.
+1. Click **Create**.
+
+Your robot is in the middle, and the parts of its environment are on the left. Click **Rewards** to see what the robot will learn from. Much like training a dog with treats, a reward with a positive weight encourages a behavior, and one with a negative weight discourages it:
+
+| Reward                       | Weight | What it does                                        |
+| ---------------------------- | ------ | --------------------------------------------------- |
+| `command_linear_velocity`    | 1.0    | Walk at the speed and in the direction it's told to |
+| `commanded_angular_velocity` | 0.5    | Turn as fast as it's told to                        |
+| `height_target`              | -50    | Keep its body 0.3 meters off the ground             |
+| `linear_velocity_penalty`    | -2.0   | Don't bounce up and down                            |
+| `angular_velocity_penalty`   | -0.05  | Don't rock from side to side                        |
+| `action_rate`                | -0.01  | Move smoothly                                       |
+
+None of these say how to move the legs, so the robot has to work that out by trying things.
+
+## Train it
+
+Choose **Train** at the top right, then **Start run**. This trains 4096 robots at the same time, for 350 iterations.
+
+If you don't have a GPU, set **Device** to **CPU** and lower **Environments** to 1024. If you run out of memory, lower **Environments** more.
+
+It takes a minute or so to build the environment before the first iteration. After that, the studio shows about how long the run has left.
+
+## Watch it learn
+
+- **Mean reward** is the robot's total score for an episode, averaged across all the robots. It goes up as they do more of what you asked for.
+- **Mean episode length** is how long they last before an episode ends. It jumps up once they stop falling over.
+- **Latest video** shows what the robots are doing. There's a new one every 25 iterations, so you can watch the walk improve.
+
+The robots are told to go in a new direction every few seconds, so don't expect them to walk in a straight line.
+
+## Change something
+
+Next, let's see what happens when you ask the robot to keep its body lower. Go back to **Build**:
+
+1. Click **Rewards**, then `height_target`.
+1. Change `target_height` from 0.3 to 0.18.
+1. Click **Save**.
+
+Train it again, and compare the new video to the one from your first run. The robot now walks in a crouch.
+
+Both runs are at the top of the **Runs** view. Open the first one and expand **Trained with** to see what you've changed in the spec since.
+
+## Next steps
+
+- Swap in [your own robot](https://docs.genesisforge.io/en/latest/studio/guide.html#pick-a-robot), and [pose it](https://docs.genesisforge.io/en/latest/studio/guide.html#pose-it).
+- Add [more rewards](https://docs.genesisforge.io/en/latest/studio/guide.html#add-rewards-observations-and-terminations), or [write your own](https://docs.genesisforge.io/en/latest/studio/guide.html#write-your-own).
+- Read [Designing Rewards](https://docs.genesisforge.io/en/latest/guide/rewards.html) to learn how to choose and tune them.
+- Ask [an AI assistant](https://docs.genesisforge.io/en/latest/studio/guide.html#work-with-an-ai-assistant) to help with your environment.
+- Have a robot? [Deploy your policy to it](https://docs.genesisforge.io/en/latest/studio/guide.html#deploy-to-a-robot).
+- New to reinforcement learning? [How It Works](https://docs.genesisforge.io/en/latest/guide/index.html) explains what happens in each training step.
+
+Happy training! 🚀
+
+# Studio Guide
+
+This page covers everything Genesis Forge Studio can do, from installing it to deploying a trained policy. If you're new to the studio, start with the [overview](https://docs.genesisforge.io/en/latest/studio/index.html), or train [your first robot](https://docs.genesisforge.io/en/latest/studio/first_robot.html).
+
+## Install and start
+
+On a Mac with Apple silicon, or on Linux:
+
+```
+curl -LsSf https://docs.genesisforge.io/en/latest/install.sh | sh
+```
+
+On Windows, in PowerShell:
+
+```
+irm https://docs.genesisforge.io/en/latest/install.ps1 | iex
+```
+
+This adds the studio to your apps, and you can also start it with `gf-studio`.
+
+Windows
+
+We haven't tested training on a GPU in Windows yet.
+
+Install with pip instead
+
+Install the studio into your project's environment if your own reward functions use other packages that you've installed there:
+
+```
+pip install genesis-forge-studio
+gf-studio
+```
+
+`gf-studio shortcut` adds it to your apps. On Windows, pip installs a version of PyTorch that only uses the CPU. To train on an NVIDIA GPU, install the CUDA version with the command from [pytorch.org](https://pytorch.org/get-started/locally/).
+
+The studio opens in a window of its own if you have Chrome, Edge, Brave or Chromium, and in a browser tab if you don't.
+
+The first time, it asks you to pick a workspace, which is the folder that holds your robot experiments. After that, it opens the workspace you used last. To change workspaces, open the menu at the top left and click **Switch…**, where the workspaces you've opened before are listed too.
+
+Workspaces from someone else
+
+A workspace can include Python code, like custom reward functions, which runs when you open, check or train an experiment. The studio won't run any of it until you say that you trust the workspace.
+
+If the workspace came from someone else, read through its `.py` files and specs before you click **Trust**.
+
+## Experiments
+
+An experiment is one environment you train. Pick one from the menu at the top left. The studio finds two kinds in your workspace:
+
+- **Specs:** a `spec.json`, or any JSON file in a `specs/` folder. A spec describes the whole environment as JSON, and the studio builds and edits it for you.
+- **Code:** a folder with an `environment.py` and a `train.py`, like the examples. The studio can train and watch these, but you edit them in your own editor.
+
+The studio looks up to three folders deep in the workspace.
+
+To start a new spec, choose **+ New spec** from the same menu. It's saved in the workspace's `specs/` folder. **Start from** sets what's in it:
+
+- **Go2 walking:** a finished environment that's ready to train. Start here if you're new to this.
+- **Blank template:** a Go2 on a flat plane, with no actions, observations or rewards. You'll need to add all three before it can learn anything.
+- **A copy** of a spec you already have.
+
+### Train your own code
+
+The studio trains a code experiment with [uv](https://docs.astral.sh/uv/), in the project's own environment. It passes your `train.py` these options, so the script has to accept them: `--num_envs`, `--max_iterations`, `--device` and `--exp_name`. If your script uses [`train_parser()`](https://docs.genesisforge.io/en/latest/guide/training.html#the-training-script), it already does.
+
+The script also has to save its logs to `logs/<exp_name>`, where the studio looks for the charts, videos and checkpoints. Every run gets its own name, like `studio-20261205-202925-9022`, so a new run never replaces an older one.
+
+## Build an environment
+
+The **Build** view has three parts:
+
+- **On the left:** the parts of your environment, grouped by what they do.
+- **In the middle:** your robot, in 3D.
+- **On the right:** the settings of whatever you've picked on the left.
+
+| Group                 | What's in it                                                                                                                                                                  |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Robot and world       | The robot, the [terrain](https://docs.genesisforge.io/en/latest/guide/managers/terrain.html), the camera that records videos, and the simulation settings                     |
+| How it moves          | The [actuators](https://docs.genesisforge.io/en/latest/guide/managers/actuator.html) and [actions](https://docs.genesisforge.io/en/latest/guide/managers/action.html)         |
+| What it senses        | The [observations](https://docs.genesisforge.io/en/latest/guide/managers/observation.html) and [contacts](https://docs.genesisforge.io/en/latest/guide/managers/contact.html) |
+| What it's asked to do | The [commands](https://docs.genesisforge.io/en/latest/guide/managers/command.html), like a target velocity                                                                    |
+| What it learns from   | The [rewards](https://docs.genesisforge.io/en/latest/guide/managers/reward.html) and [terminations](https://docs.genesisforge.io/en/latest/guide/managers/termination.html)   |
+| During episodes       | [Events](https://docs.genesisforge.io/en/latest/guide/managers/event.html): randomizing each robot at startup, placing it at the start of each episode, and pushes during one |
+| As training goes on   | The [curriculum](https://docs.genesisforge.io/en/latest/guide/curriculum.html), which makes the task harder as your robot improves                                            |
+| Watching              | [Monitors](https://docs.genesisforge.io/en/latest/guide/managers/monitor.html), which log values like the power your motors draw                                              |
+| Training              | The training settings, and your own Python modules                                                                                                                            |
+
+A group only shows once it has something in it. The managers from Genesis Forge are in **+ Add a manager…**, below the groups, with a line about what each one does.
+
+Your edits aren't saved until you save them, with **Save** or ⌘S (Ctrl+S on Linux and Windows). Undo and redo are next to it. The status beside them shows any problems the studio finds in the spec, such as a reward that's missing a required setting.
+
+### Pick a robot
+
+Choose **Robot** in the list on the left. You can start from one of the robots in the list, like the Unitree Go2 or ANYmal C, or choose **Browse…** to use your own URDF or MJCF file.
+
+The 3D view shows your robot as Genesis loads it. To see its links and joints, choose **Show** at the bottom right. **X-ray** lets you see through the robot, which helps when you're picking out a link.
+
+To add a sensor, choose **+ Add a sensor…** under the robot in the list on the left, or click a link and choose **IMU**, **Raycaster** or **Contact**. Then drag it into place, or pick where it goes in **Mounted on**. If your MJCF model marks where a sensor goes with a `<site>`, the site shows as a small purple diamond, and under its link in **Show**. Pick it in **Mounted on**, or click it, to put a sensor exactly there (see [MJCF Sites](https://docs.genesisforge.io/en/latest/api/other/mjcf.html)).
+
+### Add obstacles
+
+To put obstacles, a goal or anything else in the scene, choose **+ Add objects…** under **Terrain**, and pick a box, sphere or cylinder. Set **Count** for a group of them, and add colors, which the objects take in turn. They start in a row in front of the robot.
+
+To move them around for each episode, add a reset event, like `randomize_annulus_position`, and choose the group as its **Entity**. The event runs once for each object in the group. Wherever a manager takes a list of entities, like the contact manager's `with_entity` or the `keep_clear` reward, the group fits there too.
+
+### Pose it
+
+Choose **Pose** at the bottom left of the 3D view, and drag the sliders to move each joint. To make the current custom pose your robot's starting pose, choose **Save to actuator_manager**. That writes it to the [actuator manager's](https://docs.genesisforge.io/en/latest/guide/managers/actuator.html) `default_pos`, which is where the joints go back to on every reset.
+
+A new pose can leave your robot floating above the ground, or sunk into it. Click **Place on ground**, below the sliders, to set your robot's starting height so that it stands on the ground. The studio does this for you when you pick a new robot.
+
+### Add rewards, observations and terminations
+
+Open **Rewards**, choose **+ Add a reward…**, and search by name or tag. The tags group the functions by what they're about, like `posture`, `motion` or `contact`, so you can find what's there without knowing the names. Each function shows the first line of its documentation, so you can see what it does before you add it.
+
+Once it's added, set its weight and its settings in the panel on the right. Observations and terminations work the same way.
+
+### Make it harder as it learns
+
+If your robot can't learn the full task from scratch, a [curriculum](https://docs.genesisforge.io/en/latest/guide/curriculum.html) starts it on an easy version, and makes it harder as training goes on. Choose **+ Add a manager…** and add a **CurriculumManager**, then choose **+ Add a curriculum step…** and pick what changes:
+
+- **`reward_weight`:** how much one of your rewards counts.
+- **`command_range`:** what your robot is asked to do, like how fast it walks.
+- **`fn_param`:** a setting of a reward, event or any other function in your environment. Pick the function as the **Target**, and then the setting as the **Param**.
+- **`terrain_level`:** how hard the terrain is under each robot.
+
+The first three can change in two ways. To change at fixed points in training, set **Iterations**, and add a row for each iteration with the value it starts using. To change a little at a time, set **Increment**, and a **Limit** to stop at. Set **When** as well, and it only changes while that's true. For example, `reward_at_least` waits until one of your rewards is high enough.
+
+For `terrain_level`, give each subterrain in your terrain a **Level**, and set the **Layout** of your terrain manager to `terrain_layout`. Then set **Promote** to what your robot has to do to move up a level, like a `reward_at_least`. It's required, or no robot would ever leave the first level. A robot that falls goes back down a level, and you can set **Demote** to move it down for other reasons too.
+
+To start each robot on its own level, add a `subterrain_center` reset event. Set its **Subterrain** to **from a function**, and pick your curriculum step's `subterrain`.
+
+The studio counts the training iterations for you, so there's nothing to set for that.
+
+### Write your own
+
+When none of the built-in functions fit, search for "write" and choose **Write your own reward…**. The studio opens a Python file next to your spec, `my_rewards.py`, with a new reward ready to fill in:
+
+```
+@dataclass(kw_only=True, eq=False)
+class new_reward(MdpFn):
+    """
+    Reward for keeping the robot's base near a height. This line is the help in the studio.
+
+    The last line tags it, to find it by in the studio.
+
+    Tags: posture
+    """
+
+    # Each field is a setting you can change in the studio
+    target_height: float = 0.3
+
+    def __call__(self, env: GenesisEnv) -> torch.Tensor:
+        height = env.robot.get_pos()[:, 2]
+        # Zero at the target, more negative the further away it is
+        return -torch.square(height - self.target_height)
+```
+
+These are ordinary Genesis Forge [MDP functions](https://docs.genesisforge.io/en/latest/guide/rewards.html), so anything you write here works in a code project too.
+
+**Try it** runs your function once on the robot, posed as it is in the 3D view, and shows what it returned. If it fails, it shows the error and the line it happened on. The first try builds the environment, which takes a few seconds.
+
+**Use new_reward here** adds it to your rewards. From then on, it's in the search like the built-in ones.
+
+### Check the build
+
+Some problems only show up when Genesis builds the environment, like a link name your robot doesn't have. **Check build** builds your environment once, on the CPU, and shows anything that went wrong. It's much quicker than finding out from a failed training run.
+
+### The spec file
+
+A spec is plain JSON, so you can read it, keep it in git, and see what changed between two versions. **{} JSON** shows it in the studio. Here's part of the reward manager from [examples/basic/spec.json](https://github.com/jgillick/genesis-forge/blob/main/examples/basic/spec.json):
+
+```
+{
+  "id": "reward_manager",
+  "class": "RewardManager",
+  "args": {
+    "cfg": {
+      "height_target": {
+        "weight": -50,
+        "fn": { "$fn": "rewards.base_height", "args": { "target_height": 0.3 } }
+      }
+    }
+  }
+}
+```
+
+[Spec Files](https://docs.genesisforge.io/en/latest/studio/specs.html) explains the format, and how to use a spec in your own Python.
+
+## Train
+
+Choose **Train** at the top right. Set the number of environments, the number of iterations, and whether to train on the GPU or the CPU, then choose **Start run**. The defaults come from the **Training** settings in the Build view, where you can also choose how often to record a video.
+
+A run trains the spec as it's saved, so save your edits first. Runs share one GPU, so the studio runs one at a time and queues the rest.
+
+If the spec is missing actions, observations or rewards, the form tells you which to add first.
+
+## Watch it learn
+
+The **Runs** view shows each run of the experiment, newest first. For the one you pick, it shows:
+
+- **Progress:** the iteration it's on, and about how long it has left. **Stop** ends it early, and the checkpoints saved so far are kept.
+- **Charts:** the mean reward and episode length, updating as it trains. **Show all metrics** adds a chart for every value training logs, including each of your rewards and terminations on their own.
+- **Latest video:** the newest recording, which switches to the next one when it's ready. Earlier videos are in the menu above it.
+- **Output:** everything the training script printed.
+- **Trained with:** what the run trained, so you can come back to it later. That's the random seed, the git commit and any uncommitted changes, the spec as it was when the run started, and where its checkpoints and logs are. **View as trained** opens that version of the spec.
+
+### Compare runs
+
+**Open TensorBoard** puts the charts of all your runs on the same axes. To see what you changed between two runs, open **Trained with** on the older one. It lists what's different in the spec since that run.
+
+### Play back a policy
+
+The studio shows the videos recorded during training. To watch a trained policy run live, in Genesis's own 3D window, use the short script in [Spec Files](https://docs.genesisforge.io/en/latest/studio/specs.html#play-back-a-policy).
+
+### Log to Weights & Biases
+
+The studio can also send a spec's runs to [Weights & Biases](https://wandb.ai), with their metrics, videos and checkpoints. Quit the studio, add wandb to it, and log in once:
+
+```
+uv tool install --upgrade --python 3.12 --torch-backend auto "genesis-forge-studio[wandb]"
+uvx wandb login
+```
+
+This command removes any other packages you've added to the studio, so [include them in it](#add-packages) too. If you installed the studio with pip, run `pip install "genesis-forge-studio[wandb]"` and `wandb login` instead.
+
+Then enter a project name under **wandb_project** in the spec's **Training** settings. The studio's own charts and TensorBoard work the same as before.
+
+Note
+
+RSL-RL also uploads a copy of your uncommitted code changes, so each run can be reproduced. Check who can see the project before you use it with private code.
+
+## Deploy to a robot
+
+When a policy is ready for a real robot, choose **Deploy** on the run's page. Pick a checkpoint, and what to download:
+
+- **Bundle only:** the `.gfb` file on its own, for a robot that already has a control program. It holds the policy, and how to use it.
+- **Robot starter kit:** a zip file with the policy and a Python script that runs it. The script is written for your environment, so the only parts left to fill in are reading your robot's sensors and moving its motors. Start with this one if your robot doesn't have a control program yet.
+
+The studio builds the environment again and checks that the exported policy gives the same actions as the trained one, so it can take a minute. If they don't match, you get an error instead of a download.
+
+It also warns you about anything to sort out before you run it on the robot. For example, most robots can't measure their own linear velocity, so a policy that observes it won't work without an estimate.
+
+[Deploy to Robot](https://docs.genesisforge.io/en/latest/guide/deployment.html) explains how to run the policy, and what to check when the robot doesn't behave the way it did in training. To deploy a code experiment, use the short script on that page.
+
+## Export to code
+
+When your environment needs something the studio can't do, or you'd just rather work in code, choose **Export to code**. The studio writes your spec out as a project folder, like the [examples](https://docs.genesisforge.io/en/latest/guide/examples.html):
+
+| File             | What it is                                                                |
+| ---------------- | ------------------------------------------------------------------------- |
+| `environment.py` | Your environment, as a `ManagedEnvironment` with its managers written out |
+| `train.py`       | Trains it, with the same settings as the spec                             |
+| `eval.py`        | Plays back a trained policy                                               |
+| `pyproject.toml` | The project's dependencies                                                |
+
+The exported code doesn't read the spec, so from then on, the code is what you change. The studio lists the folder as a code experiment, so you can still train it and watch it there.
+
+The policies you've already trained stay with the spec, so train the project once before you run `eval.py`. If you train it in the studio, give `eval.py` the run's name, which is `studio-` and the ID at the top of the run's page:
+
+```
+uv run ./eval.py -e studio-20261205-202925-9022
+```
+
+## Work with an AI assistant
+
+The studio has an [MCP](https://modelcontextprotocol.io) server built in, so an AI assistant like Claude Code can help with your environment. It works on the same experiments you see in the studio: it can read and change your specs, look up the built-in functions, write your own, check the build, start and watch training runs, deploy a run to a robot, and export a spec to code.
+
+To add it to Claude Code on a Mac or Linux:
+
+```
+claude mcp add genesis-forge-studio -- "$(which gf-studio)" mcp
+```
+
+On Windows, in PowerShell:
+
+```
+claude mcp add genesis-forge-studio -- "$((Get-Command gf-studio).Source)" mcp
+```
+
+Claude uses the studio you have open. If it isn't running, Claude starts it in the background when it needs it, and you can open it with `gf-studio`.
+
+For a studio on a remote training machine, connect over HTTP instead, through the same [SSH tunnel](#use-a-remote-training-machine):
+
+```
+claude mcp add --transport http genesis-forge-studio http://127.0.0.1:8765/mcp
+```
+
+Then ask for what you need, like:
+
+- "My Go2 spec falls over in the first second. What would you change?"
+- "Write a reward that penalizes the base tilting, try it on the robot, and add it with a weight of -1."
+- "Train it for 200 iterations on the GPU and tell me how the reward looks."
+
+When the assistant saves a spec you have open, the studio loads the change. If you have edits of your own that aren't saved, it asks you first. **Load it** takes the assistant's version, and Undo takes you back to yours. **Keep mine** keeps your edits, which replace the file when you save.
+
+## Running the studio
+
+### Quit the studio
+
+Open the menu at the top left and choose **Quit Studio**. If a run is training, quitting stops it, so the studio asks you first.
+
+Closing the studio's window quits it too. If the studio is in a browser tab, it depends on how you started it:
+
+- **From your apps:** closing the last tab quits it, since there's no other sign that it's still running.
+- **With `gf-studio` in a terminal:** it goes on without the tab, and so does your run. Run `gf-studio` again to get back to it, or press Ctrl+C in the terminal to quit.
+
+### Update or uninstall
+
+To update the studio, quit it and run the [install command](#install-and-start) again. To uninstall it, run `uv tool uninstall genesis-forge-studio` and delete the app.
+
+If you installed it with pip, use `pip install --upgrade genesis-forge-studio` and `pip uninstall genesis-forge-studio` instead.
+
+### Add packages
+
+The installer keeps the studio apart from your other Python packages, so your own functions can't import them. To use a package like scipy in a reward, quit the studio and add the package with `--with`:
+
+```
+uv tool install --upgrade --python 3.12 --torch-backend auto --with scipy genesis-forge-studio
+```
+
+Caution
+
+The install command removes the packages you added. If you've added any, including wandb, run your own `uv tool install` command to update the studio.
+
+Put everything you've added in the one command, like `--with scipy "genesis-forge-studio[wandb]"`.
+
+### Command-line options
+
+| Option                  | What it does                                                                                                                    |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `-w`, `--workspace DIR` | Open this folder as the workspace, instead of the last one.                                                                     |
+| `--browser`             | Open in a browser tab, instead of a window of its own.                                                                          |
+| `--no-browser`          | Don't open a window or a tab.                                                                                                   |
+| `-p`, `--port PORT`     | Use this port. The default is 8765, or any free port if another app is using 8765.                                              |
+| `--separate`            | Start another studio while one is running, like for a second GPU. Each needs its own workspace.                                 |
+| `--host HOST`           | Let other computers reach the studio at this address. Read the caution below the table first.                                   |
+| `--allow-host NAME`     | With `--host`, another name people reach this computer by, like `studio.example.com`. The studio refuses names it doesn't know. |
+
+Caution
+
+By default, only your own computer can reach the studio. If you change that with `--host`, anyone who can reach it can run code on your computer, because the studio doesn't ask for a password.
+
+To use the studio from another computer, [connect over SSH](#use-a-remote-training-machine) instead.
+
+### Use a remote training machine
+
+You can run the studio on a machine with a better GPU, and use it from your own computer. This needs SSH access to the training machine.
+
+First, start the studio on the training machine:
+
+```
+gf-studio --no-browser --port 8765
+```
+
+Then run this on your own computer, which connects its port 8765 to the studio's. Leave it running, and open <http://127.0.0.1:8765> in your browser:
+
+```
+ssh -L 8765:127.0.0.1:8765 my-training-machine
+```
+
+### Where it keeps your files
+
+The studio keeps its run history, logs and checkpoints in a `.studio/` folder in the workspace. You'll probably want to add it to your `.gitignore`. The checkpoints of a code experiment go in the project's own `logs/` folder instead.
+
+The studio remembers your workspaces in `~/.config/genesis-forge-studio/settings.json` (or under `$XDG_CONFIG_HOME`, if you've set it).
+
+## What it can't do yet
+
+- **Train with another library.** Specs only train with [RSL-RL](https://github.com/leggedrobotics/rsl_rl). A code experiment can use any library.
+- **Continue a run.** Every run starts from scratch. In code, you can [continue training](https://docs.genesisforge.io/en/latest/guide/training.html#continue-training) from a checkpoint.
+- **Run a trained policy live.** The studio only shows the videos recorded during training. To watch a policy in Genesis's own 3D window, [play it back](https://docs.genesisforge.io/en/latest/studio/specs.html#play-back-a-policy) with a short script.
+- **Deploy a code experiment.** Use the script in [Deploy to Robot](https://docs.genesisforge.io/en/latest/guide/deployment.html).
+
+## Troubleshooting
+
+### A run failed
+
+The error is at the end of **Output**, on the run's page. **Check build** finds many of the same problems in a few seconds, without starting a run.
+
+### Out of memory
+
+Lower **Environments** when you start the run, or set **Device** to **CPU**.
+
+### Training stops with a NaN error
+
+This can happen now and then on a Mac. Start the run again, and it will usually finish. See [Training and Evaluating](https://docs.genesisforge.io/en/latest/guide/training.html#training-stops-with-a-nan-error) for more.
+
+### "The studio can't run this experiment"
+
+The message says what's wrong. For code, it's usually an option that `train.py` doesn't accept. See [Train your own code](#train-your-own-code).
+
+### An experiment isn't in the menu
+
+Check that it's in the workspace, no more than three folders deep, and that it's named the way [Experiments](#experiments) describes.
+
+### There's no video
+
+The first one shows up once training reaches its first recording. If it never does, check that **Camera** is on in the Build view, and that **video** is set in the **Training** settings.
+
+### A run says "interrupted"
+
+The studio stopped while the run was training or waiting. Its checkpoints are kept, but you'll need to start a new run.
+
+## Next steps
+
+- [Designing Rewards](https://docs.genesisforge.io/en/latest/guide/rewards.html): what makes a reward work, and how to write your own.
+- [Spec Files](https://docs.genesisforge.io/en/latest/studio/specs.html): the spec format, and using a spec in your own Python.
+- [Training and Evaluating](https://docs.genesisforge.io/en/latest/guide/training.html): training from the command line, once you've exported to code.
+- [Deploy to Robot](https://docs.genesisforge.io/en/latest/guide/deployment.html): run your trained policy on a real robot.
+
+# Spec Files
+
+A spec is a JSON file that describes a whole environment, and how to train it. [Genesis Forge Studio](https://docs.genesisforge.io/en/latest/studio/index.html) writes specs for you, but you can also edit them by hand, or use them in your own Python. You can see a full one in [examples/basic/spec.json](https://github.com/jgillick/genesis-forge/blob/main/examples/basic/spec.json).
+
+## Basic usage
+
+Build an environment from a spec, the same as you would from your own class:
+
+```
+from genesis_forge.spec import SpecEnvironment
+
+env = SpecEnvironment.from_file("spec.json", num_envs=4096)
+env.build()
+```
+
+If the spec has a mistake in it, this raises a `SpecError` that says what's wrong and where.
+
+## What's in a spec
+
+| Section          | What it holds                                                                                                          |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `schema_version` | The version of the spec format. It's `1`.                                                                              |
+| `name`           | The name the studio shows                                                                                              |
+| `imports`        | Your own modules, like `["my_rewards"]`                                                                                |
+| `env`            | The [environment's](https://docs.genesisforge.io/en/latest/guide/environment.html) time step (`dt`) and episode length |
+| `scene`          | The robot, terrain, sensors, objects, camera and simulation settings                                                   |
+| `managers`       | Your [managers](https://docs.genesisforge.io/en/latest/guide/managers/index.html), as a list                           |
+| `training`       | The number of environments and iterations, how often to record a video, and the RSL-RL config (`cfg`)                  |
+
+Only `schema_version`, `name` and `scene`, with its robot, are required.
+
+## Managers
+
+Each manager has an `id`, its `class`, and its `args`. The arguments have the same names as in Python:
+
+```
+{
+  "id": "reward_manager",
+  "class": "RewardManager",
+  "args": {
+    "cfg": {
+      "height_target": {
+        "weight": -50,
+        "fn": {"$fn": "rewards.base_height", "args": {"target_height": 0.3}}
+      }
+    }
+  }
+}
+```
+
+## Special values
+
+Some arguments can't be written as plain JSON, like another manager or an MDP function. For those, use an object with one of these keys:
+
+| Key       | What it stands for                                                                         | Example                                                          |
+| --------- | ------------------------------------------------------------------------------------------ | ---------------------------------------------------------------- |
+| `$ref`    | Another part of the environment                                                            | `{"$ref": "velocity_command"}`                                   |
+| `$fn`     | An MDP function, with its params                                                           | `{"$fn": "rewards.base_height", "args": {"target_height": 0.3}}` |
+| `$obj`    | A `NoisyValue` (a number with random noise) or a `MotorSpec` (a motor's electrical values) | `{"$obj": "NoisyValue", "args": {"value": 20, "noise": 2}}`      |
+| `$tensor` | A tensor. Add `"per_env": true` for one row per environment.                               | `{"$tensor": [0.5, 0.0]}`                                        |
+| `$code`   | Anything else Python can import                                                            | `{"$code": "my_module:my_value"}`                                |
+
+A `$ref` can point to:
+
+- a manager, by its `id`
+- `robot` or `terrain`
+- `terrain_layout`, if the terrain is a layout
+- `sensors.<name>`
+- `objects.<name>`
+- the function of a manager's item, by the manager's `id`, the argument it's in, and its name, like `rewards.cfg.air_time`. A [curriculum](https://docs.genesisforge.io/en/latest/guide/curriculum.html) uses this to change a function's settings.
+- a method of a function, like `curriculum.cfg.terrain.subterrain`, which tells a reset event which subterrain to put each robot on
+
+The keys of an object in JSON are always text, so write the iterations of a curriculum as text too: `"iterations": {"0": 1.0, "200": 2.0}`.
+
+Your own functions work like the built-in ones. For example, if you have a `stay_upright` reward in `my_rewards.py`, next to the spec, import the file at the top of the spec:
+
+```
+"imports": ["my_rewards"]
+```
+
+Then add the function to your rewards:
+
+```
+"stay_upright": {
+  "weight": 1.0,
+  "fn": {"$fn": "my_rewards.stay_upright"}
+}
+```
+
+## Play back a policy
+
+This script opens the Genesis viewer, which is a live 3D window, and runs a policy you trained in the studio. Save it as `play.py`, next to your spec:
+
+```
+from pathlib import Path
+
+import genesis as gs
+
+from genesis_forge.spec import Spec, SpecEnvironment
+from genesis_forge.training import Experiment, load_rsl_rl_policy, run_policy
+from genesis_forge.wrappers import RslRlWrapper
+
+# Copy these from "Trained with", on the run's page
+LOG_DIR = Path("/path/to/the/log/directory")
+# The number in the checkpoint's name, like 349 for model_349.pt
+ITERATION = 349
+
+
+def main():
+    # If you don't have a GPU, use gs.cpu
+    gs.init(logging_level="warning", backend=gs.gpu)
+
+    # The run keeps its own copy of the spec, as it was when it trained
+    spec = Spec.from_file(LOG_DIR / "spec.json")
+    exp = Experiment(
+        name=spec.name,
+        log_dir=LOG_DIR,
+        cfg=spec.training.cfg,
+        checkpoint=LOG_DIR / f"model_{ITERATION}.pt",
+    )
+
+    env = RslRlWrapper(SpecEnvironment(spec, num_envs=1, headless=False))
+    env.build()
+
+    # If your spec has a curriculum, set what it changes by iteration to what it was at this
+    # checkpoint. Without this, your robot is back on the first level it trained on.
+    env.iteration = ITERATION
+
+    policy = load_rsl_rl_policy(env, exp)
+    run_policy(env, policy)  # <~ runs until you close the viewer
+
+
+if __name__ == "__main__":
+    main()
+```
+
+Run it from the spec's folder, with the studio's own Python:
+
+```
+"$(uv tool dir)/genesis-forge-studio/bin/python" play.py
+```
+
+On Windows, in PowerShell:
+
+```
+& "$(uv tool dir)\genesis-forge-studio\Scripts\python.exe" play.py
+```
+
+If you installed the studio with pip, run `python play.py`.
+
+Caution
+
+A checkpoint can have code in it that runs when it's loaded. Only play back policies you trained yourself, or that come from someone you trust.
+
+## Next steps
+
+- Look up the classes in the [Specs API](https://docs.genesisforge.io/en/latest/api/other/spec.html)
+- Turn a spec into plain Python with [Export to code](https://docs.genesisforge.io/en/latest/studio/guide.html#export-to-code)
 # Guide
 
 # How It Works
@@ -960,7 +1667,7 @@ class MyFirstEnv(ManagedEnvironment):
 
 Your environment defines the task. A training script runs it, and an evaluation script lets you watch the result. Every [example](https://docs.genesisforge.io/en/latest/guide/examples.html) has both, as `train.py` and `eval.py`, and the ones in [examples/basic](https://github.com/jgillick/genesis-forge/tree/main/examples/basic) are a good starting point for your own.
 
-The examples train with [RSL-RL](https://github.com/leggedrobotics/rsl_rl), so this page does too.
+The examples train with [RSL-RL](https://github.com/leggedrobotics/rsl_rl), so this page does too. You can also train from an app, with [Genesis Forge Studio](https://docs.genesisforge.io/en/latest/studio/index.html).
 
 ## The training script
 
@@ -2775,10 +3482,7 @@ Your robot never installs the simulator. The runtime is small enough for a Raspb
 Once you have a trained policy, a short script exports your environment into a portable bundle:
 
 ```
-import genesis as gs
-from rsl_rl.runners import OnPolicyRunner
-from genesis_forge.deployment import export
-from genesis_forge.training import Experiment
+from genesis_forge.training import Experiment, export_rsl_rl_bundle
 from genesis_forge.wrappers import RslRlWrapper
 
 # Build your environment
@@ -2786,19 +3490,17 @@ env = MyEnv(num_envs=1)
 env = RslRlWrapper(env)
 env.build()
 
-# Load your trained policy and export it to ONNX.
-# This step is done by your training library, which is RSL-RL here
+# Export the environment and the trained policy
 exp = Experiment.load("go2_walk")  # <~ the training settings and last saved policy in ./logs/go2_walk
-runner = OnPolicyRunner(env, exp.cfg, str(exp.log_dir), device=gs.device)
-runner.load(str(exp.checkpoint))
-runner.export_policy_to_onnx(path="./exported", filename="policy.onnx")
-
-# Export the bundle
-bundle = export(env.unwrapped, "./go2_walk.gfb", policy_path="./exported/policy.onnx")
+bundle = export_rsl_rl_bundle(env, exp, "./go2_walk.gfb")
 print(bundle.describe())   # bundle summary
 ```
 
 This writes a single file. Copy it to your robot.
+
+`export_rsl_rl_bundle()` is for policies trained with RSL-RL. It turns the policy into an [ONNX](https://onnx.ai) file, which your robot can run without torch, and checks that it still gives the same actions as the trained one. If you trained with another library, export the policy with that library, and pass the file to [`export()`](#exporting).
+
+If you trained in [Genesis Forge Studio](https://docs.genesisforge.io/en/latest/studio/guide.html#deploy-to-a-robot), you don't need a script. Choose **Deploy** on the run's page.
 
 Then, on the robot, another short script loads the bundle and turns your sensor readings into observations, and the policy's actions into motor targets:
 
@@ -2817,6 +3519,59 @@ while True:
 ```
 
 The [wheeled robot example](https://github.com/jgillick/genesis-forge/tree/main/examples/wheeled_robot) has this whole path working on a real car: `train.py`, then `deploy.py`, and finally `on_robot/run.py` on a Raspberry Pi. Read through it once before you write your own.
+
+## The robot starter kit
+
+Instead of writing the robot's program yourself, you can start from one that's made for your environment:
+
+```
+from genesis_forge.deployment import write_starter_kit
+
+write_starter_kit(env.unwrapped, bundle, "./go2_walk.zip")
+```
+
+The zip file has everything to copy to your robot:
+
+| File               | What it is                                                                                                       |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------- |
+| `go2_walk.gfb`     | The bundle                                                                                                       |
+| `run.py`           | Runs the policy at the rate it was trained at, and stops the motors when you stop the program or it has an error |
+| `README.md`        | How to set it up, the motor gains it was trained with, and what to do on the first run                           |
+| `requirements.txt` | The Python packages it needs                                                                                     |
+
+There are three functions to fill in, because they depend on your hardware: `read_sensors`, `send_to_motors` and `stop_motors`. `read_sensors` lists each value the policy needs, with a comment that says what it is. For example:
+
+```
+def read_sensors() -> dict:
+    # TODO: Replace each ... with values from your robot
+    return {
+        # The command the policy is asked to follow, like a target velocity or pose,
+        # from a command manager. In order: lin_vel_x, lin_vel_y, ang_vel_z.
+        "velocity_cmd": ...,
+
+        # The position of the entity's DOFs. One value for each joint, in the order of
+        # JOINTS.
+        "dof_position": ...,
+    }
+```
+
+The comments come from the docstring of each observation function. For a better one, add a `description` and `units` to the observation in your environment.
+
+Before you fill anything in, check that the install works on the robot. This doesn't use the sensors or motors:
+
+```
+python run.py --check
+```
+
+`stop_motors` is called when you press Ctrl-C, when there's an error, when the program is stopped with `kill`, and when your SSH session drops.
+
+Set a command timeout on your motor controllers
+
+Nothing can call `stop_motors` if the program freezes or is killed with `kill -9`, or if the computer crashes or loses power. The motors could then keep following the last target they got. Many motor controllers have a command timeout, which stops the motor when no new command arrives for a short time. If yours do, turn it on before the first run.
+
+When you train the policy again, export a new starter kit if you changed the joints or the kind of action, like from positions to velocities. `run.py` won't start with a bundle that moves the joints differently.
+
+The kit also works for recurrent policies (LSTM and GRU). They have a memory, which `run.py` carries from one step to the next.
 
 ## Exporting
 
@@ -2869,7 +3624,7 @@ So if you have a bundle, it passed the check. The check covers the two halves di
 
 ### Recording where the bundle came from
 
-When your robot misbehaves, the first question is which export it's running. Every bundle records when it was exported, and the Genesis Forge and torch versions. It can't know which checkpoint you trained, so pass that in yourself:
+When your robot misbehaves, the first question is which export it's running. Every bundle records when it was exported, and the Genesis Forge and torch versions. `export_rsl_rl_bundle()` adds the checkpoint too. `export()` can't know which one you trained, so pass that in yourself:
 
 ```
 export(
@@ -3081,7 +3836,7 @@ with torch.no_grad():
 
 ### Exporting the policy
 
-**RSL-RL** comes with an ONNX exporter:
+**RSL-RL:** `export_rsl_rl_bundle()` does this for you, as shown in [the whole flow](#the-whole-flow). If you only want the policy file, RSL-RL comes with an ONNX exporter:
 
 ```
 runner = OnPolicyRunner(env, cfg)
@@ -3104,7 +3859,7 @@ For **TorchScript**, trace or script the same wrapped policy and save it with `t
 
 ### Verifying the exported policy
 
-Genesis Forge packages your policy files, but it never opens them. Checking that the exported policy gives the same output as the trained one is up to you, and it's worth doing. A normalizer that didn't make it into the exported file is a common reason for a policy to fail on a real robot, and nothing else would catch it.
+`export_rsl_rl_bundle()` checks that the exported policy gives the same actions as the trained one, and doesn't write the bundle if they're different. `export()` packages your policy files without opening them, so if you use it directly, that check is up to you. It's worth doing. A normalizer that didn't make it into the exported file is a common reason for a policy to fail on a real robot, and nothing else would catch it.
 
 `bundle.golden["observations"]` holds the observations the parity check ran on, which are good inputs to compare with. For an example, see the `verify_onnx_policy` function in the wheeled robot's [deploy.py](https://github.com/jgillick/genesis-forge/tree/main/examples/wheeled_robot/deploy.py).
 

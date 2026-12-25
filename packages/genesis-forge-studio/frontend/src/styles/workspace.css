@@ -1,0 +1,116 @@
+/* Picking a workspace: a page of its own the first time, and a dialog to switch */
+.workspace-page {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  background: var(--surface-2);
+}
+.workspace-picker {
+  gap: 14px;
+  overflow: auto;
+}
+.workspace-picker h2 {
+  margin: 0 0 4px;
+}
+.workspace-picker p {
+  margin: 0;
+}
+.workspace-picker .nav-heading {
+  padding-left: 0;
+}
+.workspace-recent .nav-path {
+  overflow-wrap: anywhere;
+}
+.workspace-path {
+  display: flex;
+  gap: 8px;
+}
+.workspace-path .input {
+  flex: 1;
+  min-width: 0;
+}
+.folder-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 4px;
+  max-height: 220px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.folder-list button {
+  display: block;
+  width: 100%;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  text-align: left;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.folder-list button:hover {
+  background: var(--surface-2);
+}
+.folder-list .muted {
+  padding: 4px 8px;
+}
+.picker-workspace .nav-heading .link {
+  margin-left: 8px;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+/* An empty workspace's first spec */
+.welcome p {
+  max-width: 460px;
+  margin: 0 auto;
+}
+.welcome-form {
+  width: min(340px, 100%);
+  margin: 24px auto 0;
+  text-align: left;
+}
+
+/* Your code: the spec's own modules, and those imported from elsewhere */
+.code-modules {
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 0;
+}
+.code-modules li {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+}
+.code-modules p {
+  margin: 2px 0 0;
+}
+.code-module-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.code-module-head .mono {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.code-new {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 18px;
+}
+.code-import {
+  display: flex;
+  gap: 8px;
+}
+.code-import .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.workspace-choose {
+  align-self: flex-start;
+}

@@ -362,7 +362,9 @@ class WheeledRobotNavigationEnv(ManagedEnvironment):
             cfg={
                 # The goal from the robot's own point of view: how far ahead it is, how
                 # far to the left, and how far to turn to face the right way on arrival.
-                "goal_pose": {"fn": self.pose_command.observation},
+                "goal_pose": {
+                    "fn": observations.command(command_manager=self.pose_command)
+                },
                 "angle_velocity": {
                     "fn": observations.entity_angular_velocity(),
                 },

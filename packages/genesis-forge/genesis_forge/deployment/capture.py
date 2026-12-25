@@ -265,6 +265,8 @@ def _attribute_names(env: Any) -> dict[int, str]:
     """Map manager objects to the attribute they were assigned to on the environment.
 
     Gives the manifest names a reader recognizes (``action_manager`` rather than
-    ``action_manager_0``), matching how they were written in ``config()``.
+    ``action_manager_0``), matching how they were written in ``config()``. A spec's
+    environment keeps its managers by the ids they have in the spec instead.
     """
-    return {id(value): name for name, value in vars(env).items()}
+    named = {**vars(env), **getattr(env, "managers_by_id", {})}
+    return {id(value): name for name, value in named.items()}

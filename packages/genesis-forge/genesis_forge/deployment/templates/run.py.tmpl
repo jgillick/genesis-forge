@@ -1,0 +1,201 @@
+"""
+Runs the $name policy on your robot.
+
+Fill in read_sensors, send_to_motors and stop_motors for your robot. The rest is ready to run.
+The README has the details, and what to do before the first run.
+
+    python run.py --check    # test the install, without using the sensors or motors
+    python run.py
+"""
+
+from __future__ import annotations
+
+import argparse
+import signal
+import time
+from pathlib import Path
+
+import numpy as np
+import onnxruntime
+from genesis_forge_runtime import Bundle, load_bundle
+
+BUNDLE_FILE = Path(__file__).parent / $bundle_file
+
+# The joints the policy moves
+$joints
+
+# What each joint's target is. This program was written for these, so the bundle has to match them.
+$target_types
+
+# What asks a program to stop: Ctrl-C and `kill`
+STOP_SIGNALS = [signal.SIGINT, signal.SIGTERM]
+# A closed terminal or SSH session, which Windows doesn't have a signal for
+if hasattr(signal, "SIGHUP"):
+    STOP_SIGNALS.append(signal.SIGHUP)
+# Ctrl-Break, which only Windows has
+if hasattr(signal, "SIGBREAK"):
+    STOP_SIGNALS.append(signal.SIGBREAK)
+
+
+def read_sensors() -> dict:
+    """
+    What the policy observes, measured right now.
+
+    Give each value the way its comment describes it. If the comment lists settings, like
+    normalize=True, apply them here. The bundle does the rest of the scaling and clipping.
+    """
+    # TODO: Replace each ... with values from your robot
+    return {
+$sensors
+    }
+
+
+def send_to_motors(targets: dict[str, float]) -> None:
+    """
+    Move the joints. This is called $control_hz times a second.
+
+    Args:
+        targets: The target for each joint, by its name in JOINTS.
+$targets
+    """
+    # TODO: Send each target to its motor
+    raise NotImplementedError("Fill in send_to_motors, in run.py")
+
+
+def stop_motors() -> None:
+    """
+    Make the robot safe. This is called before the first step, and when the program stops because
+    of an error, Ctrl-C, `kill`, or a closed terminal or SSH session.
+
+    It can't be called if the program freezes or is killed with `kill -9`, or if the computer
+    crashes or loses power. Set a command timeout on your motor controllers for those.
+    """
+    # TODO: Stop the motors, or let them go limp
+    raise NotImplementedError("Fill in stop_motors, in run.py")
+
+
+$policy
+
+
+def ignore_stop_signals() -> None:
+    """Ignore any more requests to stop, so they can't interrupt stop_motors."""
+    for stop_signal in STOP_SIGNALS:
+        signal.signal(stop_signal, signal.SIG_IGN)
+
+
+def handle_stop_signal(signal_number, frame) -> None:
+    """End the program the way Ctrl-C does, which stops the motors."""
+    ignore_stop_signals()
+    raise KeyboardInterrupt
+
+
+def listen_for_stop_signals() -> None:
+    """Stop the motors for every stop signal. Without this, only Ctrl-C would."""
+    for stop_signal in STOP_SIGNALS:
+        # A program started with nohup ignores a closed terminal, and should keep doing that
+        is_ignored = signal.getsignal(stop_signal) is signal.SIG_IGN
+        if not is_ignored:
+            signal.signal(stop_signal, handle_stop_signal)
+
+
+def run(bundle: Bundle) -> None:
+    """Run the policy until you press Ctrl-C."""
+    policy = Policy(bundle)
+    observation_assembler = bundle.create_observation_assembler()
+    action_processor = bundle.create_action_processor()
+
+    # How long each step lasts, in seconds. The policy was trained at this rate.
+    step_time = bundle.manifest.dt
+    warned_slow = False
+
+    listen_for_stop_signals()
+    # If stopping doesn't work, find out before anything moves
+    stop_motors()
+    print("Running. Press Ctrl-C to stop.")
+    try:
+        last_step = time.monotonic()
+        while True:
+$readings            observation = observation_assembler.assemble(readings)
+
+            # Get and handle actions
+            actions = policy(observation)
+            targets = action_processor.process(actions)
+            send_to_motors(targets.by_joint)
+
+            # Keep loop timing aligned with the policy's training rate
+            time_left = (last_step + step_time) - time.monotonic()
+            if time_left > 0:
+                time.sleep(time_left)
+                last_step += step_time
+                continue
+
+            # If this step took longer than the training rate, warn once
+            last_step = time.monotonic()
+            if not warned_slow:
+                print(f"Warning: a step took longer than {step_time * 1000:.0f} ms")
+                warned_slow = True
+    except KeyboardInterrupt:
+        print("Stopping")
+    finally:
+        ignore_stop_signals()
+        stop_motors()
+
+
+def check(bundle: Bundle) -> None:
+    """
+    Test the install, without using the sensors or motors. The bundle has actions and the joint
+    targets they gave in training, and this computer has to get the same targets.
+    """
+    action_processor = bundle.create_action_processor()
+    saved_steps = zip(bundle.golden["raw_actions"], bundle.golden["joint_targets"])
+    for actions, expected in saved_steps:
+        targets = action_processor.process(actions).targets
+        np.testing.assert_allclose(targets, expected, rtol=1e-4, atol=1e-5)
+    print("The joint targets match training")
+
+    policy = Policy(bundle)
+    observations = bundle.golden["observations"]
+    started = time.perf_counter()
+    for observation in observations:
+        policy(observation)
+    policy_ms = (time.perf_counter() - started) / len(observations) * 1000
+    step_ms = bundle.manifest.dt * 1000
+    print(f"The policy runs, and takes {policy_ms:.2f} ms of each {step_ms:.0f} ms step")
+
+
+def require_matching_bundle(bundle: Bundle) -> None:
+    """
+    Stop if the bundle moves the joints differently than this program expects. A number that means
+    a position to the program could be a velocity in another bundle.
+    """
+    target_types = [
+        (joint, action.deploy_type)
+        for action in bundle.manifest.actions
+        for joint in action.joint_names
+    ]
+    if target_types != list(TARGET_TYPES.items()):
+        raise SystemExit(
+            f"{BUNDLE_FILE.name} has different joints or targets than this program was written "
+            "for. Export a new starter kit, and copy your three functions into its run.py."
+        )
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Runs the policy on your robot.")
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="test the install, without using the sensors or motors",
+    )
+    args = parser.parse_args()
+
+    bundle = load_bundle(BUNDLE_FILE)
+    require_matching_bundle(bundle)
+    if args.check:
+        check(bundle)
+    else:
+        run(bundle)
+
+
+if __name__ == "__main__":
+    main()

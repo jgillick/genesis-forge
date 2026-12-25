@@ -394,9 +394,15 @@ class PuckEnv(ManagedEnvironment):
             self,
             name="policy",
             cfg={
-                "velocity_cmd": {"fn": self.velocity_command.observation},
-                "height_cmd": {"fn": self.height_command.observation},
-                "attitude_cmd": {"fn": self.attitude_command.observation},
+                "velocity_cmd": {
+                    "fn": observations.command(command_manager=self.velocity_command)
+                },
+                "height_cmd": {
+                    "fn": observations.command(command_manager=self.height_command)
+                },
+                "attitude_cmd": {
+                    "fn": observations.command(command_manager=self.attitude_command)
+                },
                 "angle_velocity": {
                     "fn": observations.entity_angular_velocity(),
                     "scale": 0.25,

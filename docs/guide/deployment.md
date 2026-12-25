@@ -25,10 +25,7 @@ Your robot never installs the simulator. The runtime is small enough for a Raspb
 Once you have a trained policy, a short script exports your environment into a portable bundle:
 
 ```python
-import genesis as gs
-from rsl_rl.runners import OnPolicyRunner
-from genesis_forge.deployment import export
-from genesis_forge.training import Experiment
+from genesis_forge.training import Experiment, export_rsl_rl_bundle
 from genesis_forge.wrappers import RslRlWrapper
 
 # Build your environment
@@ -36,19 +33,17 @@ env = MyEnv(num_envs=1)
 env = RslRlWrapper(env)
 env.build()
 
-# Load your trained policy and export it to ONNX.
-# This step is done by your training library, which is RSL-RL here
+# Export the environment and the trained policy
 exp = Experiment.load("go2_walk")  # <~ the training settings and last saved policy in ./logs/go2_walk
-runner = OnPolicyRunner(env, exp.cfg, str(exp.log_dir), device=gs.device)
-runner.load(str(exp.checkpoint))
-runner.export_policy_to_onnx(path="./exported", filename="policy.onnx")
-
-# Export the bundle
-bundle = export(env.unwrapped, "./go2_walk.gfb", policy_path="./exported/policy.onnx")
+bundle = export_rsl_rl_bundle(env, exp, "./go2_walk.gfb")
 print(bundle.describe())   # bundle summary
 ```
 
 This writes a single file. Copy it to your robot.
+
+`export_rsl_rl_bundle()` is for policies trained with RSL-RL. It turns the policy into an [ONNX](https://onnx.ai) file, which your robot can run without torch, and checks that it still gives the same actions as the trained one. If you trained with another library, export the policy with that library, and pass the file to [`export()`](#exporting).
+
+If you trained in [Genesis Forge Studio](../studio/guide.md#deploy-to-a-robot), you don't need a script. Choose **Deploy** on the run's page.
 
 Then, on the robot, another short script loads the bundle and turns your sensor readings into observations, and the policy's actions into motor targets:
 
@@ -67,6 +62,59 @@ while True:
 ```
 
 The [wheeled robot example](https://github.com/jgillick/genesis-forge/tree/main/examples/wheeled_robot) has this whole path working on a real car: `train.py`, then `deploy.py`, and finally `on_robot/run.py` on a Raspberry Pi. Read through it once before you write your own.
+
+## The robot starter kit
+
+Instead of writing the robot's program yourself, you can start from one that's made for your environment:
+
+```python
+from genesis_forge.deployment import write_starter_kit
+
+write_starter_kit(env.unwrapped, bundle, "./go2_walk.zip")
+```
+
+The zip file has everything to copy to your robot:
+
+| File | What it is |
+| ---- | ---------- |
+| `go2_walk.gfb` | The bundle |
+| `run.py` | Runs the policy at the rate it was trained at, and stops the motors when you stop the program or it has an error |
+| `README.md` | How to set it up, the motor gains it was trained with, and what to do on the first run |
+| `requirements.txt` | The Python packages it needs |
+
+There are three functions to fill in, because they depend on your hardware: `read_sensors`, `send_to_motors` and `stop_motors`. `read_sensors` lists each value the policy needs, with a comment that says what it is. For example:
+
+```python
+def read_sensors() -> dict:
+    # TODO: Replace each ... with values from your robot
+    return {
+        # The command the policy is asked to follow, like a target velocity or pose,
+        # from a command manager. In order: lin_vel_x, lin_vel_y, ang_vel_z.
+        "velocity_cmd": ...,
+
+        # The position of the entity's DOFs. One value for each joint, in the order of
+        # JOINTS.
+        "dof_position": ...,
+    }
+```
+
+The comments come from the docstring of each observation function. For a better one, add a `description` and `units` to the observation in your environment.
+
+Before you fill anything in, check that the install works on the robot. This doesn't use the sensors or motors:
+
+```bash
+python run.py --check
+```
+
+`stop_motors` is called when you press Ctrl-C, when there's an error, when the program is stopped with `kill`, and when your SSH session drops.
+
+!!! warning "Set a command timeout on your motor controllers"
+
+    Nothing can call `stop_motors` if the program freezes or is killed with `kill -9`, or if the computer crashes or loses power. The motors could then keep following the last target they got. Many motor controllers have a command timeout, which stops the motor when no new command arrives for a short time. If yours do, turn it on before the first run.
+
+When you train the policy again, export a new starter kit if you changed the joints or the kind of action, like from positions to velocities. `run.py` won't start with a bundle that moves the joints differently.
+
+The kit also works for recurrent policies (LSTM and GRU). They have a memory, which `run.py` carries from one step to the next.
 
 ## Exporting
 
@@ -119,7 +167,7 @@ So if you have a bundle, it passed the check. The check covers the two halves di
 
 ### Recording where the bundle came from
 
-When your robot misbehaves, the first question is which export it's running. Every bundle records when it was exported, and the Genesis Forge and torch versions. It can't know which checkpoint you trained, so pass that in yourself:
+When your robot misbehaves, the first question is which export it's running. Every bundle records when it was exported, and the Genesis Forge and torch versions. `export_rsl_rl_bundle()` adds the checkpoint too. `export()` can't know which one you trained, so pass that in yourself:
 
 ```python
 export(
@@ -332,7 +380,7 @@ with torch.no_grad():
 
 ### Exporting the policy
 
-**RSL-RL** comes with an ONNX exporter:
+**RSL-RL:** `export_rsl_rl_bundle()` does this for you, as shown in [the whole flow](#the-whole-flow). If you only want the policy file, RSL-RL comes with an ONNX exporter:
 
 ```python
 runner = OnPolicyRunner(env, cfg)
@@ -355,7 +403,7 @@ For **TorchScript**, trace or script the same wrapped policy and save it with `t
 
 ### Verifying the exported policy
 
-Genesis Forge packages your policy files, but it never opens them. Checking that the exported policy gives the same output as the trained one is up to you, and it's worth doing. A normalizer that didn't make it into the exported file is a common reason for a policy to fail on a real robot, and nothing else would catch it.
+`export_rsl_rl_bundle()` checks that the exported policy gives the same actions as the trained one, and doesn't write the bundle if they're different. `export()` packages your policy files without opening them, so if you use it directly, that check is up to you. It's worth doing. A normalizer that didn't make it into the exported file is a common reason for a policy to fail on a real robot, and nothing else would catch it.
 
 `bundle.golden["observations"]` holds the observations the parity check ran on, which are good inputs to compare with. For an example, see the `verify_onnx_policy` function in the wheeled robot's [deploy.py](https://github.com/jgillick/genesis-forge/tree/main/examples/wheeled_robot/deploy.py).
 

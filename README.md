@@ -20,6 +20,14 @@ Genesis Forge is an open-source reinforcement learning framework for robotics, b
 </div>
 </center>
 
+## Genesis Forge Studio
+
+Build your environment, train it, and watch your robot learn, all in one app and without writing code. When you'd rather work in Python, export it as a regular Genesis Forge project.
+
+<a href="https://docs.genesisforge.io/en/latest/studio/index.html"><img src="https://raw.githubusercontent.com/jgillick/genesis-forge/main/docs/media/studio/builder.jpg" alt="The studio's builder, with the Go2 robot" width="100%" /></a>
+
+👋 **[Train your first robot in the studio](https://docs.genesisforge.io/en/latest/studio/first_robot.html)** &nbsp;·&nbsp; 📖 **[Learn about the studio](https://docs.genesisforge.io/en/latest/studio/index.html)**
+
 ## RL Robotics What?
 
 Today, modern robots learn to balance, walk, and manipulate objects using [Reinforcement Learning](https://huggingface.co/learn/deep-rl-course/en/unit1/what-is-rl) algorithms. You create a program that defines a task and gives feedback on the robot's performance, much like training a dog with treats and commands. With a modern computer, you can run this across thousands of simulated robots at a time. Genesis Forge is a framework that makes this easy to do, with [documentation](https://docs.genesisforge.io/en/latest/guide/index.html) and [examples](https://github.com/jgillick/genesis-forge/tree/main/examples) to get you started.
@@ -88,6 +96,8 @@ See the [deployment guide](https://docs.genesisforge.io/en/latest/guide/deployme
 
 ## Try it out
 
+Don't want to write code? [Start in the studio](https://docs.genesisforge.io/en/latest/studio/first_robot.html) instead.
+
 The quickest way to see it work is to run an example. This one teaches the Go2 robot to walk forward, and uses [uv](https://docs.astral.sh/uv/) (pip is also supported, see the [README](https://github.com/jgillick/genesis-forge/tree/main/examples/basic/README.md)):
 
 ```shell
@@ -111,6 +121,7 @@ From there, the [examples](https://github.com/jgillick/genesis-forge/tree/main/e
 
 ## Features
 
+- 🖥️ [Studio](https://docs.genesisforge.io/en/latest/studio/index.html) - An app to build, train and watch your environments, without writing code
 - 🦿 Action manager - Control your joints and actuators, within limits and with domain randomization
 - 🏆 Reward/Termination managers - Simple and extensible reward/termination handling with automatic logging
 - ↪️ Command managers - Commands your robot with debug visualization
@@ -125,14 +136,15 @@ From there, the [examples](https://github.com/jgillick/genesis-forge/tree/main/e
 
 ## Install
 
-This repository publishes two packages, released together at the same version.
+This repository publishes three packages.
 
 | Package                                                       | Install on            | What it does                                                                                                |
 | ------------------------------------------------------------- | --------------------- | ----------------------------------------------------------------------------------------------------------- |
 | **[genesis-forge](./packages/genesis-forge)**                 | your training machine | The framework: managers, MDP functions, environments, and the deployment exporter. Needs Genesis and torch. |
 | **[genesis-forge-runtime](./packages/genesis-forge-runtime)** | the robot             | Replays the trained observation and action pipelines with **numpy only**. No simulator, no torch.           |
+| **[genesis-forge-studio](./packages/genesis-forge-studio)**   | your training machine | An app to build, train and watch environments without writing code.                                         |
 
-We recommend [uv](https://docs.astral.sh/uv/):
+The studio has [its own installer](https://docs.genesisforge.io/en/latest/studio/guide.html#install-and-start), which doesn't need Python. For the other two, we recommend [uv](https://docs.astral.sh/uv/):
 
 ```bash
 uv add genesis-forge            # to train

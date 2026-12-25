@@ -64,6 +64,8 @@ class terrain_level(CurriculumMdpFn):
                            counts, so if you also end an episode when the robot reaches a
                            goal, set this to False and use ``demote`` instead.
         start_level: The level every environment starts on. Defaults to the lowest.
+
+    Tags: terrain
     """
 
     terrain_manager: TerrainManager

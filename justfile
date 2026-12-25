@@ -1,5 +1,6 @@
 forge_pyproject   := "packages/genesis-forge/pyproject.toml"
 runtime_pyproject := "packages/genesis-forge-runtime/pyproject.toml"
+studio_pyproject  := "packages/genesis-forge-studio/pyproject.toml"
 versions          := "uv run --frozen python scripts/versions.py"
 
 [private]
@@ -39,9 +40,12 @@ smoke-template:
 # variants of build, deploy, and version release one package on its own, for a
 # patch that only touches that package.
 
+# The studio has versions of its own, so it's only released by its -studio variants.
+
 # Lint, test, and build both packages into dist/
 build: clean check-version lint test
-    uv build --all-packages
+    uv build --package genesis-forge
+    uv build --package genesis-forge-runtime
 
 # Lint, test, and build genesis-forge alone into dist/
 build-forge: clean check-version lint test
@@ -50,6 +54,10 @@ build-forge: clean check-version lint test
 # Lint, test, and build genesis-forge-runtime alone into dist/
 build-runtime: clean check-version lint test
     uv build --package genesis-forge-runtime
+
+# Lint, test, and build the studio, with its frontend, into dist/
+build-studio: clean check-version lint test studio-check studio
+    uv build --package genesis-forge-studio
 
 # Upload both packages to PyPI
 deploy: check-tag build
@@ -63,6 +71,39 @@ deploy-forge: check-tag-forge build-forge
 deploy-runtime: check-tag-runtime build-runtime
     uv run twine upload dist/*
 
+# Upload the studio alone to PyPI
+deploy-studio: check-tag-studio build-studio
+    uv run twine upload dist/*
+
+# Build the studio's frontend into the package, where gf-studio serves it from
+studio:
+    cd packages/genesis-forge-studio/frontend && npm ci && npm run build
+
+# Type check, lint, check the formatting of, and test the studio's frontend
+studio-check:
+    cd packages/genesis-forge-studio/frontend && npm ci && npm run check
+
+# Develop the studio's frontend: gf-studio serves the API, Vite serves the app on :5173
+studio-dev:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    # Vite forwards to this port, so it would send the studio's requests to whatever has it
+    if (exec 3<>/dev/tcp/127.0.0.1/8765) 2>/dev/null; then
+        echo "Port 8765 is already in use. Stop the app that has it, which may be another gf-studio." >&2
+        exit 1
+    fi
+    # Without a port, it would use any free one if this one were taken
+    uv run gf-studio --no-browser --port 8765 & pid=$!
+    trap 'kill $pid' EXIT
+    cd packages/genesis-forge-studio/frontend && npm install
+    # The studio takes a few seconds to start, and until it does, every API request Vite
+    # forwards to it is logged as an error
+    until curl -s -o /dev/null http://127.0.0.1:8765; do
+        kill -0 $pid 2>/dev/null || { echo "gf-studio didn't start; see its error above" >&2; exit 1; }
+        sleep 0.2
+    done
+    npm run dev
+
 # Build the docs and copy the llms files to the repo root
 docs:
     uv pip install -r ./docs/requirements.txt
@@ -71,7 +112,7 @@ docs:
     cp dist/docs/llms-full.txt llms-full.txt
 
 # Live-reloading docs preview
-serve:
+docs-serve:
     uv pip install -r ./docs/requirements.txt
     uv run mkdocs serve
 
@@ -107,11 +148,25 @@ version-forge V:
 version-runtime V:
     @{{versions}} bump genesis-forge-runtime "{{V}}"
     uv version --frozen --package genesis-forge-runtime {{V}}
+    uv lock
     {{just_executable()}} check-version
     git add {{runtime_pyproject}} uv.lock
     git commit -m "genesis-forge-runtime {{V}}"
     git tag -a "genesis-forge-runtime-v{{V}}" -m "genesis-forge-runtime {{V}}"
     @echo "Tagged genesis-forge-runtime-v{{V}}. Push with: git push && git push origin genesis-forge-runtime-v{{V}}"
+
+# The first release can keep the version it already has, which leaves nothing to commit.
+
+# Set the studio's version to V, commit, and tag genesis-forge-studio-vV
+version-studio V:
+    @{{versions}} bump genesis-forge-studio "{{V}}"
+    uv version --frozen --package genesis-forge-studio {{V}}
+    uv lock
+    {{just_executable()}} check-version
+    git add {{studio_pyproject}} uv.lock
+    git diff --cached --quiet || git commit -m "genesis-forge-studio {{V}}"
+    git tag -a "genesis-forge-studio-v{{V}}" -m "genesis-forge-studio {{V}}"
+    @echo "Tagged genesis-forge-studio-v{{V}}. Push with: git push && git push origin genesis-forge-studio-v{{V}}"
 
 # The rules are in scripts/versions.py.
 
@@ -134,3 +189,7 @@ check-tag-forge:
 # Check HEAD is tagged for a release of genesis-forge-runtime
 check-tag-runtime:
     @{{versions}} check-tag genesis-forge-runtime
+
+# Check HEAD is tagged for a release of the studio
+check-tag-studio:
+    @{{versions}} check-tag genesis-forge-studio

@@ -11,6 +11,7 @@ from genesis import gs
 from genesis_forge.genesis_env import GenesisEnv
 from genesis_forge.managers import (
     ActuatorManager,
+    CommandManager,
     ContactManager,
     EntityManager,
     MdpFn,
@@ -45,6 +46,8 @@ class entity_linear_velocity(MdpFn):
     Args:
         entity: The entity to compute the observation for. Defaults to `env.robot`.
         entity_manager: Deprecated. Pass ``entity`` instead.
+
+    Tags: motion
     """
 
     entity_manager: EntityManager | None = None
@@ -65,6 +68,8 @@ class entity_angular_velocity(MdpFn):
     Args:
         entity: The entity to compute the observation for. Defaults to `env.robot`.
         entity_manager: Deprecated. Pass ``entity`` instead.
+
+    Tags: motion
     """
 
     entity_manager: EntityManager | None = None
@@ -85,6 +90,8 @@ class entity_projected_gravity(MdpFn):
     Args:
         entity: The entity to compute the observation for. Defaults to `env.robot`.
         entity_manager: Deprecated. Pass ``entity`` instead.
+
+    Tags: posture
     """
 
     entity_manager: EntityManager | None = None
@@ -108,6 +115,8 @@ class base_height(MdpFn):
     Args:
         entity: The entity to compute the observation for. Defaults to `env.robot`.
         terrain_manager: Measure the height above the terrain under the base, instead of above zero.
+
+    Tags: posture, terrain
     """
 
     entity: RigidEntity | None = None
@@ -158,6 +167,8 @@ class read_imu(MdpFn):
                 },
             }
         )
+
+    Tags: sensors, motion
     """
 
     imu: gs.sensors.IMUSensor
@@ -222,6 +233,8 @@ class imu_projected_gravity(MdpFn):
                 },
             }
         )
+
+    Tags: sensors, posture
     """
 
     imu_sensor: IMUSensor
@@ -307,6 +320,8 @@ class raycaster_distance(MdpFn):
                 },
             },
         )
+
+    Tags: sensors
     """
 
     sensor: gs.sensors.RaycasterSensor
@@ -324,6 +339,11 @@ class raycaster_distance(MdpFn):
                 "Could not determine the sensor's max range for normalization. "
                 "Set the max_range parameter explicitly."
             )
+
+    @property
+    def normalizing_range(self) -> float | None:
+        """What `normalize` divides the distances by. None if the range isn't known."""
+        return self._max_range
 
     def __call__(self, env: GenesisEnv) -> torch.Tensor:
         distances = self.sensor.read().distances.flatten(start_dim=1)
@@ -384,6 +404,8 @@ class height_scan(MdpFn):
                 },
             },
         )
+
+    Tags: sensors, terrain
     """
 
     terrain_manager: TerrainManager
@@ -465,6 +487,8 @@ class entity_dofs_position(MdpFn):
                           This bypasses the need for dofs_idx and entity parameters.
         entity: The entity to read DOFs from. Defaults to `env.robot`. This isn't necessary if `actuator_manager` is provided.
         dofs_idx: The indices of the DOFs to get the position of. This isn't necessary if `actuator_manager` is provided.
+
+    Tags: joints
     """
 
     action_manager: BaseActionManager | None = None
@@ -493,6 +517,8 @@ class entity_dofs_velocity(MdpFn):
                           This bypasses the need for dofs_idx and entity parameters.
         entity: The entity to read DOFs from. Defaults to `env.robot`. This isn't necessary if `actuator_manager` is provided.
         dofs_idx: The indices of the DOFs to get the velocity of. This isn't necessary if `actuator_manager` is provided.
+
+    Tags: joints
     """
 
     action_manager: BaseActionManager | None = None
@@ -522,6 +548,8 @@ class entity_dofs_force(MdpFn):
         entity: The entity to read DOFs from. Defaults to `env.robot`. This isn't necessary if `actuator_manager` is provided.
         dofs_idx: The indices of the DOFs to get the force of. This isn't necessary if `actuator_manager` is provided.
         clip_to_max_force: Clip the force to the maximum force defined in the `actuator_manager`.
+
+    Tags: joints, energy
     """
 
     actuator_manager: ActuatorManager | None = None
@@ -549,15 +577,24 @@ class entity_dof_power(MdpFn):
 
     Args:
         power_monitor: The power monitor estimating the motor power.
+
+    Tags: energy, joints
     """
 
     power_monitor: PowerMonitor
 
     def __call__(self, env: GenesisEnv) -> torch.Tensor:
         return self.power_monitor.dof_power
+
+
 @dataclass(kw_only=True, eq=False)
 class dof_power(entity_dof_power):
-    """Deprecated alias of `entity_dof_power`."""
+    """
+    Deprecated alias of `entity_dof_power`.
+
+    Tags: energy, joints
+    """
+
 
 """
 Actions
@@ -574,6 +611,8 @@ class current_actions(MdpFn):
     Args:
         action_manager: The action manager to source actions from. If not provided,
                         all actions are read from `env.actions`.
+
+    Tags: smoothness
     """
 
     action_manager: BaseActionManager | None = None
@@ -584,6 +623,29 @@ class current_actions(MdpFn):
         if env.actions is None:
             return torch.zeros((env.num_envs, env.num_actions), device=gs.device)
         return env.actions
+
+
+"""
+Commands
+"""
+
+
+@dataclass(kw_only=True, eq=False)
+class command(MdpFn):
+    """
+    The command the policy is asked to follow, like a target velocity or pose, from a
+    command manager. The same as passing the manager's own ``observation`` method.
+
+    Args:
+        command_manager: The command manager, such as a VelocityCommandManager or Pose2dCommand.
+
+    Tags: commands
+    """
+
+    command_manager: CommandManager
+
+    def __call__(self, env: GenesisEnv) -> torch.Tensor:
+        return self.command_manager.observation(env)
 
 
 """
@@ -599,6 +661,8 @@ class contact_force(MdpFn):
 
     Args:
         contact_manager: The contact manager to check for contact
+
+    Tags: contact
     """
 
     contact_manager: ContactManager
@@ -617,6 +681,8 @@ class has_contact(MdpFn):
     Args:
         contact_manager: The contact manager to check for contact
         threshold: The minimum force necessary for contact detection (default: 1.0)
+
+    Tags: contact
     """
 
     contact_manager: ContactManager
@@ -653,6 +719,8 @@ class padding(MdpFn):
             "head_cmd": {"fn": observations.padding(size=4)},  # unused by this task
             "dof_pos": {"fn": observations.entity_dofs_position(...)},
         }
+
+    Tags: sensors
     """
 
     size: int

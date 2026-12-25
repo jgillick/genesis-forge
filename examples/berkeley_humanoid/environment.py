@@ -223,7 +223,9 @@ class BerkeleyHumanoidEnv(ManagedEnvironment):
         ObservationManager(
             self,
             cfg={
-                "velocity_cmd": {"fn": self.velocity_command.observation},
+                "velocity_cmd": {
+                    "fn": observations.command(command_manager=self.velocity_command)
+                },
                 "angle_velocity": {
                     "fn": observations.entity_angular_velocity(),
                 },

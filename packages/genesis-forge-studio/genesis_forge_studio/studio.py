@@ -108,7 +108,7 @@ class Studio:
 
     @staticmethod
     def _no_workspace() -> HTTPException:
-        return HTTPException(409, "No workspace is open. Pick one in the studio first.")
+        return HTTPException(409, "No workspace is open. Open one first.")
 
     def start(self) -> None:
         """
@@ -256,7 +256,8 @@ class Studio:
         """
         folder = folder.expanduser().resolve()
         self._require_folder(folder, create)
-        if self.has_active_run():
+        is_training = self.has_active_run()
+        if is_training:
             raise HTTPException(
                 409, "A run is training in this workspace. Stop it before switching."
             )
@@ -499,6 +500,8 @@ class Studio:
         except SpecError as error:
             problem = {"message": error.message, "where": error.where}
             raise HTTPException(400, problem) from None
+        # Check it before writing it, so the file stays as it was if checking it fails
+        errors = self.spec_errors(data, experiment_id)
         text = spec_json(data)
         # Without the lock, two saves at once could both find the file unchanged
         with self._saving:
@@ -507,7 +510,7 @@ class Studio:
                 raise HTTPException(409, f"{path.name} was changed since you opened it")
             write_text(path, text)
         return {
-            "errors": self.spec_errors(data, experiment_id),
+            "errors": errors,
             "revision": revision(text),
         }
 

@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import inspect
 import io
 import json
 import os
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -19,8 +21,8 @@ from genesis_forge.managers.config import (
     EventMdpFn,
 )
 from genesis_forge.managers.curriculum.config import CurriculumConfigItem
-from genesis_forge.spec import Registry, SpecEnvironment
-from genesis_forge.spec.refs import Resolver, item_functions
+from genesis_forge.spec import Registry, SpecEnvironment, SpecError
+from genesis_forge.spec.refs import Resolver, item_functions, iter_refs, split_method
 
 from ..code import error_report, forget_modules, function_module
 from .robot import one_dof_joints
@@ -140,9 +142,17 @@ def _pose(env: SpecEnvironment, joints: dict[str, float]) -> None:
 def _call(fn: dict, spec: dict, env: SpecEnvironment) -> dict:
     """Make the function, run it once, and describe what it returned or did, as JSON."""
     registry = Registry(spec.get("imports") or [])
-    resolver = Resolver(
-        registry, env.ref_targets(), env.num_envs, item_functions(env.spec)
-    )
+    targets = env.ref_targets()
+    functions = item_functions(env.spec)
+    for ref in iter_refs(fn):
+        target, _ = split_method(ref, functions)
+        if target not in targets:
+            raise SpecError(
+                f"there's nothing in the spec called '{ref}' that one function can use. Add "
+                "it to the spec before you try this",
+                "fn",
+            )
+    resolver = Resolver(registry, targets, env.num_envs, functions)
     function = resolver.decode(fn, None, "fn")
     envs_idx = torch.arange(env.num_envs, device=env.robot.get_pos().device)
     function.context(env)
@@ -157,7 +167,18 @@ def _call(fn: dict, spec: dict, env: SpecEnvironment) -> dict:
         return _described_pose(env.robot)
     if isinstance(function, CurriculumMdpFn):
         return _call_curriculum(function, env, envs_idx)
-    return _described(function(env))
+    needs_envs = _needs_envs(function.__call__)
+    value = function(env, envs_idx) if needs_envs else function(env)
+    return _described(value)
+
+
+def _needs_envs(call: Callable[..., Any]) -> bool:
+    """
+    Whether a function can't be called without ``envs_idx``, like a condition that's only for
+    terrain_level.
+    """
+    envs_idx = inspect.signature(call).parameters.get("envs_idx")
+    return envs_idx is not None and envs_idx.default is inspect.Parameter.empty
 
 
 def _call_curriculum(

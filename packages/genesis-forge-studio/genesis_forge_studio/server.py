@@ -125,7 +125,11 @@ def _refuse_other_sites(
         is_page = not request.url.path.startswith(("/api", "/mcp", PATH_PREFIX))
         if from_elsewhere and not is_page:
             return PlainTextResponse("Requests from other sites aren't allowed", 403)
-        return await call_next(request)
+        response = await call_next(request)
+        # Another site could show the studio in a frame, and trick someone into clicking in it.
+        # The studio shows TensorBoard in a frame of its own.
+        response.headers.append("Content-Security-Policy", "frame-ancestors 'self'")
+        return response
 
 
 def _add_api(app: FastAPI, studio: Studio) -> None:
@@ -262,8 +266,10 @@ def serve(app: FastAPI, host: str, port: int, on_ready: Callable[[], None]) -> N
     # Leave it alone when it's ignored, which is how nohup keeps a program going.
     # Windows has no such signal, and ends the studio's run along with it.
     hangup = getattr(signal, "SIGHUP", None)
-    if hangup is not None and signal.getsignal(hangup) is signal.SIG_DFL:
-        signal.signal(hangup, server.handle_exit)
+    if hangup is not None:
+        is_default = signal.getsignal(hangup) is signal.SIG_DFL
+        if is_default:
+            signal.signal(hangup, server.handle_exit)
     try:
         server.run()
     except KeyboardInterrupt:

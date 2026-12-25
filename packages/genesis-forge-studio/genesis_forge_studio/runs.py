@@ -601,6 +601,9 @@ class RunManager:
         for run in runs:
             if run.status in ACTIVE_STATUSES:
                 run.status = "interrupted"
+            # The file can come from someone else. A relative path would mean another folder to
+            # an export, which runs in the spec's folder.
+            run.log_dir = str(self.workspace.root / run.log_dir)
             self.runs[run.id] = run
 
     def _save(self) -> None:

@@ -82,6 +82,11 @@ def test_an_image_or_script_on_another_site_cant_reach_the_api(client: TestClien
     assert client.get("/", headers=elsewhere).status_code != 403
 
 
+def test_another_site_cant_show_the_studio_in_a_frame(client: TestClient):
+    policy = client.get("/api/workspace").headers["content-security-policy"]
+    assert policy == "frame-ancestors 'self'"
+
+
 def test_a_name_pointed_at_this_computer_is_refused_on_every_address(
     workspace: Workspace,
 ):

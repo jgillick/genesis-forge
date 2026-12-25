@@ -69,6 +69,10 @@ A workspace with Python code runs none of it until the person trusts the workspa
 that need it say so. You can't grant that: ask the person to look at where the workspace
 came from, and to click Trust in the studio.
 
+The studio can be running with no window open, like when these tools started it. When the
+person needs to see or click something in it, ask them to open it from their apps, or by
+running `gf-studio` in a terminal.
+
 The person may have the same spec open in the studio. It reloads a spec that changed on
 disk when it has no unsaved edits of its own, and asks them first when it does.
 """

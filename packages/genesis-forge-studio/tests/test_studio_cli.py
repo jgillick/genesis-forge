@@ -11,9 +11,11 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from genesis_forge_studio import cli, server
+from genesis_forge_studio import cli, mcp_bridge, server
+from genesis_forge_studio.files import WorkspaceLock
 from genesis_forge_studio.running import RunningStudio, StudioRegistry
 from genesis_forge_studio.settings import Settings
+from genesis_forge_studio.workspace import Workspace
 
 
 @pytest.fixture
@@ -125,17 +127,26 @@ def test_another_port_is_used_when_another_app_has_the_usual_one(monkeypatch):
 def running(monkeypatch, opened):
     """Run the command while a studio is running. Returns the folders it was asked to open."""
     switched_to: list[Path] = []
+    expected_pages: list[bool] = []
     monkeypatch.setattr(
         RunningStudio, "open_workspace", lambda self, folder: switched_to.append(folder)
     )
 
     def run(*arguments: str, training: bool = False, unsaved_edits: bool = False):
-        studio = RunningStudio("http://127.0.0.1:9", "/here", training, unsaved_edits)
+        studio = RunningStudio(
+            "http://127.0.0.1:9", "/here", training, unsaved_edits, 1
+        )
+        monkeypatch.setattr(
+            RunningStudio,
+            "expect_page",
+            lambda self, stays_open: expected_pages.append(stays_open),
+        )
         monkeypatch.setattr(StudioRegistry, "become_main", lambda self: studio)
         monkeypatch.setattr("sys.argv", ["gf-studio", *arguments])
         cli.main()
         return switched_to
 
+    run.expected_pages = expected_pages
     return run
 
 
@@ -145,6 +156,34 @@ def test_starting_it_again_opens_the_one_thats_running(running, opened, capsys):
     running("--port", "9000", "--no-browser")
     assert opened == ["http://127.0.0.1:9"]
     assert "quit it first" in capsys.readouterr().out
+
+
+def test_the_running_studio_is_told_a_page_is_coming(running):
+    running()
+    running("--browser")
+    running("--no-browser")
+    assert running.expected_pages == [False, True]
+
+
+def test_a_new_studio_starts_when_the_running_one_is_quitting(
+    monkeypatch, opened, capsys
+):
+    """It still answered a moment ago, but it's gone before the page opens."""
+    quitting = RunningStudio("http://127.0.0.1:9", None, False, False, 1)
+    answers = [quitting, None]
+
+    def refuse(self, stays_open):
+        raise httpx.ConnectError("gone")
+
+    monkeypatch.setattr(StudioRegistry, "become_main", lambda self: answers.pop(0))
+    monkeypatch.setattr(RunningStudio, "expect_page", refuse)
+    monkeypatch.setattr(cli, "_is_port_free", lambda host, port: True)
+    served = []
+    monkeypatch.setattr(server, "serve", lambda app, *args: served.append(app))
+    monkeypatch.setattr("sys.argv", ["gf-studio"])
+    cli.main()
+    assert len(served) == 1
+    assert "already running" not in capsys.readouterr().out
 
 
 def test_a_running_studio_switches_workspace(running, tmp_path: Path):
@@ -166,9 +205,15 @@ def test_a_busy_studio_isnt_switched(
 
 @pytest.mark.parametrize(
     "arguments, quits_by_itself",
-    [([], True), (["--browser"], False), (["--no-browser"], False)],
+    [
+        ([], True),
+        (["--browser"], False),
+        (["--no-browser"], False),
+        (["--from-shortcut"], True),
+        (["--from-shortcut", "--browser"], True),
+    ],
 )
-def test_only_an_app_window_quits_the_studio_when_it_closes(
+def test_which_studios_quit_when_their_page_closes(
     monkeypatch, opened, arguments, quits_by_itself
 ):
     monkeypatch.setattr(cli, "_is_port_free", lambda host, port: True)
@@ -193,6 +238,32 @@ def test_only_an_app_window_quits_the_studio_when_it_closes(
     assert lifetimes[0].quits_by_itself is quits_by_itself
     # Its address is gone once it stops
     assert not StudioRegistry().main_address.exists()
+
+
+def test_the_last_workspace_can_be_in_use(serve, tmp_path: Path, capsys):
+    """Then the studio starts without one, and asks. Nobody sees an error from the app's icon."""
+    Settings().opened(tmp_path)
+    lock = WorkspaceLock(Workspace.open(tmp_path).state_dir)
+    lock.acquire()
+    try:
+        client = serve()
+        assert client.app.state.studio.workspace_info()["workspace"] is None
+        assert "already open in another copy" in capsys.readouterr().out
+        # When it was asked for, it's an error
+        with pytest.raises(SystemExit):
+            serve("-w", str(tmp_path))
+        assert "Pick another folder with -w" in capsys.readouterr().err
+    finally:
+        lock.release()
+
+
+@pytest.mark.parametrize("arguments", [["-w", "DIR", "mcp"], ["mcp", "-w", "DIR"]])
+def test_an_assistants_workspace_can_be_given_either_side(monkeypatch, arguments):
+    given = []
+    monkeypatch.setattr(mcp_bridge, "run_bridge", given.append)
+    monkeypatch.setattr("sys.argv", ["gf-studio", *arguments])
+    cli.main()
+    assert given == [Path("DIR")]
 
 
 def test_two_studios_dont_lose_each_others_settings(tmp_path: Path):

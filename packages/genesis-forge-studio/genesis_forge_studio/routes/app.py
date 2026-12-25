@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter
+import os
+
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from ..running import APP_NAME
@@ -20,6 +22,11 @@ class PageClosedRequest(BaseModel):
     warned: bool
 
 
+class PageOpeningRequest(BaseModel):
+    #: Whether the studio should go on after the page closes
+    stays_open: bool
+
+
 # These are async because the run queue and the lifetime may only be used from the event loop
 
 
@@ -28,6 +35,7 @@ async def get_app(studio: StudioDep):
     """What another ``gf-studio`` command asks, to find this one and see what it's doing."""
     return {
         "app": APP_NAME,
+        "process_id": os.getpid(),
         "workspace": studio.workspace_info()["workspace"],
         "training": studio.has_active_run(),
         "unsaved_edits": studio.lifetime.has_unsaved_edits(),
@@ -41,6 +49,15 @@ async def quit_app(studio: StudioDep):
     return {}
 
 
+@router.post("/opening")
+async def page_opening(studio: StudioDep, body: PageOpeningRequest):
+    """Another ``gf-studio`` command sends this before it opens a page."""
+    if studio.closing:
+        raise HTTPException(409, "The studio is quitting")
+    studio.lifetime.page_opening(body.stays_open)
+    return {}
+
+
 @router.post("/pages/{page_id}")
 async def page_seen(studio: StudioDep, page_id: str, body: PageRequest):
     """Each open page sends this every few seconds."""
@@ -48,6 +65,7 @@ async def page_seen(studio: StudioDep, page_id: str, body: PageRequest):
     return {
         "training": studio.has_active_run(),
         "closing_stops_training": studio.lifetime.closing_stops_training(),
+        "others_have_edits": studio.lifetime.has_unsaved_edits(besides=page_id),
     }
 
 

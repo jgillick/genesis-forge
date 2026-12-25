@@ -47,6 +47,13 @@ class CodeTools(ToolGroup):
                 def __call__(self, env: GenesisEnv) -> torch.Tensor:
                     ...  # one value for each env: shape (num_envs,)
 
+        An event subclasses EventMdpFn and takes (env, envs_idx). A curriculum function
+        subclasses CurriculumMdpFn: with (env) it runs once per training iteration, and with
+        (env, envs_idx) as episodes end. A condition, for a curriculum item's "when" or
+        terrain_level's "promote" and "demote", subclasses MdpFn and takes (env,
+        envs_idx=None). Without envs_idx it returns one bool, and with it, a bool tensor of
+        shape (len(envs_idx),).
+
         revision is the one read_code returned, or the last write_code. Leave it out for a new
         module. If the person has changed the module since, nothing is written.
         """
@@ -61,7 +68,8 @@ class CodeTools(ToolGroup):
     ) -> dict:
         """
         Run one MDP function once on the saved spec's robot, and return what it returned or
-        the error it raised. fn is as in a spec: {"$fn": "my_rewards.stay_upright",
+        the error it raised. An event returns the robot's pose afterwards, and a curriculum
+        function the values it logs. fn is as in a spec: {"$fn": "my_rewards.stay_upright",
         "args": {...}}. joints poses the robot, in radians or metres by joint name; joints
         left out stay at their starting positions. The first try builds the environment,
         which takes a few seconds.

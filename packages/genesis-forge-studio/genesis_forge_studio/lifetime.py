@@ -16,6 +16,8 @@ GONE_SEC = 150
 # this is long enough for someone to come back to one.
 IDLE_QUIT_SEC = 30 * 60
 WATCH_INTERVAL_SEC = 1
+# A longer gap than this between two checks means the computer was asleep
+ASLEEP_SEC = 30
 
 
 @dataclass
@@ -55,6 +57,7 @@ class Lifetime:
         #: When the last window closed, until another opens
         self._closed_at: float | None = None
         self._last_used_at = time.monotonic()
+        self._checked_at = time.monotonic()
 
     def quit(self) -> None:
         if self.on_quit is not None:
@@ -78,9 +81,22 @@ class Lifetime:
         self._closed_pages.add(page_id)
         self._pages.pop(page_id, None)
         self._forget_gone()
-        may_quit = warned or not self.has_active_run()
+        is_training = self.has_active_run()
+        may_quit = warned or not is_training
         if may_quit and not self._pages:
             self._closed_at = time.monotonic()
+
+    def page_opening(self, stays_open: bool) -> None:
+        """
+        Another ``gf-studio`` command is about to open a page, so don't quit before it loads.
+
+        Args:
+            stays_open: Whether the studio was asked to go on after the page closes.
+        """
+        self._closed_at = None
+        self._last_used_at = time.monotonic()
+        if stays_open:
+            self.quits_by_itself = False
 
     def assistant_seen(self, assistant_id: str) -> None:
         self._assistants[assistant_id] = time.monotonic()
@@ -92,9 +108,14 @@ class Lifetime:
     What the pages show
     """
 
-    def has_unsaved_edits(self) -> bool:
+    def has_unsaved_edits(self, besides: str | None = None) -> bool:
+        """Whether any page has edits that aren't saved, not counting the page ``besides``."""
         self._forget_gone()
-        return any(page.unsaved_edits for page in self._pages.values())
+        return any(
+            page.unsaved_edits
+            for page_id, page in self._pages.items()
+            if page_id != besides
+        )
 
     def closing_stops_training(self) -> bool:
         """Whether a run would stop if the page that's asking closed."""
@@ -108,9 +129,33 @@ class Lifetime:
 
     async def watch(self) -> None:
         """Quit when it's time to. Runs for as long as the studio does."""
-        while not self._should_quit():
+        should_quit = False
+        while not should_quit:
             await asyncio.sleep(WATCH_INTERVAL_SEC)
+            self._skip_sleep()
+            should_quit = self._should_quit()
         self.quit()
+
+    def _skip_sleep(self) -> None:
+        """
+        Leave out the time the computer was asleep, so an open window has its usual time to check
+        in. Windows counts that time in time.monotonic. Mac and Linux don't.
+        """
+        now = time.monotonic()
+        gap = now - self._checked_at
+        self._checked_at = now
+        if gap < ASLEEP_SEC:
+            return
+        # Whatever was used since waking up can't end up in the future
+        for page in self._pages.values():
+            page.seen_at = min(now, page.seen_at + gap)
+        self._assistants = {
+            assistant_id: min(now, seen_at + gap)
+            for assistant_id, seen_at in self._assistants.items()
+        }
+        self._last_used_at = min(now, self._last_used_at + gap)
+        if self._closed_at is not None:
+            self._closed_at = min(now, self._closed_at + gap)
 
     def _should_quit(self) -> bool:
         now = time.monotonic()
@@ -124,7 +169,8 @@ class Lifetime:
             return False
         if self._closed_at is not None:
             return now - self._closed_at >= RELOAD_SEC
-        if self.has_active_run():
+        is_training = self.has_active_run()
+        if is_training:
             self._last_used_at = now
             return False
         return now - self._last_used_at >= IDLE_QUIT_SEC

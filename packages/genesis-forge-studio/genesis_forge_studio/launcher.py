@@ -26,11 +26,17 @@ def main() -> None:
     if sys.platform != "win32":
         folders = [str(Path(folder).expanduser()) for folder in UV_FOLDERS]
         os.environ["PATH"] = os.pathsep.join([os.environ.get("PATH", ""), *folders])
+    # Whatever goes wrong, nobody would see it without the dialog
     try:
         open_from_shortcut()
     except StudioNotStarted as error:
-        _show_error("Genesis Forge Studio didn't start", str(error))
-        sys.exit(1)
+        problem = str(error)
+    except Exception as error:
+        problem = f"{type(error).__name__}: {error}"
+    else:
+        return
+    _show_error("Genesis Forge Studio didn't start", problem)
+    sys.exit(1)
 
 
 def open_from_shortcut() -> None:
@@ -40,7 +46,7 @@ def open_from_shortcut() -> None:
     Raises:
         StudioNotStarted: If it doesn't start.
     """
-    StudioRegistry().start("shortcut.log")
+    StudioRegistry().start("shortcut.log", "--from-shortcut")
 
 
 def _show_error(title: str, message: str) -> None:
@@ -62,7 +68,8 @@ def _show_error(title: str, message: str) -> None:
         )
         commands = [["osascript", "-e", script, title, message]]
     for command in commands:
-        if shutil.which(command[0]):
+        program = shutil.which(command[0])
+        if program is not None:
             subprocess.run(command, stdout=subprocess.DEVNULL)
             return
     print(f"{title}\n{message}", file=sys.stderr)

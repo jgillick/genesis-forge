@@ -1,5 +1,7 @@
 """When the studio quits by itself, and finding the one that's running."""
 
+import asyncio
+import os
 import sys
 from pathlib import Path
 
@@ -132,15 +134,86 @@ def test_in_a_browser_tab_it_never_quits_by_itself(lifetime: Lifetime, clock, ru
     assert not lifetime._should_quit()
 
 
+def watch(lifetime: Lifetime) -> list[bool]:
+    """Run the watcher until it quits the studio. Returns whether it did."""
+    quits = []
+    lifetime.on_quit = lambda: quits.append(True)
+    asyncio.run(asyncio.wait_for(lifetime.watch(), 5))
+    return quits
+
+
+def test_waking_from_sleep_isnt_time_without_a_window(lifetime: Lifetime, clock):
+    lifetime.page_seen("a", False)
+    clock.now += IDLE_QUIT_SEC * 10
+    lifetime._skip_sleep()
+    assert not lifetime._should_quit()
+    # The window still counts as open, so closing it is what quits
+    lifetime.page_closed("a", warned=False)
+    clock.now += RELOAD_SEC
+    lifetime._skip_sleep()
+    assert lifetime._should_quit()
+
+
+def test_sleep_just_after_the_window_closes(lifetime: Lifetime, clock):
+    lifetime.page_seen("a", False)
+    lifetime.page_closed("a", warned=False)
+    clock.now += IDLE_QUIT_SEC
+    lifetime._skip_sleep()
+    assert not lifetime._should_quit()
+    clock.now += RELOAD_SEC
+    assert lifetime._should_quit()
+
+
+def test_the_watcher_quits_the_studio(lifetime: Lifetime, clock, monkeypatch):
+    monkeypatch.setattr(lifetime_module, "WATCH_INTERVAL_SEC", 0)
+    lifetime.page_seen("a", False)
+    lifetime.page_closed("a", warned=False)
+    # Shorter than what counts as sleep
+    clock.now += RELOAD_SEC
+    assert watch(lifetime) == [True]
+
+
+def test_a_page_about_to_open_stops_it_quitting(lifetime: Lifetime, clock):
+    lifetime.page_seen("a", False)
+    lifetime.page_closed("a", warned=False)
+    lifetime.page_opening(stays_open=False)
+    clock.now += RELOAD_SEC
+    assert not lifetime._should_quit()
+    assert lifetime.quits_by_itself
+
+
+def test_opening_it_in_a_tab_keeps_it_running(lifetime: Lifetime, clock):
+    lifetime.page_opening(stays_open=True)
+    clock.now += IDLE_QUIT_SEC * 2
+    assert not lifetime._should_quit()
+
+
+def test_a_studio_thats_quitting_opens_no_page(workspace: Workspace):
+    app = create_app(workspace)
+    with TestClient(app, base_url="http://localhost") as client:
+        body = {"stays_open": True}
+        assert client.post("/api/app/opening", json=body).status_code == 200
+        app.state.studio.closing = True
+        assert client.post("/api/app/opening", json=body).status_code == 409
+        app.state.studio.closing = False
+
+
 def test_what_the_page_and_other_commands_are_told(workspace: Workspace):
     app = create_app(workspace)
     quits = []
     app.state.studio.lifetime.on_quit = lambda: quits.append(True)
     with TestClient(app, base_url="http://localhost") as client:
         status = client.post("/api/app/pages/a", json={"unsaved_edits": True}).json()
-        assert status == {"training": False, "closing_stops_training": False}
+        assert status == {
+            "training": False,
+            "closing_stops_training": False,
+            "others_have_edits": False,
+        }
+        other = client.post("/api/app/pages/b", json={"unsaved_edits": False}).json()
+        assert other["others_have_edits"] is True
         assert client.get("/api/app").json() == {
             "app": APP_NAME,
+            "process_id": os.getpid(),
             "workspace": str(workspace.root),
             "training": False,
             "unsaved_edits": True,
@@ -164,7 +237,7 @@ def test_theres_one_main_studio(answering, tmp_path: Path):
     assert first.become_main() is None
     first.add("http://127.0.0.1:1")
     answering["http://127.0.0.1:1"] = RunningStudio(
-        "http://127.0.0.1:1", None, False, False
+        "http://127.0.0.1:1", None, False, False, os.getpid()
     )
     assert second.become_main() == answering["http://127.0.0.1:1"]
     first.remove()
@@ -182,10 +255,34 @@ def test_a_main_studio_that_doesnt_answer(answering, tmp_path: Path, monkeypatch
     first.remove()
 
 
+def test_another_studio_on_the_main_ones_old_port(answering, tmp_path: Path):
+    crashed = StudioRegistry(folder=tmp_path)
+    crashed.add("http://127.0.0.1:1")
+    answering["http://127.0.0.1:1"] = RunningStudio(
+        "http://127.0.0.1:1", None, False, False, os.getpid() + 1
+    )
+    assert StudioRegistry(folder=tmp_path).main() is None
+
+
+def test_joining_a_studio_keeps_the_log_its_writing(tmp_path: Path, monkeypatch):
+    registry = StudioRegistry(folder=tmp_path)
+    monkeypatch.setenv("PATH", "")
+    with pytest.raises(running.StudioNotStarted):
+        registry.start("shortcut.log", "--no-such")
+    log = next(tmp_path.rglob("shortcut.log"))
+    log.write_text("what the running studio wrote")
+    studio = RunningStudio("http://127.0.0.1:1", None, False, False, 1)
+    monkeypatch.setattr(StudioRegistry, "main", lambda self: studio)
+    assert registry.start("shortcut.log", "--no-such") == studio
+    assert log.read_text().startswith("what the running studio wrote")
+
+
 def test_a_separate_studio_is_found_by_its_workspace(answering, tmp_path: Path):
     separate = StudioRegistry(separate=True, folder=tmp_path / "running")
     separate.add("http://127.0.0.1:2")
-    studio = RunningStudio("http://127.0.0.1:2", str(tmp_path.resolve()), False, False)
+    studio = RunningStudio(
+        "http://127.0.0.1:2", str(tmp_path.resolve()), False, False, os.getpid()
+    )
     answering[studio.url] = studio
     registry = StudioRegistry(folder=tmp_path / "running")
     assert registry.main() is None

@@ -5,7 +5,7 @@ The assistant starts this with every session, whether or not it ends up using th
 stays small, and never imports Genesis. It finds the running studio when a tool is called, starts
 one if there isn't one, and passes the call on to the studio's own MCP server.
 
-Nothing here may print, since stdout carries the messages to the assistant.
+Nothing here may print to stdout, since it carries the messages to the assistant.
 """
 
 from __future__ import annotations
@@ -49,6 +49,10 @@ logger = logging.getLogger(__name__)
 # How often to tell the studio that the assistant is still connected
 CHECK_IN_SEC = 30
 CONNECT_TIMEOUT_SEC = 30
+# Importing Genesis can take a minute the first time
+DESCRIBE_TIMEOUT_SEC = 300
+# How much to show of the output of a process that failed
+ERROR_LINES = 20
 
 
 class BridgeError(Exception):
@@ -126,20 +130,41 @@ class Bridge:
             if cached["version"] == version:
                 return cached["described"]
 
-        listed = subprocess.run(
-            [sys.executable, "-m", f"{__package__}.mcp_server"],
-            cwd=NEUTRAL_FOLDER,
-            env=python_env(),
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            encoding="utf-8",
-            check=True,
-        )
-        # The lines before the result are what Genesis logged
-        described = json.loads(listed.stdout.splitlines()[-1])
-        cache.parent.mkdir(parents=True, exist_ok=True)
-        write_text(cache, json.dumps({"version": version, "described": described}))
+        described = self._list_tools()
+        # Without the cache, the next session only takes longer to start
+        with contextlib.suppress(OSError):
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            write_text(cache, json.dumps({"version": version, "described": described}))
         return described
+
+    @staticmethod
+    def _list_tools() -> dict:
+        """
+        Raises:
+            BridgeError: If the tools can't be listed, with the end of what was printed.
+        """
+        try:
+            listed = subprocess.run(
+                [sys.executable, "-m", f"{__package__}.mcp_server"],
+                cwd=NEUTRAL_FOLDER,
+                env=python_env(),
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=DESCRIBE_TIMEOUT_SEC,
+            )
+        except subprocess.TimeoutExpired:
+            minutes = DESCRIBE_TIMEOUT_SEC // 60
+            raise BridgeError(
+                f"Listing the studio's tools took longer than {minutes} minutes"
+            ) from None
+        # The lines before the result are what Genesis logged
+        try:
+            return json.loads(listed.stdout.splitlines()[-1])
+        except (IndexError, ValueError):
+            output = "\n".join(listed.stderr.splitlines()[-ERROR_LINES:])
+            raise BridgeError(f"Couldn't list the studio's tools:\n{output}") from None
 
     async def _call(self, name: str, arguments: dict) -> CallToolResult:
         studio = await self._find_or_start()
@@ -209,4 +234,9 @@ class Bridge:
 
 
 def run_bridge(workspace: Path | None) -> None:
-    asyncio.run(Bridge(workspace).run())
+    try:
+        asyncio.run(Bridge(workspace).run())
+    except BridgeError as error:
+        # The assistant keeps what's written here in its log
+        print(error, file=sys.stderr)
+        sys.exit(1)

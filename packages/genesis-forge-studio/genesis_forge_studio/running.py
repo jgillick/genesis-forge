@@ -48,6 +48,7 @@ class RunningStudio:
     training: bool
     #: Whether one of its pages has edits that aren't saved
     unsaved_edits: bool
+    process_id: int
 
     @classmethod
     def at(cls, url: str) -> RunningStudio | None:
@@ -59,7 +60,28 @@ class RunningStudio:
         is_studio = isinstance(info, dict) and info.get("app") == APP_NAME
         if not is_studio:
             return None
-        return cls(url, info["workspace"], info["training"], info["unsaved_edits"])
+        return cls(
+            url,
+            info["workspace"],
+            info["training"],
+            info["unsaved_edits"],
+            info["process_id"],
+        )
+
+    def expect_page(self, stays_open: bool) -> None:
+        """
+        Keep the studio from quitting before a page that's about to open has loaded.
+
+        Args:
+            stays_open: Whether the studio should go on after that page closes.
+
+        Raises:
+            httpx.HTTPError: If the studio is quitting, or already has.
+        """
+        reply = self.request(
+            "POST", f"{self.url}/api/app/opening", json={"stays_open": stays_open}
+        )
+        reply.raise_for_status()
 
     def open_workspace(self, folder: Path) -> None:
         """
@@ -114,7 +136,8 @@ class StudioRegistry:
     def with_workspace(self, folder: Path) -> RunningStudio | None:
         """The studio that has a workspace open, or None if none does."""
         workspace = str(folder.resolve())
-        for address in self.folder.glob("*.json"):
+        addresses = self.folder.glob("*.json")
+        for address in addresses:
             studio = self._at_address(address)
             if studio is not None and studio.workspace == workspace:
                 return studio
@@ -123,10 +146,14 @@ class StudioRegistry:
     @staticmethod
     def _at_address(address: Path) -> RunningStudio | None:
         try:
-            url = json.loads(address.read_text(encoding="utf-8"))["url"]
+            written = json.loads(address.read_text(encoding="utf-8"))
+            url, process_id = written["url"], written["process_id"]
         except (OSError, ValueError, KeyError, TypeError):
             return None
-        return RunningStudio.at(url)
+        studio = RunningStudio.at(url)
+        # After a crash, the file stays, and another studio can have the old port
+        is_the_same = studio is not None and studio.process_id == process_id
+        return studio if is_the_same else None
 
     def become_main(self) -> RunningStudio | None:
         """
@@ -148,7 +175,8 @@ class StudioRegistry:
                 studio = self.main()
             if studio is not None:
                 return studio
-            if time.monotonic() >= deadline:
+            now = time.monotonic()
+            if now >= deadline:
                 raise StudioNotAnswering(
                     "The studio is already running, but it isn't answering"
                 )
@@ -171,7 +199,12 @@ class StudioRegistry:
             python = str(Path(python).with_name("python.exe"))
         log_path = self.folder / log_name
         log_path.parent.mkdir(parents=True, exist_ok=True)
-        with log_path.open("w") as log:
+        # When a studio is already running, this may be the log that it's still writing to
+        is_running = self.main() is not None
+        if not is_running:
+            log_path.write_text("")
+        with log_path.open("ab") as log:
+            log_start = log.tell()
             process = subprocess.Popen(
                 [python, "-m", f"{__package__}.cli", *options],
                 cwd=NEUTRAL_FOLDER,
@@ -183,14 +216,16 @@ class StudioRegistry:
                 **detached_options(),
             )
         deadline = time.monotonic() + START_TIMEOUT_SEC
-        while time.monotonic() < deadline:
+        is_waiting = True
+        while is_waiting:
             studio = self.main()
             if studio is not None:
                 return studio
-            if process.poll() is not None:
-                break
+            has_exited = process.poll() is not None
+            is_late = time.monotonic() >= deadline
+            is_waiting = not has_exited and not is_late
             time.sleep(START_CHECK_SEC)
-        output = log_path.read_text(encoding="utf-8", errors="replace")
+        output = log_path.read_bytes()[log_start:].decode(errors="replace")
         raise StudioNotStarted(
             f"The studio didn't start. Its output:\n{output[-OUTPUT_CHARACTERS:]}"
         )
@@ -198,7 +233,9 @@ class StudioRegistry:
     def add(self, url: str) -> None:
         """Write down this process's studio's address."""
         self.folder.mkdir(parents=True, exist_ok=True)
-        write_text(self._own_address, json.dumps({"url": url}))
+        write_text(
+            self._own_address, json.dumps({"url": url, "process_id": os.getpid()})
+        )
 
     def remove(self) -> None:
         """Take this process's studio off the list."""

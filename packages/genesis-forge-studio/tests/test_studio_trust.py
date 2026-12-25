@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from genesis_forge_studio import folder_dialog
 from genesis_forge_studio.server import create_app
 from genesis_forge_studio.settings import Settings
+from genesis_forge_studio.studio import Studio
 from genesis_forge_studio.workspace import Workspace
 
 SPEC_ID = "spec:specs/walk.json"
@@ -107,6 +108,27 @@ def test_code_written_in_the_studio_is_your_own(client: TestClient, folder: Path
 def test_a_spec_that_names_code_needs_trust(folder: Path, change: dict):
     (folder / "specs" / "walk.json").write_text(json.dumps({**SPEC, **change}))
     assert Workspace(folder).runs_code()
+
+
+def test_a_run_that_came_with_the_workspace(folder: Path):
+    """
+    Its log folder can be written relative, and the export runs in another folder. Both the trust
+    check and the export have to read the same spec.
+    """
+    log_dir = folder / "runs" / "r"
+    log_dir.mkdir(parents=True)
+    (log_dir / "spec.json").write_text(json.dumps({"imports": ["planted"]}))
+    run = {
+        "id": "r", "experiment_id": "spec:go2.json", "experiment_kind": "spec",
+        "name": "go2", "log_dir": "runs/r", "num_envs": 1, "max_iterations": 1,
+        "device": "cpu", "status": "completed",
+    }  # fmt: skip
+    workspace = Workspace.open(folder)
+    workspace.state_dir.mkdir(parents=True, exist_ok=True)
+    (workspace.state_dir / "runs.json").write_text(json.dumps([run]))
+    studio = Studio(workspace, Settings())
+    assert studio.runs.get("r").log_dir == str(workspace.root / "runs" / "r")
+    assert studio.needs_trust()
 
 
 def test_a_package_and_a_compiled_module_count_as_code(folder: Path):

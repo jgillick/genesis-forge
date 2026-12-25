@@ -110,7 +110,8 @@ class Settings:
             return
         with self._latest():
             # Another studio may have added it since this one read the file
-            if not self.trusts(workspace):
+            already_trusted = self.trusts(workspace)
+            if not already_trusted:
                 self.trusted.append(str(workspace.resolve()))
 
     @contextmanager

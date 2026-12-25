@@ -12,6 +12,7 @@ import torch
 from fastapi.testclient import TestClient
 from test_studio_mcp import call, error, result, studio  # noqa: F401
 
+from genesis_forge.spec import Spec
 from genesis_forge_studio import deploy, export_run
 from genesis_forge_studio.one_off import run_module
 from genesis_forge_studio.runs import Run
@@ -242,3 +243,44 @@ def test_a_module_that_crashes_is_reported(tmp_path):
 def test_a_checkpoint_name_says_its_iteration(checkpoint, iteration):
     """A curriculum's values are set from it before the bundle is written."""
     assert export_run.checkpoint_iteration(checkpoint) == iteration
+
+
+def spec_with_curriculum(items: dict) -> Spec:
+    managers = [
+        {"id": "obs", "class": "ObservationManager", "args": {"cfg": {}}},
+        {"id": "rewards", "class": "RewardManager", "args": {"cfg": {}}},
+        {"id": "curriculum", "class": "CurriculumManager", "args": {"cfg": items}},
+    ]
+    return Spec.from_dict(
+        {
+            "schema_version": 1,
+            "name": "go2",
+            "scene": {"robot": {"file": "go2.urdf"}},
+            "managers": managers,
+        }
+    )
+
+
+def curriculum_item(target: str, when: bool = False, **amount) -> dict:
+    args = {"target": {"$ref": target}, "param": "noise", **amount}
+    item = {"fn": {"$fn": "curriculum.fn_param", "args": args}}
+    if when:
+        item["when"] = {"$fn": "curriculum.reward_at_least", "args": {}}
+    return item
+
+
+@pytest.mark.parametrize(
+    "item, is_warned_about",
+    [
+        (curriculum_item("obs.cfg.imu", iterations={"10": 1.0}), False),
+        (curriculum_item("obs.cfg.imu", increment=0.1), True),
+        (curriculum_item("obs.cfg.imu", when=True, iterations={"10": 1.0}), True),
+        # What the policy doesn't observe isn't in the bundle
+        (curriculum_item("rewards.cfg.height", increment=0.1), False),
+        ({"fn": {"$fn": "my_curriculum.harder"}}, True),
+    ],
+)
+def test_changes_an_export_may_be_missing(item, is_warned_about):
+    warnings = export_run.unrestored_changes(spec_with_curriculum({"harder": item}))
+    assert len(warnings) == is_warned_about
+    assert all("The curriculum's harder" in warning for warning in warnings)

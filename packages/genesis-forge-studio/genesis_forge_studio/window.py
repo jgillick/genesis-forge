@@ -46,10 +46,10 @@ def open_studio(url: str, in_tab: bool = False) -> bool:
         Whether it opened in an app window.
     """
     command = None if in_tab else _app_window_command(url)
-    if command is not None and _starts(command):
-        return True
-    webbrowser.open(url)
-    return False
+    has_window = command is not None and _starts(command)
+    if not has_window:
+        webbrowser.open(url)
+    return has_window
 
 
 def _app_window_command(url: str) -> list[str] | None:
@@ -59,7 +59,8 @@ def _app_window_command(url: str) -> list[str] | None:
         for name in MAC_APPS:
             for folder in (Path("/Applications"), Path.home() / "Applications"):
                 app = folder / f"{name}.app"
-                if app.is_dir():
+                is_installed = app.is_dir()
+                if is_installed:
                     # -n passes the option on even when the browser is already open
                     return ["open", "-n", "-a", str(app), "--args", app_option]
         return None
@@ -88,7 +89,8 @@ def _windows_program(name: str) -> str | None:
             path = winreg.QueryValue(root, rf"{WINDOWS_APP_PATHS}\{name}").strip('"')
         except OSError:
             continue
-        if Path(path).is_file():
+        is_installed = Path(path).is_file()
+        if is_installed:
             return path
     return None
 

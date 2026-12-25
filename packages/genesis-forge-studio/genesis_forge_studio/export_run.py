@@ -13,6 +13,10 @@ import argparse
 import json
 import traceback
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from genesis_forge.spec import Spec
 
 # How many of the innermost calls to show of an error's traceback
 TRACEBACK_FRAMES = 6
@@ -45,7 +49,8 @@ def export(log_dir: Path, checkpoint: str, out: Path, kit: Path | None) -> list[
     Write the bundle, and the starter kit if there's a path for one.
 
     Returns:
-        What the policy observes that a robot may not be able to measure, a sentence for each.
+        A sentence for everything the policy observes that a robot may not be able to measure,
+        and for every curriculum item whose changes the bundle may be missing.
     """
     # Imported here, so that main reports an error in importing them
     import genesis as gs
@@ -63,8 +68,8 @@ def export(log_dir: Path, checkpoint: str, out: Path, kit: Path | None) -> list[
     # The run's own copy of the spec, since the experiment's may have been edited since
     spec = Spec.from_file(log_dir / "spec.json")
     env = RslRlWrapper(SpecEnvironment(spec, num_envs=1))
-    # Build with the values the curriculum had reached when the checkpoint was saved. The bundle
-    # holds the observations' settings, and a curriculum can change those.
+    # The bundle holds the observations' settings, and a curriculum can change those. This sets the
+    # ones it schedules by iteration to what they were when the checkpoint was saved.
     env.iteration = checkpoint_iteration(checkpoint)
     env.build()
     env.reset()
@@ -80,7 +85,40 @@ def export(log_dir: Path, checkpoint: str, out: Path, kit: Path | None) -> list[
         write_starter_kit(env.unwrapped, bundle, kit)
     unmeasured = unmeasured_observations(env.unwrapped)
     # The studio shows these as plain text, without Markdown's code marks
-    return [warning.replace("`", "") for warning in unmeasured.values()]
+    warnings = [warning.replace("`", "") for warning in unmeasured.values()]
+    return [*warnings, *unrestored_changes(spec)]
+
+
+def unrestored_changes(spec: Spec) -> list[str]:
+    """
+    A sentence for each curriculum item that may have changed what the policy observes, in a way
+    that the iteration alone doesn't say. That's one with an ``increment`` or a ``when``, or one
+    that uses the person's own function.
+    """
+    observation_managers = {
+        manager.id for manager in spec.managers if manager.cls == "ObservationManager"
+    }
+    warnings = []
+    for manager in spec.managers:
+        if manager.cls != "CurriculumManager":
+            continue
+        for name, item in manager.args.get("cfg", {}).items():
+            function = item["fn"]["$fn"]
+            args = item["fn"].get("args") or {}
+            is_built_in = function.startswith("curriculum.")
+            target = args.get("target", {}).get("$ref", "")
+            changes_observation = target.partition(".")[0] in observation_managers
+            is_scheduled = args.get("iterations") is not None and not item.get("when")
+            if is_built_in and (is_scheduled or not changes_observation):
+                continue
+            changed = f"{args['param']} of {target}" if is_built_in else "something"
+            warnings.append(
+                f"The curriculum's {name} may have changed {changed} during training, and the "
+                "export can't tell what it had reached at this checkpoint. If it changes what "
+                "the policy observes, the export has the starting value. To fix that, put the "
+                "value it reached in the spec.json in the run's folder, and export again."
+            )
+    return warnings
 
 
 def checkpoint_iteration(checkpoint: str) -> int:

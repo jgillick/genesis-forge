@@ -62,8 +62,8 @@ class SpecEnvironment(ManagedEnvironment):
             steps_per_iteration=self.spec.training.steps_per_iteration,
         )
         self.managers_by_id: dict[str, Any] = {}
-        #: The managers' functions that something refers to, by their ``$ref`` names
-        self.shared_functions: dict[str, Any] = {}
+        #: The functions of the managers' items, by their ``$ref`` names
+        self.item_functions: dict[str, Any] = {}
         self.sensors: dict[str, Any] = {}
         self.object_groups: dict[str, list[Any]] = {}
         self.terrain_layout: TerrainLayout | None = None
@@ -87,8 +87,8 @@ class SpecEnvironment(ManagedEnvironment):
     def ref_targets(self) -> dict[str, Any]:
         """
         Everything a ``$ref`` in the spec can point to, by its ``$ref`` name: the robot, the
-        terrain, the sensors, the groups of objects, the managers built so far, and their
-        functions that something refers to.
+        terrain, the sensors, the groups of objects, the managers built so far, and the
+        functions of their items.
         """
         targets: dict[str, Any] = {"robot": self.robot, "terrain": self.terrain}
         if self.terrain_layout is not None:
@@ -98,7 +98,7 @@ class SpecEnvironment(ManagedEnvironment):
         for name, group in self.object_groups.items():
             targets[f"objects.{name}"] = group
         targets.update(self.managers_by_id)
-        targets.update(self.shared_functions)
+        targets.update(self.item_functions)
         return targets
 
     def config(self):
@@ -115,7 +115,6 @@ class SpecEnvironment(ManagedEnvironment):
                     plan.functions[name], None, f"managers.{name}"
                 )
                 targets[name] = function
-                self.shared_functions[name] = function
                 continue
             manager_id = name
             args = plan.manager_args[manager_id]
@@ -128,9 +127,20 @@ class SpecEnvironment(ManagedEnvironment):
                         kwargs[mode] = self._one_event_per_object(
                             decoded_events, events, groups
                         )
+            self._keep_functions(manager_id, kwargs)
             instance = info.cls(self, **kwargs)
             targets[manager_id] = instance
             self.managers_by_id[manager_id] = instance
+
+    def _keep_functions(self, manager_id: str, args: dict[str, Any]) -> None:
+        """Remember the functions in a manager's decoded arguments, by their ``$ref`` names."""
+        for param, items in args.items():
+            if not isinstance(items, dict):
+                continue
+            for item_name, item in items.items():
+                if isinstance(item, dict) and "fn" in item:
+                    name = f"{manager_id}.{param}.{item_name}"
+                    self.item_functions[name] = item["fn"]
 
     @staticmethod
     def _one_event_per_object(

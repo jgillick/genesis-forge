@@ -57,7 +57,8 @@ def main():
 
     runner = OnPolicyRunner(env, cfg, log_path, device=gs.device)
     runner.load(model)
-    # Use the values the curriculum had reached when this policy was saved
+    # Set the values that the curriculum schedules by iteration to what they were when this policy
+    # was saved. What it changed with an increment or a when condition starts over.
     env.iteration = runner.current_learning_iteration
     policy = runner.get_inference_policy(device=gs.device)
 

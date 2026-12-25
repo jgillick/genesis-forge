@@ -7,6 +7,7 @@ import errno
 import socket
 import sys
 import threading
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -15,6 +16,7 @@ import httpx
 from .files import WorkspaceInUseError, WorkspaceLock
 from .launcher import open_from_shortcut
 from .running import (
+    START_CHECK_SEC,
     RunningStudio,
     StudioNotAnswering,
     StudioNotStarted,
@@ -34,27 +36,54 @@ DEFAULT_PORT = 8765
 ALL_ADDRESSES = ("0.0.0.0", "::")
 
 
+class WorkspaceUnavailable(Exception):
+    """The studio can't use a folder as its workspace. The message says why, in a sentence."""
+
+
 def main() -> None:
     parser = _argument_parser()
     args = parser.parse_args()
     if args.command == "mcp":
         from .mcp_bridge import run_bridge
 
-        run_bridge(args.mcp_workspace)
+        run_bridge(args.mcp_workspace or args.workspace)
         return
     if args.command == "shortcut":
         _add_shortcut(parser, opens=args.open)
         return
 
     registry = StudioRegistry(separate=args.separate)
-    if not args.separate:
+    uses_running = not args.separate and _use_main_studio(parser, args, registry)
+    if not uses_running:
+        _run_studio(parser, args, registry)
+
+
+def _use_main_studio(
+    parser: argparse.ArgumentParser, args: argparse.Namespace, registry: StudioRegistry
+) -> bool:
+    """
+    Open the main studio if there is one. Otherwise, this process's studio becomes the main one.
+
+    Returns:
+        Whether there was one to open.
+    """
+    is_opened = False
+    while not is_opened:
         try:
             running = registry.become_main()
         except StudioNotAnswering as error:
             parser.exit(1, f"{error}. Stop it, then try again.\n")
-        if running is not None:
-            _use_running(parser, args, running)
-            return
+        if running is None:
+            return False
+        # If the studio quits just then, look again
+        is_opened = _use_running(parser, args, running)
+    return True
+
+
+def _run_studio(
+    parser: argparse.ArgumentParser, args: argparse.Namespace, registry: StudioRegistry
+) -> None:
+    """Serve a new studio until it's stopped, and open its page."""
     port = _pick_port(parser, args.host, args.port)
 
     # Imported here because it takes several seconds, which --help, opening the running studio and
@@ -62,12 +91,7 @@ def main() -> None:
     from .server import LOOPBACK_HOSTS, create_app, serve
 
     settings = Settings()
-    root = args.workspace or settings.workspace
-    workspace = None
-    if root is not None:
-        workspace = _open_workspace(parser, root)
-        settings.opened(workspace.root)
-
+    workspace = _first_workspace(parser, args.workspace, settings)
     served_everywhere = args.host in ALL_ADDRESSES
     allowed_hosts = [*LOOPBACK_HOSTS, args.host, *args.allow_host]
     if served_everywhere:
@@ -86,7 +110,8 @@ def main() -> None:
     print(f"Genesis Forge Studio: {url}  ({workspace_note})")
     app = create_app(workspace, allowed_hosts, settings, served_everywhere)
     lifetime = app.state.studio.lifetime
-    lifetime.quits_by_itself = args.background
+    # There's no terminal to stop these from, so they quit even when the page is a browser tab
+    lifetime.quits_by_itself = args.background or args.from_shortcut
 
     def open_page() -> None:
         in_app_window = open_studio(url, in_tab=args.browser)
@@ -106,6 +131,27 @@ def main() -> None:
         registry.remove()
 
 
+def _first_workspace(
+    parser: argparse.ArgumentParser, asked_for: Path | None, settings: Settings
+) -> Workspace | None:
+    """
+    The workspace to start in: the one that was asked for, or the one opened last. None if the
+    last one can't be opened now, and then the studio asks for one.
+    """
+    root = asked_for or settings.workspace
+    if root is None:
+        return None
+    try:
+        workspace = _open_workspace(root)
+    except WorkspaceUnavailable as error:
+        if asked_for is not None:
+            parser.exit(1, f"{error} Pick another folder with -w.\n")
+        print(error)
+        return None
+    settings.opened(workspace.root)
+    return workspace
+
+
 def _add_shortcut(parser: argparse.ArgumentParser, opens: bool) -> None:
     try:
         path = add_shortcut()
@@ -122,8 +168,20 @@ def _add_shortcut(parser: argparse.ArgumentParser, opens: bool) -> None:
 
 def _use_running(
     parser: argparse.ArgumentParser, args: argparse.Namespace, running: RunningStudio
-) -> None:
-    """Open the studio that's already running, in the workspace that was asked for."""
+) -> bool:
+    """
+    Open the studio that's already running, in the workspace that was asked for.
+
+    Returns:
+        Whether it was still running.
+    """
+    shows_page = not (args.no_browser or args.background)
+    if shows_page:
+        try:
+            running.expect_page(stays_open=args.browser)
+        except httpx.HTTPError:
+            time.sleep(START_CHECK_SEC)
+            return False
     print(f"Genesis Forge Studio is already running: {running.url}")
     asks_for_address = args.port is not None or args.host != DEFAULT_HOST
     if asks_for_address or args.allow_host:
@@ -132,19 +190,21 @@ def _use_running(
         )
     if args.workspace is not None:
         _switch_workspace(parser, running, args.workspace)
-    shows_page = not (args.no_browser or args.background)
     if shows_page:
         open_studio(running.url, in_tab=args.browser)
+    return True
 
 
 def _switch_workspace(
     parser: argparse.ArgumentParser, running: RunningStudio, root: Path
 ) -> None:
     """Have the running studio open another workspace, unless that would lose something."""
-    if not root.is_dir():
+    is_folder = root.is_dir()
+    if not is_folder:
         parser.error(f"{root} isn't a folder")
     root = root.resolve()
-    if running.workspace == str(root):
+    is_open = running.workspace == str(root)
+    if is_open:
         return
     if running.training:
         print(
@@ -202,6 +262,8 @@ def _argument_parser() -> argparse.ArgumentParser:
     )
     # How gf-studio mcp starts the studio: with no page, and quitting once nothing uses it
     page.add_argument("--background", action="store_true", help=argparse.SUPPRESS)
+    # How the app's icon starts it
+    parser.add_argument("--from-shortcut", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument(
         "--separate", action="store_true",
         help="Start another studio, even if one is running, like for a second GPU. Each needs "
@@ -280,23 +342,28 @@ def _address_family(host: str) -> socket.AddressFamily:
     return socket.AF_INET6 if ":" in host else socket.AF_INET
 
 
-def _open_workspace(parser: argparse.ArgumentParser, root: Path) -> Workspace:
-    """The workspace in ``root``. Exits with a message if the studio can't use the folder."""
+def _open_workspace(root: Path) -> Workspace:
+    """
+    Raises:
+        WorkspaceUnavailable: If the studio can't use the folder.
+    """
     from .workspace import Workspace
 
     is_folder = root.is_dir()
     if not is_folder:
-        parser.error(f"{root} isn't a folder")
-    workspace = Workspace.open(root)
+        raise WorkspaceUnavailable(f"{root} isn't a folder.")
     # The studio takes the lock itself when it starts. Take it and let go here first, so a
     # problem is reported in one line instead of a traceback.
-    lock = WorkspaceLock(workspace.state_dir)
     try:
+        workspace = Workspace.open(root)
+        lock = WorkspaceLock(workspace.state_dir)
         lock.acquire()
     except WorkspaceInUseError as error:
-        parser.exit(1, f"{error}. Use that one, or pick another folder with -w.\n")
+        raise WorkspaceUnavailable(f"{error}.") from None
     except OSError as error:
-        parser.exit(1, f"Couldn't write to {workspace.root}: {error.strerror}\n")
+        raise WorkspaceUnavailable(
+            f"Couldn't write to {root}: {error.strerror}."
+        ) from None
     lock.release()
     return workspace
 

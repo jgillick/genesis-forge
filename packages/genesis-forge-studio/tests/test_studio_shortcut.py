@@ -91,6 +91,18 @@ def test_a_studio_that_doesnt_start_is_shown_in_a_dialog(monkeypatch):
     assert shown == [("Genesis Forge Studio didn't start", "why it failed")]
 
 
+def test_any_other_failure_is_shown_too(monkeypatch):
+    def fail(self, *args):
+        raise PermissionError("no access to the log")
+
+    shown = []
+    monkeypatch.setattr(StudioRegistry, "start", fail)
+    monkeypatch.setattr(launcher, "_show_error", lambda *args: shown.append(args))
+    with pytest.raises(SystemExit):
+        launcher.main()
+    assert "no access to the log" in shown[0][1]
+
+
 def test_starting_says_why_it_failed(tmp_path: Path):
     with pytest.raises(StudioNotStarted, match="unrecognized arguments: --no-such"):
         StudioRegistry(folder=tmp_path).start("test.log", "--no-such")

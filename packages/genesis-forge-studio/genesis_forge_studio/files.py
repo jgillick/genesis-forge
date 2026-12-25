@@ -78,7 +78,8 @@ def _replace(source: str, target: Path) -> None:
             return
         except PermissionError:
             may_be_in_use = sys.platform == "win32"
-            if not may_be_in_use or time.monotonic() >= deadline:
+            is_late = time.monotonic() >= deadline
+            if not may_be_in_use or is_late:
                 raise
         time.sleep(RETRY_SEC)
 
@@ -117,11 +118,13 @@ class FileLock:
             return
         self.path.parent.mkdir(parents=True, exist_ok=True)
         descriptor = os.open(self.path, os.O_RDWR | os.O_CREAT, NEW_FILE_PERMISSIONS)
-        while not self._try_lock(descriptor):
+        is_locked = self._try_lock(descriptor)
+        while not is_locked:
             if not wait:
                 os.close(descriptor)
                 raise FileLocked(f"{self.path} is locked")
             time.sleep(RETRY_SEC)
+            is_locked = self._try_lock(descriptor)
         self._descriptor = descriptor
 
     @staticmethod

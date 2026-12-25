@@ -18,6 +18,7 @@ ManagerType = Literal[
     "observation",
     "monitor",
     "event",
+    "curriculum",
 ]
 
 

@@ -12,11 +12,13 @@ Submodules:
 - `events` — events during an episode (e.g. ``push_force``)
 - `reset` — reset events that set an entity's starting state (e.g. ``position``)
 - `randomize` — domain randomization events (e.g. ``friction``)
+- `curriculum` — changes for the `CurriculumManager` (e.g. ``reward_weight``) and its conditions
 """
 
-from . import events, observations, randomize, reset, rewards, terminations
+from . import curriculum, events, observations, randomize, reset, rewards, terminations
 
 __all__ = [
+    "curriculum",
     "events",
     "observations",
     "randomize",

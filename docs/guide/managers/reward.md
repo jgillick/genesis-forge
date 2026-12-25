@@ -258,12 +258,12 @@ RewardManager(
 
 ### Curriculum learning
 
-Adjust rewards based on training progress. See the [Curriculum guide](../curriculum.md) for when and how to use this. Both the **weight** of a reward and the
-**params** of the reward function can be changed mid-training:
+Change rewards as training progresses with a [Curriculum Manager](../curriculum.md). Both the **weight** of a reward and the **params** of the reward function can change mid-training:
 
 ```python
 class MyEnv(ManagedEnvironment):
     def config(self):
+        height_reward_fn = rewards.base_height(target_height=0.3)
         self.reward_manager = RewardManager(
             self,
             cfg={
@@ -277,24 +277,46 @@ class MyEnv(ManagedEnvironment):
                 },
                 "height": {
                     "weight": -50.0,
-                    "fn": rewards.base_height(target_height=0.3),
+                    "fn": height_reward_fn,
                 },
             },
         )
 
-    def step(self, actions):
-        self.update_curriculum()
-        return super().step(actions)
+        self.curriculum_manager = CurriculumManager(
+            self,
+            cfg={
+                # Mid training: focus more on speed
+                "forward_vel": {
+                    "fn": curriculum.reward_weight(
+                        reward="forward_vel", iterations={800: 2.0}
+                    ),
+                },
+                "upright": {
+                    "fn": curriculum.reward_weight(
+                        reward="upright", iterations={800: -2.0}
+                    ),
+                },
+                # Late training: ask the robot to stand taller
+                "height": {
+                    "fn": curriculum.fn_param(
+                        target=height_reward_fn,
+                        param="target_height",
+                        iterations={2000: 0.35},
+                    ),
+                },
+            },
+        )
+```
 
-    def update_curriculum(self):
-        """Called periodically during training."""
-        if self.step_count == 20_000:
-            # Mid training: increase speed focus
-            self.reward_manager.cfg["upright"].weight = -2.0
-            self.reward_manager.cfg["forward_vel"].weight = 2.0
-        elif self.step_count == 50_000:
-            # Late training: ask the robot to stand taller
-            self.reward_manager.cfg["height"].fn.target_height = 0.35
+Each key in `iterations` is the training iteration to make the change at. The [Curriculum guide](../curriculum.md) shows how to set that up, and how to wait until the robot is ready before moving on.
+
+### Changing a reward yourself
+
+You can also change a reward from your own code, through its config item:
+
+```python
+self.reward_manager.cfg["upright"].weight = -2.0
+self.reward_manager.cfg["height"].fn.target_height = 0.35
 ```
 
 Assigning a param on the function re-runs its `build()`, so anything derived from that

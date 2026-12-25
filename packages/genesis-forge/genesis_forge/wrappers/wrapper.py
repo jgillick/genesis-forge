@@ -83,6 +83,29 @@ class Wrapper:
         return self.env.extras
 
     @property
+    def steps_per_iteration(self) -> int | None:
+        """
+        The environment steps in each training iteration. See `GenesisEnv.steps_per_iteration`.
+        """
+        return self.unwrapped.steps_per_iteration
+
+    @steps_per_iteration.setter
+    def steps_per_iteration(self, steps: int | None):
+        # Set on the environment itself, since an attribute set on a wrapper would hide it
+        self.unwrapped.steps_per_iteration = steps
+
+    @property
+    def iteration(self) -> int:
+        """
+        The training iteration the most recent step belongs to. See `GenesisEnv.iteration`.
+        """
+        return self.unwrapped.iteration
+
+    @iteration.setter
+    def iteration(self, iteration: int):
+        self.unwrapped.iteration = iteration
+
+    @property
     def unwrapped(self) -> GenesisEnv:
         """Returns the base environment of the wrapper.
 

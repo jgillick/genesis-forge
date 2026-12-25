@@ -14,6 +14,7 @@ from genesis_forge.managers import (
     ActuatorManager,
     CommandManager,
     ContactManager,
+    CurriculumManager,
     EntityManager,
     EventManager,
     Monitor,
@@ -36,6 +37,7 @@ class ManagersDict(TypedDict):
     action: list[PositionActionManager]
     observation: list[ObservationManager]
     monitor: list[Monitor]
+    curriculum: list[CurriculumManager]
     reward: RewardManager | None
     termination: TerminationManager | None
 
@@ -51,6 +53,8 @@ class ManagedEnvironment(GenesisEnv):
         max_episode_length_sec: Maximum episode length in seconds.
         max_episode_random_scaling: Randomly scale the maximum episode length by this amount (+/-) so that not all environments reset at the same time.
         extras_logging_key: The key used, in info/extras dict, which is returned by step and reset functions, to send data to tensorboard by the RL agent.
+        steps_per_iteration: How many times the training loop steps the environment in each training iteration
+                             (``num_steps_per_env`` in RSL-RL, ``rollouts`` in skrl). `iteration` is counted from it.
 
     Example::
 
@@ -129,6 +133,7 @@ class ManagedEnvironment(GenesisEnv):
         max_episode_length_sec: int | None = 10,
         max_episode_random_scaling: float = 0.0,
         extras_logging_key: str = "episode",
+        steps_per_iteration: int | None = None,
     ):
         super().__init__(
             num_envs=num_envs,
@@ -136,6 +141,7 @@ class ManagedEnvironment(GenesisEnv):
             max_episode_length_sec=max_episode_length_sec,
             max_episode_random_scaling=max_episode_random_scaling,
             extras_logging_key=extras_logging_key,
+            steps_per_iteration=steps_per_iteration,
         )
 
         self.managers: ManagersDict = {
@@ -147,6 +153,7 @@ class ManagedEnvironment(GenesisEnv):
             "actuator": [],
             "action": [],
             "monitor": [],
+            "curriculum": [],
             # there can only be one of each of these
             "observation": [],
             "reward": None,
@@ -284,6 +291,9 @@ class ManagedEnvironment(GenesisEnv):
             entity_manager.build()
         for event_manager in self.managers["event"]:
             event_manager.build()
+        # Last, since its items look up the rewards and params of the other managers
+        for curriculum_manager in self.managers["curriculum"]:
+            curriculum_manager.build()
 
         # Calculate monitor values, since observations read them to size the observation space
         for monitor in self.managers["monitor"]:
@@ -303,6 +313,10 @@ class ManagedEnvironment(GenesisEnv):
             Batch of (observations, rewards, terminations, truncations, extras)
         """
         super().step(actions)
+
+        # Make the curriculum changes, at the start of each training iteration
+        for curriculum_manager in self.managers["curriculum"]:
+            curriculum_manager.step()
 
         # Execute the actions and a simulation step
         for i, action_manager in enumerate[PositionActionManager](
@@ -382,6 +396,11 @@ class ManagedEnvironment(GenesisEnv):
             env_ids = self.all_envs_idx
         elif not isinstance(env_ids, torch.Tensor):
             env_ids = torch.as_tensor(env_ids, device=gs.device, dtype=torch.long)
+
+        # The curriculum grades the episodes that just ended, so it runs first, while their
+        # rewards, terminations and lengths can still be read
+        for curriculum_manager in self.managers["curriculum"]:
+            curriculum_manager.reset(env_ids)
 
         obs, _ = super().reset(env_ids)
 

@@ -147,3 +147,40 @@ def legacy_debug_scene(env, monkeypatch) -> FakeLegacyDebugScene:
     monkeypatch.setattr("genesis_forge.debug.legacy.GENESIS_BEFORE_1_5", True)
     env.scene = FakeLegacyDebugScene(env.num_envs)
     return env.scene
+
+
+class _BareScene:
+    """A Genesis scene with nothing in it, for a ManagedEnvironment whose managers need no physics."""
+
+    def build(self, n_envs):
+        pass
+
+    def step(self):
+        pass
+
+
+@pytest.fixture
+def make_managed_env():
+    """
+    Make a real ManagedEnvironment over an empty scene, with the managers that
+    ``configure(env)`` creates, so tests can step and reset it like a training loop.
+    Its episodes never time out on their own.
+    """
+    from genesis_forge import ManagedEnvironment
+
+    class _Env(ManagedEnvironment):
+        def __init__(self, configure, num_envs):
+            self._configure = configure
+            super().__init__(num_envs=num_envs, dt=0.02, max_episode_length_sec=None)
+            self.scene = _BareScene()
+
+        def config(self):
+            self._configure(self)
+
+    def make(configure, num_envs: int = 4):
+        env = _Env(configure, num_envs)
+        env.build()
+        env.reset()
+        return env
+
+    return make

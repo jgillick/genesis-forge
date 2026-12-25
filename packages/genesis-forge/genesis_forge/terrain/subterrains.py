@@ -47,6 +47,13 @@ class Subterrain:
     Every subterrain that shares a name is selected by it.
     """
 
+    level: int = 0
+    """
+    The difficulty level of this subterrain, for `curriculum.terrain_level`. Robots start
+    on the lowest level and move up as they get better. Several subterrains can share a
+    level, and the numbers don't have to be consecutive: only their order matters.
+    """
+
     border_width: float = 0.0
     """
     How far in from the edges, in meters, the heights ease down to 0, so the subterrain

@@ -51,7 +51,7 @@ Here's what happens inside each step, and the manager that handles it:
 
 The observations and the reward go back to the training library, the policy picks its next actions, and the loop starts again.
 
-You can add other managers that hook into parts of this loop. For example, an [event manager](managers/event.md) might shove your robot at random intervals, and a [command manager](managers/command.md) can give it a new direction to walk in.
+You can add other managers that hook into parts of this loop. For example, an [event manager](managers/event.md) might shove your robot at random intervals, a [command manager](managers/command.md) can give it a new direction to walk in, and a [curriculum manager](curriculum.md) can make the task harder as it gets better.
 
 You don't write this loop. `ManagedEnvironment` runs it for you, and your job is to configure the managers.
 

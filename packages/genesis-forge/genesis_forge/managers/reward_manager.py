@@ -119,6 +119,9 @@ class RewardManager(BaseManager):
         )
         # Kept on the device, so a reset doesn't wait on the GPU; read as floats when asked for
         self._episode_mean: dict[str, torch.Tensor] = {}
+        # A mean of 0 can be a real score, so this says whether there has been one yet
+        self._has_last_episode_mean: dict[str, bool | torch.Tensor] = {}
+        self._has_stepped = False
         self._episode_sums: dict[str, torch.Tensor] = {}
         for name in self.cfg:
             self._episode_sums[name] = torch.zeros(
@@ -158,7 +161,8 @@ class RewardManager(BaseManager):
         """
         Get the last mean reward for an episode for a given reward name.
         The mean reward is only calculated when episodes end/reset, and is the mean across
-        the environments that reset together.
+        the environments that reset together. It's 0 until the first episode ends (see
+        `has_last_episode_mean`).
 
         Args:
             name: The name of the reward to get the mean for.
@@ -171,6 +175,16 @@ class RewardManager(BaseManager):
         if not before_weight:
             rew *= self.cfg[name].weight
         return rew
+
+    def has_last_episode_mean(self, name: str) -> bool:
+        """
+        Whether an episode has ended yet, so `last_episode_mean_reward` is a real score. A
+        reward with a ``when`` condition must also have been active in one.
+
+        Args:
+            name: The name of the reward to check.
+        """
+        return bool(self._has_last_episode_mean.get(name, False))
 
     def episode_mean_reward_for_envs(
         self,
@@ -228,6 +242,7 @@ class RewardManager(BaseManager):
             return self._reward_buf
 
         dt = self.env.dt
+        self._has_stepped = True
         self._reward_buf[:] = 0.0
         self._episode_seconds += dt
         for name, cfg in self.cfg.items():
@@ -297,10 +312,15 @@ class RewardManager(BaseManager):
         """
         rew = self.episode_mean_reward_for_envs(name, envs_idx)
         if name not in self._active_seconds:
+            # The first reset comes before any steps, so no episode has ended
+            self._has_last_episode_mean[name] = self._has_stepped
             return torch.mean(rew)
 
         was_active = self._active_seconds[name][envs_idx] > 0
         count = was_active.sum()
+        self._has_last_episode_mean[name] = (
+            count > 0
+        ) | self._has_last_episode_mean.get(name, False)
         mean = (rew * was_active).sum() / count.clamp(min=1)
         previous = self._episode_mean.get(name, torch.zeros((), device=gs.device))
         return torch.where(count > 0, mean, previous)

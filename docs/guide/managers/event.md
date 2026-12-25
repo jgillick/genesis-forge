@@ -103,11 +103,12 @@ starting state. They run in order, so a later entry sees what an earlier one did
 
 ```python
 on_reset = {
-    # First, drop the robot at the middle of its terrain tile
+    # First, place the robot at the center of the rough subterrain
     "position": {
-        "fn": reset.randomize_terrain_position(
+        "fn": reset.subterrain_center(
             entity=self.robot,
             terrain_manager=self.terrain_manager,
+            subterrain="rough",
             height_offset=0.4,
         ),
     },

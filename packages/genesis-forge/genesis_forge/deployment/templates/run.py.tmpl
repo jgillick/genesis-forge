@@ -27,11 +27,14 @@ $joints
 # What each joint's target is. This program was written for these, so the bundle has to match them.
 $target_types
 
-# What asks a program to stop: Ctrl-C, `kill`, and a closed terminal or SSH session. Windows
-# doesn't have the last one.
+# What asks a program to stop: Ctrl-C and `kill`
 STOP_SIGNALS = [signal.SIGINT, signal.SIGTERM]
+# A closed terminal or SSH session, which Windows doesn't have a signal for
 if hasattr(signal, "SIGHUP"):
     STOP_SIGNALS.append(signal.SIGHUP)
+# Ctrl-Break, which only Windows has
+if hasattr(signal, "SIGBREAK"):
+    STOP_SIGNALS.append(signal.SIGBREAK)
 
 
 def read_sensors() -> dict:

@@ -244,3 +244,22 @@ def test_a_manager_in_a_cycle_isnt_ordered(everything):
     items["first"] = item("fn_param", target={"$ref": "curriculum.cfg.first"}, param="limit", increment=1)  # fmt: skip
     with pytest.raises(SpecError, match="cycle"):
         manager_order(Spec.from_dict(everything))
+
+
+def test_terrain_levels_need_subterrains(everything, registry):
+    everything["scene"]["terrain"] = {"type": "plane"}
+    problems = [str(error) for error in validate(Spec.from_dict(everything), registry)]
+    assert any("made of subterrains" in problem for problem in problems), problems
+
+
+def test_a_function_and_its_method_arent_interchangeable(everything, registry):
+    method = {"$ref": "curriculum.cfg.terrain.subterrain"}
+    curriculum_items(everything)["added"] = item(
+        "fn_param", target=method, param="limit", increment=1
+    )
+    events = next(m for m in everything["managers"] if m["class"] == "EventManager")
+    level = events["args"]["on_reset"]["level"]["fn"]["args"]
+    level["subterrain"] = {"$ref": "curriculum.cfg.terrain"}
+    problems = [str(error) for error in validate(Spec.from_dict(everything), registry)]
+    refused = [problem for problem in problems if "can't be used here" in problem]
+    assert len(refused) == 2, problems

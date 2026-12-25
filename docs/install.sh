@@ -89,8 +89,12 @@ main() {
     case ":$PATH:" in
         *":$bin_folder:"*) start="Start it with: gf-studio" ;;
         *)
-            "$uv" tool update-shell
-            start="Open a new terminal, then start it with: gf-studio"
+            # uv doesn't know how to set up every shell. The full path works in all of them.
+            if "$uv" tool update-shell; then
+                start="Open a new terminal, then start it with: gf-studio"
+            else
+                start="Start it with: $studio"
+            fi
             ;;
     esac
 

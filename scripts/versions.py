@@ -166,7 +166,8 @@ def check_studio_requirement() -> None:
     forge = current_version(FORGE)
     requirements = map(Requirement, read_pyproject(STUDIO)["dependencies"])
     requirement = next(r for r in requirements if r.name == FORGE)
-    if not requirement.specifier.contains(forge, prereleases=True):
+    accepts_forge = requirement.specifier.contains(forge, prereleases=True)
+    if not accepts_forge:
         raise ReleaseError(
             f"{STUDIO} requires {requirement}, but {FORGE} is {forge}. Release a "
             f"{FORGE} it accepts first, or change the requirement in its pyproject.toml."
@@ -193,9 +194,11 @@ def bump(target: str, value: str) -> None:
     if not value:
         raise ReleaseError("Give the new version, e.g. 'just version 1.2.3'.")
     new = Version(value)
-    if git("status", "--porcelain"):
+    uncommitted = git("status", "--porcelain")
+    if uncommitted:
         raise ReleaseError("Working tree is not clean; commit or stash first.")
-    if git("tag", "--list", release_tag(target, new)):
+    existing_tag = git("tag", "--list", release_tag(target, new))
+    if existing_tag:
         raise ReleaseError(f"Tag {release_tag(target, new)} already exists.")
 
     if target == STUDIO:
@@ -203,10 +206,11 @@ def bump(target: str, value: str) -> None:
     for package in (FORGE, RUNTIME) if target == "all" else (target,):
         # The studio's first release can be the version it already has
         is_first = package == STUDIO and not git("tag", "--list", f"{STUDIO}-v*")
-        if is_first and new == current_version(package):
+        current = current_version(package)
+        if is_first and new == current:
             continue
-        if new <= current_version(package):
-            raise ReleaseError(f"{package} is already {current_version(package)}.")
+        if new <= current:
+            raise ReleaseError(f"{package} is already {current}.")
 
     other = {FORGE: RUNTIME, RUNTIME: FORGE}.get(target)
     if other:
@@ -267,10 +271,11 @@ def find_tag(target: str) -> None:
             f"No {' or '.join(sorted(accepted))} tag exists. Run "
             f"'{version_command(target)}' and push the tag first."
         )
-    if target != "all" and release_tag(target, current_version(target)) in existing:
-        print(release_tag(target, current_version(target)))
-    else:
-        print(release_tag("all", current_version(FORGE)))
+    together_tag = release_tag("all", current_version(FORGE))
+    own_tag = together_tag
+    if target != "all":
+        own_tag = release_tag(target, current_version(target))
+    print(own_tag if own_tag in existing else together_tag)
 
 
 def check_tag(target: str) -> None:

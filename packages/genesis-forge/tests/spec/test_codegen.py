@@ -275,6 +275,29 @@ def test_a_module_named_like_a_project_file(basic, tmp_path, monkeypatch):
         export(Spec.from_dict(basic), specs / "walk.json", tmp_path / "out")
 
 
+def test_a_shared_function_named_like_a_module(everything):
+    """Its variable can't hide the module that the other functions come from."""
+    managers = {manager["id"]: manager for manager in everything["managers"]}
+    rewards = next(m for m in everything["managers"] if m["class"] == "RewardManager")
+    items = rewards["args"]["cfg"]
+    items["rewards"] = items.pop("keep_clear")
+    curriculum = managers["curriculum"]["args"]["cfg"]
+    curriculum["clear_the_goal"]["fn"]["args"]["reward"] = "rewards"
+    curriculum["closer"] = {
+        "fn": {
+            "$fn": "curriculum.fn_param",
+            "args": {
+                "target": {"$ref": f"{rewards['id']}.cfg.rewards"},
+                "param": "clearance",
+                "increment": 0.1,
+            },
+        }
+    }
+    source = environment_of(everything)
+    ast.parse(source)
+    assert not re.search(r"^\s+rewards = ", source, re.MULTILINE)
+
+
 def test_a_shared_function_named_like_its_class(basic, tmp_path, monkeypatch):
     """The function's variable can't hide the class it's made with."""
     (tmp_path / "my_rewards.py").write_text(OWN_MODULE)

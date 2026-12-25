@@ -10,9 +10,9 @@ description = "Build, train and watch your robot learn, all in one place. An app
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
-  # 1.4 is the first with genesis_forge.spec, which the studio is built on. A new minor can change
+  # 1.4.1 is the first with genesis_forge.spec, which the studio is built on. A new minor can change
   # the spec, so each one needs a studio release.
-  "genesis-forge>=1.4,<1.5",
+  "genesis-forge>=1.4.1,<1.5",
   "fastapi>=0.115",
   # opentelemetry-api 1.46 made get_logger's arguments keyword-only, which breaks every
   # request in fastapi 0.165's built-in telemetry. Drop this once fastapi has caught up.

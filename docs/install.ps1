@@ -62,6 +62,8 @@ function Install-GenesisForgeStudio {
     if (($env:PATH -split ';') -notcontains $binFolder) {
         & $uv tool update-shell
         $start = "Start it from the Start menu, or in a new terminal with: gf-studio"
+        # The full path works even if uv couldn't add the folder to your PATH
+        if ($LASTEXITCODE -ne 0) { $start = "Start it from the Start menu, or with: $studio" }
     }
     & $studio shortcut
     if ($LASTEXITCODE -ne 0) {

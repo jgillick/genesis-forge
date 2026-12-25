@@ -450,6 +450,22 @@ def test_a_program_kept_running_with_nohup_ignores_a_closed_terminal(
     assert signal.getsignal(signal.SIGTERM) is program.handle_stop_signal
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has the real signal")
+def test_ctrl_break_stops_the_program_on_windows(
+    make_env, make_kit, load_program, monkeypatch
+):
+    # Another signal stands in for the one that only Windows has
+    stand_in = signal.SIGUSR1
+    monkeypatch.setattr(signal, "SIGBREAK", stand_in, raising=False)
+    program = load_program(make_kit(make_env()))
+    before = signal.getsignal(stand_in)
+    try:
+        program.listen_for_stop_signals()
+        assert signal.getsignal(stand_in) is program.handle_stop_signal
+    finally:
+        signal.signal(stand_in, before)
+
+
 def test_a_bundle_that_moves_the_joints_differently_is_refused(
     make_env, make_kit, load_program, monkeypatch
 ):

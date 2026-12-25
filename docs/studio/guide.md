@@ -129,7 +129,9 @@ If your robot can't learn the full task from scratch, a [curriculum](../guide/cu
 
 The first three can change in two ways. To change at fixed points in training, set **Iterations**, and add a row for each iteration with the value it starts using. To change a little at a time, set **Increment**, and a **Limit** to stop at. Set **When** as well, and it only changes while that's true. For example, `reward_at_least` waits until one of your rewards is high enough.
 
-For `terrain_level`, give each subterrain in your terrain a **Level**, and set the **Layout** of your terrain manager to `terrain_layout`. Then add a `subterrain_center` reset event, so each robot starts on its own level. Set its **Subterrain** to **from a function**, and pick your curriculum step's `subterrain`.
+For `terrain_level`, give each subterrain in your terrain a **Level**, and set the **Layout** of your terrain manager to `terrain_layout`. Then set **Promote** to what your robot has to do to move up a level, like a `reward_at_least`. It's required, or no robot would ever leave the first level. A robot that falls goes back down a level, and you can set **Demote** to move it down for other reasons too.
+
+To start each robot on its own level, add a `subterrain_center` reset event. Set its **Subterrain** to **from a function**, and pick your curriculum step's `subterrain`.
 
 The studio counts the training iterations for you, so there's nothing to set for that.
 
@@ -302,6 +304,15 @@ Then ask for what you need, like:
 When the assistant saves a spec you have open, the studio loads the change. If you have edits of your own that aren't saved, it asks you first. **Load it** takes the assistant's version, and Undo takes you back to yours. **Keep mine** keeps your edits, which replace the file when you save.
 
 ## Running the studio
+
+### Quit the studio
+
+Open the menu at the top left and choose **Quit Studio**. If a run is training, quitting stops it, so the studio asks you first.
+
+Closing the studio's window quits it too. If the studio is in a browser tab, it depends on how you started it:
+
+- **From your apps:** closing the last tab quits it, since there's no other sign that it's still running.
+- **With `gf-studio` in a terminal:** it goes on without the tab, and so does your run. Run `gf-studio` again to get back to it, or press Ctrl+C in the terminal to quit.
 
 ### Update or uninstall
 

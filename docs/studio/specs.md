@@ -102,7 +102,8 @@ from genesis_forge.wrappers import RslRlWrapper
 
 # Copy these from "Trained with", on the run's page
 LOG_DIR = Path("/path/to/the/log/directory")
-CHECKPOINT = "model_349.pt"
+# The number in the checkpoint's name, like 349 for model_349.pt
+ITERATION = 349
 
 
 def main():
@@ -115,11 +116,15 @@ def main():
         name=spec.name,
         log_dir=LOG_DIR,
         cfg=spec.training.cfg,
-        checkpoint=LOG_DIR / CHECKPOINT,
+        checkpoint=LOG_DIR / f"model_{ITERATION}.pt",
     )
 
     env = RslRlWrapper(SpecEnvironment(spec, num_envs=1, headless=False))
     env.build()
+
+    # If your spec has a curriculum, set what it changes by iteration to what it was at this
+    # checkpoint. Without this, your robot is back on the first level it trained on.
+    env.iteration = ITERATION
 
     policy = load_rsl_rl_policy(env, exp)
     run_policy(env, policy)  # <~ runs until you close the viewer

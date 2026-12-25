@@ -11,29 +11,29 @@ concurrency:
   group: deploy
   cancel-in-progress: false
 
+# The build runs code from hundreds of npm and Python packages. The upload is a job of its own, so
+# that none of them can publish to PyPI. The actions are pinned to commits, since a tag can be moved.
 jobs:
-  deploy:
+  build:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    environment:
-      name: pypi
     permissions:
       contents: read
-      id-token: write # PyPI trusted publishing
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0 # check-tag needs the release tags
+          persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
         with:
           version: "0.12.12"
           python-version: "3.12"
 
       # Builds the studio's frontend
       - name: Install Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
 
@@ -46,9 +46,33 @@ jobs:
           fi
           git checkout "$tag"
 
-      - name: Build and upload
-        env:
-          # No password: twine exchanges the OIDC token for a PyPI upload token.
-          TWINE_USERNAME: __token__
-          TWINE_NON_INTERACTIVE: "1"
-        run: uv run just deploy-studio
+      - name: Test and build
+        run: uv run just check-tag-studio build-studio
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+    permissions:
+      id-token: write # PyPI trusted publishing
+    steps:
+      - name: Install uv
+        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
+        with:
+          version: "0.12.12"
+          enable-cache: false
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: dist
+          path: dist/
+
+      - name: Upload to PyPI
+        run: uv publish --trusted-publishing always dist/*

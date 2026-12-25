@@ -30,7 +30,7 @@ export function RefField({
       {isMissing && <option value={currentId}>{currentId} (missing)</option>}
       {fitting.map((target) => (
         <option key={target.id} value={target.id}>
-          → {target.id}
+          → {target.label ?? target.id}
           {target.about && ` · ${target.about}`}
         </option>
       ))}

@@ -67,6 +67,10 @@ A `$ref` can point to:
 - `terrain_layout`, if the terrain is a layout
 - `sensors.<name>`
 - `objects.<name>`
+- the function of a manager's item, by the manager's `id`, the argument it's in, and its name, like `rewards.cfg.air_time`. A [curriculum](../guide/curriculum.md) uses this to change a function's settings.
+- a method of a function, like `curriculum.cfg.terrain.subterrain`, which tells a reset event which subterrain to put each robot on
+
+The keys of an object in JSON are always text, so write the iterations of a curriculum as text too: `"iterations": {"0": 1.0, "200": 2.0}`.
 
 Your own functions work like the built-in ones. For example, if you have a `stay_upright` reward in `my_rewards.py`, next to the spec, import the file at the top of the spec:
 

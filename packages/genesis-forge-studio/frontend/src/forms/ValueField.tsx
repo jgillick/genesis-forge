@@ -2,6 +2,7 @@ import { AnyInput } from "./AnyInput";
 import { AnyOfField } from "./AnyOfField";
 import { EnumField } from "./EnumField";
 import { FnField } from "./FnField";
+import { IterationsField } from "./IterationsField";
 import { KeptLinksField } from "./KeptLinksField";
 import { ListField } from "./ListField";
 import { MapField } from "./MapField";
@@ -19,7 +20,7 @@ import { useFieldLabel } from "./formContext";
 import { perNameShape } from "./perNameShape";
 import { isKeptLinksPath, isTimeStep, namesKindAt } from "./valuePaths";
 import { tagOf } from "../shared/json";
-import { isNullType, isStringList } from "../shared/schemas";
+import { isIterationDict, isNullType, isStringList } from "../shared/schemas";
 
 /** The field for a value. */
 export function ValueField({ schema, value, onChange, path, offerNone }: FieldProps & NoneChoice) {
@@ -96,6 +97,8 @@ export function ValueField({ schema, value, onChange, path, offerNone }: FieldPr
     case "object": {
       if (schema.properties) return <ObjectField schema={schema} {...field} />;
       const item = typeof schema.additionalProperties === "object" ? schema.additionalProperties : {};
+      const keysAreIterations = isIterationDict(schema);
+      if (keysAreIterations) return <IterationsField item={item} {...field} />;
       return <MapField item={item} {...field} />;
     }
     default:

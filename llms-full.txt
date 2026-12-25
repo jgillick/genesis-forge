@@ -908,10 +908,11 @@ The **Build** view has three parts:
 | What it's asked to do | The [commands](https://docs.genesisforge.io/en/latest/guide/managers/command.html), like a target velocity                                                                    |
 | What it learns from   | The [rewards](https://docs.genesisforge.io/en/latest/guide/managers/reward.html) and [terminations](https://docs.genesisforge.io/en/latest/guide/managers/termination.html)   |
 | During episodes       | [Events](https://docs.genesisforge.io/en/latest/guide/managers/event.html): randomizing each robot at startup, placing it at the start of each episode, and pushes during one |
+| As training goes on   | The [curriculum](https://docs.genesisforge.io/en/latest/guide/curriculum.html), which makes the task harder as your robot improves                                            |
 | Watching              | [Monitors](https://docs.genesisforge.io/en/latest/guide/managers/monitor.html), which log values like the power your motors draw                                              |
 | Training              | The training settings, and your own Python modules                                                                                                                            |
 
-A group only shows once it has something in it. The managers from Genesis Forge are in **+ Add a manager…**, below the groups, with a line about what each one does. The [curriculum manager](https://docs.genesisforge.io/en/latest/guide/curriculum.html) is the exception: to use it, [export to code](#export-to-code).
+A group only shows once it has something in it. The managers from Genesis Forge are in **+ Add a manager…**, below the groups, with a line about what each one does.
 
 Your edits aren't saved until you save them, with **Save** or ⌘S (Ctrl+S on Linux and Windows). Undo and redo are next to it. The status beside them shows any problems the studio finds in the spec, such as a reward that's missing a required setting.
 
@@ -940,6 +941,21 @@ A new pose can leave your robot floating above the ground, or sunk into it. Clic
 Open **Rewards**, choose **+ Add a reward…**, and search by name or tag. The tags group the functions by what they're about, like `posture`, `motion` or `contact`, so you can find what's there without knowing the names. Each function shows the first line of its documentation, so you can see what it does before you add it.
 
 Once it's added, set its weight and its settings in the panel on the right. Observations and terminations work the same way.
+
+### Make it harder as it learns
+
+If your robot can't learn the full task from scratch, a [curriculum](https://docs.genesisforge.io/en/latest/guide/curriculum.html) starts it on an easy version, and makes it harder as training goes on. Choose **+ Add a manager…** and add a **CurriculumManager**, then choose **+ Add a curriculum step…** and pick what changes:
+
+- **`reward_weight`:** how much one of your rewards counts.
+- **`command_range`:** what your robot is asked to do, like how fast it walks.
+- **`fn_param`:** a setting of a reward, event or any other function in your environment. Pick the function as the **Target**, and then the setting as the **Param**.
+- **`terrain_level`:** how hard the terrain is under each robot.
+
+The first three can change in two ways. To change at fixed points in training, set **Iterations**, and add a row for each iteration with the value it starts using. To change a little at a time, set **Increment**, and a **Limit** to stop at. Set **When** as well, and it only changes while that's true. For example, `reward_at_least` waits until one of your rewards is high enough.
+
+For `terrain_level`, give each subterrain in your terrain a **Level**, and set the **Layout** of your terrain manager to `terrain_layout`. Then add a `subterrain_center` reset event, so each robot starts on its own level. Set its **Subterrain** to **from a function**, and pick your curriculum step's `subterrain`.
+
+The studio counts the training iterations for you, so there's nothing to set for that.
 
 ### Write your own
 
@@ -1278,6 +1294,10 @@ A `$ref` can point to:
 - `terrain_layout`, if the terrain is a layout
 - `sensors.<name>`
 - `objects.<name>`
+- the function of a manager's item, by the manager's `id`, the argument it's in, and its name, like `rewards.cfg.air_time`. A [curriculum](https://docs.genesisforge.io/en/latest/guide/curriculum.html) uses this to change a function's settings.
+- a method of a function, like `curriculum.cfg.terrain.subterrain`, which tells a reset event which subterrain to put each robot on
+
+The keys of an object in JSON are always text, so write the iterations of a curriculum as text too: `"iterations": {"0": 1.0, "200": 2.0}`.
 
 Your own functions work like the built-in ones. For example, if you have a `stay_upright` reward in `my_rewards.py`, next to the spec, import the file at the top of the spec:
 

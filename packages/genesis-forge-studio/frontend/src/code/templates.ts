@@ -7,7 +7,7 @@ export interface FunctionKind {
   /** The module next to the spec that new functions of this kind go in */
   module: string;
   /** The class it extends */
-  base: "MdpFn" | "EventMdpFn";
+  base: "MdpFn" | "EventMdpFn" | "CurriculumMdpFn";
   /** The class name a new function gets, before you rename it */
   name: string;
   /** What it returns, for the editor's help */
@@ -162,6 +162,50 @@ export const FUNCTION_KINDS: Record<string, FunctionKind> = {
         env.robot.zero_all_dofs_velocity(envs_idx)
 `,
   },
+  curriculum: {
+    noun: "curriculum step",
+    module: "my_curriculum",
+    base: "CurriculumMdpFn",
+    name: "new_curriculum_step",
+    returns:
+      "Nothing: it changes the environment as training goes on. It runs once per training iteration. Give __call__ an envs_idx argument too, and it runs for the environments whose episodes just ended.",
+    body: `    """
+    Makes the episodes a little longer each time it runs. This line is the help in the studio.
+
+    The last line tags it, to find it by in the studio.
+
+    Tags: schedule
+    """
+
+    seconds: float = 0.1
+    longest: float = 30.0
+
+    def __call__(self, env: GenesisEnv):
+        length = env.max_episode_length_sec + self.seconds
+        env.set_max_episode_length(min(length, self.longest))
+`,
+  },
+  condition: {
+    noun: "condition",
+    module: "my_curriculum",
+    base: "MdpFn",
+    name: "new_condition",
+    returns:
+      "One True or False for all the environments together. The curriculum only runs its function when it's True.",
+    body: `    """
+    True once training has reached an iteration. This line is the help in the studio.
+
+    The last line tags it, to find it by in the studio.
+
+    Tags: schedule
+    """
+
+    iteration: int = 100
+
+    def __call__(self, env: GenesisEnv) -> bool:
+        return env.iteration >= self.iteration
+`,
+  },
 };
 
 /** The kind of function a field picks. A category without a kind of its own gets the reward's. */
@@ -179,7 +223,7 @@ import genesis as gs
 import torch
 
 from genesis_forge.genesis_env import GenesisEnv
-from genesis_forge.managers.config import EventMdpFn, MdpFn
+from genesis_forge.managers.config import CurriculumMdpFn, EventMdpFn, MdpFn
 `;
 
 /** The names of the classes a module defines, in the order they're written. */

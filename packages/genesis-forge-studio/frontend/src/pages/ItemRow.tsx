@@ -75,11 +75,15 @@ export function ItemRow({ name, value, columns, size, hasProblems, isSelected, o
           <EventTiming event={item} />
         </td>
       )}
-      {columns.settings.map((setting) => (
-        <td key={setting} className="item-setting">
-          {setting in item ? itemSettingText(item[setting]) : <span className="faint">—</span>}
-        </td>
-      ))}
+      {columns.settings.map((setting) => {
+        // The text for a function, like a curriculum's condition, is long, so it wraps
+        const holdsFunction = tagOf(item[setting]) === "$fn";
+        return (
+          <td key={setting} className={holdsFunction ? "item-setting long" : "item-setting"}>
+            {setting in item ? itemSettingText(item[setting]) : <span className="faint">—</span>}
+          </td>
+        );
+      })}
       {columns.weight && (
         <td className={weightClass(weight)}>{weight === null ? "—" : Number(weight.toPrecision(WEIGHT_DIGITS))}</td>
       )}

@@ -291,6 +291,18 @@ def test_the_catalog_has_everything_a_spec_can_name(call):
     assert "grid" in result(call("describe", name="TerrainLayout"))["params"]
 
 
+def test_the_catalog_has_the_curriculum(call):
+    def names(category: str) -> list[str]:
+        found = result(call("search_catalog", category=category))
+        return [entry["name"] for entry in found]
+
+    assert "curriculum.reward_weight" in names("curriculum")
+    assert "curriculum.reward_at_least" not in names("curriculum")
+    assert "curriculum.reward_at_least" in names("condition")
+    level = result(call("describe", name="curriculum.terrain_level"))
+    assert level["methods"] == ["subterrain"]
+
+
 def test_adding_a_robot_that_comes_with_the_studio(call, workspace: Workspace):
     robots = result(call("list_robots", experiment=SPEC_ID))
     robot = robots["bundled"][0]["id"]

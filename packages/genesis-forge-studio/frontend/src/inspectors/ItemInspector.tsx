@@ -1,9 +1,11 @@
 import { useBuilder } from "../builder/BuilderContext";
 import { managerTitle } from "../builder/purposes";
 import { ItemEditor } from "../forms/ItemEditor";
-import { itemGroupOf, itemNoun } from "../pages/items";
+import { itemWord } from "../pages/itemRows";
+import { itemGroupOf } from "../pages/items";
 import { isPlainObject, renameKey } from "../shared/json";
-import { managerPath } from "../shared/managers";
+import { managerPath, managerType } from "../shared/managers";
+import { renameRefs, renameRewardNames } from "../shared/refs";
 
 interface ItemInspectorProps {
   /** The manager's id */
@@ -33,7 +35,13 @@ export function ItemInspector({ id, itemName }: ItemInspectorProps) {
     });
   const rename = (to: string) => {
     if (!to || to === itemName || to in items) return `'${to}' is already taken.`;
-    setItems(renameKey(items, itemName, to));
+    const refPrefix = `${id}.${group.param}.`;
+    const isReward = managerType(registry, manager) === "reward";
+    edit((draft) => {
+      draft.managers[index].args[group.param] = renameKey(items, itemName, to);
+      draft.managers = renameRefs(draft.managers, `${refPrefix}${itemName}`, `${refPrefix}${to}`);
+      if (isReward) draft.managers = renameRewardNames(draft.managers, registry, itemName, to);
+    });
     select({ kind: "manager", id, item: to });
     return null;
   };
@@ -42,7 +50,6 @@ export function ItemInspector({ id, itemName }: ItemInspectorProps) {
     setItems(otherItems);
     select({ kind: "manager", id });
   };
-  const noun = itemNoun(group.item.title ?? "item");
 
   return (
     <div className="inspector-body">
@@ -63,7 +70,7 @@ export function ItemInspector({ id, itemName }: ItemInspectorProps) {
       />
       <div className="inspector-foot">
         <button className="button danger" onClick={remove}>
-          Remove this {noun}
+          Remove this {itemWord(group.item)}
         </button>
       </div>
     </div>

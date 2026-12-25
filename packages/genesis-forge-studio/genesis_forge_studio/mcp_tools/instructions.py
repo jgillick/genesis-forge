@@ -21,6 +21,16 @@ A spec has a `scene` (the robot, terrain, sensors, objects and camera), a list o
   unless its "entity" says otherwise. Built-in ones are named like "rewards.base_height"; your
   own like "my_rewards.stay_upright", for a module next to the spec, which the spec
   lists in its "imports".
+- The CurriculumManager changes the environment as training goes on. An item of its "cfg" is
+  {"fn", "when", "cooldown_iterations"}. "fn" is a "curriculum" function, like
+  "curriculum.reward_weight". The optional "when" is a "condition" that has to be true for it
+  to run, and "cooldown_iterations" is how long to wait before it runs again. Give fn_param,
+  command_range and reward_weight either "iterations", with the values to set by training
+  iteration ({"0": 1.0, "200": 2.0}), or an "increment" with a "limit".
+- {"$ref": "<manager id>.<argument>.<item>"} points at the function of a manager's item, like
+  "events.on_interval.shove" for fn_param's "target". Add a method's name for a method of it:
+  "curriculum.cfg.<item>.subterrain" is where terrain_level has each environment, for a
+  reset's "subterrain".
 - {"$obj": "<value>", "args": {...}} is a value class, like NoisyValue or MotorSpec.
 - {"$tensor": [...]} is a tensor, with "per_env": true for one row in each environment.
 - {"$code": "my_package.module:name"} is anything else Python can import.

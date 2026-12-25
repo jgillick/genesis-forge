@@ -3,15 +3,22 @@ import type { Registry, Schema } from "./api";
 import { isPlainObject, tagOf } from "./json";
 import { RefTarget, fitsRef } from "./refs";
 
+// The categories of function that can subclass MdpFn itself
+const PLAIN_FUNCTION_CATEGORIES = ["reward", "observation", "termination", "condition"];
+
+/** Whether a schema is a dict from training iterations to values, like a curriculum's schedule. */
+export const isIterationDict = (schema: Schema) => schema.propertyNames !== undefined;
+
 /** Whether an MDP function of category `category` can go in a field that asks for category `wanted`. */
 export function fitsCategory(category: string, wanted: string): boolean {
   if (wanted === "any") return true;
   // An interval event can be instant or last a while. Startup and reset events are always instant.
   if (wanted === "event") return category === "event" || category === "duration_event";
   if (wanted === "startup" || wanted === "reset") return category === "event";
-  // Your own rewards, observations and terminations all subclass MdpFn, so the server can't tell
-  // which is which. Offer them for all three. Events have base classes of their own.
-  if (category === "any") return wanted === "reward" || wanted === "observation" || wanted === "termination";
+  // Your own rewards, observations, terminations and conditions can all subclass MdpFn, so the server can't tell
+  // which is which. Offer them for all of these. Events and curriculum functions have base classes
+  // of their own.
+  if (category === "any") return PLAIN_FUNCTION_CATEGORIES.includes(wanted);
   return category === wanted;
 }
 
@@ -78,6 +85,9 @@ export function defaultFor(schema: Schema, registry: Registry | null, targets: R
       return (schema.prefixItems ?? []).map((item) => defaultFor(item, registry, targets) ?? 0);
     case "object": {
       const value: Record<string, unknown> = {};
+      const { additionalProperties } = schema;
+      const startsWithIteration = isIterationDict(schema) && typeof additionalProperties === "object";
+      if (startsWithIteration) value["0"] = defaultFor(additionalProperties, registry, targets);
       for (const name of schema.required ?? []) {
         value[name] = defaultFor(schema.properties?.[name] ?? {}, registry, targets);
       }
@@ -90,6 +100,8 @@ export function defaultFor(schema: Schema, registry: Registry | null, targets: R
 
 /** A short name for one variant of an anyOf, for the menu that picks between them. */
 export function variantLabel(schema: Schema): string {
+  const takesMethod = schema["x-ref"]?.includes("method");
+  if (takesMethod) return "from a function";
   if (schema["x-ref"]) return "reference";
   if (schema["x-fn"]) return "function";
   // A NoisyValue is a number with random noise added on each reset

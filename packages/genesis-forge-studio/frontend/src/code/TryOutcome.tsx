@@ -19,6 +19,19 @@ export function TryOutcome({ result, category }: { result: TryResult; category: 
       </div>
     );
   }
+  if (result.changed) {
+    return (
+      <div className="try-outcome ok">
+        <p>It ran.</p>
+        {Object.entries(result.changed).map(([name, value]) => (
+          <p key={name} className="mono small">
+            {name}: {formatValue(value)}
+          </p>
+        ))}
+        <Printed text={result.printed} />
+      </div>
+    );
+  }
   return <ReturnedValue result={result} category={category} />;
 }
 

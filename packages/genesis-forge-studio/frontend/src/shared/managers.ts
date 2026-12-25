@@ -23,3 +23,22 @@ export function itemParam(manager: ManagerData, key: string): string | undefined
     return isPlainObject(items) && isPlainObject(items[key]) && "fn" in items[key];
   });
 }
+
+/** An item of a manager that holds a function, like a reward. */
+export interface ItemEntry {
+  /** What a $ref calls the item's function, like "rewards.cfg.air_time" */
+  ref: string;
+  name: string;
+  fn: Record<string, unknown>;
+}
+
+/** The items of a manager, from every argument that holds some. */
+export const itemEntries = (manager: ManagerData): ItemEntry[] =>
+  Object.entries(manager.args).flatMap(([param, items]) => {
+    const isDict = isPlainObject(items);
+    if (!isDict) return [];
+    return Object.entries(items).flatMap(([name, item]) => {
+      const fn = isPlainObject(item) ? item.fn : undefined;
+      return isPlainObject(fn) ? [{ ref: `${manager.id}.${param}.${name}`, name, fn }] : [];
+    });
+  });

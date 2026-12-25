@@ -27,6 +27,7 @@ export const PURPOSES: Purpose[] = [
   { title: "What it's asked to do", icon: "→", types: { command: "Commands" } },
   { title: "What it learns from", icon: "★\uFE0E", types: { reward: "Rewards", termination: "Terminations" } },
   { title: "During episodes", icon: "↻", types: { event: "Events" } },
+  { title: "As training goes on", icon: "↗\uFE0E", types: { curriculum: "Curriculum" } },
   { title: "Watching", icon: "◔", types: { monitor: "Monitors" } },
   OTHER,
 ];

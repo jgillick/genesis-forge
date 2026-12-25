@@ -30,7 +30,6 @@ def main() -> None:
     from rsl_rl.runners import OnPolicyRunner
 
     from genesis_forge.spec import Spec, SpecEnvironment
-    from genesis_forge.spec.schema import DEFAULT_STEPS_PER_ENV
     from genesis_forge.wrappers import RslRlWrapper, VideoWrapper
 
     from .wandb_logging import prepare_wandb
@@ -62,9 +61,6 @@ def main() -> None:
             video_length_sec=training.video.length_sec,
             out_dir=str(log_dir / "videos"),
             iteration_trigger=lambda iteration: iteration % video_interval == 0,
-            steps_per_iteration=training.cfg.get(
-                "num_steps_per_env", DEFAULT_STEPS_PER_ENV
-            ),
         )
     env = RslRlWrapper(env)
     env.build()

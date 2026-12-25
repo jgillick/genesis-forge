@@ -129,6 +129,8 @@ export interface Schema {
   properties?: Record<string, Schema>;
   required?: string[];
   additionalProperties?: Schema | boolean;
+  /** The pattern a dict's keys match. Only a dict whose keys are whole numbers has one. */
+  propertyNames?: { pattern: string };
   description?: string;
   /** Whether this key is deprecated. The form only shows it where a spec already sets it. */
   deprecated?: boolean;
@@ -172,6 +174,8 @@ export interface FunctionInfo extends ClassInfo {
   category: string;
   /** Topics like "posture" or "contact", from the last line of the function's docstring */
   tags?: string[];
+  /** Its methods a $ref can point to, like terrain_level's "subterrain" */
+  methods?: string[];
 }
 
 export interface Registry {
@@ -366,6 +370,8 @@ export interface TryResult {
   non_finite?: boolean;
   /** Where the robot ended up. Only a reset or event function has this, since they return nothing. */
   robot?: { pos: number[]; quat: number[] };
+  /** What a curriculum function logs after it ran, like a weight, by name */
+  changed?: Record<string, number>;
 }
 
 export interface Rays {

@@ -2,6 +2,7 @@
 import type { SpecData } from "../shared/api";
 import { hashParams } from "../app/nav";
 import { isPlainObject } from "../shared/json";
+import { itemEntries } from "../shared/managers";
 
 export type Selection =
   | { kind: "link"; name: string }
@@ -59,8 +60,8 @@ export function selectionFor(where: string, spec: SpecData): Selection {
   return { kind: "scene", part: knownStart ? knownStart[1] : "simulation" };
 }
 
-/** What to open for a $ref, like "robot", "sensors.imu" or a manager's id. */
-export function selectionForRef(ref: string): Selection {
+/** What to open for a $ref, like "robot", "sensors.imu", a manager's id or one of its functions. */
+export function selectionForRef(ref: string, spec: SpecData): Selection {
   if (ref === "robot" || ref === "terrain") return { kind: "scene", part: ref };
   if (ref === "terrain_layout") return { kind: "scene", part: "terrain" };
   const sensorPrefix = "sensors.";
@@ -69,6 +70,11 @@ export function selectionForRef(ref: string): Selection {
   const objectPrefix = "objects.";
   const isObject = ref.startsWith(objectPrefix);
   if (isObject) return { kind: "object", name: ref.slice(objectPrefix.length) };
+  for (const manager of spec.managers) {
+    // The $ref can also be to a method of the item's function
+    const item = itemEntries(manager).find((entry) => ref === entry.ref || ref.startsWith(`${entry.ref}.`));
+    if (item) return { kind: "manager", id: manager.id, item: item.name };
+  }
   return { kind: "manager", id: ref };
 }
 

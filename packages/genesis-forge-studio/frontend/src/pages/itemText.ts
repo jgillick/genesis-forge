@@ -1,5 +1,6 @@
 // How the item table words an item's settings
 import { isPlainObject, tagOf } from "../shared/json";
+import { itemFunction } from "./items";
 
 const SETTING_DIGITS = 3;
 
@@ -20,6 +21,11 @@ export function itemSettingText(value: unknown): string {
   const tagged = isPlainObject(value) ? value : {};
   const tag = tagOf(tagged);
   if (tag === "$ref") return `→ ${String(tagged.$ref)}`;
+  if (tag === "$fn") {
+    // A curriculum's condition, like "reward_at_least: reward height · threshold 0.5"
+    const { short, summary } = itemFunction({ fn: tagged });
+    return summary ? `${short}: ${summary}` : short;
+  }
   const args = tagged.args;
   const hasArgs = tag === "$obj" && isPlainObject(args);
   // A NoisyValue's arguments are its value and noise, like "0.5 ± 0.1"

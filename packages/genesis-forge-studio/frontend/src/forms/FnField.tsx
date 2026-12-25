@@ -6,6 +6,7 @@ import { ParamsForm } from "./ParamsForm";
 import { Row } from "./Row";
 import type { PartFieldProps } from "./fieldProps";
 import { FormContext, WRITE_YOUR_OWN } from "./formContext";
+import { paramsInSpec } from "./paramsInSpec";
 import { filterKeys, isPlainObject, tagOf } from "../shared/json";
 import { moduleOf } from "../shared/words";
 
@@ -21,7 +22,7 @@ export function FnField({
   /** Show the function as a labelled row, and its arguments as rows below it */
   flat?: boolean;
 }) {
-  const { registry, code } = useContext(FormContext);
+  const { registry, managers, code } = useContext(FormContext);
   const fnValue = isPlainObject(value) ? value : {};
   const isCode = tagOf(fnValue) === "$code";
   if (isCode) {
@@ -81,7 +82,12 @@ export function FnField({
     </>
   );
   const argsForm = hasParams && (
-    <ParamsForm params={info.params} args={args} path={`${path}.args`} onChange={setArgs} />
+    <ParamsForm
+      params={paramsInSpec(info, args, managers, registry)}
+      args={args}
+      path={`${path}.args`}
+      onChange={setArgs}
+    />
   );
   if (flat) {
     return (

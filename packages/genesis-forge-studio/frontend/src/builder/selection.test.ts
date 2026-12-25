@@ -37,8 +37,12 @@ it("opens what a problem is about", () => {
 });
 
 it("opens what a $ref points to", () => {
-  expect(selectionForRef("terrain_layout")).toEqual({ kind: "scene", part: "terrain" });
-  expect(selectionForRef("sensors.imu")).toEqual({ kind: "sensor", name: "imu" });
-  expect(selectionForRef("objects.boxes")).toEqual({ kind: "object", name: "boxes" });
-  expect(selectionForRef("actuators")).toEqual({ kind: "manager", id: "actuators" });
+  const spec = testSpec();
+  expect(selectionForRef("terrain_layout", spec)).toEqual({ kind: "scene", part: "terrain" });
+  expect(selectionForRef("sensors.imu", spec)).toEqual({ kind: "sensor", name: "imu" });
+  expect(selectionForRef("objects.boxes", spec)).toEqual({ kind: "object", name: "boxes" });
+  expect(selectionForRef("actuators", spec)).toEqual({ kind: "manager", id: "actuators" });
+  const height = { kind: "manager", id: "rewards", item: "height" };
+  expect(selectionForRef("rewards.cfg.height", spec)).toEqual(height);
+  expect(selectionForRef("rewards.cfg.height.method", spec)).toEqual(height);
 });

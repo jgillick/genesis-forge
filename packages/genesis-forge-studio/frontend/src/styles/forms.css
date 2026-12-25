@@ -186,6 +186,19 @@
   gap: 4px;
   align-items: start;
 }
+/* The value goes below the key, across the whole row */
+.map-row.wide {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.map-row.wide .param-control {
+  grid-row: 2;
+  grid-column: 1 / -1;
+}
+.iteration {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
 .map-add {
   display: flex;
   gap: 4px;

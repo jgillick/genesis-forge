@@ -20,6 +20,8 @@ Category = Literal[
     "observation",
     "event",
     "duration_event",
+    "curriculum",
+    "condition",
     "sensor",
     "pattern",
     "subterrain",
@@ -46,7 +48,8 @@ class CatalogTools(ToolGroup):
         simulation options. An empty query lists everything in the category. Give a spec
         experiment to include its own functions and imports. Use describe for an entry's
         settings. What's deprecated is left out. "event" also finds the "duration_event"
-        ones, which last and only run on_interval.
+        ones, which last and only run on_interval. "curriculum" functions change the
+        environment as training goes on, and a "condition" decides when one runs.
         """
         catalog = self._catalog_for(experiment)
         categories = self._searched_categories(category)
@@ -135,8 +138,8 @@ class CatalogTools(ToolGroup):
         """The entries' categories that a search in ``category`` finds."""
         if category == "event":
             return {"event", "duration_event"}
-        if category in ("reward", "termination", "observation"):
-            # Your own rewards, terminations and observations can't be told apart, so their
-            # category is "any". They're found under all three.
+        if category in ("reward", "termination", "observation", "condition"):
+            # Your own rewards, terminations, observations and conditions can't be told apart,
+            # so their category is "any". They're found under all of these.
             return {category, "any"}
         return {category}

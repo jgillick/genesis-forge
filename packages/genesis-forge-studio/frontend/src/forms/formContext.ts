@@ -1,7 +1,7 @@
 // What the fields of a form share: the class catalog, what a $ref can point to, the spec's
 // problems, the robot's names, and the label of the setting a field is in
 import { createContext, useContext } from "react";
-import type { Registry, SpecProblem } from "../shared/api";
+import type { ManagerData, Registry, SpecProblem } from "../shared/api";
 import type { RefTarget } from "../shared/refs";
 import type { CodeRequest } from "../code/templates";
 
@@ -9,6 +9,8 @@ export interface FormContextValue {
   registry: Registry | null;
   targets: RefTarget[];
   problems: SpecProblem[];
+  /** The spec's managers, for the settings that depend on another manager's, like a reward's name */
+  managers: ManagerData[];
   /** Your own modules next to the spec, and a function that opens one in the code editor */
   code?: { modules: string[]; open: (request: CodeRequest) => void };
   /**
@@ -41,7 +43,7 @@ export function pointing(pointAt: FormContextValue["pointAt"], target: NameTarge
   };
 }
 
-export const FormContext = createContext<FormContextValue>({ registry: null, targets: [], problems: [] });
+export const FormContext = createContext<FormContextValue>({ registry: null, targets: [], problems: [], managers: [] });
 
 /** The label of the setting around a field. Screen readers read it as the field's name. */
 export const FieldLabelContext = createContext<string | undefined>(undefined);

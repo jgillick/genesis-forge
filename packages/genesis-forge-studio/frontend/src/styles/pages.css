@@ -205,6 +205,10 @@
   font: 12px var(--font-mono);
   white-space: nowrap;
 }
+.item-setting.long {
+  min-width: 140px;
+  white-space: normal;
+}
 .item-weight {
   text-align: right !important;
   font-family: var(--font-mono);

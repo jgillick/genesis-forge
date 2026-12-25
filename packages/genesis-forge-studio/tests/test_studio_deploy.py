@@ -234,3 +234,11 @@ def test_a_module_that_crashes_is_reported(tmp_path):
     assert reply["ok"] is False
     assert "exited with code 2" in reply["error"]
     assert "usage" in reply["output"]
+
+
+@pytest.mark.parametrize(
+    "checkpoint, iteration", [("model_0.pt", 0), ("model_150.pt", 150), ("best.pt", 0)]
+)
+def test_a_checkpoint_name_says_its_iteration(checkpoint, iteration):
+    """A curriculum's values are set from it before the bundle is written."""
+    assert export_run.checkpoint_iteration(checkpoint) == iteration

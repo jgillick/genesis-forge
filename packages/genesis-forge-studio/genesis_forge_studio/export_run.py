@@ -63,6 +63,9 @@ def export(log_dir: Path, checkpoint: str, out: Path, kit: Path | None) -> list[
     # The run's own copy of the spec, since the experiment's may have been edited since
     spec = Spec.from_file(log_dir / "spec.json")
     env = RslRlWrapper(SpecEnvironment(spec, num_envs=1))
+    # Build with the values the curriculum had reached when the checkpoint was saved. The bundle
+    # holds the observations' settings, and a curriculum can change those.
+    env.iteration = checkpoint_iteration(checkpoint)
     env.build()
     env.reset()
 
@@ -78,6 +81,15 @@ def export(log_dir: Path, checkpoint: str, out: Path, kit: Path | None) -> list[
     unmeasured = unmeasured_observations(env.unwrapped)
     # The studio shows these as plain text, without Markdown's code marks
     return [warning.replace("`", "") for warning in unmeasured.values()]
+
+
+def checkpoint_iteration(checkpoint: str) -> int:
+    """The training iteration a checkpoint is from, like 100 for ``model_100.pt``."""
+    # Imported here, so that main reports an error in importing it
+    from .runs import CHECKPOINT_FILE
+
+    match = CHECKPOINT_FILE.fullmatch(checkpoint)
+    return int(match[1]) if match else 0
 
 
 def require_safe_checkpoint(path: Path) -> None:

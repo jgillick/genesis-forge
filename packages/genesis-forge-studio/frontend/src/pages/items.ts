@@ -114,7 +114,12 @@ export function itemFunction(value: unknown): { fn: string; short: string; summa
   const fn = String(call.$fn ?? call.$code ?? "");
   const args = isPlainObject(call.args) ? call.args : {};
   const plainArgs = Object.entries(args).filter(([, arg]) => SUMMARY_TYPES.includes(typeof arg));
-  const summary = plainArgs.map(([name, arg]) => `${name} ${argumentText(arg)}`).join(" · ");
+  const parts = plainArgs.map(([name, arg]) => `${name} ${argumentText(arg)}`);
+  // When a curriculum changes a value, like "iterations 0, 200"
+  const { iterations } = args;
+  const hasIterations = isPlainObject(iterations);
+  if (hasIterations) parts.push(`iterations ${Object.keys(iterations).join(", ")}`);
+  const summary = parts.join(" · ");
   return { fn, short: functionName(fn), summary };
 }
 

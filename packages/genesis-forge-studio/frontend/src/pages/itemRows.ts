@@ -3,6 +3,7 @@ import { FUNCTION_KINDS } from "../code/templates";
 import type { Schema } from "../shared/api";
 import { isPlainObject } from "../shared/json";
 import { withArticle } from "../shared/words";
+import { itemNoun } from "./items";
 
 // Only this many settings get a column, so the table stays readable. The inspector shows them all.
 const MAX_SETTING_COLUMNS = 3;
@@ -22,7 +23,8 @@ const NOT_SETTING_COLUMNS = new Set([
 export const itemCategory = (item: Schema): string => item.properties?.fn?.["x-fn"] ?? "any";
 
 /** The word for one item, like "reward". */
-export const itemWord = (item: Schema): string => FUNCTION_KINDS[itemCategory(item)]?.noun ?? "item";
+export const itemWord = (item: Schema): string =>
+  FUNCTION_KINDS[itemCategory(item)]?.noun ?? itemNoun(item.title ?? "item");
 
 /** Whether the items are events that run on a timer. */
 export const isTimed = (item: Schema): boolean => Boolean(item.properties?.interval_range_s);

@@ -34,6 +34,7 @@ export function useFormContextValue({
     () => ({
       registry,
       targets: spec ? refTargets(spec, registry) : [],
+      managers: spec?.managers ?? [],
       problems,
       code: { modules: codeModules, open: openCode },
       names: preview
@@ -44,7 +45,7 @@ export function useFormContextValue({
           }
         : undefined,
       pointAt,
-      open: (ref: string) => select(selectionForRef(ref)),
+      open: (ref: string) => spec && select(selectionForRef(ref, spec)),
     }),
     [registry, spec, problems, codeModules, openCode, preview, pointAt, select],
   );

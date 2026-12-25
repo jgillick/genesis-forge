@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import inspect
 import io
 import json
 import os
@@ -13,9 +14,13 @@ from typing import Any
 
 import torch
 
-from genesis_forge.managers.config import DurationEventMdpFn, EventMdpFn
+from genesis_forge.managers.config import (
+    CurriculumMdpFn,
+    DurationEventMdpFn,
+    EventMdpFn,
+)
 from genesis_forge.spec import Registry, SpecEnvironment
-from genesis_forge.spec.refs import Resolver
+from genesis_forge.spec.refs import Resolver, item_functions
 
 from ..code import error_report, forget_modules, function_module
 from .robot import one_dof_joints
@@ -44,6 +49,8 @@ def try_function(
         ``{"ok": True, "shape", "dtype", "value", "printed"}``, with the value for the one env.
         If the value has NaN or infinity in it, those are strings, and ``"non_finite"`` is True.
         An event returns no value, so it has ``"robot"`` instead: the robot's pose afterwards.
+        A curriculum function returns no value either, and has ``"changed"`` instead: the values
+        it logs, by name.
 
         If something failed, ``{"ok": False, "stage": "build" | "function", "error":
         {"message", "line"}}``.
@@ -69,7 +76,7 @@ def try_function(
     try:
         report_stage("running")
         with contextlib.redirect_stdout(printed):
-            value = _call(fn, spec, env)
+            described = _call(fn, spec, env)
     except (Exception, SystemExit) as error:
         return {
             "ok": False,
@@ -80,7 +87,7 @@ def try_function(
     return {
         "ok": True,
         "printed": printed.getvalue()[-MAX_PRINTED_CHARS:],
-        **_described(value, env.robot),
+        **described,
     }
 
 
@@ -130,10 +137,12 @@ def _pose(env: SpecEnvironment, joints: dict[str, float]) -> None:
         )
 
 
-def _call(fn: dict, spec: dict, env: SpecEnvironment) -> Any:
-    """Make the function and run it once. Returns its value, or None for an event."""
+def _call(fn: dict, spec: dict, env: SpecEnvironment) -> dict:
+    """Make the function, run it once, and describe what it returned or did, as JSON."""
     registry = Registry(spec.get("imports") or [])
-    resolver = Resolver(registry, env.ref_targets(), env.num_envs)
+    resolver = Resolver(
+        registry, env.ref_targets(), env.num_envs, item_functions(env.spec)
+    )
     function = resolver.decode(fn, None, "fn")
     envs_idx = torch.arange(env.num_envs, device=env.robot.get_pos().device)
     function.context(env)
@@ -142,21 +151,40 @@ def _call(fn: dict, spec: dict, env: SpecEnvironment) -> Any:
     if isinstance(function, DurationEventMdpFn):
         function.start(envs_idx)
         function.step(envs_idx)
-        return None
+        return _described_pose(env.robot)
     if isinstance(function, EventMdpFn):
         function(env, envs_idx)
-        return None
-    return function(env)
+        return _described_pose(env.robot)
+    if isinstance(function, CurriculumMdpFn):
+        return _call_curriculum(function, env, envs_idx)
+    return _described(function(env))
 
 
-def _described(value: Any, robot: Any) -> dict:
-    """What a function returned, as JSON. For an event, the robot's pose afterwards."""
-    if value is None:
-        pose = {
-            "pos": robot.get_pos()[0].cpu().tolist(),
-            "quat": robot.get_quat()[0].cpu().tolist(),
-        }
-        return {"robot": pose}
+def _call_curriculum(
+    function: CurriculumMdpFn, env: SpecEnvironment, envs_idx: torch.Tensor
+) -> dict:
+    # It changes the environment's own settings, so the next try needs a new environment
+    _tried.clear()
+    runs_per_env = "envs_idx" in inspect.signature(function.__call__).parameters
+    if runs_per_env:
+        function(env, envs_idx)
+    else:
+        function(env)
+    values = function.logging_values()
+    return {"changed": {name: float(value) for name, value in values.items()}}
+
+
+def _described_pose(robot: Any) -> dict:
+    """The robot's pose, as JSON."""
+    pose = {
+        "pos": robot.get_pos()[0].cpu().tolist(),
+        "quat": robot.get_quat()[0].cpu().tolist(),
+    }
+    return {"robot": pose}
+
+
+def _described(value: Any) -> dict:
+    """What a function returned, as JSON."""
     if isinstance(value, torch.Tensor):
         return _described_tensor(value)
     return {"value": repr(value)[:MAX_REPR_CHARS], "dtype": type(value).__name__}

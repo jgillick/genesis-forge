@@ -3,7 +3,7 @@
 import pytest
 
 from genesis_forge.spec import Spec, SpecError, validate
-from genesis_forge.spec.refs import manager_order
+from genesis_forge.spec.refs import Resolver, manager_order, typed_params
 
 
 def curriculum_items(spec: dict) -> dict:
@@ -105,6 +105,111 @@ def test_curriculum_mistakes(everything, registry, added, where, message):
     problems = [str(error) for error in validate(Spec.from_dict(everything), registry)]
     found = [p for p in problems if f".cfg.added.{where}: " in p and message in p]
     assert found, problems
+
+
+VELOCITY = {"$ref": "velocity_command"}
+
+
+@pytest.fixture
+def named_ranges(everything) -> dict:
+    """The full spec, with a command whose range has names."""
+    everything["managers"].append(
+        {
+            "id": "velocity_command",
+            "class": "VelocityCommandManager",
+            "args": {"range": {"lin_vel_x": [-1, 1], "lin_vel_y": [0, 0], "ang_vel_z": [-1, 1]}},
+        }
+    )  # fmt: skip
+    return everything
+
+
+@pytest.mark.parametrize(
+    "args, param, message",
+    [
+        ({"iterations": {"0": {"nope": [0, 1]}}}, "iterations", "has no ['nope']"),
+        ({"iterations": {"0": [0, 1]}}, "iterations", "needs them too"),
+        ({"increment": 0.1}, "increment", "needs them too"),
+        (
+            {"increment": {"lin_vel_x": 0.1}, "limit": {"ang_vel_z": 1}},
+            "limit",
+            "has no increment",
+        ),
+    ],
+)
+def test_command_ranges_need_the_commands_names(
+    named_ranges, registry, args, param, message
+):
+    added = item("command_range", command=VELOCITY, **args)
+    curriculum_items(named_ranges)["added"] = added
+    [error] = validate(Spec.from_dict(named_ranges), registry)
+    assert f"fn.args.{param}" in str(error) and message in str(error)
+
+
+def test_a_command_range_with_the_right_names_is_valid(named_ranges, registry):
+    added = item(
+        "command_range",
+        command=VELOCITY,
+        increment={"lin_vel_x": 0.1},
+        limit={"lin_vel_x": 2},
+    )
+    curriculum_items(named_ranges)["added"] = added
+    assert validate(Spec.from_dict(named_ranges), registry) == []
+
+
+@pytest.mark.parametrize(
+    "args, message",
+    [
+        ({"target": SHOVE, "param": ["force"]}, "must be a param's name"),
+        ({"target": {"$ref": ["a"]}, "param": "force"}, "must be a name"),
+        ({"target": SHOVE, "param": "entity"}, "an increment needs a number"),
+    ],
+)
+def test_fn_param_arguments_of_the_wrong_kind(everything, registry, args, message):
+    curriculum_items(everything)["added"] = item("fn_param", **args, increment=1)
+    problems = [str(error) for error in validate(Spec.from_dict(everything), registry)]
+    assert any(message in problem for problem in problems), problems
+
+
+@pytest.mark.parametrize("level", [None, "1", [1], 1.5, True])
+def test_a_terrain_level_has_to_be_a_whole_number(everything, registry, level):
+    everything["scene"]["terrain"]["grid"][0][1]["level"] = level
+    problems = [str(error) for error in validate(Spec.from_dict(everything), registry)]
+    assert any("must be a whole number" in problem for problem in problems), problems
+
+
+def test_a_startup_event_cant_use_the_curriculum(everything, registry):
+    events = next(m for m in everything["managers"] if m["class"] == "EventManager")
+    level = events["args"]["on_reset"].pop("level")
+    events["args"]["on_startup"]["level"] = level
+    [error] = validate(Spec.from_dict(everything), registry)
+    assert "move this to 'on_reset'" in str(error)
+
+
+def test_a_terrain_condition_has_to_take_the_environments(everything, registry):
+    """terrain_level asks its conditions about each environment."""
+    promote = {"$fn": "rewards.terminated"}
+    fn = curriculum_items(everything)["terrain"]["fn"]
+    fn["args"]["promote"] = promote
+    [error] = validate(Spec.from_dict(everything), registry)
+    assert "has to take 'envs_idx'" in str(error)
+
+
+def test_an_items_name_cant_have_a_dot(everything, registry):
+    curriculum_items(everything)["push.harder"] = item(
+        "reward_weight", reward="keep_clear", increment=1
+    )
+    [error] = validate(Spec.from_dict(everything), registry)
+    assert "can't have a '.'" in str(error)
+
+
+def test_an_increment_of_a_whole_number_stays_whole(registry):
+    functions = {"terminations.cfg.fall": {"$fn": "terminations.bad_orientation"}}
+    args = {"target": {"$ref": "terminations.cfg.fall"}, "param": "grace_steps"}
+    info = registry.function("curriculum.fn_param")
+    params = typed_params(info, args, functions, registry)
+    amounts = {"increment": 1, "limit": 5}
+    decoded = Resolver(registry, {}, num_envs=1).args(amounts, params, "fn")
+    assert [type(value) for value in decoded.values()] == [int, int]
 
 
 def test_terrain_levels_need_subterrains_with_levels(everything, registry):

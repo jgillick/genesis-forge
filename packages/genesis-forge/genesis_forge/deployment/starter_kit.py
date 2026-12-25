@@ -554,11 +554,12 @@ class _StarterKit:
             f"Set your motor controllers to the same {listed}, because the policy learned how "
             f"the joints respond with them. Check the units your controller uses first."
         )
+        joint_names = set(action_spec.joint_names)
         randomized = {
             name
             for actuator in self.manifest.actuators
             for name in actuator.randomized
-            if set(actuator.joint_names) & set(action_spec.joint_names)
+            if not joint_names.isdisjoint(actuator.joint_names)
         }
         varied = ", ".join(f"`{name}`" for name in names if name in randomized)
         if varied:

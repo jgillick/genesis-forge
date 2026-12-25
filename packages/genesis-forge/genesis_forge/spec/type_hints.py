@@ -185,6 +185,14 @@ def wants_float(annotation: Any) -> bool:
     return float in members and int not in members
 
 
+def takes_only_whole_numbers(annotation: Any) -> bool:
+    """Whether a parameter of this type takes an int or a pair of ints, and never a float."""
+    members = _union_members(annotation)
+    takes_int = int in members or tuple[int, int] in members
+    takes_float = float in members or tuple[float, float] in members
+    return takes_int and not takes_float
+
+
 def item_hints(annotation: Any) -> Callable[[str], Any]:
     """
     The types of the values in a dict of type ``annotation``, as a function that takes a key

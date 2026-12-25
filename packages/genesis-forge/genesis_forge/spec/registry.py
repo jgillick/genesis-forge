@@ -587,7 +587,8 @@ class Registry:
             return params
         for param in params.values():
             for variant in param.schema.get("anyOf", [param.schema]):
-                if variant.get("x-fn") == "any":
+                category = variant.get("x-fn")
+                if category == "any":
                     variant["x-fn"] = "condition"
         return params
 
@@ -596,13 +597,13 @@ class Registry:
         """The public methods a function adds to its base class, that take no arguments."""
         # DurationEventMdpFn and CurriculumMdpFn have methods the managers call
         manager_methods = {*dir(DurationEventMdpFn), *dir(CurriculumMdpFn)}
-        return [
-            name
-            for name, method in inspect.getmembers(cls, inspect.isfunction)
-            if not name.startswith("_")
-            and name not in manager_methods
-            and list(inspect.signature(method).parameters) == ["self"]
-        ]
+        methods = []
+        for name, method in inspect.getmembers(cls, inspect.isfunction):
+            is_private = name.startswith("_")
+            params = list(inspect.signature(method).parameters)
+            if params == ["self"] and not is_private and name not in manager_methods:
+                methods.append(name)
+        return methods
 
     def _document(self, params: dict[str, ParamInfo], cls: type) -> None:
         """Give each parameter its description from the class's docstrings."""

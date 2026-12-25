@@ -122,6 +122,33 @@ def test_train_py_only_clears_a_folder_in_logs(basic, name):
     assert re.fullmatch(r"[a-z0-9-]+", experiment_name)
 
 
+RUNS_CODE = "exec('PWNED')"
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        {"$ref": f"events.on_interval.shove.a if {RUNS_CODE} else 1"},
+        {"$obj": "NoisyValue", "args": {f"value={RUNS_CODE}, noise": 1}},
+        [1, {"$ref": f"robot.{RUNS_CODE}"}],
+    ],
+)
+@pytest.mark.parametrize("place", ["robot", "sim", "rigid", "sensor"])
+def test_options_cant_put_code_in_the_project(everything, place, value):
+    """Someone else's spec can be exported without trusting it, so it can't bring any code."""
+    scene = everything["scene"]
+    options = {
+        "robot": (scene["robot"].setdefault("options", {}), "scale"),
+        "sim": (scene.setdefault("sim", {}), "gravity"),
+        "rigid": (scene.setdefault("rigid", {}), "iterations"),
+        "sensor": (scene["sensors"]["imu"].setdefault("options", {}), "acc_noise"),
+    }
+    held_in, name = options[place]
+    held_in[name] = value
+    with pytest.raises(SpecError, match="has to be a plain value"):
+        project_files(Spec.from_dict(everything))
+
+
 def test_a_spec_with_problems_isnt_written(basic):
     basic["managers"][0]["args"]["on_reset"]["position"]["fn"]["$fn"] = "reset.nope"
     with pytest.raises(SpecError, match="reset.nope"):

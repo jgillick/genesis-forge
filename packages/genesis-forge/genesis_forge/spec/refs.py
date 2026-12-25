@@ -24,6 +24,7 @@ from .type_hints import (
     sequence_item_hint,
     takes_int_keys,
     takes_list,
+    takes_only_whole_numbers,
     wants_float,
     wants_tuple,
 )
@@ -59,6 +60,18 @@ def iter_refs(value: Any) -> Iterator[str]:
     elif isinstance(value, list):
         for item in value:
             yield from iter_refs(item)
+
+
+def contains_tag(value: Any) -> bool:
+    """Whether a value is tagged, like a ``$ref``, or has a tagged value anywhere inside it."""
+    tag = tag_of(value)
+    if tag is not None:
+        return True
+    if isinstance(value, dict):
+        return any(contains_tag(item) for item in value.values())
+    if isinstance(value, list):
+        return any(contains_tag(item) for item in value)
+    return False
 
 
 def item_functions(spec: Spec) -> dict[str, dict[str, Any]]:
@@ -170,7 +183,8 @@ def _dependency_order(
     order: list[str] = []
     while len(order) < len(sources):
         waiting = [name for name in sources if name not in order]
-        ready = [name for name in waiting if dependencies[name] <= set(order)]
+        ordered = set(order)
+        ready = [name for name in waiting if dependencies[name] <= ordered]
         if not ready:
             raise SpecError(
                 f"these managers refer to each other in a cycle: {sorted(waiting)}",
@@ -200,8 +214,7 @@ def typed_params(
 ) -> dict[str, ParamInfo]:
     """
     A function's parameters, with the types they have for these arguments. They only depend on
-    the arguments for ``fn_param``: the values in its ``iterations`` have the type of the
-    parameter they're set on.
+    the arguments for ``fn_param``, whose values have the type of the parameter they change.
 
     Args:
         info: The function.
@@ -217,13 +230,25 @@ def typed_params(
     target_fn = functions.get(target) if isinstance(target, str) else None
     target_info = registry.functions.get(target_fn["$fn"]) if target_fn else None
     param_name = args.get("param")
-    if target_info is None or param_name not in target_info.params:
+    is_known = (
+        target_info is not None
+        and isinstance(param_name, str)
+        and param_name in target_info.params
+    )
+    if not is_known:
         return info.params
     value_type = target_info.params[param_name].annotation
-    iterations = dataclasses.replace(
-        info.params["iterations"], annotation=dict[int, value_type]
-    )
-    return {**info.params, "iterations": iterations}
+    annotations = {"iterations": dict[int, value_type]}
+    is_whole = takes_only_whole_numbers(value_type)
+    if is_whole:
+        # Adding a float would turn the setting into one, and then it can't be a size or an index
+        amount_type = int | tuple[int, int] | None
+        annotations |= {"increment": amount_type, "limit": amount_type}
+    changed = {
+        name: dataclasses.replace(info.params[name], annotation=annotation)
+        for name, annotation in annotations.items()
+    }
+    return {**info.params, **changed}
 
 
 def scene_ref_kinds(spec: Spec) -> dict[str, frozenset[str]]:

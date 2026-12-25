@@ -628,9 +628,20 @@ class EnvironmentWriter:
         The name and source of a keyword argument, for a call on a line indented by ``indent``.
         The argument is laid out for a line of its own, one level further in.
         """
+        self._require_identifier(name)
         arg_indent = indent + INDENT
         column = after(f"{name}=", arg_indent)
         return name, self._value(value, annotation, arg_indent, column)
+
+    @staticmethod
+    def _require_identifier(name: str) -> None:
+        """
+        Refuse text from the spec that isn't a plain name. Written into the code as it is, it
+        could run anything.
+        """
+        is_identifier = name.isidentifier()
+        if not is_identifier:
+            raise SpecError(f"{name!r} isn't a valid name")
 
     def _value(self, value: Any, annotation: Any, indent: int, column: int) -> str:
         """
@@ -662,6 +673,7 @@ class EnvironmentWriter:
     def _ref(self, target: str, annotation: Any) -> str:
         function, method = split_method(target, self.functions)
         if method is not None:
+            self._require_identifier(method)
             return f"{self.refs[function]}.{method}"
         # The attribute for a group of one is the object itself. Put it in a list for a
         # parameter that takes a list.

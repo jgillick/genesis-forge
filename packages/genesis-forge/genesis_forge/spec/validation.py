@@ -8,6 +8,7 @@ from typing import Any
 
 from .curriculum_checks import CurriculumChecks
 from .refs import (
+    contains_tag,
     fanned_out,
     item_functions,
     iter_refs,
@@ -19,7 +20,7 @@ from .refs import (
     typed_params,
 )
 from .registry import GENESIS_OPTIONS, ManagerInfo, ParamInfo, Registry, option_enum
-from .schema import SensorSpec, Spec, SpecError, split_type
+from .schema import ManagerSpec, SensorSpec, Spec, SpecError, split_type
 from .type_hints import (
     METHOD_KIND,
     item_hints,
@@ -138,6 +139,7 @@ class _Checker:
                         where,
                     )
                 singleton_ids[info.type] = manager.id
+            self.check_item_names(manager)
             targets = list(iter_refs(manager.args))
             if manager.id in targets:
                 self.error("a manager can't refer to itself", where)
@@ -147,6 +149,19 @@ class _Checker:
                     self.check_events(manager.args.get(mode), mode, f"{where}.{mode}")
             if info.type == "curriculum":
                 self.check_curriculum(manager.args.get("cfg"), f"{where}.cfg")
+
+    def check_item_names(self, manager: ManagerSpec) -> None:
+        """
+        Check that no function's item has a dot in its name. In a ``$ref`` to an item, a dot
+        after the name starts the name of a method.
+        """
+        for ref in self.functions:
+            manager_id, param, name = ref.split(".", 2)
+            if manager_id == manager.id and "." in name:
+                self.error(
+                    f"'{name}' can't have a '.' in its name",
+                    f"managers ({manager.id}).{param}.{name}",
+                )
 
     def check_scene(self) -> None:
         scene = self.spec.scene
@@ -245,6 +260,14 @@ class _Checker:
                     f"unknown option '{name}', expected one of {sorted(known)}", where
                 )
                 continue
+            # Nothing decodes a tagged value here, and exported code would write its text as code
+            has_tag = contains_tag(value)
+            if has_tag:
+                self.error(
+                    "this has to be a plain value, without a '$' tag like '$ref'",
+                    f"{where}.{name}",
+                )
+                continue
             enum_cls = option_enum(cls, name)
             if enum_cls is None or value is None:
                 continue
@@ -294,6 +317,9 @@ class _Checker:
                 )
             elif param.required:
                 self.error(f"'{name}' is required", where)
+        if accepts_extra:
+            for name in set(args) - set(params):
+                self.check_value(args[name], None, f"{where}.{name}")
 
     def check_value(
         self, value: Any, annotation: Any, where: str, can_be_group: bool = False
@@ -438,6 +464,9 @@ class _Checker:
             return
         for name, item in cfg.items():
             fn = item.get("fn") if isinstance(item, dict) else None
+            if mode == "on_startup":
+                for problem in self.curriculum.startup_problems(fn):
+                    self.error(problem, f"{where}.{name}")
             fn_tag = tag_of(fn)
             fn_name = fn["$fn"] if fn_tag == "$fn" else None
             # check_value reports a function that isn't in the registry

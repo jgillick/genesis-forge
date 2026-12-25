@@ -57,14 +57,17 @@ FUNCTION_REF_SCHEMA = {"x-ref": ["MdpFn"]}
 
 def function_category(cls: type, default: FunctionCategory | None) -> FunctionCategory:
     """The category of an MDP function: from its base class if that says, or ``default``."""
-    if issubclass(cls, CurriculumMdpFn):
-        return "curriculum"
-    if issubclass(cls, RewardConditionMdpFn):
-        return "condition"
-    if issubclass(cls, DurationEventMdpFn):
-        return "duration_event"
-    if issubclass(cls, EventMdpFn):
-        return "event"
+    # DurationEventMdpFn comes first because it's an EventMdpFn too
+    base_categories = {
+        CurriculumMdpFn: "curriculum",
+        RewardConditionMdpFn: "condition",
+        DurationEventMdpFn: "duration_event",
+        EventMdpFn: "event",
+    }
+    for base, category in base_categories.items():
+        is_category = issubclass(cls, base)
+        if is_category:
+            return category
     return default or "any"
 
 

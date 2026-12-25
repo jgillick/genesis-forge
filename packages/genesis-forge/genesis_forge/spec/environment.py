@@ -11,7 +11,7 @@ import genesis as gs
 from genesis_forge.managed_env import ManagedEnvironment
 from genesis_forge.terrain import TerrainLayout
 
-from .refs import Resolver, fanned_out, manager_order, object_groups
+from .refs import Resolver, build_plan, fanned_out, item_functions, object_groups
 from .registry import Registry, option_enum
 from .schema import OBJECT_SHAPES, ObjectSpec, SensorSpec, Spec, SpecError, split_type
 from .validation import require_valid
@@ -24,6 +24,9 @@ class SpecEnvironment(ManagedEnvironment):
     The constructor sets up the scene. :meth:`config` then makes the managers, because their
     arguments refer to the robot, terrain and sensors in the scene. Each manager is made after
     the managers it refers to.
+
+    The training iteration is counted from the ``num_steps_per_env`` in the spec's training
+    config, so a curriculum runs without setting ``steps_per_iteration``.
 
     Attributes:
         managers_by_id: The managers, by their id in the spec.
@@ -56,8 +59,11 @@ class SpecEnvironment(ManagedEnvironment):
             dt=self.spec.env.dt,
             max_episode_length_sec=self.spec.env.max_episode_length_sec,
             max_episode_random_scaling=self.spec.env.max_episode_random_scaling,
+            steps_per_iteration=self.spec.training.steps_per_iteration,
         )
         self.managers_by_id: dict[str, Any] = {}
+        #: The managers' functions that something refers to, by their ``$ref`` names
+        self.shared_functions: dict[str, Any] = {}
         self.sensors: dict[str, Any] = {}
         self.object_groups: dict[str, list[Any]] = {}
         self.terrain_layout: TerrainLayout | None = None
@@ -81,7 +87,8 @@ class SpecEnvironment(ManagedEnvironment):
     def ref_targets(self) -> dict[str, Any]:
         """
         Everything a ``$ref`` in the spec can point to, by its ``$ref`` name: the robot, the
-        terrain, the sensors, the groups of objects, and the managers built so far.
+        terrain, the sensors, the groups of objects, the managers built so far, and their
+        functions that something refers to.
         """
         targets: dict[str, Any] = {"robot": self.robot, "terrain": self.terrain}
         if self.terrain_layout is not None:
@@ -91,19 +98,31 @@ class SpecEnvironment(ManagedEnvironment):
         for name, group in self.object_groups.items():
             targets[f"objects.{name}"] = group
         targets.update(self.managers_by_id)
+        targets.update(self.shared_functions)
         return targets
 
     def config(self):
         targets = self.ref_targets()
-        # The resolver keeps this dict, so each manager added to it below can be a $ref target
-        resolver = Resolver(self.registry, targets, self.num_envs)
+        # The resolver keeps this dict, so what's added to it below can be a $ref target
+        resolver = Resolver(
+            self.registry, targets, self.num_envs, item_functions(self.spec)
+        )
+        plan = build_plan(self.spec)
         groups = object_groups(self.spec)
-        for manager_id in manager_order(self.spec):
-            manager = self.spec.manager(manager_id)
-            info = self.registry.manager(manager.cls)
-            kwargs = resolver.args(manager.args, info.params, f"managers.{manager_id}")
+        for name in plan.order:
+            if name in plan.functions:
+                function = resolver.decode(
+                    plan.functions[name], None, f"managers.{name}"
+                )
+                targets[name] = function
+                self.shared_functions[name] = function
+                continue
+            manager_id = name
+            args = plan.manager_args[manager_id]
+            info = self.registry.manager(self.spec.manager(manager_id).cls)
+            kwargs = resolver.args(args, info.params, f"managers.{manager_id}")
             if info.type == "event":
-                for mode, events in manager.args.items():
+                for mode, events in args.items():
                     decoded_events = kwargs[mode]
                     if isinstance(events, dict) and isinstance(decoded_events, dict):
                         kwargs[mode] = self._one_event_per_object(

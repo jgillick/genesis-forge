@@ -16,6 +16,7 @@ logger = logging.getLogger(__name__)
 # two are the same. The event items differ:
 #   - "startup" and "reset" items take an "event" function
 #   - "event" items run on an interval, and take an "event" or a "duration_event" function
+# A "condition" is a function that decides when a curriculum item runs.
 FunctionCategory = Literal[
     "reward",
     "termination",
@@ -24,6 +25,8 @@ FunctionCategory = Literal[
     "reset",
     "event",
     "duration_event",
+    "curriculum",
+    "condition",
     "any",
 ]
 
@@ -38,7 +41,11 @@ CONFIG_FN_CATEGORIES: dict[str, FunctionCategory] = {
     # For the deprecated EntityManager, so specs that still use it can be edited
     "EntityResetConfig": "reset",
     "MonitorConfig": "any",
+    "CurriculumConfig": "curriculum",
 }
+
+# What ref_kinds calls a method of an MDP function, like terrain_level's subterrain
+METHOD_KIND = "method"
 
 # Types that are written as plain JSON, so a $ref can't point to one
 _PLAIN_TYPES = (int, float, bool, str, bytes, type(None), dict, list, tuple, set)
@@ -87,6 +94,25 @@ def is_mapping_type(origin: Any) -> bool:
     return isinstance(origin, type) and issubclass(origin, Mapping)
 
 
+def is_no_argument_callable(annotation: Any) -> bool:
+    """
+    Whether a type is a callable without arguments, like ``Callable[[], str]``. An MDP function
+    takes the environment, so it can't be one. A method of an MDP function can.
+    """
+    args = get_args(annotation)
+    return get_origin(annotation) is Callable and bool(args) and args[0] == []
+
+
+def takes_int_keys(annotation: Any) -> bool:
+    """Whether a parameter of this type takes a dict with whole numbers as its keys."""
+    for member in _union_members(annotation):
+        args = get_args(member)
+        is_mapping = is_mapping_type(get_origin(member))
+        if is_mapping and args and args[0] is int:
+            return True
+    return False
+
+
 def _union_members(annotation: Any) -> tuple[Any, ...]:
     """The types in a union, or the type itself when it isn't a union."""
     args = union_args(annotation)
@@ -106,6 +132,9 @@ def ref_kinds(annotation: Any) -> frozenset[str]:
     # Any is a class to Python, but it isn't the class of anything
     if annotation is Any:
         return frozenset()
+    is_method = is_no_argument_callable(annotation)
+    if is_method:
+        return frozenset({METHOD_KIND})
     members = union_args(annotation)
     origin = get_origin(annotation)
     if members is None and origin is not None and origin is not Literal:

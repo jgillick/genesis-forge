@@ -222,6 +222,7 @@ def test_the_exported_code_builds_what_the_spec_does(
         "obstacles_1",
         "obstacles_2",
         "goal",
+        "level",
     ]
     assert [on_reset[f"obstacles_{i}"]["fn"][1]["entity"] for i in range(3)] == [
         "objects.obstacles[0]", "objects.obstacles[1]", "objects.obstacles[2]",
@@ -230,6 +231,16 @@ def test_the_exported_code_builds_what_the_spec_does(
     # ...but a list where one's taken
     rewards = next(args for name, args in spec_managers if name == "RewardManager")
     assert rewards["cfg"]["keep_clear"]["fn"][1]["entities"] == ["objects.goal[0]"]
+
+    # A curriculum gets the function its event uses, not a copy of it
+    curriculum = next(
+        args for name, args in spec_managers if name == "CurriculumManager"
+    )
+    target = curriculum["cfg"]["push_harder"]["fn"][1]["target"]
+    assert target == events["on_interval"]["shove"]["fn"]
+    assert curriculum["cfg"]["push_harder"]["fn"][1]["iterations"] == {
+        0: (5.0, 10.0), 200: (10.0, 40.0),
+    }  # fmt: skip
 
     # The objects start in a row, and take their colors in turn
     obstacles = [
@@ -291,3 +302,35 @@ def test_a_sensor_on_a_site_the_robot_doesnt_have(everything, built, monkeypatch
     with pytest.raises(SpecError, match="no site 'chest'") as raised:
         built(spec_environment(everything, monkeypatch), environment_module, [])
     assert raised.value.where == "scene.sensors.imu.site"
+
+
+def test_managers_share_the_function_a_ref_points_to(everything, monkeypatch):
+    """The curriculum has to change the reset's own function, and the reset has to read its level."""
+    made = {}
+
+    def record(self, env, **kwargs):
+        made[type(self).__name__] = kwargs
+
+    spec_env = spec_environment(everything, monkeypatch)
+    for name in managers.__all__:
+        cls = getattr(managers, name)
+        if isinstance(cls, type) and issubclass(cls, BaseManager):
+            monkeypatch.setattr(cls, "__init__", record)
+    monkeypatch.setattr(environment_module, "gs", FakeGenesis())
+    monkeypatch.setattr(environment_module, "TerrainLayout", FakeTerrainLayout)
+    env = spec_env(num_envs=2)
+    env.config()
+
+    events = made["EventManager"]
+    items = made["CurriculumManager"]["cfg"]
+    assert items["push_harder"]["fn"].target is events["on_interval"]["shove"]["fn"]
+    level = events["on_reset"]["level"]["fn"]
+    assert level.subterrain.__self__ is items["terrain"]["fn"]
+
+
+def test_the_iteration_is_counted_from_the_training_config(everything, monkeypatch):
+    everything["training"]["cfg"]["num_steps_per_env"] = 32
+    monkeypatch.setattr(environment_module, "gs", FakeGenesis())
+    monkeypatch.setattr(environment_module, "TerrainLayout", FakeTerrainLayout)
+    env = spec_environment(everything, monkeypatch)(num_envs=2)
+    assert env.steps_per_iteration == 32

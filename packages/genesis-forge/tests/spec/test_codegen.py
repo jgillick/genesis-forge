@@ -71,7 +71,7 @@ def test_the_scene_is_built_directly(everything):
     # Genesis's enums by member, rather than the name JSON has for them
     assert "constraint_solver=gs.constraint_solver.Newton" in source
     assert "sim_options=gs.options.SimOptions(dt=self.dt, substeps=2)" in source
-    assert "TerrainLayout(" in source and "RandomUniform()" in source
+    assert "TerrainLayout(" in source and "RandomUniform(level=1)" in source
     assert "self.terrain = self.terrain_layout.entity" in source
     assert 'link_idx_local=self.robot.get_link("base").idx_local' in source
     assert "pattern=gs.sensors.GridPattern(resolution=0.2)" in source
@@ -246,3 +246,56 @@ def test_a_module_named_like_a_project_file(basic, tmp_path, monkeypatch):
     basic["imports"] = ["environment"]
     with pytest.raises(SpecError, match="rename it"):
         export(Spec.from_dict(basic), specs / "walk.json", tmp_path / "out")
+
+
+def test_a_shared_function_named_like_its_class(basic, tmp_path, monkeypatch):
+    """The function's variable can't hide the class it's made with."""
+    (tmp_path / "my_rewards.py").write_text(OWN_MODULE)
+    monkeypatch.syspath_prepend(tmp_path)
+    basic["imports"] = ["my_rewards"]
+    rewards = next(m for m in basic["managers"] if m["class"] == "RewardManager")
+    rewards["args"]["cfg"]["stay_up"] = {
+        "weight": 1.0,
+        "fn": {"$fn": "my_rewards.stay_up"},
+    }
+    basic["managers"].append(
+        {
+            "id": "curriculum",
+            "class": "CurriculumManager",
+            "args": {
+                "cfg": {
+                    "higher": {
+                        "fn": {
+                            "$fn": "curriculum.fn_param",
+                            "args": {
+                                "target": {"$ref": "reward_manager.cfg.stay_up"},
+                                "param": "height",
+                                "iterations": {"10": 0.5},
+                            },
+                        }
+                    }
+                }
+            },
+        }
+    )
+
+    code = environment_of(basic)
+
+    assigned = re.search(r"^        (\w+) = (\S+)\(", code, re.MULTILINE)
+    variable, made_with = assigned.groups()
+    assert variable != made_with
+    assert f"target={variable}," in code
+    assert "iterations={10: 0.5}," in code
+
+
+@pytest.mark.parametrize("steps", [48, None])
+def test_the_scripts_count_iterations(basic, steps):
+    basic["training"]["cfg"].pop("num_steps_per_env", None)
+    if steps is not None:
+        basic["training"]["cfg"]["num_steps_per_env"] = steps
+    files = project_files(Spec.from_dict(basic))
+    # Without a setting, rsl_rl's config has none to read
+    in_train = 'TRAINING_CFG["num_steps_per_env"]' if steps else "24"
+    in_eval = 'cfg["num_steps_per_env"]' if steps else "24"
+    assert f"steps_per_iteration={in_train}" in files["train.py"]
+    assert f"steps_per_iteration={in_eval}" in files["eval.py"]

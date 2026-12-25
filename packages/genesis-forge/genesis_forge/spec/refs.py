@@ -6,18 +6,23 @@ that inside ``config()``, when the scene objects they refer to exist.
 
 from __future__ import annotations
 
+import dataclasses
 import importlib
 from collections.abc import Iterator, Mapping
+from dataclasses import dataclass
 from typing import Any
 
 import genesis as gs
 import torch
 
-from .registry import FunctionInfo, ManagerInfo, ParamInfo, Registry
+from genesis_forge.mdp.curriculum import fn_param
+
+from .registry import FunctionInfo, ParamInfo, Registry
 from .schema import Spec, SpecError
 from .type_hints import (
     item_hints,
     sequence_item_hint,
+    takes_int_keys,
     takes_list,
     wants_float,
     wants_tuple,
@@ -56,6 +61,125 @@ def iter_refs(value: Any) -> Iterator[str]:
             yield from iter_refs(item)
 
 
+def item_functions(spec: Spec) -> dict[str, dict[str, Any]]:
+    """
+    The function of each manager item, as its ``$fn`` value. The key is its ``$ref`` name,
+    ``<manager id>.<argument>.<item>``, like ``rewards.cfg.air_time``.
+    """
+    functions = {}
+    for manager in spec.managers:
+        for param, items in manager.args.items():
+            if not isinstance(items, dict):
+                continue
+            for item_name, item in items.items():
+                fn = item.get("fn") if isinstance(item, dict) else None
+                fn_tag = tag_of(fn)
+                if fn_tag == "$fn" and isinstance(fn["$fn"], str):
+                    functions[f"{manager.id}.{param}.{item_name}"] = fn
+    return functions
+
+
+def split_method(target: str, functions: Mapping[str, Any]) -> tuple[str, str | None]:
+    """
+    A ``$ref`` target, and the method if it's a method of an item's function. For example,
+    ``curriculum.cfg.terrain.subterrain`` is ``curriculum.cfg.terrain`` and ``subterrain``.
+    """
+    if target in functions:
+        return target, None
+    function, _, method = target.rpartition(".")
+    return (function, method) if function in functions else (target, None)
+
+
+@dataclass(frozen=True)
+class BuildPlan:
+    """What ``config()`` makes, and in which order."""
+
+    #: The manager ids and the ``$ref`` names of the shared functions, in the order to make them
+    order: list[str]
+    #: The functions that a ``$ref`` points to, by their ``$ref`` names. They're made on their
+    #: own, so they can be given to both their manager and whatever refers to them.
+    functions: dict[str, dict[str, Any]]
+    #: The arguments of each manager, by its id. Each shared function in them is a ``$ref``.
+    manager_args: dict[str, dict[str, Any]]
+
+
+def build_plan(spec: Spec) -> BuildPlan:
+    """
+    Plan the managers and shared functions. Each one comes after everything it refers to.
+    Otherwise, they keep the spec's order.
+
+    Raises:
+        SpecError: If they refer to each other in a cycle.
+    """
+    functions = item_functions(spec)
+    targets = [
+        target
+        for manager in spec.managers
+        for target in iter_refs(manager.args)
+        if isinstance(target, str)
+    ]
+    shared_names = {split_method(target, functions)[0] for target in targets}
+    shared = {name: fn for name, fn in functions.items() if name in shared_names}
+
+    # What each manager and shared function is made from. A shared function goes before its
+    # manager, which takes it as an argument.
+    sources: dict[str, Any] = {}
+    manager_args = {}
+    for manager in spec.managers:
+        args = _with_shared_refs(manager.id, manager.args, shared)
+        for name in shared:
+            is_in_manager = name.partition(".")[0] == manager.id
+            if is_in_manager:
+                sources[name] = shared[name].get("args")
+        sources[manager.id] = args
+        manager_args[manager.id] = args
+    return BuildPlan(_dependency_order(sources, shared), shared, manager_args)
+
+
+def _with_shared_refs(
+    manager_id: str, args: dict[str, Any], shared: Mapping[str, Any]
+) -> dict[str, Any]:
+    """A copy of a manager's arguments, with a ``$ref`` in place of each shared function."""
+    replaced = dict(args)
+    for ref in shared:
+        owner_id, param, item_name = ref.split(".", 2)
+        if owner_id != manager_id:
+            continue
+        item = {**replaced[param][item_name], "fn": {"$ref": ref}}
+        replaced[param] = {**replaced[param], item_name: item}
+    return replaced
+
+
+def _dependency_order(
+    sources: Mapping[str, Any], shared: Mapping[str, Any]
+) -> list[str]:
+    """The names in ``sources``, each after the ones that its value refers to."""
+    dependencies: dict[str, set[str]] = {}
+    for name, value in sources.items():
+        targets = {
+            split_method(target, shared)[0]
+            for target in iter_refs(value)
+            if isinstance(target, str)
+        }
+        # check_managers reports a manager that refers to itself
+        is_manager = name not in shared
+        if is_manager:
+            targets.discard(name)
+        dependencies[name] = targets & set(sources)
+
+    order: list[str] = []
+    while len(order) < len(sources):
+        waiting = [name for name in sources if name not in order]
+        ready = [name for name in waiting if dependencies[name] <= set(order)]
+        if not ready:
+            raise SpecError(
+                f"these managers refer to each other in a cycle: {sorted(waiting)}",
+                "managers",
+            )
+        order.append(ready[0])
+    return order
+
+
 def manager_order(spec: Spec) -> list[str]:
     """
     The manager ids, in the order to construct the managers. Each manager comes after the
@@ -64,29 +188,42 @@ def manager_order(spec: Spec) -> list[str]:
     Raises:
         SpecError: If managers refer to each other in a cycle.
     """
-    ids = [manager.id for manager in spec.managers]
-    dependencies: dict[str, set[str]] = {}
-    for manager in spec.managers:
-        targets = iter_refs(manager.args)
-        dependencies[manager.id] = {
-            target for target in targets if target in ids and target != manager.id
-        }
+    plan = build_plan(spec)
+    return [name for name in plan.order if name in plan.manager_args]
 
-    order: list[str] = []
-    while len(order) < len(ids):
-        waiting = [manager_id for manager_id in ids if manager_id not in order]
-        ready = [
-            manager_id
-            for manager_id in waiting
-            if dependencies[manager_id] <= set(order)
-        ]
-        if not ready:
-            raise SpecError(
-                f"these managers refer to each other in a cycle: {sorted(waiting)}",
-                "managers",
-            )
-        order.append(ready[0])
-    return order
+
+def typed_params(
+    info: FunctionInfo,
+    args: Mapping[str, Any],
+    functions: Mapping[str, dict[str, Any]],
+    registry: Registry,
+) -> dict[str, ParamInfo]:
+    """
+    A function's parameters, with the types they have for these arguments. They only depend on
+    the arguments for ``fn_param``: the values in its ``iterations`` have the type of the
+    parameter they're set on.
+
+    Args:
+        info: The function.
+        args: Its arguments, as the spec has them.
+        functions: The functions a ``$ref`` can point to, from :func:`item_functions`.
+        registry: The catalog.
+    """
+    changes_a_param = issubclass(info.cls, fn_param)
+    if not changes_a_param:
+        return info.params
+    target_tag = tag_of(args.get("target"))
+    target = args["target"]["$ref"] if target_tag == "$ref" else None
+    target_fn = functions.get(target) if isinstance(target, str) else None
+    target_info = registry.functions.get(target_fn["$fn"]) if target_fn else None
+    param_name = args.get("param")
+    if target_info is None or param_name not in target_info.params:
+        return info.params
+    value_type = target_info.params[param_name].annotation
+    iterations = dataclasses.replace(
+        info.params["iterations"], annotation=dict[int, value_type]
+    )
+    return {**info.params, "iterations": iterations}
 
 
 def scene_ref_kinds(spec: Spec) -> dict[str, frozenset[str]]:
@@ -150,12 +287,20 @@ class Resolver:
         objects: What a ``$ref`` can point to, by its ``$ref`` name. The environment adds each
                  manager to this dict when it builds the manager.
         num_envs: The number of environments, for ``$tensor`` values with ``per_env``.
+        functions: The functions of the manager items, from :func:`item_functions`.
     """
 
-    def __init__(self, registry: Registry, objects: dict[str, Any], num_envs: int):
+    def __init__(
+        self,
+        registry: Registry,
+        objects: dict[str, Any],
+        num_envs: int,
+        functions: Mapping[str, dict[str, Any]] | None = None,
+    ):
         self.registry = registry
         self.objects = objects
         self.num_envs = num_envs
+        self.functions = functions or {}
 
     def args(
         self, args: dict[str, Any], params: dict[str, ParamInfo], where: str
@@ -181,10 +326,13 @@ class Resolver:
             return self._ref(value["$ref"], annotation)
         if tag == "$fn":
             info = self.registry.function(value["$fn"])
-            return self._construct(info, value, where)
+            args = value.get("args") or {}
+            params = typed_params(info, args, self.functions, self.registry)
+            return self._construct(info.cls, args, params, where)
         if tag == "$obj":
             info = self.registry.value(value["$obj"])
-            return self._construct(info, value, where)
+            args = value.get("args") or {}
+            return self._construct(info.cls, args, info.params, where)
         if tag == "$tensor":
             return self._tensor(value)
         if tag == "$code":
@@ -199,7 +347,10 @@ class Resolver:
         return float(value) if is_whole_float else value
 
     def _ref(self, name: str, annotation: Any) -> Any:
+        name, method = split_method(name, self.functions)
         target = self.objects[name]
+        if method is not None:
+            return getattr(target, method)
         # A `$ref` to a group is a list. A group of one becomes the object itself when the
         # argument takes one object. An event can also be given a larger group, and the
         # environment runs that event once for each object.
@@ -210,11 +361,14 @@ class Resolver:
         return target
 
     def _construct(
-        self, info: FunctionInfo | ManagerInfo, value: dict[str, Any], where: str
+        self,
+        cls: type,
+        args: dict[str, Any],
+        params: dict[str, ParamInfo],
+        where: str,
     ) -> Any:
         """Construct the class of an ``$fn`` or ``$obj``, with its decoded ``args``."""
-        args = self.args(value.get("args") or {}, info.params, f"{where}.args")
-        return info.cls(**args)
+        return cls(**self.args(args, params, f"{where}.args"))
 
     def _tensor(self, value: dict[str, Any]) -> torch.Tensor:
         tensor = torch.tensor(value["$tensor"], device=gs.device, dtype=gs.tc_float)
@@ -236,8 +390,11 @@ class Resolver:
         self, value: dict[str, Any], annotation: Any, where: str
     ) -> dict[str, Any]:
         hint_for = item_hints(annotation)
+        has_int_keys = takes_int_keys(annotation)
         return {
-            key: self.decode(item, hint_for(key), f"{where}.{key}")
+            int(key) if has_int_keys else key: self.decode(
+                item, hint_for(key), f"{where}.{key}"
+            )
             for key, item in value.items()
         }
 

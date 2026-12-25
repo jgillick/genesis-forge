@@ -27,7 +27,7 @@ def everything(basic) -> dict:
     scene = basic["scene"]
     scene["terrain"] = {
         "type": "layout",
-        "grid": [[{"type": "Flat"}, {"type": "RandomUniform"}]],
+        "grid": [[{"type": "Flat"}, {"type": "RandomUniform", "level": 1}]],
         "options": {"subterrain_size": [4, 4]},
     }
     scene["sensors"] = {
@@ -114,5 +114,68 @@ def everything(basic) -> dict:
                 },
             },
         },
+        {
+            "id": "terrain_manager",
+            "class": "TerrainManager",
+            "args": {"layout": {"$ref": "terrain_layout"}},
+        },
+        curriculum_manager(),
     ]
+    # Each environment starts on the subterrain the curriculum has moved it to
+    events["args"]["on_reset"]["level"] = {
+        "fn": {
+            "$fn": "reset.subterrain_center",
+            "args": {
+                "terrain_manager": {"$ref": "terrain_manager"},
+                "subterrain": {"$ref": "curriculum.cfg.terrain.subterrain"},
+            },
+        }
+    }
     return basic
+
+
+def curriculum_manager() -> dict:
+    """A curriculum with an item for each kind of function."""
+    first_level_done = {
+        "$fn": "curriculum.reward_at_least",
+        "args": {"reward": "height_target", "threshold": 0.5},
+    }
+    return {
+        "id": "curriculum",
+        "class": "CurriculumManager",
+        "args": {
+            "cfg": {
+                "terrain": {
+                    "fn": {
+                        "$fn": "curriculum.terrain_level",
+                        "args": {
+                            "terrain_manager": {"$ref": "terrain_manager"},
+                            "promote": first_level_done,
+                        },
+                    }
+                },
+                "clear_the_goal": {
+                    "when": first_level_done,
+                    "cooldown_iterations": 5,
+                    "fn": {
+                        "$fn": "curriculum.reward_weight",
+                        "args": {
+                            "reward": "keep_clear",
+                            "increment": -1,
+                            "limit": -4,
+                        },
+                    },
+                },
+                "push_harder": {
+                    "fn": {
+                        "$fn": "curriculum.fn_param",
+                        "args": {
+                            "target": {"$ref": "events.on_interval.shove"},
+                            "param": "force",
+                            "iterations": {"0": [5, 10], "200": [10, 40]},
+                        },
+                    }
+                },
+            }
+        },
+    }

@@ -29,7 +29,12 @@ from genesis_forge import terrain as terrain_module
 from genesis_forge.genesis_env import GenesisEnv
 from genesis_forge.managed_env import ManagedEnvironment
 from genesis_forge.managers import BaseManager
-from genesis_forge.managers.config.mdp_fn import MdpFn
+from genesis_forge.managers.command.command_manager import CommandRangeValue
+from genesis_forge.managers.config.mdp_fn import (
+    CurriculumMdpFn,
+    DurationEventMdpFn,
+    MdpFn,
+)
 from genesis_forge.terrain.subterrains import Subterrain
 
 from .docstrings import (
@@ -51,6 +56,7 @@ BUILTIN_FUNCTION_MODULES: dict[str, FunctionCategory] = {
     "reset": "event",
     "randomize": "event",
     "events": "event",
+    "curriculum": "curriculum",
 }
 
 # The type of each manager class and its subclasses, which the studio groups managers by. The
@@ -67,11 +73,8 @@ MANAGER_TYPES: list[tuple[str, str]] = [
     ("TerrainManager", "terrain"),
     ("CommandManager", "command"),
     ("Monitor", "monitor"),
+    ("CurriculumManager", "curriculum"),
 ]
-
-# The managers to leave out of the catalog. The catalog doesn't have the curriculum functions,
-# so there would be nothing to put in a CurriculumManager.
-MANAGERS_LEFT_OUT = frozenset({"CurriculumManager"})
 
 # The gs.options classes a spec can set options of, by their key in the spec's scene. Each has
 # the options to leave out of the catalog. Both leave out dt, which the env options set.
@@ -201,6 +204,9 @@ class FunctionInfo:
     params: dict[str, ParamInfo]
     #: Topics like "posture" or "contact", from the last line of the docstring
     tags: list[str] = field(default_factory=list)
+    #: Its methods that a $ref can point to, like terrain_level's subterrain. They take no
+    #: arguments.
+    methods: list[str] = field(default_factory=list)
     #: Whether the docstring says the function is deprecated
     deprecated: bool = False
 
@@ -212,6 +218,8 @@ class FunctionInfo:
         }
         if self.tags:
             data["tags"] = self.tags
+        if self.methods:
+            data["methods"] = self.methods
         if self.deprecated:
             data["deprecated"] = True
         return data
@@ -326,8 +334,7 @@ class Registry:
         for name in manager_module.__all__:
             cls = getattr(manager_module, name)
             is_abstract = name.startswith("Base")
-            is_left_out = is_abstract or name in MANAGERS_LEFT_OUT
-            is_usable = self._is_manager(cls) and not is_left_out
+            is_usable = self._is_manager(cls) and not is_abstract
             if is_usable:
                 self.managers[name] = self._manager_info(name, cls)
 
@@ -411,8 +418,9 @@ class Registry:
                 cls=cls,
                 category=function_category(cls, category),
                 doc=first_paragraph(cls.__doc__),
-                params=self._dataclass_params(cls),
+                params=self._function_params(cls),
                 tags=tags(cls.__doc__),
+                methods=self._methods(cls),
                 deprecated=is_deprecated(cls.__doc__),
             )
 
@@ -568,6 +576,34 @@ class Registry:
         self._document(params, cls)
         return params
 
+    def _function_params(self, cls: type[MdpFn]) -> dict[str, ParamInfo]:
+        """
+        An MDP function's parameters. A curriculum function's own functions, like
+        terrain_level's ``promote``, are conditions.
+        """
+        params = self._dataclass_params(cls)
+        is_curriculum = issubclass(cls, CurriculumMdpFn)
+        if not is_curriculum:
+            return params
+        for param in params.values():
+            for variant in param.schema.get("anyOf", [param.schema]):
+                if variant.get("x-fn") == "any":
+                    variant["x-fn"] = "condition"
+        return params
+
+    @staticmethod
+    def _methods(cls: type[MdpFn]) -> list[str]:
+        """The public methods a function adds to its base class, that take no arguments."""
+        # DurationEventMdpFn and CurriculumMdpFn have methods the managers call
+        manager_methods = {*dir(DurationEventMdpFn), *dir(CurriculumMdpFn)}
+        return [
+            name
+            for name, method in inspect.getmembers(cls, inspect.isfunction)
+            if not name.startswith("_")
+            and name not in manager_methods
+            and list(inspect.signature(method).parameters) == ["self"]
+        ]
+
     def _document(self, params: dict[str, ParamInfo], cls: type) -> None:
         """Give each parameter its description from the class's docstrings."""
         docs = parameter_docs_by_class(cls)
@@ -635,6 +671,9 @@ class Registry:
             "Sequence": Sequence,
             "GenesisEnv": GenesisEnv,
             "ManagedEnvironment": ManagedEnvironment,
+            "CommandRangeValue": CommandRangeValue,
+            "CommandManager": manager_module.CommandManager,
+            "TerrainManager": manager_module.TerrainManager,
         }
         for name, path in [
             ("RigidEntity", "genesis.engine.entities"),

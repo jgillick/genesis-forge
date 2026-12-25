@@ -47,7 +47,11 @@ def main():
     with open(os.path.join(log_path, "cfgs.pkl"), "wb") as f:
         pickle.dump([TRAINING_CFG], f)
 
-    env = $env_class(num_envs=args.num_envs, headless=True)
+    env = $env_class(
+        num_envs=args.num_envs,
+        headless=True,
+        steps_per_iteration=$steps,
+    )
 $video
     env = RslRlWrapper(env)
     env.build()

@@ -10,18 +10,22 @@ from typing import Any, Literal, get_args, get_origin
 
 from genesis_forge.managers.actuator.noisy_value import NoisyValue
 from genesis_forge.managers.config.mdp_fn import (
+    CurriculumMdpFn,
     DurationEventMdpFn,
     EventMdpFn,
     MdpFn,
 )
 from genesis_forge.managers.monitor import MotorSpec
+from genesis_forge.mdp.curriculum import RewardConditionMdpFn
 
 from .docstrings import is_deprecated, key_docs
 from .type_hints import (
     CONFIG_FN_CATEGORIES,
+    METHOD_KIND,
     FunctionCategory,
     UnresolvedHint,
     is_mapping_type,
+    is_no_argument_callable,
     is_typeddict,
     ref_kinds,
     union_args,
@@ -46,8 +50,17 @@ JSON_TYPES: dict[type, str] = {
 }
 
 
+# A parameter that takes one of the MDP functions the managers use, like fn_param's target. A
+# new function wouldn't be in any manager, so this is a $ref.
+FUNCTION_REF_SCHEMA = {"x-ref": ["MdpFn"]}
+
+
 def function_category(cls: type, default: FunctionCategory | None) -> FunctionCategory:
-    """The category of an MDP function: from its base class if it's an event, or ``default``."""
+    """The category of an MDP function: from its base class if that says, or ``default``."""
+    if issubclass(cls, CurriculumMdpFn):
+        return "curriculum"
+    if issubclass(cls, RewardConditionMdpFn):
+        return "condition"
     if issubclass(cls, DurationEventMdpFn):
         return "duration_event"
     if issubclass(cls, EventMdpFn):
@@ -80,10 +93,17 @@ def type_schema(
     members = union_args(annotation)
     if members is not None:
         options = [type_schema(member, namespace, _seen) for member in members]
+        # A parameter like `Callable | MdpFn` takes a new function, not a $ref to one
+        takes_new_function = any("x-fn" in option for option in options)
+        if takes_new_function:
+            options = [option for option in options if option != FUNCTION_REF_SCHEMA]
         # An empty schema allows anything, so the whole union does too
         allows_anything = {} in options
         return {} if allows_anything else {"anyOf": options}
 
+    is_method = is_no_argument_callable(annotation)
+    if is_method:
+        return {"x-ref": [METHOD_KIND]}
     origin = get_origin(annotation)
     if origin is not None:
         return _generic_schema(origin, get_args(annotation), namespace, _seen)
@@ -121,7 +141,11 @@ def _generic_schema(
     is_mapping = is_mapping_type(origin)
     if is_mapping:
         value_schema = type_schema(args[1], namespace, _seen) if args else {}
-        return {"type": "object", "additionalProperties": value_schema}
+        schema = {"type": "object", "additionalProperties": value_schema}
+        # JSON's keys are always strings, so a whole number is a string of digits
+        if args and args[0] is int:
+            schema["propertyNames"] = {"pattern": r"^\d+$"}
+        return schema
     return {"x-fn": "any"} if origin is Callable else {}
 
 
@@ -129,6 +153,8 @@ def _class_schema(cls: type) -> dict[str, Any]:
     """The schema of a class, like ``int`` or ``RigidEntity``, for :func:`type_schema`."""
     if cls in JSON_TYPES:
         return {"type": JSON_TYPES[cls]}
+    if cls is MdpFn:
+        return dict(FUNCTION_REF_SCHEMA)
     if issubclass(cls, MdpFn):
         return {"x-fn": function_category(cls, "any")}
     # The managers' configs use protocols for the functions they take
@@ -185,7 +211,8 @@ def _typeddict_schema(
     if category and "fn" in properties:
         properties["fn"] = {"x-fn": category}
     if category and "when" in properties:
-        properties["when"] = {"x-fn": "any"}
+        is_curriculum = category == "curriculum"
+        properties["when"] = {"x-fn": "condition" if is_curriculum else "any"}
     return {
         "type": "object",
         "title": config_class.__name__,

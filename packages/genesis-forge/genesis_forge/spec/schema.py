@@ -679,6 +679,11 @@ class TrainingSpec:
         )
 
     @property
+    def steps_per_iteration(self) -> int:
+        """How many steps each environment takes in one training iteration."""
+        return self.cfg.get("num_steps_per_env", DEFAULT_STEPS_PER_ENV)
+
+    @property
     def logs_to_wandb(self) -> bool:
         """Whether ``cfg`` logs to Weights & Biases, in any form rsl_rl takes."""
         logger = self.cfg.get("logger")

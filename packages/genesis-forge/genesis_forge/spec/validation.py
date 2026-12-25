@@ -6,20 +6,27 @@ import re
 from collections.abc import Collection, Mapping
 from typing import Any
 
+from .curriculum_checks import CurriculumChecks
 from .refs import (
+    fanned_out,
+    item_functions,
     iter_refs,
     manager_order,
     object_groups,
     scene_ref_kinds,
+    split_method,
     tag_of,
+    typed_params,
 )
 from .registry import GENESIS_OPTIONS, ManagerInfo, ParamInfo, Registry, option_enum
 from .schema import SensorSpec, Spec, SpecError, split_type
 from .type_hints import (
+    METHOD_KIND,
     item_hints,
     ref_kinds,
     sequence_item_hint,
     takes_function_config,
+    takes_int_keys,
     takes_list,
 )
 
@@ -84,6 +91,22 @@ class _Checker:
             self.targets[manager.id] = frozenset(
                 base.__name__ for base in manager_class.__mro__
             )
+        #: The function of each manager item, by its $ref name
+        self.functions = item_functions(spec)
+        self._add_function_targets()
+        self.curriculum = CurriculumChecks(spec, registry, self.functions)
+
+    def _add_function_targets(self) -> None:
+        """Add the managers' functions, and the methods of them that a $ref can point to."""
+        for name, fn in self.functions.items():
+            info = self.registry.functions.get(fn["$fn"])
+            if info is None:
+                # check_fn reports the unknown function
+                self.targets[name] = frozenset()
+                continue
+            self.targets[name] = frozenset(base.__name__ for base in info.cls.__mro__)
+            for method in info.methods:
+                self.targets[f"{name}.{method}"] = frozenset({METHOD_KIND})
 
     def error(self, message: str, where: str) -> None:
         self.errors.append(SpecError(message, where))
@@ -122,6 +145,8 @@ class _Checker:
             if info.type == "event":
                 for mode in EVENT_MODES:
                     self.check_events(manager.args.get(mode), mode, f"{where}.{mode}")
+            if info.type == "curriculum":
+                self.check_curriculum(manager.args.get("cfg"), f"{where}.cfg")
 
     def check_scene(self) -> None:
         scene = self.spec.scene
@@ -305,13 +330,21 @@ class _Checker:
         except SpecError as error:
             self.error(str(error), where)
             return
+        args = value.get("args") or {}
+        is_args = isinstance(args, dict)
+        params = info.params
+        if is_args:
+            params = typed_params(info, args, self.functions, self.registry)
         self.check_args(
-            value.get("args") or {},
-            info.params,
+            args,
+            params,
             False,
             f"{where}.args",
             group_param="entity" if info.category in EVENT_CATEGORIES else None,
         )
+        if is_args:
+            for problem, param in self.curriculum.function_problems(info, args):
+                self.error(problem, f"{where}.args.{param}")
 
     def check_obj(self, value: dict[str, Any], where: str) -> None:
         try:
@@ -341,7 +374,11 @@ class _Checker:
         if needs_function and "fn" not in value:
             self.error("'fn' is required", where)
         hint_for = item_hints(annotation)
+        has_int_keys = takes_int_keys(annotation)
         for key, item in value.items():
+            is_whole_number = str(key).isdecimal()
+            if has_int_keys and not is_whole_number:
+                self.error(f"'{key}' must be a whole number of 0 or more", where)
             self.check_value(item, hint_for(key), f"{where}.{key}")
 
     def check_ref(
@@ -358,6 +395,10 @@ class _Checker:
             expected = " or ".join(sorted(allowed_kinds))
             self.error(f"'{target}' can't be used here: expected {expected}", where)
 
+        function, _ = split_method(target, self.functions)
+        if function in self.functions:
+            self._check_runs_once(function, where)
+
         object_count = self.groups.get(target, 1)
         takes_one = annotation is not None and not takes_list(annotation)
         if object_count > 1 and takes_one and not can_be_group:
@@ -366,6 +407,26 @@ class _Checker:
                 "entity can be a group, which runs the event once for each object.",
                 where,
             )
+
+    def _check_runs_once(self, function: str, where: str) -> None:
+        """Check that a function a ``$ref`` points to isn't copied for a group of objects."""
+        group = fanned_out({"fn": self.functions[function]}, self.groups)
+        if group is not None:
+            self.error(
+                f"'{function}' runs once for each object in '{group}', so there's more than "
+                "one of it to refer to",
+                where,
+            )
+
+    def check_curriculum(self, cfg: Any, where: str) -> None:
+        if not isinstance(cfg, dict):
+            return
+        for name, item in cfg.items():
+            problems = (
+                self.curriculum.item_problems(item) if isinstance(item, dict) else ()
+            )
+            for problem in problems:
+                self.error(problem, f"{where}.{name}.cooldown_iterations")
 
     def check_events(self, cfg: Any, mode: str, where: str) -> None:
         """

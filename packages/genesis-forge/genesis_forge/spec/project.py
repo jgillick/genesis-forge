@@ -29,7 +29,7 @@ from .codegen import EnvironmentWriter
 from .layout import after, docstring_text, literal, wrap_json
 from .refs import split_code_path, tag_of
 from .registry import Registry
-from .schema import DEFAULT_STEPS_PER_ENV, Spec, SpecError
+from .schema import Spec, SpecError
 from .validation import require_valid
 
 
@@ -230,7 +230,6 @@ def _train_py(spec: Spec, env_class: str) -> str:
         video = _template("video.py.tmpl").substitute(
             every=training.video.every_n_iterations,
             length=literal(training.video.length_sec),
-            steps=training.cfg.get("num_steps_per_env", DEFAULT_STEPS_PER_ENV),
         )
     return _template("train.py.tmpl").substitute(
         env_class=env_class,
@@ -239,6 +238,7 @@ def _train_py(spec: Spec, env_class: str) -> str:
         num_envs=training.num_envs,
         max_iterations=training.max_iterations,
         cfg=cfg,
+        steps=_steps_per_iteration(spec, "TRAINING_CFG"),
         video=video,
         wrappers="RslRlWrapper, VideoWrapper" if video else "RslRlWrapper",
     )
@@ -246,8 +246,18 @@ def _train_py(spec: Spec, env_class: str) -> str:
 
 def _eval_py(spec: Spec, env_class: str) -> str:
     return _template("eval.py.tmpl").substitute(
-        env_class=env_class, name=literal(_slug(spec.name))
+        env_class=env_class,
+        name=literal(_slug(spec.name)),
+        steps=_steps_per_iteration(spec, "cfg"),
     )
+
+
+def _steps_per_iteration(spec: Spec, cfg_name: str) -> str:
+    """The steps in a training iteration, read from the config, which is named ``cfg_name``."""
+    is_in_config = "num_steps_per_env" in spec.training.cfg
+    if is_in_config:
+        return f'{cfg_name}["num_steps_per_env"]'
+    return str(spec.training.steps_per_iteration)
 
 
 def _pyproject(spec: Spec, out_dir: Path | None) -> str:

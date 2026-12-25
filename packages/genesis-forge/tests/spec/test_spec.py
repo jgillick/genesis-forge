@@ -150,6 +150,26 @@ def test_registry_lists_the_library(registry):
     assert "Flat" in registry.subterrains
 
 
+def test_registry_lists_the_curriculum(registry):
+    assert registry.managers["CurriculumManager"].type == "curriculum"
+    assert registry.functions["curriculum.reward_weight"].category == "curriculum"
+    assert registry.functions["curriculum.reward_at_least"].category == "condition"
+
+    level = registry.functions["curriculum.terrain_level"]
+    assert level.category == "curriculum"
+    assert level.methods == ["subterrain"]
+    assert level.params["promote"].schema == {"anyOf": [{"x-fn": "condition"}]}
+
+    # A param that takes a function the managers use is a $ref, not a new function
+    target = registry.functions["curriculum.fn_param"].params["target"]
+    assert target.schema == {"x-ref": ["MdpFn"]}
+    # Only the curriculum's `when` is a condition; the events' takes any function
+    items = registry.managers["CurriculumManager"].params["cfg"].schema
+    item = items["additionalProperties"]["properties"]
+    assert item["fn"] == {"x-fn": "curriculum"}
+    assert item["when"] == {"x-fn": "condition"}
+
+
 def test_every_reference_param_knows_what_it_refers_to(registry):
     """Hints the library only imports for type checking must still give a $ref kind."""
     functions = registry.functions

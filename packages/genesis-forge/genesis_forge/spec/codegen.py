@@ -20,12 +20,28 @@ from genesis_forge import managers as manager_module
 from genesis_forge.managed_env import ManagedEnvironment
 
 from .layout import INDENT, LINE_LENGTH, after, docstring_text, fits, literal, wrap
-from .refs import fanned_out, manager_order, object_groups, split_code_path, tag_of
-from .registry import GENESIS_OPTIONS, ParamInfo, Registry, option_enum
+from .refs import (
+    build_plan,
+    fanned_out,
+    item_functions,
+    object_groups,
+    split_code_path,
+    split_method,
+    tag_of,
+    typed_params,
+)
+from .registry import (
+    BUILTIN_FUNCTION_MODULES,
+    GENESIS_OPTIONS,
+    ParamInfo,
+    Registry,
+    option_enum,
+)
 from .schema import OBJECT_SHAPES, ObjectSpec, SensorSpec, Spec, SpecError, split_type
 from .type_hints import (
     item_hints,
     sequence_item_hint,
+    takes_int_keys,
     takes_list,
     wants_float,
     wants_tuple,
@@ -112,6 +128,13 @@ class EnvironmentWriter:
         }
         #: How many objects each group has, by its ``$ref`` name
         self.groups = object_groups(spec)
+        #: The function of each manager item, by its ``$ref`` name
+        self.functions = item_functions(spec)
+        self.plan = build_plan(spec)
+        #: The variables in config() that hold the functions a ``$ref`` points to
+        self.function_names: set[str] = set()
+        for name in self.plan.functions:
+            self.refs[name] = self._function_variable(name)
 
         # Each sensor, group and manager becomes an attribute of the environment
         for name in spec.scene.sensors:
@@ -150,7 +173,12 @@ class EnvironmentWriter:
             "",
             "",
             f"class {self.class_name}(ManagedEnvironment):",
-            "    def __init__(self, num_envs: int = 1, headless: bool = True):",
+            "    def __init__(",
+            "        self,",
+            "        num_envs: int = 1,",
+            "        headless: bool = True,",
+            "        steps_per_iteration: int | None = None,",
+            "    ):",
             *init,
             "",
             "    def config(self):",
@@ -187,6 +215,7 @@ class EnvironmentWriter:
             ("dt", literal(env.dt)),
             ("max_episode_length_sec", literal(env.max_episode_length_sec)),
             ("max_episode_random_scaling", literal(env.max_episode_random_scaling)),
+            ("steps_per_iteration", "steps_per_iteration"),
         ]
         return self._call("super().__init__", args, BODY_INDENT, BODY_INDENT)
 
@@ -417,7 +446,8 @@ class EnvironmentWriter:
         singular = group.removesuffix("s")
         is_valid = singular.isidentifier() and not keyword.iskeyword(singular)
         # The loop also has an index, i
-        is_taken = singular in {group, "i", "gs", "torch", *self.imported}
+        taken = {group, "i", "gs", "torch", *self.imported, *self.function_names}
+        is_taken = singular in taken
         name = singular if is_valid and not is_taken else f"{group}_entity"
         # Later imports can't use this name
         self.loop_names.add(name)
@@ -518,11 +548,22 @@ class EnvironmentWriter:
 
     def _config(self) -> list[str]:
         body: list[str] = []
-        for manager_id in manager_order(self.spec):
+        for name in self.plan.order:
             if body:
                 body.append("")
-            body.append(self._manager(manager_id))
+            is_function = name in self.plan.functions
+            body.append(self._function(name) if is_function else self._manager(name))
         return self._indent(body, BODY_INDENT)
+
+    def _function(self, name: str) -> str:
+        """
+        A function that a ``$ref`` points to, as a variable. Its manager and whatever refers to
+        it are both given the variable.
+        """
+        return self._assign(
+            self.refs[name],
+            lambda column: self._fn(self.plan.functions[name], BODY_INDENT, column),
+        )
 
     def _manager(self, manager_id: str) -> str:
         manager = self.spec.manager(manager_id)
@@ -531,7 +572,12 @@ class EnvironmentWriter:
         return self._assign(
             self.refs[manager_id],
             lambda column: self._class_call(
-                name, manager.args, info.params, BODY_INDENT, column, first="self"
+                name,
+                self.plan.manager_args[manager_id],
+                info.params,
+                BODY_INDENT,
+                column,
+                first="self",
             ),
         )
 
@@ -614,6 +660,9 @@ class EnvironmentWriter:
         return repr(float(value)) if is_whole_float else literal(value)
 
     def _ref(self, target: str, annotation: Any) -> str:
+        function, method = split_method(target, self.functions)
+        if method is not None:
+            return f"{self.refs[function]}.{method}"
         # The attribute for a group of one is the object itself. Put it in a list for a
         # parameter that takes a list.
         object_count = self.groups.get(target)
@@ -634,7 +683,8 @@ class EnvironmentWriter:
         else:
             name = self._import(module_path, function_name)
         args = value.get("args") or {}
-        return self._class_call(name, args, info.params, indent, column)
+        params = typed_params(info, args, self.functions, self.registry)
+        return self._class_call(name, args, params, indent, column)
 
     def _obj(self, value: dict[str, Any], indent: int, column: int) -> str:
         info = self.registry.value(value["$obj"])
@@ -662,6 +712,7 @@ class EnvironmentWriter:
         self, value: dict[str, Any], annotation: Any, indent: int, column: int
     ) -> str:
         hint_for = item_hints(annotation)
+        has_int_keys = takes_int_keys(annotation)
         item_indent = indent + INDENT
         items = []
         for key, item in value.items():
@@ -672,7 +723,7 @@ class EnvironmentWriter:
                     self._one_event_per_object(key, item, hint, group, item_indent)
                 )
                 continue
-            key_source = f"{literal(key)}: "
+            key_source = f"{int(key) if has_int_keys else literal(key)}: "
             item_column = after(key_source, item_indent)
             item_source = self._value(item, hint, item_indent, item_column)
             items.append(key_source + item_source)
@@ -702,7 +753,14 @@ class EnvironmentWriter:
         for local_name, source in self.imported.items():
             if source == (module, name):
                 return local_name
-        taken = {"gs", "torch", self.class_name, *self.imported, *self.loop_names}
+        taken = {
+            "gs",
+            "torch",
+            self.class_name,
+            *self.imported,
+            *self.loop_names,
+            *self.function_names,
+        }
         local_name = name
         suffix_number = 2
         while local_name in taken:
@@ -774,6 +832,24 @@ class EnvironmentWriter:
     """
     Naming
     """
+
+    def _function_variable(self, name: str) -> str:
+        """The variable for an item's function, named after the item, like ``air_time``."""
+        item_name = name.split(".", 2)[2]
+        # The modules that functions are written with, like rewards.base_height, and the other
+        # names the code uses
+        taken = {
+            "gs",
+            "torch",
+            "self",
+            "i",
+            self.class_name,
+            *BUILTIN_FUNCTION_MODULES,
+            *self.function_names,
+        }
+        variable = self._free_name(item_name, "fn", taken)
+        self.function_names.add(variable)
+        return variable
 
     @staticmethod
     def _free_name(name: str, suffix: str, taken: set[str]) -> str:

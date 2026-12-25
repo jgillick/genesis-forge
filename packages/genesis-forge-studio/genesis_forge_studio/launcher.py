@@ -65,6 +65,7 @@ def _show_error(title: str, message: str) -> None:
         if shutil.which(command[0]):
             subprocess.run(command, stdout=subprocess.DEVNULL)
             return
+    print(f"{title}\n{message}", file=sys.stderr)
 
 
 if __name__ == "__main__":

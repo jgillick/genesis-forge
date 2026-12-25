@@ -14,6 +14,12 @@ export function tagOf(value: unknown): Tag | null {
   return TAGS.find((tag) => tag in value) ?? null;
 }
 
+/** What a `$ref` points to, like "actuators", or null for any other value. */
+export function refTarget(value: unknown): string | null {
+  const isRef = isPlainObject(value) && typeof value.$ref === "string";
+  return isRef ? String(value.$ref) : null;
+}
+
 /** A copy of a dict with only the keys that `keep` accepts. */
 export const filterKeys = <T>(dict: Record<string, T>, keep: (key: string) => boolean): Record<string, T> =>
   Object.fromEntries(Object.entries(dict).filter(([key]) => keep(key)));

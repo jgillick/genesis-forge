@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import inspect
 from collections.abc import Iterator, Mapping
 from typing import Any
 
+from genesis_forge.managers.curriculum.config import CurriculumConfigItem
 from genesis_forge.mdp.curriculum import (
     RewardConditionMdpFn,
     ValueCurriculumMdpFn,
@@ -165,4 +165,4 @@ class CurriculumChecks:
         info = self.registry.functions.get(fn["$fn"]) if fn_tag == "$fn" else None
         if info is None:
             return False
-        return "envs_idx" in inspect.signature(info.cls.__call__).parameters
+        return CurriculumConfigItem.is_per_env(info.cls.__call__)

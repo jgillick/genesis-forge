@@ -2,7 +2,7 @@
 export function StoppedPage() {
   return (
     <div className="workspace-page">
-      <div className="modal">
+      <div className="modal" role="status">
         <h2>The studio has quit</h2>
         <p className="muted">
           You can close this window. To open the studio again, run <code>gf-studio</code>.

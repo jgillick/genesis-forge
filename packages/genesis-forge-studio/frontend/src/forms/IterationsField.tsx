@@ -44,7 +44,11 @@ export function IterationsField({ item, value, onChange, path }: PartFieldProps 
         <div key={iteration} className={rowClass}>
           <span className="iteration">
             <span className="muted small">from</span>
-            <RenameInput label="Iteration" value={iteration} onRename={(to) => changeIteration(iteration, to)} />
+            <RenameInput
+              label={`Iteration ${iteration}`}
+              value={iteration}
+              onRename={(to) => changeIteration(iteration, to)}
+            />
           </span>
           <div className="param-control">
             <FieldLabelContext.Provider value={`Value from iteration ${iteration}`}>

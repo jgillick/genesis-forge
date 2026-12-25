@@ -8,8 +8,8 @@ with environment.py and train.py, which they can only train).
 
 A spec has a `scene` (the robot, terrain, sensors, objects and camera), a list of
 `managers`, and the `training` settings. Each manager is {"id", "class", "args"}. In args:
-- {"$ref": "<manager id>"}, {"$ref": "robot"}, {"$ref": "sensors.<name>"} or
-  {"$ref": "objects.<name>"} points at another part of the environment.
+- {"$ref": "<manager id>"}, {"$ref": "robot"}, {"$ref": "terrain"}, {"$ref": "sensors.<name>"}
+  or {"$ref": "objects.<name>"} points at another part of the environment.
 - scene.objects are groups of primitive shapes, like obstacles: {"shape": "Box" |
   "Sphere" | "Cylinder", the shape's sizes ("size" [x, y, z], "radius", "height"),
   "count", "pos", "fixed", "colors"}. A group is a list where a list of entities is
@@ -26,11 +26,14 @@ A spec has a `scene` (the robot, terrain, sensors, objects and camera), a list o
   "curriculum.reward_weight". The optional "when" is a "condition" that has to be true for it
   to run, and "cooldown_iterations" is how long to wait before it runs again. Give fn_param,
   command_range and reward_weight either "iterations", with the values to set by training
-  iteration ({"0": 1.0, "200": 2.0}), or an "increment" with a "limit".
+  iteration ({"0": 1.0, "200": 2.0}), or an "increment", with an optional
+  "limit".
 - {"$ref": "<manager id>.<argument>.<item>"} points at the function of a manager's item, like
   "events.on_interval.shove" for fn_param's "target". Add a method's name for a method of it:
   "curriculum.cfg.<item>.subterrain" is where terrain_level has each environment, for a
   reset's "subterrain".
+- curriculum.terrain_level needs a terrain made of subterrains, with a different "level" for
+  the harder ones, and {"$ref": "terrain_layout"} as the "layout" of the TerrainManager.
 - {"$obj": "<value>", "args": {...}} is a value class, like NoisyValue or MotorSpec.
 - {"$tensor": [...]} is a tensor, with "per_env": true for one row in each environment.
 - {"$code": "my_package.module:name"} is anything else Python can import.

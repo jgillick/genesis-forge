@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
-import inspect
 import io
 import json
 import os
@@ -19,6 +18,7 @@ from genesis_forge.managers.config import (
     DurationEventMdpFn,
     EventMdpFn,
 )
+from genesis_forge.managers.curriculum.config import CurriculumConfigItem
 from genesis_forge.spec import Registry, SpecEnvironment
 from genesis_forge.spec.refs import Resolver, item_functions
 
@@ -165,7 +165,7 @@ def _call_curriculum(
 ) -> dict:
     # It changes the environment's own settings, so the next try needs a new environment
     _tried.clear()
-    runs_per_env = "envs_idx" in inspect.signature(function.__call__).parameters
+    runs_per_env = CurriculumConfigItem.is_per_env(function.__call__)
     if runs_per_env:
         function(env, envs_idx)
     else:

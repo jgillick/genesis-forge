@@ -1,7 +1,7 @@
 // The settings of a curriculum's functions, which depend on the rest of the spec: which rewards
 // there are, and which settings another function has
 import type { FunctionInfo, ManagerData, ParamInfo, Registry, Schema } from "../shared/api";
-import { filterKeys, isPlainObject, mapValues, tagOf } from "../shared/json";
+import { filterKeys, isPlainObject, mapValues, refTarget } from "../shared/json";
 import { itemEntries, managerType } from "../shared/managers";
 import { isIterationDict, isNullType } from "../shared/schemas";
 
@@ -52,7 +52,7 @@ function withTargetParam(
   registry: Registry | null,
 ): Params {
   const takesFunction = params.target?.schema["x-ref"]?.includes("MdpFn");
-  const targetRef = tagOf(args.target) === "$ref" ? (args.target as { $ref: unknown }).$ref : null;
+  const targetRef = refTarget(args.target);
   if (!takesFunction || !params.param || targetRef === null) return params;
 
   const target = managers.flatMap(itemEntries).find((entry) => entry.ref === targetRef);
@@ -74,7 +74,7 @@ function withTargetParam(
  */
 function withCommandNames(params: Params, args: Record<string, unknown>, managers: ManagerData[]): Params {
   const takesCommand = params.command?.schema["x-ref"]?.includes("CommandManager");
-  const commandId = tagOf(args.command) === "$ref" ? (args.command as { $ref: unknown }).$ref : null;
+  const commandId = refTarget(args.command);
   const range = managers.find((manager) => manager.id === commandId)?.args.range;
   if (!takesCommand || range === undefined) return params;
 

@@ -100,7 +100,12 @@ def release_tag(target: str, version: Version | str) -> str:
 
 def version_command(target: str) -> str:
     """The just command that tags a release of ``target``, for error messages."""
-    return "just version-studio" if target == STUDIO else "just version"
+    commands = {
+        "genesis-forge": "just version-forge",
+        "genesis-forge-runtime": "just version-runtime",
+        STUDIO: "just version-studio",
+    }
+    return commands.get(target, "just version")
 
 
 """

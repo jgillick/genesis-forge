@@ -2,7 +2,8 @@ import { isPlainObject } from "../shared/json";
 
 type RunnerConfig = Record<string, unknown>;
 
-// rsl_rl's own name for its wandb logger, and an older one
+// rsl_rl's own name for its wandb logger, and an older one. A test checks that the server has the
+// same ones, in its logs_to_wandb.
 const WANDB_LOGGERS: unknown[] = ["WandbLogWriter", "wandb"];
 
 /** Whether a runner config's logger is wandb. It's a name, or an object with a `class_name`. */

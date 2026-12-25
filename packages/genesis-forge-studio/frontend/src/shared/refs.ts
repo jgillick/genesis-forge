@@ -1,7 +1,7 @@
 // What a $ref in a spec can point to, and finding and renaming the refs to something
 import type { ManagerData, Registry, SpecData } from "./api";
-import { itemEntries } from "./managers";
-import { isPlainObject, mapValues, tagOf } from "./json";
+import { itemEntries, managerType } from "./managers";
+import { isPlainObject, mapValues, renameKey, tagOf } from "./json";
 import { objectsLabel } from "./words";
 
 /** Something a $ref can point to. */
@@ -98,6 +98,26 @@ export function renameRefs<T>(value: T, from: string, to: string): T {
   return Object.fromEntries(renamed) as T;
 }
 
+/** The reward that a curriculum function or condition names in its settings, or null. */
+function rewardNamedBy(fn: Record<string, unknown>, registry: Registry | null): string | null {
+  const category = registry?.functions[String(fn.$fn)]?.category ?? "";
+  const canNameReward = category === "curriculum" || category === "condition";
+  const reward = isPlainObject(fn.args) ? fn.args.reward : undefined;
+  return canNameReward && typeof reward === "string" ? reward : null;
+}
+
+/** How many of the curriculum's functions and conditions name this reward, at any depth of a value. */
+export function countRewardNames(value: unknown, registry: Registry | null, reward: string): number {
+  const countIn = (items: unknown[]) =>
+    items.reduce<number>((total, item) => total + countRewardNames(item, registry, reward), 0);
+  const isList = Array.isArray(value);
+  if (isList) return countIn(value);
+  const isObject = isPlainObject(value);
+  if (!isObject) return 0;
+  const isNamed = rewardNamedBy(value, registry) === reward;
+  return countIn(Object.values(value)) + (isNamed ? 1 : 0);
+}
+
 /**
  * A copy of the managers where the curriculum's functions and conditions that name the reward
  * `from` name `to` instead. They name a reward by its text, not with a $ref.
@@ -109,11 +129,43 @@ export function renameRewardNames(managers: ManagerData[], registry: Registry | 
     const isObject = isPlainObject(value);
     if (!isObject) return value;
     const renamed = mapValues(value, renameIn);
+    const isNamed = rewardNamedBy(value, registry) === from;
     const { args } = renamed;
-    const category = registry?.functions[String(value.$fn)]?.category ?? "";
-    const canNameReward = category === "curriculum" || category === "condition";
-    const namesReward = canNameReward && isPlainObject(args) && args.reward === from;
-    return namesReward ? { ...renamed, args: { ...args, reward: to } } : renamed;
+    return isNamed && isPlainObject(args) ? { ...renamed, args: { ...args, reward: to } } : renamed;
   };
   return managers.map((manager) => ({ ...manager, args: mapValues(manager.args, renameIn) }));
+}
+
+/** Where an item is in a spec's managers, like the reward "height" in the argument "cfg" of "rewards". */
+export interface ItemPlace {
+  managerId: string;
+  param: string;
+  name: string;
+}
+
+const itemRef = ({ managerId, param, name }: ItemPlace) => `${managerId}.${param}.${name}`;
+
+const isRewardIn = (managers: ManagerData[], registry: Registry | null, { managerId }: ItemPlace) =>
+  managers.some((manager) => manager.id === managerId && managerType(registry, manager) === "reward");
+
+/** How many places in the spec use an item, by a $ref or by a reward's name. */
+export function countItemUses(managers: ManagerData[], registry: Registry | null, item: ItemPlace): number {
+  const refs = countManagerRefs(managers, itemRef(item));
+  const isReward = isRewardIn(managers, registry, item);
+  if (!isReward) return refs;
+  const names = managers.map((manager) => countRewardNames(manager.args, registry, item.name));
+  return names.reduce((total, count) => total + count, refs);
+}
+
+/** A copy of the managers where an item has another name, and everything that uses it does too. */
+export function renameItem(managers: ManagerData[], registry: Registry | null, item: ItemPlace, to: string) {
+  const { managerId, param, name } = item;
+  const withItem = managers.map((manager) => {
+    const items = manager.args[param];
+    const hasItem = manager.id === managerId && isPlainObject(items);
+    return hasItem ? { ...manager, args: { ...manager.args, [param]: renameKey(items, name, to) } } : manager;
+  });
+  const withRefs = renameRefs(withItem, itemRef(item), itemRef({ ...item, name: to }));
+  const isReward = isRewardIn(managers, registry, item);
+  return isReward ? renameRewardNames(withRefs, registry, name, to) : withRefs;
 }

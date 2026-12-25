@@ -28,9 +28,9 @@ export function RenameInput({
       setDraft(value);
       return;
     }
-    const refusal = onRename(newName);
-    setProblem(refusal);
-    if (refusal) setDraft(value);
+    setProblem(onRename(newName));
+    // Show the name as it is. If it was renamed, the new one comes in as the value.
+    setDraft(value);
   };
 
   return (

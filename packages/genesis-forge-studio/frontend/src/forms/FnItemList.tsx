@@ -9,6 +9,7 @@ import { itemSections } from "./itemSections";
 import { newItem } from "../pages/items";
 import type { Schema } from "../shared/api";
 import { isPlainObject } from "../shared/json";
+import { itemNameProblem } from "../shared/names";
 
 /**
  * A dict of items that each hold a function, like rewards. You add an item by picking its
@@ -44,7 +45,7 @@ export function FnItemList({
     code?.open({ module: kind.module, category, create: true, onUse: (fnName) => addFunction(fnName, extra) });
   };
   const renameItem = (from: string, to: string) => {
-    const problem = rename(from, to);
+    const problem = itemNameProblem(to, Object.keys(items)) ?? rename(from, to);
     if (!problem) setOpenItem(to);
     return problem;
   };

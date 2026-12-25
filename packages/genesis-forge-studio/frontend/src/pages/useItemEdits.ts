@@ -3,6 +3,7 @@ import { useBuilder } from "../builder/BuilderContext";
 import type { OpenManager } from "../builder/layout";
 import { FormContext } from "../forms/formContext";
 import { filterKeys } from "../shared/json";
+import { confirmRemoval } from "./confirmRemoval";
 import { itemsIn, newItem } from "./items";
 import type { ItemGroup } from "./items";
 
@@ -12,7 +13,7 @@ export function useItemEdits(
   { param, item }: ItemGroup,
   onSelect: (name: string | null) => void,
 ) {
-  const { registry, edit } = useBuilder();
+  const { spec, registry, edit } = useBuilder();
   const { targets } = useContext(FormContext);
   const items = itemsIn(manager, param);
   const setItems = (newItems: Record<string, unknown>) =>
@@ -27,6 +28,8 @@ export function useItemEdits(
     onSelect(name);
   };
   const remove = (name: string) => {
+    const agreed = confirmRemoval(spec.managers, registry, { managerId: manager.id, param, name });
+    if (!agreed) return;
     setItems(filterKeys(items, (other) => other !== name));
     if (selected === name) onSelect(null);
   };

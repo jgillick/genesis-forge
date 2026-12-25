@@ -129,7 +129,13 @@ export function App() {
 
       <main className={`main${shownView === "build" ? " wide" : ""}`}>
         {workspaceInfo.needs_trust && <TrustBanner workspace={workspace} onTrusted={showWorkspace} />}
-        {error && (
+        {!lifetime.isAnswering && (
+          <div className="banner error" role="alert">
+            The studio isn't answering, so it may have quit. Open it again from your apps, or run gf-studio. This page
+            goes on when it's back.
+          </div>
+        )}
+        {lifetime.isAnswering && error && (
           <div className="banner error" role="alert">
             {error}
             <button className="link" onClick={() => setError(null)}>

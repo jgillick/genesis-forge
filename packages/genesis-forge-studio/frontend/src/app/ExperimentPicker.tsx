@@ -100,6 +100,8 @@ export function ExperimentPicker({
               className="link quit"
               onClick={() => {
                 setOpen(false);
+                // This button goes away with the menu, and the dialog gives the focus back when it closes
+                button.current?.focus();
                 onQuit();
               }}
             >

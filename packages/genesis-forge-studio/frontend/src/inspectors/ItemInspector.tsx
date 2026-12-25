@@ -1,11 +1,13 @@
 import { useBuilder } from "../builder/BuilderContext";
 import { managerTitle } from "../builder/purposes";
 import { ItemEditor } from "../forms/ItemEditor";
+import { confirmRemoval } from "../pages/confirmRemoval";
 import { itemWord } from "../pages/itemRows";
 import { itemGroupOf } from "../pages/items";
-import { isPlainObject, renameKey } from "../shared/json";
-import { managerPath, managerType } from "../shared/managers";
-import { renameRefs, renameRewardNames } from "../shared/refs";
+import { isPlainObject } from "../shared/json";
+import { managerPath } from "../shared/managers";
+import { itemNameProblem } from "../shared/names";
+import { renameItem } from "../shared/refs";
 
 interface ItemInspectorProps {
   /** The manager's id */
@@ -29,23 +31,23 @@ export function ItemInspector({ id, itemName }: ItemInspectorProps) {
     );
   }
   const path = `${managerPath(index, manager.id)}.${group.param}.${itemName}`;
+  const place = { managerId: id, param: group.param, name: itemName };
   const setItems = (next: Record<string, unknown>) =>
     edit((draft) => {
       draft.managers[index].args[group.param] = next;
     });
   const rename = (to: string) => {
-    if (!to || to === itemName || to in items) return `'${to}' is already taken.`;
-    const refPrefix = `${id}.${group.param}.`;
-    const isReward = managerType(registry, manager) === "reward";
+    const problem = itemNameProblem(to, Object.keys(items));
+    if (problem) return problem;
     edit((draft) => {
-      draft.managers[index].args[group.param] = renameKey(items, itemName, to);
-      draft.managers = renameRefs(draft.managers, `${refPrefix}${itemName}`, `${refPrefix}${to}`);
-      if (isReward) draft.managers = renameRewardNames(draft.managers, registry, itemName, to);
+      draft.managers = renameItem(draft.managers, registry, place, to);
     });
     select({ kind: "manager", id, item: to });
     return null;
   };
   const remove = () => {
+    const agreed = confirmRemoval(spec.managers, registry, place);
+    if (!agreed) return;
     const { [itemName]: _, ...otherItems } = items;
     setItems(otherItems);
     select({ kind: "manager", id });

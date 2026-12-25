@@ -191,7 +191,7 @@ export const FUNCTION_KINDS: Record<string, FunctionKind> = {
     base: "MdpFn",
     name: "new_condition",
     returns:
-      "One True or False for all the environments together. The curriculum only runs its function when it's True.",
+      "For a curriculum's When: one True or False. For terrain_level's Promote and Demote, which pass envs_idx: a True or False for each of those environments, shape (len(envs_idx),).",
     body: `    """
     True once training has reached an iteration. This line is the help in the studio.
 
@@ -202,8 +202,11 @@ export const FUNCTION_KINDS: Record<string, FunctionKind> = {
 
     iteration: int = 100
 
-    def __call__(self, env: GenesisEnv) -> bool:
-        return env.iteration >= self.iteration
+    def __call__(self, env: GenesisEnv, envs_idx: torch.Tensor | None = None) -> bool | torch.Tensor:
+        reached = env.iteration >= self.iteration
+        if envs_idx is None:
+            return reached
+        return torch.full((len(envs_idx),), reached, device=gs.device)
 `,
   },
 };

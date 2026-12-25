@@ -1,11 +1,17 @@
 import { expect, it } from "vitest";
-import { fullMatch, groupPatterns, managerIdProblem, nameMatches, newManagerId } from "./names";
+import { fullMatch, groupPatterns, itemNameProblem, managerIdProblem, nameMatches, newManagerId } from "./names";
 
 it("refuses an id that's taken, means part of the scene, or isn't a Python name", () => {
   expect(managerIdProblem("rewards", ["rewards"])).toMatch("already taken");
   expect(managerIdProblem("robot", [])).toMatch("part of the scene");
   expect(managerIdProblem("2nd", [])).toMatch("start with a digit");
   expect(managerIdProblem("second", ["rewards"])).toBeNull();
+});
+
+it("refuses an item's name that a $ref couldn't use", () => {
+  expect(itemNameProblem("push.harder", [])).toMatch("dot");
+  expect(itemNameProblem("push", ["push"])).toMatch("already taken");
+  expect(itemNameProblem("push harder", ["push"])).toBeNull();
 });
 
 it("names a new manager after its class, with a number once that's taken", () => {

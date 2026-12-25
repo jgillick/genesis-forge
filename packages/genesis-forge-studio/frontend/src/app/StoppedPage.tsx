@@ -5,7 +5,7 @@ export function StoppedPage() {
       <div className="modal" role="status">
         <h2>The studio has quit</h2>
         <p className="muted">
-          You can close this window. To open the studio again, run <code>gf-studio</code>.
+          You can close this window. To open the studio again, use its icon in your apps, or run <code>gf-studio</code>.
         </p>
       </div>
     </div>

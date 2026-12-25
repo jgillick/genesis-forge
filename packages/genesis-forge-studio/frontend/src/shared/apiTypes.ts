@@ -57,6 +57,8 @@ export interface AppStatus {
   training: boolean;
   /** Whether closing this page quits the studio, and so stops the run */
   closing_stops_training: boolean;
+  /** Whether another window of the studio has unsaved edits */
+  others_have_edits: boolean;
 }
 
 export interface WorkspaceInfo {

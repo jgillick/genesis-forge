@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { countRefs, refTargets, renameRefs, renameRewardNames } from "./refs";
+import { countItemUses, countRefs, refTargets, renameItem, renameRefs, renameRewardNames } from "./refs";
 import { testRegistry, testSpec } from "./testSpec";
 
 it("lists everything in the spec a $ref can point to", () => {
@@ -47,4 +47,36 @@ it("renames a reward where the curriculum names it, and nowhere else", () => {
     { id: "curriculum", class: "CurriculumManager", args: { cfg: { ramp: itemFor(reward), other } } },
   ];
   expect(renameRewardNames(managersWith("height"), registry, "height", "tall")).toEqual(managersWith("tall"));
+});
+
+it("counts what uses an item, and renames it everywhere", () => {
+  const registry = testRegistry({
+    RewardManager: { type: "reward", kinds: [], doc: "", params: {} },
+    CurriculumManager: { type: "curriculum", kinds: [], doc: "", params: {} },
+  });
+  registry.functions["curriculum.reward_weight"] = { category: "curriculum", doc: "", params: {} };
+  const managersWith = (reward: string) => [
+    { id: "rewards", class: "RewardManager", args: { cfg: { [reward]: { fn: { $fn: "rewards.base_height" } } } } },
+    {
+      id: "curriculum",
+      class: "CurriculumManager",
+      args: {
+        cfg: {
+          ramp: { fn: { $fn: "curriculum.reward_weight", args: { reward } } },
+          // An item of another manager with the reward's name
+          height: { fn: { $fn: "curriculum.fn_param", args: { target: { $ref: `rewards.cfg.${reward}` } } } },
+        },
+      },
+    },
+  ];
+  const managers = managersWith("height");
+  const reward = { managerId: "rewards", param: "cfg", name: "height" };
+  expect(countItemUses(managers, registry, reward)).toBe(2);
+  expect(renameItem(managers, registry, reward, "tall")).toEqual(managersWith("tall"));
+
+  const other = { managerId: "curriculum", param: "cfg", name: "height" };
+  expect(countItemUses(managers, registry, other)).toBe(0);
+  const renamed = renameItem(managers, registry, other, "taller");
+  expect(renamed[0]).toEqual(managers[0]);
+  expect(Object.keys(renamed[1].args.cfg as object)).toEqual(["ramp", "taller"]);
 });

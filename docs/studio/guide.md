@@ -83,7 +83,7 @@ The **Build** view has three parts:
 | Watching              | [Monitors](../guide/managers/monitor.md), which log values like the power your motors draw                                              |
 | Training              | The training settings, and your own Python modules                                                                                      |
 
-A group only shows once it has something in it. Every manager from Genesis Forge is in **+ Add a manager…**, below the groups, with a line about what it does.
+A group only shows once it has something in it. The managers from Genesis Forge are in **+ Add a manager…**, below the groups, with a line about what each one does. The [curriculum manager](../guide/curriculum.md) is the exception: to use it, [export to code](#export-to-code).
 
 Your edits aren't saved until you save them, with **Save** or ⌘S (Ctrl+S on Linux and Windows). Undo and redo are next to it. The status beside them shows any problems the studio finds in the spec, such as a reward that's missing a required setting.
 

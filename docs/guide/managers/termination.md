@@ -137,11 +137,13 @@ If you mark a failure as a timeout, the robot won't learn to avoid it. If you le
 
 ## Curriculum-based termination
 
-Adjust termination criteria during training. See the [Curriculum guide](../curriculum.md) for more:
+Make termination criteria stricter as training progresses, with a [Curriculum Manager](../curriculum.md):
 
 ```python
 class MyEnv(ManagedEnvironment):
     def config(self):
+        bad_orientation = terminations.bad_orientation(limit_angle=25)
+        too_low = terminations.base_height_below_minimum(minimum_height=0.05)
         self.termination_manager = TerminationManager(
             self,
             term_cfg={
@@ -149,40 +151,30 @@ class MyEnv(ManagedEnvironment):
                     "fn": terminations.timeout(),
                     "time_out": True,
                 },
-                "bad_orientation": {
-                    "fn": terminations.bad_orientation(limit_angle=25),
-                },
-                "too_low": {
-                    "fn": terminations.base_height_below_minimum(minimum_height=0.05),
-                },
+                "bad_orientation": {"fn": bad_orientation},
+                "too_low": {"fn": too_low},
             },
         )
 
-    def step(self, actions):
-        self.update_curriculum()
-        return super().step(actions)
-
-    def update_curriculum(self):
-        """Make termination criteria stricter over time."""
-        if self.step_count < 20_000:
-            # Early: keep the starting values
-            return
-        elif self.step_count < 50_000:
-            # Mid: moderate
-            limit_angle = 20
-            height_threshold = 0.10
-        else:
-            # Late: strict
-            limit_angle = 17
-            height_threshold = 0.15
-
-        # Update termination parameters
-        self.termination_manager.term_cfg[
-            "bad_orientation"
-        ].fn.limit_angle = limit_angle
-        self.termination_manager.term_cfg[
-            "too_low"
-        ].fn.minimum_height = height_threshold
+        self.curriculum_manager = CurriculumManager(
+            self,
+            cfg={
+                "bad_orientation": {
+                    "fn": curriculum.fn_param(
+                        target=bad_orientation,
+                        param="limit_angle",
+                        iterations={800: 20, 2000: 17},
+                    ),
+                },
+                "too_low": {
+                    "fn": curriculum.fn_param(
+                        target=too_low,
+                        param="minimum_height",
+                        iterations={800: 0.10, 2000: 0.15},
+                    ),
+                },
+            },
+        )
 ```
 
 ## Logging and analysis

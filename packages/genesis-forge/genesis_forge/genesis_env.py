@@ -24,6 +24,8 @@ class GenesisEnv:
         max_episode_length_sec: Maximum episode length in seconds.
         max_episode_random_scaling: Scale the maximum episode length by this amount (+/-) so that not all environments reset at the same time.
         extras_logging_key: The key used, in info/extras dict, which is returned by step and reset functions, to send data to tensorboard by the RL agent.
+        steps_per_iteration: How many times the training loop steps the environment in each training iteration
+                             (``num_steps_per_env`` in RSL-RL, ``rollouts`` in skrl). `iteration` is counted from it.
 
     Example::
 
@@ -61,6 +63,7 @@ class GenesisEnv:
         max_episode_length_sec: int | None = 10,
         max_episode_random_scaling: float = 0.0,
         extras_logging_key: str = "episode",
+        steps_per_iteration: int | None = None,
     ):
         self.dt = dt
         self.device = gs.device
@@ -77,6 +80,16 @@ class GenesisEnv:
         self._last_actions: torch.Tensor = None
 
         self.step_count: int = 0
+        if steps_per_iteration is not None and steps_per_iteration < 1:
+            raise ValueError(
+                f"steps_per_iteration must be at least 1, got {steps_per_iteration}"
+            )
+
+        self.steps_per_iteration = steps_per_iteration
+        """How many times the training loop steps the environment in each training iteration."""
+
+        # Not 0 when training resumes from a checkpoint
+        self._first_iteration: int = 0
         self.episode_length = torch.zeros(
             (self.num_envs,), device=gs.device, dtype=torch.int32
         )
@@ -90,12 +103,7 @@ class GenesisEnv:
         self._base_max_episode_length = None
         self._max_episode_random_scaling = max_episode_random_scaling
         if max_episode_length_sec and max_episode_length_sec > 0:
-            self.max_episode_length = torch.zeros(
-                (self.num_envs,), device=gs.device, dtype=gs.tc_int
-            )
-            self.max_episode_length[:] = self.set_max_episode_length(
-                max_episode_length_sec
-            )
+            self.set_max_episode_length(max_episode_length_sec)
 
     """
     Properties
@@ -120,6 +128,28 @@ class GenesisEnv:
         This is an alias of the `dt` property.
         """
         return self.dt
+
+    @property
+    def iteration(self) -> int:
+        """
+        The training iteration the most recent step belongs to, counted from 0.
+
+        It's counted from the step count and `steps_per_iteration`. Without
+        `steps_per_iteration`, every step counts as an iteration.
+
+        When you resume from a checkpoint, set it to the checkpoint's iteration before
+        training, so the count continues from there::
+
+            runner.load(checkpoint)
+            env.iteration = runner.current_learning_iteration
+        """
+        steps_per_iteration = self.steps_per_iteration or 1
+        previous_steps = max(self.step_count - 1, 0)
+        return self._first_iteration + previous_steps // steps_per_iteration
+
+    @iteration.setter
+    def iteration(self, iteration: int):
+        self._first_iteration += iteration - self.iteration
 
     @property
     def max_episode_length_sec(self) -> int | None:
@@ -176,7 +206,8 @@ class GenesisEnv:
 
     def set_max_episode_length(self, max_episode_length_sec: int) -> int:
         """
-        Set or change the maximum episode length.
+        Set or change the maximum episode length. Each environment gets the new length the
+        next time it resets.
 
         Args:
             max_episode_length_sec: The maximum episode length in seconds.
@@ -186,6 +217,13 @@ class GenesisEnv:
         """
         self._max_episode_length_sec = max_episode_length_sec
         self._base_max_episode_length = math.ceil(max_episode_length_sec / self.dt)
+        if self.max_episode_length is None:
+            self.max_episode_length = torch.full(
+                (self.num_envs,),
+                self._base_max_episode_length,
+                device=gs.device,
+                dtype=gs.tc_int,
+            )
         return self._base_max_episode_length
 
     """
@@ -267,22 +305,18 @@ class GenesisEnv:
             self.episode_length[env_ids] = 0
             self.reset_envs_mask[env_ids] = True
 
-        # Randomize max episode length for env_ids
-        if (
-            len(env_ids) > 0
-            and self._max_episode_random_scaling > 0.0
-            and self._base_max_episode_length is not None
-        ):
-            max_random_scaling = (
-                self._base_max_episode_length * self._max_episode_random_scaling
+        # Start the new episodes with the current max length, which can change during training
+        if env_ids.numel() > 0 and self._base_max_episode_length is not None:
+            length = torch.full(
+                (env_ids.numel(),),
+                self._base_max_episode_length,
+                device=gs.device,
+                dtype=gs.tc_float,
             )
-            randomization = (
-                torch.empty((env_ids.numel(),), device=gs.device).uniform_(-1.0, 1.0)
-                * max_random_scaling
-            )
-            self.max_episode_length[env_ids] = torch.round(
-                self._base_max_episode_length + randomization
-            ).to(gs.tc_int)
+            if self._max_episode_random_scaling > 0.0:
+                scale = self._max_episode_random_scaling
+                length *= 1.0 + torch.empty_like(length).uniform_(-scale, scale)
+            self.max_episode_length[env_ids] = torch.round(length).to(gs.tc_int)
 
         return None, self.extras
 

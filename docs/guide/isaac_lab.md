@@ -14,7 +14,7 @@ This page shows where things have moved, and what to watch for when you bring an
 | **Pointing at a robot or joints** | `SceneEntityCfg("robot", joint_names=[...])` | Pass in the entity: `entity=self.robot` |
 | **Robot model** | USD | URDF, MJCF or USD |
 | **Running a task** | Register it with `gym.register`, then run `train.py --task=...` | Your own `train.py` creates your environment class |
-| **Curriculum** | `CurriculumManager` | A few lines of your own code. See [Curriculum](curriculum.md) |
+| **Curriculum** | `CurriculumManager` | `CurriculumManager`, with changes keyed on the training iteration. See [Curriculum](curriculum.md) |
 | **Deploying to a robot** | Not included | [Export a bundle](deployment.md), and run it with a numpy-only runtime |
 
 ## Where things moved

@@ -588,6 +588,48 @@ def test_generate_random_env_pos_requires_a_tensor_with_one_entry_per_env(env):
 
 
 """
+generate_center_env_pos()
+"""
+
+
+def test_generate_center_env_pos_places_each_env_at_its_subterrains_center(env):
+    mgr = make_manager(env, make_subterrain_setup())
+    per_env = torch.tensor([0, 1, 2, 3])
+
+    result = mgr.generate_center_env_pos(subterrain=per_env, height_offset=0.0)
+
+    centers = [
+        [(x_min + x_max) / 2, (y_min + y_max) / 2]
+        for x_min, x_max, y_min, y_max in mgr.get_subterrain_bounds(per_env).tolist()
+    ]
+    assert result[:, :2].tolist() == centers
+
+
+def test_generate_center_env_pos_without_a_subterrain_is_the_terrains_center(env):
+    env.terrain = make_plane()
+    mgr = TerrainManager(env, terrain=env.terrain)
+    mgr.build()
+
+    result = mgr.generate_center_env_pos(height_offset=0.05)
+
+    x_min, x_max, y_min, y_max = mgr.get_bounds()
+    assert torch.allclose(result[:, 0], torch.full((4,), (x_min + x_max) / 2))
+    assert torch.allclose(result[:, 1], torch.full((4,), (y_min + y_max) / 2))
+    assert torch.allclose(result[:, 2], torch.full((4,), 0.05))
+
+
+def test_generate_center_env_pos_records_each_envs_subterrain_and_position(env):
+    mgr = make_manager(env, make_subterrain_setup())
+    mgr._env_pos_buffer[:] = -1.0
+
+    result = mgr.generate_center_env_pos(envs_idx=[0, 2], subterrain="stairs")
+
+    assert mgr.env_subterrain.tolist() == [2, -1, 2, -1]
+    assert torch.equal(mgr._env_pos_buffer[[0, 2]], result)
+    assert torch.all(mgr._env_pos_buffer[[1, 3]] == -1.0)
+
+
+"""
 TerrainLayout-backed manager
 """
 
@@ -602,6 +644,28 @@ def test_a_layout_names_the_subterrains(env):
     assert mgr.terrain_map.types == ("flat_terrain",) * 4
     assert mgr.get_bounds() == (0.0, 4.0, 0.0, 4.0)
     assert mgr.get_bounds("high") == (2.0, 4.0, 0.0, 2.0)
+
+
+def test_a_layout_gives_the_level_of_each_subterrain(env):
+    layout = terrain.TerrainLayout(
+        LayoutScene(),
+        subterrain_size=(2.0, 2.0),
+        horizontal_scale=0.5,
+        grid=[
+            [terrain.Flat(name="a", level=2), terrain.Flat(name="b")],
+            [terrain.Flat(name="c", level=5), terrain.Flat(name="d", level=2)],
+        ],
+    )
+    mgr = TerrainManager(env, layout=layout)
+    mgr.build()
+
+    assert mgr.subterrain_levels == (2, 0, 5, 2)
+
+
+def test_a_terrain_without_a_layout_has_no_subterrain_levels(env):
+    mgr = make_manager(env, make_subterrain_setup())
+
+    assert mgr.subterrain_levels is None
 
 
 def test_a_repeated_layout_name_selects_any_of_its_subterrains(env):

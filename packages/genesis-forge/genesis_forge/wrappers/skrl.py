@@ -16,6 +16,19 @@ class SkrlEnvWrapper(SkrlWrapper, GenesisWrapper):
     can_be_wrapped = False
 
     @property
+    def env(self):
+        """
+        The wrapped environment. skrl's wrapper stores it as ``_env``, and the Genesis Forge
+        wrapper properties read it as ``env``.
+        """
+        return self._env
+
+    @property
+    def unwrapped(self):
+        """The bare environment, underneath all layers of wrappers."""
+        return self._unwrapped
+
+    @property
     def action_space(self) -> spaces.Space:
         """The action space of the environment."""
         return self._env.action_space

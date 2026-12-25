@@ -6,6 +6,7 @@ from genesis_forge import ManagedEnvironment
 from genesis_forge.managers import (
     ActuatorManager,
     ContactManager,
+    CurriculumManager,
     EventManager,
     ObservationManager,
     PositionActionManager,
@@ -13,9 +14,7 @@ from genesis_forge.managers import (
     TerminationManager,
     VelocityCommandManager,
 )
-from genesis_forge.mdp import observations, reset, rewards, terminations
-
-CURRICULUM_CHECK_EVERY_STEPS = 100
+from genesis_forge.mdp import curriculum, observations, reset, rewards, terminations
 
 
 class Go2GaitTrainingEnv(ManagedEnvironment):
@@ -30,15 +29,16 @@ class Go2GaitTrainingEnv(ManagedEnvironment):
         max_episode_length_s: int | None = 20,
         headless: bool = True,
         gamepad_control: bool = False,
+        steps_per_iteration: int | None = None,
     ):
         super().__init__(
             num_envs=num_envs,
             dt=dt,
             max_episode_length_sec=max_episode_length_s,
             max_episode_random_scaling=0.4,
+            steps_per_iteration=steps_per_iteration,
         )
         self._gamepad_control = gamepad_control
-        self._next_curriculum_check_step = CURRICULUM_CHECK_EVERY_STEPS
 
         # Construct the scene
         self.scene = gs.Scene(
@@ -319,42 +319,42 @@ class Go2GaitTrainingEnv(ManagedEnvironment):
             },
         )
 
+        ##
+        # Curriculum
+        # Start with one gait, and add the next once the robot has learned the ones it has
+        self.curriculum_manager = CurriculumManager(
+            self,
+            cfg={
+                # Add a gait, and widen the gait period range, when the gait phase reward
+                # is over 0.75
+                "gaits": {
+                    "when": curriculum.reward_at_least(
+                        reward="gait_phase_reward", threshold=0.75
+                    ),
+                    "fn": self.gait_command_manager.add_gait,
+                    # Give the robot a few iterations with the new gait before checking again
+                    "cooldown_iterations": 4,
+                },
+                "gait_period": {
+                    "when": curriculum.reward_at_least(
+                        reward="gait_phase_reward", threshold=0.75
+                    ),
+                    "fn": self.gait_command_manager.widen_gait_period_range,
+                    "cooldown_iterations": 4,
+                },
+                # Widen the foot clearance range when the foot height reward is over 0.8
+                "foot_clearance": {
+                    "when": curriculum.reward_at_least(
+                        reward="foot_height_reward", threshold=0.8
+                    ),
+                    "fn": self.gait_command_manager.widen_foot_clearance_range,
+                    "cooldown_iterations": 4,
+                },
+            },
+        )
+
     def step(self, actions: torch.Tensor):
         # Render the camera if not headless
         if self._gamepad_control:
             self.camera.render()
         return super().step(actions)
-
-    def reset(self, envs_idx: list[int] | None = None):
-        reset = super().reset(envs_idx)
-        if envs_idx is not None:
-            self.update_curriculum()
-        return reset
-
-    def update_curriculum(self):
-        """
-        Check the curriculum
-        """
-        # Limit how often we check/update the curriculum
-        if self.step_count < self._next_curriculum_check_step:
-            return
-        self._next_curriculum_check_step = (
-            self.step_count + CURRICULUM_CHECK_EVERY_STEPS
-        )
-
-        # Gait phase
-        # Increase gaits and period range if the base gait reward is over 0.7
-        gait_phase_reward = self.reward_manager.last_episode_mean_reward(
-            "gait_phase_reward", before_weight=True
-        )
-        if gait_phase_reward > 0.75:
-            self.gait_command_manager.increment_num_gaits()
-            self.gait_command_manager.increment_gait_period_range()
-
-        # Foot clearance
-        # Increase foot clearance range, if the base reward is over 0.8
-        foot_height_reward = self.reward_manager.last_episode_mean_reward(
-            "foot_height_reward", before_weight=True
-        )
-        if foot_height_reward > 0.8:
-            self.gait_command_manager.increment_foot_clearance_range()

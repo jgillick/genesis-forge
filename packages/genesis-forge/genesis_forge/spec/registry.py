@@ -69,6 +69,10 @@ MANAGER_TYPES: list[tuple[str, str]] = [
     ("Monitor", "monitor"),
 ]
 
+# The managers to leave out of the catalog. The catalog doesn't have the curriculum functions,
+# so there would be nothing to put in a CurriculumManager.
+MANAGERS_LEFT_OUT = frozenset({"CurriculumManager"})
+
 # The gs.options classes a spec can set options of, by their key in the spec's scene. Each has
 # the options to leave out of the catalog. Both leave out dt, which the env options set.
 GENESIS_OPTIONS: dict[str, tuple[str, frozenset[str]]] = {
@@ -322,7 +326,8 @@ class Registry:
         for name in manager_module.__all__:
             cls = getattr(manager_module, name)
             is_abstract = name.startswith("Base")
-            is_usable = self._is_manager(cls) and not is_abstract
+            is_left_out = is_abstract or name in MANAGERS_LEFT_OUT
+            is_usable = self._is_manager(cls) and not is_left_out
             if is_usable:
                 self.managers[name] = self._manager_info(name, cls)
 

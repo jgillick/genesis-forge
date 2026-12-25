@@ -71,6 +71,7 @@ API reference to look up the exact settings of a class or function.
 - [ActuatorManager](https://docs.genesisforge.io/en/latest/api/managers/actuator.md)
 - [Config Items](https://docs.genesisforge.io/en/latest/api/managers/config_item.md)
 - [ContactManager](https://docs.genesisforge.io/en/latest/api/managers/contact.md)
+- [CurriculumManager](https://docs.genesisforge.io/en/latest/api/managers/curriculum.md)
 - [EntityManager](https://docs.genesisforge.io/en/latest/api/managers/entity.md)
 - [EventManager](https://docs.genesisforge.io/en/latest/api/managers/event.md)
 - [Monitors](https://docs.genesisforge.io/en/latest/api/managers/monitor.md)
@@ -94,6 +95,7 @@ API reference to look up the exact settings of a class or function.
 ## API reference: MDP functions
 
 - [Overview](https://docs.genesisforge.io/en/latest/api/mdp/index.md)
+- [Curriculum](https://docs.genesisforge.io/en/latest/api/mdp/curriculum.md)
 - [Events](https://docs.genesisforge.io/en/latest/api/mdp/events.md)
 - [MdpFn Base Classes](https://docs.genesisforge.io/en/latest/api/mdp/mdp_fn.md)
 - [Observations](https://docs.genesisforge.io/en/latest/api/mdp/observations.md)

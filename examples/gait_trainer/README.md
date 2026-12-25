@@ -29,11 +29,11 @@ This leads to natural gait emergence without requiring reference trajectories or
 
 ### Curriculum learning
 
-For a complex training program like this, it's best to setup a curriculum learning process. This way the robot has the ability to learn one behavior before being expected to learn the rest. In this case, we start by only teaching the first gait. When the gait reward is high enough, we add add an additional. This repeats until we've included all configured gaits. Further, until all the gaits are mastered, the newest gaits are trained on more environments than the previous gaits.
+For a complex training program like this, it's best to set up a curriculum. This way the robot has the ability to learn one behavior before being expected to learn the rest. In this case, we start by only teaching the first gait. When the gait reward is high enough, we add another. This repeats until we've included all configured gaits. Further, until all the gaits are mastered, the newest gaits are trained on more environments than the previous gaits.
 
 Similarly, we increment the minimum foot clearance and gait period target ranges as the robot's rewards hit target values.
 
-You can see this in the `update_curriculum` function in `environment.py`.
+You can see this in the `CurriculumManager` at the end of `config()` in `environment.py`. Each change waits until its reward reaches the target. After a change, the robot gets a few training iterations to learn the new gait before the curriculum checks again.
 
 ### Privileged Observations
 

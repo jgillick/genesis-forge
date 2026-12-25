@@ -152,14 +152,6 @@ class MyFirstEnv(ManagedEnvironment):
             torch.zeros((self.num_envs, 2), device=gs.device)
         )
         return super().step(actions)
-
-    def reset(self, envs_idx: torch.Tensor | list[int] | None = None):
-        # Perform any curriculum adjustments
-        self._curriculum(envs_idx)
-        return super().reset(envs_idx)
-
-    def _curriculum(self, envs_idx: torch.Tensor | Sequence[int] | None = None):
-        # ... curriculum logic here ...
 ```
 
 ## Next steps

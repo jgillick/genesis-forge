@@ -31,6 +31,10 @@ You don't need every manager to train a robot. Start with the basics, and add th
 - [Contact](contact.md) - Detect foot steps and collisions
 - [Terrain](terrain.md) - Train on rough ground
 
+**Training progress.** Add this when the full task is too hard to learn from the start:
+
+- [Curriculum](../curriculum.md) - Make the task harder as your robot gets better
+
 **Robustness and logging.** Add these to get ready for a real robot:
 
 - [Monitor](monitor.md) - Log values like motor power and torque

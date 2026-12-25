@@ -58,7 +58,12 @@ def main():
     print(f"Logging to: {exp.log_dir}")
 
     # Create the environment
-    env = Go2StandUpEnv(num_envs=args.num_envs, headless=True)
+    env = Go2StandUpEnv(
+        num_envs=args.num_envs,
+        headless=True,
+        # Each training iteration steps the environment this many times
+        steps_per_iteration=exp.cfg["num_steps_per_env"],
+    )
 
     # Record videos at regular intervals
     env = VideoWrapper(
@@ -67,7 +72,6 @@ def main():
         out_dir=exp.log_dir / "videos",
         episode_trigger=lambda episode_id: episode_id % 2 == 0,
         filename=VideoFilename.ITERATION,
-        steps_per_iteration=exp.cfg["num_steps_per_env"],
     )
 
     # Build the environment

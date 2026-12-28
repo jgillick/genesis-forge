@@ -28,6 +28,8 @@ Once you have a trained policy, a short script exports your environment into a p
 from genesis_forge.training import Experiment, export_rsl_rl_bundle
 from genesis_forge.wrappers import RslRlWrapper
 
+gs.init(logging_level="warning", backend=gs.gpu)  # <~ gs.cpu if you don't have a GPU
+
 # Build your environment
 env = MyEnv(num_envs=1)
 env = RslRlWrapper(env)

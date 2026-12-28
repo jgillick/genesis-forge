@@ -54,7 +54,8 @@ class Experiment:
             name: The experiment name.
             cfg: The training configuration, saved to the log folder so the policy can be loaded later.
                  If it isn't ready yet, pass it to `save_cfg()` when it is.
-            root: The folder that holds the log folders of all experiments.
+            root: The folder that holds the log folders of all experiments. A relative path starts from
+                  the folder you run the script from.
 
         Raises:
             ValueError: The name doesn't point to a folder inside ``root``, such as ``""`` or ``".."``.
@@ -94,7 +95,8 @@ class Experiment:
             name: The experiment name.
             checkpoint: The policy checkpoint to load: a file in the log folder, such as ``model_100.pt``,
                         or a path to one. Defaults to the latest checkpoint that matches ``checkpoint_pattern``.
-            root: The folder that holds the log folders of all experiments.
+            root: The folder that holds the log folders of all experiments. A relative path starts from
+                  the folder you run the script from.
             checkpoint_pattern: How your training library names its checkpoints, used to find the latest one.
                                 See `latest_checkpoint()`.
 
@@ -105,7 +107,8 @@ class Experiment:
         cfg_path = log_dir / cls.CONFIG_FILENAME
         if not cfg_path.exists():
             raise FileNotFoundError(
-                f"No experiment named '{name}' was found: '{cfg_path}' doesn't exist."
+                f"No experiment named '{name}' was found: '{cfg_path.resolve()}' doesn't exist. "
+                "Run from the folder you trained in, or set `root` to your logs folder."
             )
         with open(cfg_path, "rb") as f:
             [cfg] = pickle.load(f)

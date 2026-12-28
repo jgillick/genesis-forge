@@ -153,3 +153,10 @@ def test_load_a_missing_checkpoint(tmp_path):
     Experiment.create("run", {}, root=tmp_path)
     with pytest.raises(FileNotFoundError, match="model_5.pt"):
         Experiment.load("run", checkpoint="model_5.pt", root=tmp_path)
+
+
+def test_load_error_shows_the_full_path(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(FileNotFoundError) as error:
+        Experiment.load("nope")
+    assert str(tmp_path / "logs" / "nope" / "cfgs.pkl") in str(error.value)

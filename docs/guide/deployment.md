@@ -31,6 +31,8 @@ from genesis_forge.deployment import export
 from genesis_forge.training import Experiment
 from genesis_forge.wrappers import RslRlWrapper
 
+gs.init(logging_level="warning", backend=gs.gpu)  # <~ gs.cpu if you don't have a GPU
+
 # Build your environment
 env = MyEnv(num_envs=1)
 env = RslRlWrapper(env)

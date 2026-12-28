@@ -16,6 +16,18 @@ from genesis_forge.wrappers import RslRlWrapper, VideoWrapper
 
 gs.init(logging_level="warning", backend=gs.gpu)  # <~ gs.cpu if you don't have a GPU
 
+# Your RSL-RL training settings
+# See full example in basic example:
+# https://github.com/jgillick/genesis-forge/tree/main/examples/basic/train.py
+cfg = {
+    "algorithm": {"class_name": "PPO", "learning_rate": 0.001, ...},
+    "actor": {"class_name": "MLPModel", "hidden_dims": [512, 256, 128], ...},
+    "critic": {"class_name": "MLPModel", "hidden_dims": [512, 256, 128], ...},
+    "num_steps_per_env": 24,
+    "save_interval": 100,
+    ...
+}
+
 # Create the log folder, ./logs/my-robot, and save your training settings in it
 exp = Experiment.create("my-robot", cfg)
 
@@ -63,7 +75,9 @@ args = parser.parse_args()
 
 ## Training settings
 
-`cfg` is a dictionary of settings for the training algorithm. Copy it from the basic example, and leave most of it alone at first. These are the ones you're most likely to touch:
+`cfg` is a dictionary of settings for the training algorithm, and will be saved with your training logs for later evaluation. Most of the examples use [RSL-RL](https://github.com/leggedrobotics/rsl_rl), and you can see a full version in the [basic example](https://github.com/jgillick/genesis-forge/tree/main/examples/basic/train.py).
+
+For RSL-RL, these are the ones you're most likely to touch:
 
 | Setting             | What it does                                                                                                                                               |
 | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -125,7 +139,11 @@ uv run ./eval.py -e my-experiment -c model_100.pt
 Here's the part of the script that does it:
 
 ```python
+import genesis as gs
 from genesis_forge.training import Experiment, load_rsl_rl_policy, run_policy
+from genesis_forge.wrappers import RslRlWrapper
+
+gs.init(logging_level="warning", backend=gs.gpu)  # <~ gs.cpu if you don't have a GPU
 
 # Load the training settings, and find the last saved policy
 exp = Experiment.load("my-experiment")
@@ -151,6 +169,14 @@ with torch.no_grad():
 This is also where you can take over. Connect a [gamepad](gamepad.md) to drive the robot yourself, or [record a video](recording.md#record-an-evaluation) of the run.
 
 A policy that scores well can still walk badly, so always watch it before you call it done.
+
+!!! note "Can't find your experiment?"
+
+    `Experiment.load()` looks for a `logs` folder in the folder you run the script from, so run `train.py` and `eval.py` from the same folder. If your logs are somewhere else, set `root`:
+
+    ```python
+    exp = Experiment.load("my-experiment", root="/path/to/logs")
+    ```
 
 ## Continue training
 

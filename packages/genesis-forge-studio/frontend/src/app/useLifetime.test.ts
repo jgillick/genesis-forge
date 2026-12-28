@@ -139,3 +139,49 @@ it("says when the studio is gone, and when it's back", async () => {
   await act(() => vi.advanceTimersByTimeAsync(REFRESH_MS));
   expect(result.current.isAnswering).toBe(true);
 });
+
+it("closes the native window once the server knows", async () => {
+  const close = vi.fn();
+  vi.stubGlobal("pywebview", { api: { close } });
+  vi.spyOn(api, "checkIn").mockResolvedValue(IDLE);
+  const sayClosed = vi.spyOn(api, "sayClosedAndWait").mockRejectedValue(new Error("no reply"));
+  const { unmount } = renderLifetime();
+  await act(async () => window.studioAskToClose?.());
+  expect(sayClosed).toHaveBeenCalledOnce();
+  expect(close).toHaveBeenCalledOnce();
+  unmount();
+  expect(window.studioAskToClose).toBeUndefined();
+  vi.unstubAllGlobals();
+});
+
+it("asks before closing the native window stops a run or loses edits", async () => {
+  const close = vi.fn();
+  vi.stubGlobal("pywebview", { api: { close } });
+  const checkIn = vi.spyOn(api, "checkIn").mockResolvedValue(IDLE);
+  const { result, unmount } = renderLifetime(false);
+  await waitFor(() => expect(checkIn).toHaveBeenCalled());
+  await act(async () => window.studioAskToClose?.());
+  expect(result.current.asking).toBe(false);
+  unmount();
+
+  checkIn.mockResolvedValue(TRAINING);
+  const training = renderLifetime();
+  await waitFor(() => expect(training.result.current.closingStopsTraining).toBe(true));
+  await act(async () => window.studioAskToClose?.());
+  expect(training.result.current.asking).toBe(true);
+  expect(close).not.toHaveBeenCalled();
+  vi.unstubAllGlobals();
+});
+
+it("asks before closing the native window stops a run that just started", async () => {
+  const close = vi.fn();
+  vi.stubGlobal("pywebview", { api: { close } });
+  const checkIn = vi.spyOn(api, "checkIn").mockResolvedValue(IDLE);
+  const { result } = renderLifetime();
+  await waitFor(() => expect(checkIn).toHaveBeenCalled());
+  checkIn.mockResolvedValue(TRAINING);
+  await act(async () => window.studioAskToClose?.());
+  expect(result.current.asking).toBe(true);
+  expect(close).not.toHaveBeenCalled();
+  vi.unstubAllGlobals();
+});

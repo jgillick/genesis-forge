@@ -22,18 +22,28 @@ class ExperimentTools(ToolGroup):
         """
         Every experiment in the studio's workspace: its id (which the other tools take), its
         kind ("spec" or "code"), its name and path, and its training defaults. Also the
-        examples a new spec can start from.
+        examples a new spec can start from, and the workspaces opened before, for
+        open_workspace. "workspace" is None when none is open.
         """
-        return self.studio.experiments_info()
+        opened = self.studio.workspace_info()
+        recent = {"recent_workspaces": opened["recent"]}
+        if opened["workspace"] is None:
+            return {"workspace": None, "experiments": [], "examples": [], **recent}
+        return {**self.studio.experiments_info(), **recent}
 
     @tool(EDITS)
     async def open_workspace(self, path: str, create: bool = False) -> dict:
         """
         Switch the studio to another workspace folder, which it opens to from then on, and
         return it with the workspaces opened before. The person sees the switch in the
-        browser too. Refused while a run is training. create makes the folder if it isn't
-        there.
+        studio too. Refused while a run is training, or while the person has unsaved edits.
+        create makes the folder if it isn't there.
         """
+        is_open = str(Path(path).expanduser().resolve()) == self.studio.workspace_path
+        if not is_open and self.studio.lifetime.has_unsaved_edits():
+            raise ToolError(
+                "The person has unsaved edits in the studio. Ask them to save or undo them first."
+            )
         await self.studio.open_workspace(Path(path), create)
         return self.studio.workspace_info()
 

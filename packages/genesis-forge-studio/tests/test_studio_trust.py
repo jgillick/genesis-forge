@@ -1,5 +1,6 @@
 """Running none of a workspace's code until the person trusts it."""
 
+import asyncio
 import json
 import sys
 from pathlib import Path
@@ -149,5 +150,5 @@ def test_the_folder_the_studio_was_started_in_isnt_imported_from(
     command = [sys.executable, "-c", "import planted"]
     monkeypatch.setattr(folder_dialog, "_command", lambda *_: (command, set()))
     with pytest.raises(folder_dialog.NoFolderDialog):
-        folder_dialog.choose_folder("Pick", tmp_path)
+        asyncio.run(folder_dialog.choose_folder("Pick", tmp_path))
     assert not proof.exists()

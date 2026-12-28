@@ -11,6 +11,7 @@ import pytest
 
 from genesis_forge_studio import launcher, shortcut
 from genesis_forge_studio.running import StudioNotStarted, StudioRegistry
+from genesis_forge_studio.settings import Settings
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="runs a Mac app's program")
@@ -30,12 +31,29 @@ def test_the_mac_app_runs_the_launcher(tmp_path: Path, monkeypatch):
     assert info["LSUIElement"] is True
     assert (app / "Contents" / "Resources" / info["CFBundleIconFile"]).is_file()
     program = app / "Contents" / "MacOS" / info["CFBundleExecutable"]
-    output = subprocess.run([program], capture_output=True, text=True, check=True)
-    assert shlex.split(output.stdout) == ["-m", "genesis_forge_studio.launcher"]
+    window = ["--window", "http://a"]
+    for arguments in ([], window):
+        output = subprocess.run(
+            [program, *arguments], capture_output=True, text=True, check=True
+        )
+        launched = ["-m", "genesis_forge_studio.launcher", *arguments]
+        assert shlex.split(output.stdout) == launched
+
+
+def test_the_mac_window_uses_the_app_that_was_added(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(shortcut.Path, "home", lambda: tmp_path)
+    hidden = shortcut.mac_window_app()
+    assert Settings.config_folder() in hidden.parents
+    added = shortcut._add_mac_app(tmp_path / "Applications")
+    assert shortcut.mac_window_app() == added
+    # An app for another copy of the studio would open that one's window
+    monkeypatch.setattr(shortcut.sys, "executable", "/another/python")
+    assert shortcut.mac_window_app() == hidden
 
 
 def test_the_linux_entry_quotes_the_path(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(shortcut.sys, "executable", "/opt/50% $new/python")
+    monkeypatch.delenv("XDG_CONFIG_HOME")
     entry = shortcut._add_linux_entry(tmp_path)
     lines = entry.read_text(encoding="utf-8").splitlines()
     launched = "-m genesis_forge_studio.launcher"
@@ -106,3 +124,34 @@ def test_any_other_failure_is_shown_too(monkeypatch):
 def test_starting_says_why_it_failed(tmp_path: Path):
     with pytest.raises(StudioNotStarted, match="unrecognized arguments: --no-such"):
         StudioRegistry(folder=tmp_path).start("test.log", "--no-such")
+
+
+def test_a_window_that_fails_opens_the_browser(monkeypatch):
+    tabs = []
+    monkeypatch.setattr(launcher.webbrowser, "open", tabs.append)
+    # Importing it then fails
+    monkeypatch.setitem(sys.modules, "genesis_forge_studio.native_window", None)
+    monkeypatch.setattr("sys.argv", ["launcher", "--window", "http://a"])
+    with pytest.raises(ImportError):
+        launcher.main()
+    assert tabs == ["http://a"]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="runs a shell script")
+def test_the_app_finds_settings_that_were_moved(tmp_path: Path, monkeypatch):
+    moved = tmp_path / "it's $moved"
+    python = tmp_path / "python"
+    python.write_text('#!/bin/sh\necho "$XDG_CONFIG_HOME"\n')
+    python.chmod(0o755)
+    monkeypatch.setattr(shortcut.sys, "executable", str(python))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(moved))
+    script = shortcut._mac_script()
+    entry = shortcut._add_linux_entry(tmp_path).read_text(encoding="utf-8")
+    # Apps don't get what the shell sets
+    monkeypatch.delenv("XDG_CONFIG_HOME")
+    if sys.platform == "darwin":
+        output = subprocess.run(
+            ["/bin/sh", "-c", script], capture_output=True, text=True, check=True
+        )
+        assert output.stdout.strip() == str(moved)
+    assert f'Exec=env "XDG_CONFIG_HOME={tmp_path}/it\'s \\\\$moved" ' in entry

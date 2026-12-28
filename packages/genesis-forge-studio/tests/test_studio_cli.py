@@ -123,6 +123,16 @@ def test_another_port_is_used_when_another_app_has_the_usual_one(monkeypatch):
     assert port != taken
 
 
+@pytest.mark.parametrize(
+    "taken_on, host", [("0.0.0.0", "127.0.0.1"), ("127.0.0.1", "0.0.0.0")]
+)
+def test_a_port_taken_on_other_addresses_isnt_free(taken_on, host):
+    with socket.create_server((taken_on, 0)) as other_app:
+        port = other_app.getsockname()[1]
+        assert not cli._is_port_free(host, port)
+    assert cli._is_port_free(host, port)
+
+
 @pytest.fixture
 def running(monkeypatch, opened):
     """Run the command while a studio is running. Returns the folders it was asked to open."""

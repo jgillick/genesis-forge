@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
@@ -50,11 +49,10 @@ async def choose_workspace(studio: StudioDep):
     Ask for a folder with the system's own dialog, on the computer the studio runs on, and
     return its path, or none if the dialog was cancelled. It doesn't open the folder.
     """
-    current = studio.workspace_info()["workspace"]
+    current = studio.workspace_path
     start = Path(current) if current else Path.home()
     try:
-        # The dialog waits for the person, so run it in a thread to keep the server answering
-        path = await asyncio.to_thread(choose_folder, "Pick a workspace folder", start)
+        path = await choose_folder("Pick a workspace folder", start)
     except NoFolderDialog as error:
         raise HTTPException(501, f"Couldn't open a folder dialog: {error}") from None
     return {"path": str(path) if path else None}
@@ -66,7 +64,7 @@ def folders(studio: StudioDep, path: str | None = None):
     if path:
         folder = Path(path).expanduser().resolve()
     else:
-        current = studio.workspace_info()["workspace"]
+        current = studio.workspace_path
         folder = Path(current) if current else Path.home()
     try:
         children = visible_children(folder)

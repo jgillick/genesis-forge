@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import errno
 import socket
 import sys
@@ -34,6 +35,8 @@ DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
 # The --host values that serve the studio on every address this computer has
 ALL_ADDRESSES = ("0.0.0.0", "::")
+# Windows retries for seconds before it says that nothing is listening
+PORT_CHECK_SEC = 0.5
 
 
 class WorkspaceUnavailable(Exception):
@@ -328,6 +331,12 @@ def _pick_port(parser: argparse.ArgumentParser, host: str, port: int | None) -> 
 
 
 def _is_port_free(host: str, port: int) -> bool:
+    # A Mac lets one app take a port on every address, and another take it on one of them. Only
+    # one of the two would get this computer's requests.
+    opened_at = "localhost" if host in ALL_ADDRESSES else host
+    with contextlib.suppress(OSError):
+        socket.create_connection((opened_at, port), PORT_CHECK_SEC).close()
+        return False
     try:
         socket.create_server((host, port), family=_address_family(host)).close()
     except OSError as error:

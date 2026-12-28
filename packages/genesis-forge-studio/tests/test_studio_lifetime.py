@@ -2,14 +2,13 @@
 
 import asyncio
 import os
-import sys
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
 from genesis_forge_studio import lifetime as lifetime_module
-from genesis_forge_studio import running, window
+from genesis_forge_studio import running
 from genesis_forge_studio.lifetime import (
     GONE_SEC,
     IDLE_QUIT_SEC,
@@ -288,37 +287,3 @@ def test_a_separate_studio_is_found_by_its_workspace(answering, tmp_path: Path):
     assert registry.main() is None
     assert registry.with_workspace(tmp_path) == studio
     assert registry.with_workspace(tmp_path / "other") is None
-
-
-def test_it_falls_back_to_a_tab(monkeypatch):
-    tabs = []
-    fails = [sys.executable, "-c", "raise SystemExit(1)"]
-    works = [sys.executable, "-c", ""]
-    monkeypatch.setattr(window.webbrowser, "open", tabs.append)
-    monkeypatch.setattr(window, "_app_window_command", lambda url: fails)
-    assert window.open_studio("http://a") is False
-    assert tabs == ["http://a"]
-    monkeypatch.setattr(window, "_app_window_command", lambda url: works)
-    assert window.open_studio("http://a") is True
-    assert window.open_studio("http://a", in_tab=True) is False
-    assert tabs == ["http://a", "http://a"]
-
-
-def test_the_app_window_needs_a_display_on_linux(monkeypatch):
-    monkeypatch.setattr(window.sys, "platform", "linux")
-    monkeypatch.setattr(window.shutil, "which", lambda name: f"/usr/bin/{name}")
-    monkeypatch.delenv("DISPLAY", raising=False)
-    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
-    assert window._app_window_command("http://a") is None
-    monkeypatch.setenv("DISPLAY", ":0")
-    assert window._app_window_command("http://a") == [
-        "/usr/bin/google-chrome",
-        "--app=http://a",
-    ]
-
-
-@pytest.mark.skipif(sys.platform != "win32", reason="looks in the Windows registry")
-def test_windows_has_a_browser_for_the_app_window():
-    program, option = window._app_window_command("http://a")
-    assert Path(program).is_file()
-    assert option == "--app=http://a"

@@ -3,9 +3,12 @@
 import asyncio
 import json
 import subprocess
+import threading
+import time
 from pathlib import Path
 
 import pytest
+import uvicorn
 
 from genesis_forge_studio import mcp_bridge
 from genesis_forge_studio.mcp_bridge import Bridge, BridgeError
@@ -14,6 +17,8 @@ from genesis_forge_studio.running import (
     StudioNotStarted,
     StudioRegistry,
 )
+from genesis_forge_studio.server import create_app
+from genesis_forge_studio.workspace import Workspace
 
 STUDIO = RunningStudio("http://127.0.0.1:9", None, False, False, 1)
 
@@ -107,3 +112,54 @@ def test_a_lost_connection_is_reported(monkeypatch):
     monkeypatch.setattr(Bridge, "_find_or_start", find)
     with pytest.raises(BridgeError, match="Calling a tool again starts it"):
         asyncio.run(Bridge(None)._call("list_runs", {}))
+
+
+def test_the_real_tools_are_listed():
+    described = Bridge._list_tools()
+    assert described["instructions"]
+    assert "list_runs" in {tool["name"] for tool in described["tools"]}
+
+
+@pytest.fixture
+def served(workspace: Workspace):
+    """The app of a studio that answers, and that other commands can find."""
+    app = create_app(workspace)
+    server = uvicorn.Server(uvicorn.Config(app, port=0, log_level="warning"))
+    serving = threading.Thread(target=server.run, daemon=True)
+    serving.start()
+    deadline = time.monotonic() + 30
+    while not server.started and time.monotonic() < deadline:
+        time.sleep(0.05)
+    port = server.servers[0].sockets[0].getsockname()[1]
+    StudioRegistry().add(f"http://127.0.0.1:{port}")
+    yield app
+    server.should_exit = True
+    serving.join(30)
+
+
+def test_a_call_reaches_the_studio(served, workspace: Workspace):
+    bridge = Bridge(None)
+    lifetime = served.state.studio.lifetime
+    result = asyncio.run(bridge._call("list_experiments", {}))
+    assert not result.is_error
+    listed = json.loads(result.content[0].text)
+    assert listed["workspace"] == str(workspace.root)
+    assert bridge.id in lifetime._assistants
+    asyncio.run(bridge._check_in("DELETE"))
+    assert bridge.id not in lifetime._assistants
+
+
+def test_it_follows_the_studio_it_switched(
+    served, workspace: Workspace, tmp_path_factory
+):
+    """With ``--workspace``, which finds the studio by the workspace it has open."""
+    other = tmp_path_factory.mktemp("other").resolve()
+    bridge = Bridge(workspace.root)
+
+    async def switch_there_and_back():
+        for folder in (other, workspace.root):
+            result = await bridge._call("open_workspace", {"path": str(folder)})
+            assert not result.is_error, result.content[0].text
+            assert bridge.workspace == folder
+
+    asyncio.run(switch_there_and_back())

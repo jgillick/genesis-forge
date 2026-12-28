@@ -100,18 +100,28 @@ export const errorMessage = (error: unknown) => (error instanceof Error ? error.
 
 const runPath = (runId: string) => `/api/runs/${encodeURIComponent(runId)}`;
 
+// How long a closing page waits for a server that's stuck
+export const CLOSE_TIMEOUT_MS = 2000;
+
 const pagePath = (pageId: string) => `/api/app/pages/${pageId}`;
 
 export const api = {
   /** Tell the server that this page is open. Without this, it counts the page as gone. */
-  checkIn: (pageId: string, unsavedEdits: boolean) =>
-    request<AppStatus>(pagePath(pageId), json("POST", { unsaved_edits: unsavedEdits })),
+  checkIn: (pageId: string, unsavedEdits: boolean, signal?: AbortSignal) =>
+    request<AppStatus>(pagePath(pageId), { ...json("POST", { unsaved_edits: unsavedEdits }), signal }),
 
   /** Tell the server that this page is closing. A beacon is sent even though the page is going away. */
   sayClosed: (pageId: string, warned: boolean) => {
     const body = new Blob([JSON.stringify({ warned })], { type: "application/json" });
     navigator.sendBeacon(`${pagePath(pageId)}/closed`, body);
   },
+
+  /** The same, for a page that closes once the server knows. */
+  sayClosedAndWait: (pageId: string) =>
+    request<object>(`${pagePath(pageId)}/closed`, {
+      ...json("POST", { warned: false }),
+      signal: AbortSignal.timeout(CLOSE_TIMEOUT_MS),
+    }),
 
   /** Quit the studio, which stops the run that's training. */
   quit: () => request<object>("/api/app/quit", { method: "POST" }),

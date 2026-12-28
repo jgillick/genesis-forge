@@ -184,13 +184,22 @@ class Bridge:
                     keep_open_on_network_error=True,
                 )
                 async with Client(transport, validate_tool_results=False) as client:
-                    return await client.call_tool(name, arguments)
+                    result = await client.call_tool(name, arguments)
         except Exception as error:
             logger.exception("Couldn't call %s", name)
             raise BridgeError(
                 f"Lost the connection to the studio while it ran {name}: {error}. It may have "
                 "been closed. Calling a tool again starts it."
             ) from error
+        if self.workspace is not None and name == "open_workspace":
+            await self._follow(studio)
+        return result
+
+    async def _follow(self, studio: RunningStudio) -> None:
+        """Go on using a studio that the assistant may have switched to another workspace."""
+        studio = await asyncio.to_thread(RunningStudio.at, studio.url)
+        if studio is not None and studio.workspace is not None:
+            self.workspace = Path(studio.workspace)
 
     """
     The studio

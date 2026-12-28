@@ -30,9 +30,13 @@ jobs:
       - name: Run tests
         run: uv run pytest -v
 
-  # The studio locks files, stops runs and opens its window with Windows's own calls
-  studio-windows:
-    runs-on: windows-latest
+  # The studio locks files, stops runs and opens its window with each system's own calls
+  studio:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       # The studio's bundled robots are links to the examples' folders
       - name: Check out links as links

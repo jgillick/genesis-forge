@@ -9,6 +9,8 @@ on:
       - packages/*/pyproject.toml
       - packages/genesis-forge-studio/genesis_forge_studio/launcher.py
       - packages/genesis-forge-studio/genesis_forge_studio/shortcut.py
+      - packages/genesis-forge-studio/genesis_forge_studio/window.py
+      - packages/genesis-forge-studio/genesis_forge_studio/native_window.py
       - packages/genesis-forge-studio/genesis_forge_studio/running.py
       - packages/genesis-forge-studio/genesis_forge_studio/processes.py
       - .github/workflows/installers.yml
@@ -86,4 +88,12 @@ jobs:
           cat $(find "$running" -name shortcut.log)
           url=$(grep -o 'http[^"]*' "$address")
           curl -sSf "$url/api/app"
+          # The studio's own window, which is a program of its own
+          if [ "$RUNNER_OS" = macOS ]; then
+            for _ in $(seq 30); do
+              pgrep -f "genesis_forge_studio.launcher --window" && break
+              sleep 1
+            done
+            pgrep -fl "genesis_forge_studio.launcher --window"
+          fi
           curl -sSf -X POST "$url/api/app/quit"

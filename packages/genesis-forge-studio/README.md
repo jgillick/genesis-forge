@@ -50,10 +50,11 @@ gf-studio                     # opens the workspace opened last
 gf-studio --workspace ./my-experiments --port 9000
 ```
 
-It opens in a window of its own if you have a browser built on Chromium, like Chrome or Edge, and in
-a browser tab if you don't. Closing the window quits the studio, after asking if a run is training.
-Closing a tab leaves it running, unless you opened the studio from its icon. There's one studio at a time, so running `gf-studio` again opens the
-one that's running. Use `--separate` to start another.
+It opens in a window of its own. On Linux, that takes a browser built on Chromium, like Chrome or
+Edge, and without one it opens in a browser tab. Closing the window quits the studio, after asking
+if a run is training. Closing a tab leaves it running, unless you opened the studio from its icon.
+There's one studio at a time, so running `gf-studio` again opens the one that's running. Use
+`--separate` to start another.
 
 The first time, it asks for a workspace, which is the folder where it looks for your experiments.
 After that, it opens the one you used last, and you can switch between them from the menu at the top

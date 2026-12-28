@@ -1,5 +1,5 @@
 """
-The system's own folder dialog, opened by the server for the browser.
+The system's own folder dialog, opened by the server for the page.
 
 A web page can't learn the path of a folder picked in the browser's own dialog, but the studio
 runs on the computer its folders are on, so the server opens the dialog instead: Finder's on
@@ -9,9 +9,9 @@ anywhere else that has it.
 
 from __future__ import annotations
 
+import asyncio
 import os
 import shutil
-import subprocess
 import sys
 from pathlib import Path
 
@@ -51,7 +51,7 @@ def _command(title: str, start: Path) -> tuple[list[str], set[int]]:
         NoFolderDialog: If there's no display, or no program that can show a dialog.
     """
     if sys.platform == "darwin":
-        # Ask the front app (the browser) to show the dialog, so it opens over the browser
+        # Ask the front app, which has the studio's page, to show the dialog, so it opens over it
         script = (
             "on run argv\n"
             "tell application (path to frontmost application as text)\n"
@@ -87,9 +87,10 @@ def _command(title: str, start: Path) -> tuple[list[str], set[int]]:
     return _tk_command(title, start), set()
 
 
-def choose_folder(title: str, start: Path) -> Path | None:
+async def choose_folder(title: str, start: Path) -> Path | None:
     """
-    Ask for a folder with the system's dialog, which waits for the person to pick one.
+    Ask for a folder with the system's dialog, which waits for the person to pick one. The dialog
+    closes if the studio quits first.
 
     Args:
         title: What the dialog asks.
@@ -103,19 +104,26 @@ def choose_folder(title: str, start: Path) -> Path | None:
     """
     command, cancelled_codes = _command(title, start)
     try:
-        result = subprocess.run(
-            command,
+        process = await asyncio.create_subprocess_exec(
+            *command,
             cwd=NEUTRAL_FOLDER,
             env=python_env(),
-            capture_output=True,
-            encoding="utf-8",
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
         )
     except OSError as error:
         raise NoFolderDialog(f"the folder dialog couldn't open: {error}") from None
-    if result.returncode in cancelled_codes or APPLESCRIPT_CANCELLED in result.stderr:
+    try:
+        output, errors = await process.communicate()
+    finally:
+        # Still open when the studio is quitting, which would wait for it
+        if process.returncode is None:
+            process.kill()
+    problem = errors.decode(errors="replace").strip()
+    if process.returncode in cancelled_codes or APPLESCRIPT_CANCELLED in problem:
         return None
-    if result.returncode != 0:
-        reason = result.stderr.strip() or result.returncode
+    if process.returncode != 0:
+        reason = problem or process.returncode
         raise NoFolderDialog(f"the folder dialog couldn't open: {reason}")
-    path = result.stdout.strip()
+    path = output.decode().strip()
     return Path(path) if path else None

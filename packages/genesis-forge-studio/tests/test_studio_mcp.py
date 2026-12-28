@@ -144,6 +144,31 @@ def test_the_workspace_isnt_switched_while_a_run_is_training(
     assert result(call("get_run", run_id=run["id"]))["status"] == "queued"
 
 
+def test_the_workspace_isnt_switched_while_there_are_unsaved_edits(
+    call, studio: Studio, workspace: Workspace, tmp_path_factory
+):
+    other = str(tmp_path_factory.mktemp("other"))
+    studio.lifetime.page_seen("page", unsaved_edits=True)
+    assert "unsaved edits" in error(call("open_workspace", path=other))
+    assert studio.workspace_path == str(workspace.root)
+    # Nothing is lost by opening the one that's open
+    result(call("open_workspace", path=str(workspace.root)))
+
+
+def test_recent_workspaces_are_listed_with_none_open(workspace: Workspace):
+    settings = Settings()
+    settings.opened(workspace.root)
+    server = create_mcp_server(Studio(None, settings))
+
+    async def scenario():
+        async with Client(server) as client:
+            return await client.call_tool("list_experiments", {})
+
+    listed = result(asyncio.run(scenario()))
+    assert listed["workspace"] is None
+    assert listed["recent_workspaces"] == [str(workspace.root)]
+
+
 def test_exporting_a_spec_to_code(call, workspace: Workspace):
     # Left out, the folder is named after the spec, beside its folder
     exported = result(call("export_to_code", experiment=SPEC_ID))

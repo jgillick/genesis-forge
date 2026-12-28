@@ -33,7 +33,7 @@ This adds the studio to your apps, and you can also start it with `gf-studio`.
 
     `gf-studio shortcut` adds it to your apps. On Windows, pip installs a version of PyTorch that only uses the CPU. To train on an NVIDIA GPU, install the CUDA version with the command from [pytorch.org](https://pytorch.org/get-started/locally/).
 
-The studio opens in a window of its own if you have Chrome, Edge, Brave or Chromium, and in a browser tab if you don't.
+The studio opens in a window of its own. On Linux, that takes Chrome, Edge, Brave or Chromium, and without one of them it opens in a browser tab.
 
 The first time, it asks you to pick a workspace, which is the folder that holds your robot experiments. After that, it opens the workspace you used last. To change workspaces, open the menu at the top left and click **Switch…**, where the workspaces you've opened before are listed too.
 

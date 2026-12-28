@@ -1,0 +1,194 @@
+"""Opening the studio's page in a window or a tab, and closing the window."""
+
+import os
+import subprocess
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+import pytest
+
+from genesis_forge_studio import window
+from genesis_forge_studio.running import RunningStudio, StudioRegistry
+from genesis_forge_studio.settings import Settings
+
+
+def test_it_falls_back_to_a_browser_window_then_a_tab(monkeypatch):
+    tabs = []
+    fails = [sys.executable, "-c", "raise SystemExit(1)"]
+    works = [sys.executable, "-c", ""]
+    monkeypatch.setattr(window.webbrowser, "open", tabs.append)
+    monkeypatch.setattr(window, "_open_native_window", lambda url: False)
+    monkeypatch.setattr(window, "_app_window_command", lambda url: fails)
+    assert window.open_studio("http://a") is False
+    assert tabs == ["http://a"]
+    monkeypatch.setattr(window, "_app_window_command", lambda url: works)
+    assert window.open_studio("http://a") is True
+    assert window.open_studio("http://a", in_tab=True) is False
+    assert tabs == ["http://a", "http://a"]
+
+
+def test_the_native_window_comes_first(monkeypatch):
+    monkeypatch.setattr(window, "_open_native_window", lambda url: True)
+    monkeypatch.setattr(window, "_open_app_window", pytest.fail)
+    assert window.open_studio("http://a") is True
+
+
+def test_the_native_window_needs_pywebview(monkeypatch):
+    monkeypatch.setattr(window.importlib.util, "find_spec", lambda name: None)
+    assert window._open_native_window("http://a") is False
+
+
+def test_the_browser_window_on_linux(monkeypatch, tmp_path: Path):
+    monkeypatch.setattr(window.sys, "platform", "linux")
+    monkeypatch.setattr(window.shutil, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(window.Path, "home", lambda: tmp_path)
+    monkeypatch.delenv("DISPLAY", raising=False)
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    assert window._app_window_command("http://a") is None
+
+    monkeypatch.setenv("DISPLAY", ":0")
+    browser, *options = window._app_window_command("http://a")
+    assert browser == "/usr/bin/google-chrome"
+    assert "--app=http://a" in options
+    # Apart from the person's own browser
+    assert f"--user-data-dir={Settings.config_folder() / 'browser'}" in options
+
+    # Where Ubuntu's Chromium can write
+    snap_folder = tmp_path / "snap" / "chromium" / "common"
+    snap_folder.mkdir(parents=True)
+    options = window._app_window_command("http://a")
+    assert f"--user-data-dir={snap_folder / 'genesis-forge-studio'}" in options
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="looks in the Windows registry")
+def test_windows_has_a_browser_for_the_app_window():
+    program, *options = window._app_window_command("http://a")
+    assert Path(program).is_file()
+    assert "--app=http://a" in options
+
+
+class FakeEvent:
+    def __iadd__(self, handler):
+        self.handler = handler
+        return self
+
+
+class FakeWindow:
+    """Stands in for pywebview's window. ``page_answers`` is what the page's script returns."""
+
+    page_answers = True
+
+    def __init__(self):
+        self.events = type("Events", (), {"closing": FakeEvent()})()
+        self.destroyed = threading.Event()
+
+    def expose(self, function):
+        self.close_from_page = function
+
+    def evaluate_js(self, script):
+        return self.page_answers
+
+    def destroy(self):
+        self.destroyed.set()
+
+
+@pytest.fixture
+def web_window(monkeypatch) -> FakeWindow:
+    webview = pytest.importorskip("webview", reason="Linux uses a browser's window")
+    from genesis_forge_studio.native_window import NativeWindow
+
+    fake = FakeWindow()
+    monkeypatch.setattr(webview, "create_window", lambda *args, **options: fake)
+    fake.native_window = NativeWindow("http://a")
+    return fake
+
+
+def test_the_page_decides_when_the_window_closes(web_window: FakeWindow):
+    closing = web_window.events.closing.handler
+    assert closing() is False
+    web_window.native_window._question.join(5)
+    assert not web_window.destroyed.is_set()
+    web_window.close_from_page()
+    assert web_window.destroyed.is_set()
+    assert closing() is True
+
+
+def test_the_window_closes_when_the_page_didnt_load(web_window: FakeWindow):
+    web_window.page_answers = False
+    assert web_window.events.closing.handler() is False
+    assert web_window.destroyed.wait(5)
+
+
+def test_the_window_closes_on_the_second_try_when_the_page_is_stuck(
+    web_window: FakeWindow, monkeypatch
+):
+    answers = threading.Event()
+    monkeypatch.setattr(web_window, "evaluate_js", lambda script: answers.wait(10))
+    closing = web_window.events.closing.handler
+    assert closing() is False
+    assert closing() is True
+    answers.set()
+
+
+def test_the_window_closes_when_the_page_cant_be_asked(
+    web_window: FakeWindow, monkeypatch
+):
+    from webview.errors import WebViewException
+
+    def fail(script):
+        raise WebViewException("the page never loaded")
+
+    monkeypatch.setattr(web_window, "evaluate_js", fail)
+    assert web_window.events.closing.handler() is False
+    assert web_window.destroyed.wait(5)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="opens a real window")
+def test_a_page_can_close_its_window():
+    requests = []
+
+    class Page(BaseHTTPRequestHandler):
+        def do_GET(self):
+            requests.append(self.path)
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.end_headers()
+            self.wfile.write(
+                b"<script>addEventListener('pywebviewready', async () => {"
+                b"await fetch('/ready'); pywebview.api.close(); })</script>"
+            )
+
+    server = HTTPServer(("127.0.0.1", 0), Page)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_port}"
+    command = [sys.executable, "-m", "genesis_forge_studio.native_window", url]
+    result = subprocess.run(command, timeout=60, capture_output=True, text=True)
+    server.shutdown()
+    assert result.returncode == 0, result.stderr
+    assert "/ready" in requests
+
+
+@pytest.mark.skipif(
+    sys.platform != "darwin", reason="a Mac shows one window per studio"
+)
+def test_a_studio_has_one_window_on_a_mac(web_window: FakeWindow, monkeypatch):
+    from genesis_forge_studio import native_window
+
+    studio = RunningStudio("http://a", None, False, False, 12)
+    file = StudioRegistry.default_folder() / "12.window"
+    shown = []
+    monkeypatch.setattr(
+        native_window.NativeWindow, "show", lambda self: shown.append(file.read_text())
+    )
+    # This process isn't the studio's window, like another program that got its process id
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(str(os.getpid()))
+    native_window._show_only_window("http://a", studio)
+    assert shown == [str(os.getpid())]
+    assert not file.exists()
+
+    monkeypatch.setattr(native_window, "_bring_to_front", lambda file: True)
+    native_window._show_only_window("http://a", studio)
+    assert len(shown) == 1

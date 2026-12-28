@@ -1,5 +1,6 @@
 """Remembering workspaces, switching to another while the studio runs, and picking one."""
 
+import asyncio
 import sys
 from pathlib import Path
 
@@ -115,13 +116,17 @@ def test_browsing_folders(workspace: Workspace):
 def test_choosing_a_folder_with_the_systems_dialog(workspace: Workspace, monkeypatch):
     picked = Path("/picked")
     answers = iter([picked, None])
-    monkeypatch.setattr(workspaces, "choose_folder", lambda title, start: next(answers))
+
+    async def choose(title, start):
+        return next(answers)
+
+    monkeypatch.setattr(workspaces, "choose_folder", choose)
     with TestClient(create_app(workspace), base_url="http://localhost") as client:
         assert client.post("/api/workspace/choose").json() == {"path": str(picked)}
         # Cancelled
         assert client.post("/api/workspace/choose").json() == {"path": None}
 
-        def no_dialog(title, start):
+        async def no_dialog(title, start):
             raise folder_dialog.NoFolderDialog("there's no display to open a dialog on")
 
         monkeypatch.setattr(workspaces, "choose_folder", no_dialog)
@@ -138,7 +143,7 @@ def test_the_dialogs_answers(monkeypatch, tmp_path: Path):
             "_command",
             lambda title, start: ([sys.executable, "-c", code], set(cancelled)),
         )
-        return folder_dialog.choose_folder("Pick", tmp_path)
+        return asyncio.run(folder_dialog.choose_folder("Pick", tmp_path))
 
     assert dialog("print('/a/folder/')") == Path("/a/folder")
     # Tk prints nothing when it's cancelled; zenity exits with 1; AppleScript errs with -128
@@ -148,3 +153,30 @@ def test_the_dialogs_answers(monkeypatch, tmp_path: Path):
     assert dialog(cancel) is None
     with pytest.raises(folder_dialog.NoFolderDialog):
         dialog("import sys; sys.stderr.write('no session'); sys.exit(1)")
+
+
+def test_the_dialog_closes_when_the_studio_quits(monkeypatch, tmp_path: Path):
+    opened = tmp_path / "opened"
+    code = f"import time; open({str(opened)!r}, 'w').close(); time.sleep(60)"
+    command = [sys.executable, "-c", code]
+    monkeypatch.setattr(folder_dialog, "_command", lambda *_: (command, set()))
+    started = []
+    start = asyncio.create_subprocess_exec
+
+    async def record(*args, **options):
+        started.append(await start(*args, **options))
+        return started[0]
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", record)
+
+    async def quit_while_open():
+        choosing = asyncio.create_task(folder_dialog.choose_folder("Pick", tmp_path))
+        while not opened.exists():
+            await asyncio.sleep(0.05)
+        # What the server does to requests that are still going when it stops
+        choosing.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await choosing
+        await asyncio.wait_for(started[0].wait(), 10)
+
+    asyncio.run(quit_while_open())

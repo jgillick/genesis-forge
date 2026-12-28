@@ -23,6 +23,8 @@ dependencies = [
   "httpx2",
   "tensorboard>=2.22",
   "mcp>=2.3,<3",
+  # The studio's own window. On Linux it would need system packages, so a browser shows it there.
+  "pywebview>=6.2,<7; sys_platform != 'linux'",
 ]
 classifiers = [
   "Programming Language :: Python :: 3",

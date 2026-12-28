@@ -1,8 +1,11 @@
 """The server itself: who it answers, and how it reports what Genesis couldn't build."""
 
+from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
 
+from genesis_forge_studio import server
 from genesis_forge_studio.preview import PreviewError
 from genesis_forge_studio.server import create_app
 from genesis_forge_studio.workspace import Workspace
@@ -117,3 +120,29 @@ def test_a_host_it_was_told_to_answer_to(workspace: Workspace):
             "/api/spec/validate", json={}, headers={"origin": "http://studio.lan:8765"}
         )
         assert response.status_code == 200
+
+
+@pytest.mark.parametrize(
+    "path", ["//evil/share/page.png", "/%5C%5Cevil%5Cshare%5Cpage.png", "/../secret"]
+)
+def test_only_the_studios_own_files_are_looked_for(path, monkeypatch, tmp_path: Path):
+    static = tmp_path / "static"
+    (static / "assets").mkdir(parents=True)
+    (static / "index.html").write_text("the page")
+    (static / "icon.svg").write_text("the icon")
+    (tmp_path / "secret").write_text("a secret")
+    monkeypatch.setattr(server, "STATIC_DIR", static)
+    app = create_app(None)
+    looked_for = []
+    is_file = Path.is_file
+
+    def record(self):
+        looked_for.append(self)
+        return is_file(self)
+
+    monkeypatch.setattr(Path, "is_file", record)
+    client = TestClient(app, base_url="http://localhost")
+    assert client.get("/icon.svg").text == "the icon"
+    # Joined by hand, since the client would tidy up the path
+    assert client.get(f"http://localhost/{path}").text == "the page"
+    assert all(file.is_relative_to(static) for file in looked_for)

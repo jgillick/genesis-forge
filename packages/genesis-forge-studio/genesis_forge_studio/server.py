@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import ipaddress
+import os
 import signal
 from collections.abc import Callable, Collection
 from contextlib import asynccontextmanager
@@ -181,8 +182,10 @@ def _add_frontend(app: FastAPI) -> None:
 
         @app.get("/{path:path}", include_in_schema=False)
         def frontend(path: str):
-            file = (STATIC_DIR / path).resolve()
-            is_static_file = file.is_file() and file.is_relative_to(STATIC_DIR)
+            # The path can be another computer's, like //evil/share, and any website can ask for
+            # it. Just looking for that file would have Windows sign in to the other computer.
+            file = Path(os.path.normpath(STATIC_DIR / path))
+            is_static_file = file.is_relative_to(STATIC_DIR) and file.is_file()
             if is_static_file:
                 return FileResponse(file)
             # Any other path is a page, which the frontend shows by reading the URL

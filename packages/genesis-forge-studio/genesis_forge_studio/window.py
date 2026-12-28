@@ -1,7 +1,8 @@
-"""Opening the studio's page, in a window of its own when there's a browser that can do that."""
+"""Opening the studio's page, in a window of its own if that's possible."""
 
 from __future__ import annotations
 
+import importlib.util
 import os
 import shutil
 import subprocess
@@ -9,7 +10,10 @@ import sys
 import webbrowser
 from pathlib import Path
 
+from .files import NEUTRAL_FOLDER
 from .processes import detached_options
+from .settings import Settings
+from .shortcut import mac_window_app
 
 if sys.platform == "win32":
     import winreg
@@ -32,6 +36,8 @@ WINDOWS_APP_PATHS = r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths"
 # How long to watch for the browser failing to start. A browser that works either stays open, or
 # hands the window to the copy that's already running and exits.
 START_FAILURE_SEC = 3
+# The same for the native window on Windows, which takes longer to find out what's missing
+NATIVE_START_FAILURE_SEC = 10
 
 
 def open_studio(url: str, in_tab: bool = False) -> bool:
@@ -45,16 +51,60 @@ def open_studio(url: str, in_tab: bool = False) -> bool:
     Returns:
         Whether it opened in an app window.
     """
-    command = None if in_tab else _app_window_command(url)
-    has_window = command is not None and _starts(command)
+    has_window = not in_tab and (_open_native_window(url) or _open_app_window(url))
     if not has_window:
         webbrowser.open(url)
     return has_window
 
 
+def _open_native_window(url: str) -> bool:
+    """Open a window that needs no browser. Returns False if this system can't."""
+    # It isn't installed on Linux, where it would need system packages that pip can't install
+    is_installed = importlib.util.find_spec("webview") is not None
+    if not is_installed:
+        return False
+    if sys.platform == "darwin":
+        try:
+            app = mac_window_app()
+        except OSError:
+            return False
+        # -n because the shortcut that started the studio can be this same app, still running
+        return _starts(["open", "-n", str(app), "--args", "--window", url])
+    if sys.platform == "win32":
+        # pythonw is Python without a console window
+        python = str(Path(sys.executable).with_name("pythonw.exe"))
+        command = [python, "-m", f"{__package__}.native_window", url]
+        return _starts(command, NATIVE_START_FAILURE_SEC)
+    return False
+
+
+def _open_app_window(url: str) -> bool:
+    """Open a browser window with no tabs. Returns False if no browser here can."""
+    command = _app_window_command(url)
+    return command is not None and _starts(command)
+
+
+def _browser_options(url: str) -> list[str]:
+    """
+    Options for a browser to show only the studio's page. With a profile of its own, it's separate
+    from the person's browser, so quitting that doesn't close the studio.
+    """
+    profile = Settings.config_folder() / "browser"
+    snap_folder = Path.home() / "snap" / "chromium" / "common"
+    if snap_folder.is_dir():
+        # Ubuntu's Chromium can't write to hidden folders
+        profile = snap_folder / "genesis-forge-studio"
+    return [
+        f"--app={url}",
+        f"--user-data-dir={profile}",
+        "--no-first-run",
+        "--no-default-browser-check",
+    ]
+
+
 def _app_window_command(url: str) -> list[str] | None:
     """The command that opens an app window, or None if no browser here can."""
-    app_option = f"--app={url}"
+    options = _browser_options(url)
     if sys.platform == "darwin":
         for name in MAC_APPS:
             for folder in (Path("/Applications"), Path.home() / "Applications"):
@@ -62,13 +112,13 @@ def _app_window_command(url: str) -> list[str] | None:
                 is_installed = app.is_dir()
                 if is_installed:
                     # -n passes the option on even when the browser is already open
-                    return ["open", "-n", "-a", str(app), "--args", app_option]
+                    return ["open", "-n", "-a", str(app), "--args", *options]
         return None
     if sys.platform == "win32":
         for name in WINDOWS_PROGRAMS:
             program = _windows_program(name)
             if program is not None:
-                return [program, app_option]
+                return [program, *options]
         return None
     has_display = os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")
     if not has_display:
@@ -76,7 +126,7 @@ def _app_window_command(url: str) -> list[str] | None:
     for name in LINUX_COMMANDS:
         browser = shutil.which(name)
         if browser:
-            return [browser, app_option]
+            return [browser, *options]
     return None
 
 
@@ -95,11 +145,12 @@ def _windows_program(name: str) -> str | None:
     return None
 
 
-def _starts(command: list[str]) -> bool:
+def _starts(command: list[str], failure_sec: float = START_FAILURE_SEC) -> bool:
     """Run a command that opens a window. Returns False if it fails right away."""
     try:
         process = subprocess.Popen(
             command,
+            cwd=NEUTRAL_FOLDER,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -109,6 +160,6 @@ def _starts(command: list[str]) -> bool:
     except OSError:
         return False
     try:
-        return process.wait(START_FAILURE_SEC) == 0
+        return process.wait(failure_sec) == 0
     except subprocess.TimeoutExpired:
         return True

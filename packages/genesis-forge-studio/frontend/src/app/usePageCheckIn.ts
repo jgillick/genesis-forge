@@ -26,18 +26,30 @@ export function usePageCheckIn(hasEdits: MutableRefObject<boolean>, stopped: boo
     warns.current = closingStopsTraining;
   }, [closingStopsTraining]);
 
-  /** Returns what the server says, or null if it doesn't reply. */
-  const checkIn = useCallback(async () => {
+  /** Returns what the server says, or null if it doesn't reply. It can take forever without a `signal`. */
+  const checkIn = useCallback(
+    async (signal?: AbortSignal) => {
+      try {
+        const latest = await api.checkIn(pageId.current, hasEdits.current, signal);
+        setStatus(latest);
+        setMissed(0);
+        return latest;
+      } catch {
+        setMissed((count) => count + 1);
+        return null;
+      }
+    },
+    [hasEdits],
+  );
+
+  /** Tell the server that this page is about to close. Only for closing that stops no run. */
+  const leave = useCallback(async () => {
     try {
-      const latest = await api.checkIn(pageId.current, hasEdits.current);
-      setStatus(latest);
-      setMissed(0);
-      return latest;
+      await api.sayClosedAndWait(pageId.current);
     } catch {
-      setMissed((count) => count + 1);
-      return null;
+      // It quit or it's stuck, and the page should close either way
     }
-  }, [hasEdits]);
+  }, []);
 
   useEffect(() => {
     if (stopped) return;
@@ -56,7 +68,7 @@ export function usePageCheckIn(hasEdits: MutableRefObject<boolean>, stopped: boo
       if (event.persisted) open();
     };
     open();
-    const timer = setInterval(checkIn, REFRESH_MS);
+    const timer = setInterval(() => checkIn(), REFRESH_MS);
     window.addEventListener("pagehide", onHide);
     window.addEventListener("pageshow", onShow);
     return () => {
@@ -66,5 +78,5 @@ export function usePageCheckIn(hasEdits: MutableRefObject<boolean>, stopped: boo
     };
   }, [checkIn, stopped]);
 
-  return { status, isAnswering, closingStopsTraining, checkIn };
+  return { status, isAnswering, closingStopsTraining, checkIn, leave };
 }

@@ -33,10 +33,12 @@ class PageOpeningRequest(BaseModel):
 @router.get("")
 async def get_app(studio: StudioDep):
     """What another ``gf-studio`` command asks, to find this one and see what it's doing."""
+    # Not workspace_info, which looks at each recent workspace. One on a network drive that's gone
+    # would keep the studio from answering, and it would seem to have stopped.
     return {
         "app": APP_NAME,
         "process_id": os.getpid(),
-        "workspace": studio.workspace_info()["workspace"],
+        "workspace": studio.workspace_path,
         "training": studio.has_active_run(),
         "unsaved_edits": studio.lifetime.has_unsaved_edits(),
     }

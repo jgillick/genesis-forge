@@ -1,0 +1,216 @@
+"""
+The studio's window, which shows its page with the system's own web view.
+
+It runs in a process of its own, since a window needs a process's main thread, and so does the
+studio's server.
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+import threading
+from pathlib import Path
+
+import webview
+from webview.errors import JavascriptException, WebViewException
+
+from . import __version__
+from .running import RunningStudio, StudioRegistry
+from .settings import Settings
+from .shortcut import APP_ID, APP_TITLE, ICONS
+
+SIZE = (1440, 900)
+MIN_SIZE = (800, 500)
+# For the About panel and alerts
+MAC_ICON_SIZE = (64, 64)
+# Returns whether the page is there to ask. It closes the window itself, once it's ready to.
+ASK_PAGE_TO_CLOSE = (
+    "Boolean(window.studioAskToClose && (window.studioAskToClose(), true))"
+)
+
+
+class NativeWindow:
+    """
+    A window that shows the studio.
+
+    Args:
+        url: The studio's address.
+    """
+
+    def __init__(self, url: str):
+        self._may_close = False
+        self._question: threading.Thread | None = None
+        self._window = webview.create_window(
+            APP_TITLE,
+            url,
+            width=SIZE[0],
+            height=SIZE[1],
+            min_size=MIN_SIZE,
+            text_select=True,
+        )
+        # The page calls this as window.pywebview.api.close()
+        self._window.expose(self.close)
+        self._window.events.closing += self._on_closing
+
+    def show(self) -> None:
+        """Show the window until it closes."""
+        webview.settings["ALLOW_DOWNLOADS"] = True
+        if sys.platform == "win32":
+            self._prepare_windows()
+        elif sys.platform == "darwin":
+            self._window.events.before_show += self._prepare_mac
+        webview.start(
+            # Otherwise, the page forgets what it saved, like the panels that were collapsed
+            private_mode=False,
+            storage_path=str(Settings.config_folder() / "window"),
+            # A Mac takes its icon from the app
+            icon=str(ICONS / "studio.ico") if sys.platform == "win32" else None,
+        )
+
+    def close(self) -> None:
+        """Close the window without asking the page."""
+        self._may_close = True
+        self._window.destroy()
+
+    def _on_closing(self) -> bool:
+        """
+        Have the page ask before it loses edits or stops a run, since a web view doesn't.
+
+        Returns:
+            Whether to close the window now.
+        """
+        # A page that hasn't answered since the last try is stuck
+        is_stuck = self._question is not None and self._question.is_alive()
+        if self._may_close or is_stuck:
+            return True
+        # The page can't answer until this returns
+        self._question = threading.Thread(target=self._ask_page, daemon=True)
+        self._question.start()
+        return False
+
+    def _ask_page(self) -> None:
+        try:
+            is_asked = self._window.evaluate_js(ASK_PAGE_TO_CLOSE)
+        except (JavascriptException, WebViewException):
+            # The page never loaded, or it's broken
+            is_asked = False
+        if not is_asked:
+            self.close()
+
+    @staticmethod
+    def _prepare_windows() -> None:
+        import ctypes
+
+        from webview.platforms import winforms
+
+        # Without Edge's web view, this would be Internet Explorer, which can't show the page
+        if winforms.renderer != "edgechromium":
+            sys.exit("The studio's window needs the Microsoft Edge WebView2 Runtime")
+        # Or the taskbar groups the window with Python's
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)
+
+    def _prepare_mac(self) -> None:
+        import AppKit
+        import objc
+        from PyObjCTools import AppHelper
+
+        # The program that's running is Python, so the menus and About panel would show its name
+        info = AppKit.NSBundle.mainBundle().infoDictionary()
+        info["CFBundleName"] = APP_TITLE
+        info["CFBundleShortVersionString"] = __version__
+        app_icon = AppKit.NSRunningApplication.currentApplication().icon()
+        app_icon.setSize_(MAC_ICON_SIZE)
+
+        # Remembers the window's size and place
+        self._window.native.setFrameAutosaveName_("studio")
+
+        # Without an icon, these show the one of the folder that Python is in
+
+        class Alert(AppKit.NSAlert):
+            def runModal(self) -> int:
+                self.setIcon_(app_icon)
+                return objc.super(Alert, self).runModal()
+
+        # pywebview makes the page's alerts, and has no setting for their icon
+        AppKit.NSAlert = Alert
+
+        class AboutPanel(AppKit.NSObject):
+            def show_(self, sender) -> None:
+                AppKit.NSApp.orderFrontStandardAboutPanelWithOptions_(
+                    {AppKit.NSAboutPanelOptionApplicationIcon: app_icon}
+                )
+
+        # Menu items don't keep their target
+        self._about_panel = AboutPanel.alloc().init()
+
+        def finish_menus() -> None:
+            about = AppKit.NSApp.mainMenu().itemAtIndex_(0).submenu().itemAtIndex_(0)
+            about.setTarget_(self._about_panel)
+            about.setAction_("show:")
+            menu = AppKit.NSMenu.alloc().initWithTitle_("Window")
+            menu.addItemWithTitle_action_keyEquivalent_(
+                "Minimize", "performMiniaturize:", "m"
+            )
+            menu.addItemWithTitle_action_keyEquivalent_("Close", "performClose:", "w")
+            item = AppKit.NSMenuItem.alloc().init()
+            item.setSubmenu_(menu)
+            AppKit.NSApp.mainMenu().addItem_(item)
+
+        # The app has no menus until it runs
+        AppHelper.callAfter(finish_menus)
+
+
+def show_window(url: str) -> None:
+    """Show the studio at an address until its window closes, then exit."""
+    studio = RunningStudio.at(url) if sys.platform == "darwin" else None
+    if studio is None:
+        NativeWindow(url).show()
+    else:
+        _show_only_window(url, studio)
+    # The page's last call into Python leaves a thread waiting for the page, which is gone. That
+    # would keep the process from ending.
+    os._exit(0)
+
+
+def _show_only_window(url: str, studio: RunningStudio) -> None:
+    """
+    Show a studio's window, or bring it to the front if it's already open. On a Mac, each window
+    has its own icon in the Dock, so a second one would look like a second studio.
+    """
+    process_file = StudioRegistry.default_folder() / f"{studio.process_id}.window"
+    if _bring_to_front(process_file):
+        return
+    process_file.parent.mkdir(parents=True, exist_ok=True)
+    process_file.write_text(str(os.getpid()))
+    try:
+        NativeWindow(url).show()
+    finally:
+        process_file.unlink(missing_ok=True)
+
+
+def _bring_to_front(process_file: Path) -> bool:
+    """Bring the window of the process in a file to the front. Returns False if it has closed."""
+    import AppKit
+
+    try:
+        process_id = int(process_file.read_text())
+    except (OSError, ValueError):
+        return False
+    app = AppKit.NSRunningApplication.runningApplicationWithProcessIdentifier_(
+        process_id
+    )
+    # After a crash, the file stays, and another program can have the process id
+    is_window = app is not None and app.bundleIdentifier() == APP_ID
+    if not is_window:
+        return False
+    # macOS only lets the app in front hand that over
+    this_app = AppKit.NSApplication.sharedApplication()
+    if this_app.respondsToSelector_("yieldActivationToApplication:"):
+        this_app.yieldActivationToApplication_(app)
+    app.activateWithOptions_(AppKit.NSApplicationActivateAllWindows)
+    return True
+
+
+if __name__ == "__main__":
+    show_window(sys.argv[1])

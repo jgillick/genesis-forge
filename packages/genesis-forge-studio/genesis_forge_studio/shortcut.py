@@ -12,8 +12,10 @@ from pathlib import Path
 
 from . import __version__
 from .files import NEUTRAL_FOLDER
+from .settings import Settings
 
 APP_TITLE = "Genesis Forge Studio"
+APP_ID = "io.genesisforge.studio"
 ICONS = Path(__file__).parent / "icons"
 # The module that the shortcut runs
 LAUNCHER = f"{__package__}.launcher"
@@ -52,34 +54,74 @@ def add_shortcut() -> Path:
     return _add_linux_entry(Path(data_folder) / "applications")
 
 
+def mac_window_app() -> Path:
+    """
+    The Mac app to open the studio's window with, which gives the window its name and icon. It's
+    the one in the person's apps if that's for this copy of the studio, so there's one icon in the
+    Dock. Otherwise, it's one that's kept out of sight.
+    """
+    installed = _mac_app_in(Path.home() / "Applications")
+    try:
+        is_ours = _mac_program(installed).read_text(encoding="utf-8") == _mac_script()
+    except OSError:
+        is_ours = False
+    return installed if is_ours else _add_mac_app(Settings.config_folder() / "app")
+
+
+def _kept_variables() -> dict[str, str]:
+    """
+    The environment variables that say where the studio keeps its settings. An app doesn't get what
+    a shell's profile sets, and would start a second studio with settings of its own.
+    """
+    names = ("XDG_CONFIG_HOME",)
+    return {name: os.environ[name] for name in names if os.environ.get(name)}
+
+
+def _mac_app_in(folder: Path) -> Path:
+    return folder / f"{APP_TITLE}.app"
+
+
+def _mac_program(app: Path) -> Path:
+    return app / "Contents" / "MacOS" / "studio"
+
+
+def _mac_script() -> str:
+    # macOS can't tell which processor a script is for, and may run it as an Intel one. A Python
+    # that's built for both then can't load the studio's packages, which are only for this one.
+    python = f"/usr/bin/arch -{platform.machine()} {shlex.quote(sys.executable)}"
+    exports = "".join(
+        f"export {name}={shlex.quote(value)}\n"
+        for name, value in _kept_variables().items()
+    )
+    return (
+        f"#!/bin/sh\n{exports}"
+        f"cd {shlex.quote(NEUTRAL_FOLDER)}\n"
+        f'exec {python} -m {LAUNCHER} "$@"\n'
+    )
+
+
 def _add_mac_app(folder: Path) -> Path:
-    app = folder / f"{APP_TITLE}.app"
+    app = _mac_app_in(folder)
     contents = app / "Contents"
-    program = contents / "MacOS" / "studio"
+    program = _mac_program(app)
     icon = contents / "Resources" / "studio.icns"
     program.parent.mkdir(parents=True, exist_ok=True)
     icon.parent.mkdir(parents=True, exist_ok=True)
     icon.write_bytes((ICONS / "studio.icns").read_bytes())
-    # macOS can't tell which processor a script is for, and may run it as an Intel one. A Python
-    # that's built for both then can't load the studio's packages, which are only for this one.
-    processor = platform.machine()
-    program.write_text(
-        "#!/bin/sh\n"
-        f"cd {shlex.quote(NEUTRAL_FOLDER)}\n"
-        f"exec /usr/bin/arch -{processor} {shlex.quote(sys.executable)} -m {LAUNCHER}\n",
-        encoding="utf-8",
-    )
+    program.write_text(_mac_script(), encoding="utf-8")
     program.chmod(0o755)
     info = {
         "CFBundleName": APP_TITLE,
-        "CFBundleIdentifier": "io.genesisforge.studio",
+        "CFBundleIdentifier": APP_ID,
         "CFBundleExecutable": program.name,
         "CFBundleIconFile": icon.name,
         "CFBundlePackageType": "APPL",
         "CFBundleShortVersionString": __version__,
-        "LSArchitecturePriority": [processor],
+        "LSArchitecturePriority": [platform.machine()],
+        # The page is plain http, which macOS keeps apps from showing otherwise
+        "NSAppTransportSecurity": {"NSAllowsArbitraryLoadsInWebContent": True},
         # Without this, macOS stops everything the launcher started as soon as it exits, and
-        # that's the studio
+        # that's the studio. The window still gets an icon in the Dock.
         "LSUIElement": True,
     }
     (contents / "Info.plist").write_bytes(plistlib.dumps(info))
@@ -95,6 +137,8 @@ def _add_linux_entry(folder: Path) -> Path:
         argument = argument.replace("\\", "\\\\").replace("%", "%%")
         return f'"{argument}"'
 
+    kept = [quoted(f"{name}={value}") for name, value in _kept_variables().items()]
+    command = " ".join([*(["env", *kept] if kept else []), quoted(sys.executable)])
     entry = folder / "genesis-forge-studio.desktop"
     folder.mkdir(parents=True, exist_ok=True)
     entry.write_text(
@@ -102,7 +146,7 @@ def _add_linux_entry(folder: Path) -> Path:
         "Type=Application\n"
         f"Name={APP_TITLE}\n"
         "Comment=Build, train and watch your robot learn\n"
-        f"Exec={quoted(sys.executable)} -m {LAUNCHER}\n"
+        f"Exec={command} -m {LAUNCHER}\n"
         f"Path={NEUTRAL_FOLDER}\n"
         f"Icon={ICONS / 'studio.png'}\n"
         "Terminal=false\n"

@@ -87,6 +87,11 @@ class Studio:
         self._runs = RunManager(workspace)
         self._previewer = Previewer(workspace.state_dir / "previews")
 
+    @property
+    def workspace_path(self) -> str | None:
+        """The folder of the workspace that's open, or None if none is."""
+        return str(self._workspace.root) if self._workspace else None
+
     # Until a workspace is open, these properties raise an error that says to pick one
     @property
     def workspace(self) -> Workspace:
@@ -223,7 +228,7 @@ class Studio:
         The workspace that's open, if one is, whether it needs the person's trust to run its
         code, and the others opened before.
         """
-        current = str(self._workspace.root) if self._workspace else None
+        current = self.workspace_path
         recent = self.settings.recent_workspaces()
         return {
             "workspace": current,

@@ -13,6 +13,7 @@ from fastapi import Depends, HTTPException, Request
 
 from genesis_forge.spec import Registry, Spec, SpecError, export, validate
 
+from .alerts import Alerts
 from .code import (
     CodeError,
     CodeFiles,
@@ -49,6 +50,9 @@ class Studio:
 
     def __init__(self, workspace: Workspace | None, settings: Settings):
         self.settings = settings
+        #: Who's using the studio, and when it quits by itself
+        self.lifetime = Lifetime(self.has_active_run)
+        self.alerts = Alerts(settings, self.lifetime.is_watching)
         self._workspace: Workspace | None = None
         self._runs: RunManager | None = None
         self._previewer: Previewer | None = None
@@ -69,8 +73,6 @@ class Studio:
         self._code_times: tuple[tuple[str, int], ...] = ()
         #: Held while importing. Python's modules are shared by every request.
         self._importing = threading.RLock()
-        #: Who's using the studio, and when it quits by itself
-        self.lifetime = Lifetime(self.has_active_run)
         #: True once the studio is stopping, which ends the event streams that pages keep open
         self.closing = False
         #: Held while checking that a file hasn't changed and saving it
@@ -84,7 +86,7 @@ class Studio:
 
     def _use_workspace(self, workspace: Workspace) -> None:
         self._workspace = workspace
-        self._runs = RunManager(workspace)
+        self._runs = RunManager(workspace, self.alerts)
         self._previewer = Previewer(workspace.state_dir / "previews")
 
     @property

@@ -10,10 +10,20 @@ interface LaunchFormProps {
   missingManagers: string[];
   onStarted: (run: Run) => void;
   onError: (message: string) => void;
+  /** Whether the studio shows an alert when a run finishes or fails */
+  alerts: boolean;
+  onAlertsChange: (on: boolean) => void;
 }
 
 /** The Train button. It opens a form that starts a run, with how much to train and on which device. */
-export function LaunchForm({ experiment, missingManagers, onStarted, onError }: LaunchFormProps) {
+export function LaunchForm({
+  experiment,
+  missingManagers,
+  onStarted,
+  onError,
+  alerts,
+  onAlertsChange,
+}: LaunchFormProps) {
   const { num_envs: defaultNumEnvs, max_iterations: defaultIterations } = experiment.defaults;
   const [numEnvs, setNumEnvs] = useState(defaultNumEnvs);
   const [iterations, setIterations] = useState(defaultIterations);
@@ -85,6 +95,10 @@ export function LaunchForm({ experiment, missingManagers, onStarted, onError }: 
               <option value="gpu">GPU</option>
               <option value="cpu">CPU</option>
             </select>
+          </label>
+          <label className="launch-alerts">
+            <input type="checkbox" checked={alerts} onChange={(event) => onAlertsChange(event.target.checked)} />
+            Alert me when a run ends
           </label>
           {missingManagers.length > 0 && (
             <div className="launch-missing" role="alert">

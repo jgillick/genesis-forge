@@ -49,6 +49,8 @@ class RunningStudio:
     #: Whether one of its pages has edits that aren't saved
     unsaved_edits: bool
     process_id: int
+    #: How many alerts about its runs it has shown
+    alert_count: int = 0
 
     @classmethod
     def at(cls, url: str) -> RunningStudio | None:
@@ -66,6 +68,8 @@ class RunningStudio:
             info["training"],
             info["unsaved_edits"],
             info["process_id"],
+            # A studio from before there were alerts can still be running
+            info.get("alert_count", 0),
         )
 
     def expect_page(self, stays_open: bool) -> None:

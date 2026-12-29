@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from genesis_forge_studio import alerts
 from genesis_forge_studio.code import forget_modules
 from genesis_forge_studio.settings import Settings
 from genesis_forge_studio.workspace import Workspace
@@ -23,6 +24,15 @@ parser.add_argument("-e", "--exp_name", type=str, default="walk")
 def own_settings(tmp_path_factory, monkeypatch):
     """Settings of the tests' own, so no test changes the workspace a real studio opens."""
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path_factory.mktemp("config")))
+
+
+@pytest.fixture(autouse=True)
+def notified(monkeypatch) -> list[tuple[str, ...]]:
+    """What the studio would have shown in notifications. Only CI's Windows test shows a real one."""
+    shown = []
+    monkeypatch.setattr(alerts, "ask_to_notify", lambda: shown.append(("ask",)))
+    monkeypatch.setattr(alerts, "notify", lambda *text: shown.append(text))
+    return shown
 
 
 @pytest.fixture(autouse=True)

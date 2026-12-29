@@ -59,6 +59,8 @@ export interface AppStatus {
   closing_stops_training: boolean;
   /** Whether another window of the studio has unsaved edits */
   others_have_edits: boolean;
+  /** Whether the studio shows an alert when a run finishes or fails */
+  alerts: boolean;
 }
 
 export interface WorkspaceInfo {

@@ -107,8 +107,8 @@ const pagePath = (pageId: string) => `/api/app/pages/${pageId}`;
 
 export const api = {
   /** Tell the server that this page is open. Without this, it counts the page as gone. */
-  checkIn: (pageId: string, unsavedEdits: boolean, signal?: AbortSignal) =>
-    request<AppStatus>(pagePath(pageId), { ...json("POST", { unsaved_edits: unsavedEdits }), signal }),
+  checkIn: (pageId: string, unsavedEdits: boolean, watching: string | null, signal?: AbortSignal) =>
+    request<AppStatus>(pagePath(pageId), { ...json("POST", { unsaved_edits: unsavedEdits, watching }), signal }),
 
   /** Tell the server that this page is closing. A beacon is sent even though the page is going away. */
   sayClosed: (pageId: string, warned: boolean) => {
@@ -122,6 +122,9 @@ export const api = {
       ...json("POST", { warned: false }),
       signal: AbortSignal.timeout(CLOSE_TIMEOUT_MS),
     }),
+
+  /** Turn the alerts about runs that finish or fail on or off. */
+  setAlerts: (on: boolean) => request<object>("/api/app/alerts", json("PUT", { on })),
 
   /** Quit the studio, which stops the run that's training. */
   quit: () => request<object>("/api/app/quit", { method: "POST" }),

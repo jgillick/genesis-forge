@@ -219,6 +219,10 @@
   font-size: 12px;
   color: var(--text-muted);
 }
+.launch-form .launch-alerts {
+  flex-direction: row;
+  align-items: center;
+}
 .launch-form .button {
   justify-content: center;
 }

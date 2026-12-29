@@ -3,23 +3,34 @@ import type { MutableRefObject } from "react";
 import { api } from "../shared/api";
 import type { AppStatus } from "../shared/api";
 import { REFRESH_MS } from "./refresh";
+import { useLastInput } from "./useLastInput";
 
 // How many check-ins in a row can go unanswered before the page says so
 const MAX_MISSED = 3;
+// How long after the last input someone probably isn't at the computer any more
+export const AWAY_MS = 2 * 60 * 1000;
 
-const NOTHING_RUNNING: AppStatus = { training: false, closing_stops_training: false, others_have_edits: false };
+const NOTHING_RUNNING: AppStatus = {
+  training: false,
+  closing_stops_training: false,
+  others_have_edits: false,
+  alerts: true,
+};
 
 /**
  * Tells the server every few seconds that this page is open, and when it closes.
  *
  * @param hasEdits Whether the page has unsaved edits
+ * @param shownRuns The experiment whose runs the page shows, or null if it shows something else
  * @param stopped Whether the studio has quit, so there's nothing to tell any more
  */
-export function usePageCheckIn(hasEdits: MutableRefObject<boolean>, stopped: boolean) {
+export function usePageCheckIn(hasEdits: MutableRefObject<boolean>, shownRuns: string | null, stopped: boolean) {
   const [status, setStatus] = useState(NOTHING_RUNNING);
   const [missed, setMissed] = useState(0);
   const pageId = useRef("");
   const warns = useRef(false);
+  const latestShownRuns = useRef(shownRuns);
+  const lastInput = useLastInput();
   const isAnswering = missed < MAX_MISSED;
   const closingStopsTraining = isAnswering && status.closing_stops_training;
   useEffect(() => {
@@ -30,7 +41,10 @@ export function usePageCheckIn(hasEdits: MutableRefObject<boolean>, stopped: boo
   const checkIn = useCallback(
     async (signal?: AbortSignal) => {
       try {
-        const latest = await api.checkIn(pageId.current, hasEdits.current, signal);
+        // The studio shows no alert about a run that the person is already looking at
+        const isHere = document.hasFocus() && Date.now() - lastInput.current < AWAY_MS;
+        const watching = isHere ? latestShownRuns.current : null;
+        const latest = await api.checkIn(pageId.current, hasEdits.current, watching, signal);
         setStatus(latest);
         setMissed(0);
         return latest;
@@ -39,8 +53,15 @@ export function usePageCheckIn(hasEdits: MutableRefObject<boolean>, stopped: boo
         return null;
       }
     },
-    [hasEdits],
+    [hasEdits, lastInput],
   );
+
+  useEffect(() => {
+    latestShownRuns.current = shownRuns;
+    // Right away, since a run can end before the next check-in. The first one is made below.
+    const hasOpened = pageId.current !== "";
+    if (hasOpened && !stopped) checkIn();
+  }, [shownRuns, stopped, checkIn]);
 
   /** Tell the server that this page is about to close. Only for closing that stops no run. */
   const leave = useCallback(async () => {
@@ -69,10 +90,16 @@ export function usePageCheckIn(hasEdits: MutableRefObject<boolean>, stopped: boo
     };
     open();
     const timer = setInterval(() => checkIn(), REFRESH_MS);
+    // Right away, since a run can end before the next check-in
+    const onFocusChange = () => void checkIn();
+    window.addEventListener("focus", onFocusChange);
+    window.addEventListener("blur", onFocusChange);
     window.addEventListener("pagehide", onHide);
     window.addEventListener("pageshow", onShow);
     return () => {
       clearInterval(timer);
+      window.removeEventListener("focus", onFocusChange);
+      window.removeEventListener("blur", onFocusChange);
       window.removeEventListener("pagehide", onHide);
       window.removeEventListener("pageshow", onShow);
     };

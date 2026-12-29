@@ -27,6 +27,8 @@ class Page:
     #: When it last checked in, from time.monotonic
     seen_at: float
     unsaved_edits: bool
+    #: The experiment whose runs the person is looking at, if they are
+    watching: str | None = None
 
 
 class Lifetime:
@@ -67,9 +69,11 @@ class Lifetime:
     Checking in
     """
 
-    def page_seen(self, page_id: str, unsaved_edits: bool) -> None:
+    def page_seen(
+        self, page_id: str, unsaved_edits: bool, watching: str | None = None
+    ) -> None:
         if page_id not in self._closed_pages:
-            self._pages[page_id] = Page(time.monotonic(), unsaved_edits)
+            self._pages[page_id] = Page(time.monotonic(), unsaved_edits, watching)
             self._closed_at = None
 
     def page_closed(self, page_id: str, warned: bool) -> None:
@@ -116,6 +120,11 @@ class Lifetime:
             for page_id, page in self._pages.items()
             if page_id != besides
         )
+
+    def is_watching(self, experiment_id: str) -> bool:
+        """Whether the person is looking at an experiment's runs."""
+        self._forget_gone()
+        return any(page.watching == experiment_id for page in self._pages.values())
 
     def closing_stops_training(self) -> bool:
         """Whether a run would stop if the page that's asking closed."""

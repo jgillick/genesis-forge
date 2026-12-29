@@ -207,6 +207,7 @@ def test_what_the_page_and_other_commands_are_told(workspace: Workspace):
             "training": False,
             "closing_stops_training": False,
             "others_have_edits": False,
+            "alerts": True,
         }
         other = client.post("/api/app/pages/b", json={"unsaved_edits": False}).json()
         assert other["others_have_edits"] is True
@@ -216,6 +217,7 @@ def test_what_the_page_and_other_commands_are_told(workspace: Workspace):
             "workspace": str(workspace.root),
             "training": False,
             "unsaved_edits": True,
+            "alert_count": 0,
         }
         client.post("/api/app/pages/a/closed", json={"warned": False})
         assert client.get("/api/app").json()["unsaved_edits"] is False

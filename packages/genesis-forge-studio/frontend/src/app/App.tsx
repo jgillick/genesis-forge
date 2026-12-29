@@ -29,7 +29,6 @@ export function App() {
   const { hasEdits, setHasEdits, confirmLeave } = unsavedEdits;
   const { workspaceInfo, showWorkspace, updateTrust } = useWorkspace(setError);
   const workspace = workspaceInfo?.workspace;
-  const lifetime = useLifetime(unsavedEdits, setError);
   const page = useOpenPage(unsavedEdits);
   const { clearPage } = page;
   const { experiments, examples, loaded, loadExperiments, clearExperiments } = useExperiments(
@@ -70,6 +69,9 @@ export function App() {
   const isSpec = experiment?.kind === "spec";
   // Only a spec has a builder
   const shownView: View = isSpec ? page.view : "runs";
+  // The experiment whose runs are on the page, if they are
+  const shownRuns = shownView === "runs" ? (page.experimentId ?? null) : null;
+  const lifetime = useLifetime(unsavedEdits, shownRuns, setError);
   // Show the newest run unless the user picked one
   const selectedRun = runs.find((run) => run.id === page.runId) ?? runs[0];
   useEffect(
@@ -123,6 +125,8 @@ export function App() {
               page.openStartedRun(run.id);
             }}
             onError={setError}
+            alerts={lifetime.alerts}
+            onAlertsChange={lifetime.setAlerts}
           />
         )}
       </header>

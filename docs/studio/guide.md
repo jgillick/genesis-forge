@@ -202,6 +202,14 @@ A run trains the spec as it's saved, so save your edits first. Runs share one GP
 
 If the spec is missing actions, observations or rewards, the form tells you which to add first.
 
+### Get an alert when a run ends
+
+Training can take hours, so the studio shows a notification when a run finishes or fails, with the error if there is one. Its icon also bounces in the Dock, or flashes in the Windows taskbar. You won't get one for a run you stop yourself, or while you're looking at that experiment's runs.
+
+On a Mac, the first run asks whether the studio may send notifications. On Linux, they need `notify-send`, which most desktops have. To turn alerts off, choose **Train** and clear **Alert me when a run ends**.
+
+The alerts show on the computer that's training, so you won't see them for a studio on a [remote training machine](#use-a-remote-training-machine).
+
 ## Watch it learn
 
 ![A training run](../media/studio/run.jpg)

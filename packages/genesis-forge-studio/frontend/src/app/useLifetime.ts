@@ -7,11 +7,15 @@ import { useUnloadWarning } from "./useUnloadWarning";
 import type { UnsavedEdits } from "./useUnsavedEdits";
 
 /** Quits the studio, and asks first when quitting it or closing the page would stop a run. */
-export function useLifetime({ hasEdits, setHasEdits, confirmLeave }: UnsavedEdits, onError: (message: string) => void) {
+export function useLifetime(
+  { hasEdits, setHasEdits, confirmLeave }: UnsavedEdits,
+  shownRuns: string | null,
+  onError: (message: string) => void,
+) {
   const [stopped, setStopped] = useState(false);
   // Whether the dialog that asks about stopping the run is open
   const [asking, setAsking] = useState(false);
-  const { status, isAnswering, closingStopsTraining, checkIn, leave } = usePageCheckIn(hasEdits, stopped);
+  const { status, isAnswering, closingStopsTraining, checkIn, leave } = usePageCheckIn(hasEdits, shownRuns, stopped);
 
   // The browser's own question can't mention training, so ask again in a dialog
   const ask = useCallback(() => setAsking(true), []);
@@ -70,5 +74,24 @@ export function useLifetime({ hasEdits, setHasEdits, confirmLeave }: UnsavedEdit
     else await quitKnowing(latest);
   };
 
-  return { isAnswering, closingStopsTraining, asking, stopped, askToQuit, stopAsking, quit };
+  const setAlerts = async (on: boolean) => {
+    try {
+      await api.setAlerts(on);
+      await checkIn();
+    } catch (error) {
+      onError(errorMessage(error));
+    }
+  };
+
+  return {
+    isAnswering,
+    closingStopsTraining,
+    asking,
+    stopped,
+    askToQuit,
+    stopAsking,
+    quit,
+    alerts: status.alerts,
+    setAlerts,
+  };
 }

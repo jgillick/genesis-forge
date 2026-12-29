@@ -15,11 +15,17 @@ router = APIRouter(prefix="/api/app")
 
 class PageRequest(BaseModel):
     unsaved_edits: bool
+    #: The experiment whose runs it shows, if it's the window that's in use
+    watching: str | None = None
 
 
 class PageClosedRequest(BaseModel):
     #: Whether the person was told that closing the page stops the run
     warned: bool
+
+
+class AlertsRequest(BaseModel):
+    on: bool
 
 
 class PageOpeningRequest(BaseModel):
@@ -41,7 +47,15 @@ async def get_app(studio: StudioDep):
         "workspace": studio.workspace_path,
         "training": studio.has_active_run(),
         "unsaved_edits": studio.lifetime.has_unsaved_edits(),
+        "alert_count": studio.alerts.count,
     }
+
+
+@router.put("/alerts")
+async def set_alerts(studio: StudioDep, body: AlertsRequest):
+    """Turn the alerts about runs that finish or fail on or off."""
+    studio.settings.set_alerts(body.on)
+    return {}
 
 
 @router.post("/quit")
@@ -63,11 +77,12 @@ async def page_opening(studio: StudioDep, body: PageOpeningRequest):
 @router.post("/pages/{page_id}")
 async def page_seen(studio: StudioDep, page_id: str, body: PageRequest):
     """Each open page sends this every few seconds."""
-    studio.lifetime.page_seen(page_id, body.unsaved_edits)
+    studio.lifetime.page_seen(page_id, body.unsaved_edits, body.watching)
     return {
         "training": studio.has_active_run(),
         "closing_stops_training": studio.lifetime.closing_stops_training(),
         "others_have_edits": studio.lifetime.has_unsaved_edits(besides=page_id),
+        "alerts": studio.settings.alerts,
     }
 
 

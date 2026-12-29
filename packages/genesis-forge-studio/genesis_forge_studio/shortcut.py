@@ -159,11 +159,20 @@ def _add_linux_entry(folder: Path) -> Path:
     return entry
 
 
+def powershell() -> str:
+    """
+    The full path of Windows PowerShell. Windows looks for a program's name in the current folder
+    first, which can be a workspace that someone else made.
+    """
+    system = Path(os.environ["SystemRoot"]) / "System32"
+    return str(system / "WindowsPowerShell" / "v1.0" / "powershell.exe")
+
+
 def _add_windows_shortcut() -> Path:
     # pythonw is Python without a console window
     python = Path(sys.executable).with_name("pythonw.exe")
     result = subprocess.run(
-        ["powershell", "-NoProfile", "-NonInteractive", "-Command", WRITE_WINDOWS_SHORTCUT],
+        [powershell(), "-NoProfile", "-NonInteractive", "-Command", WRITE_WINDOWS_SHORTCUT],
         env={
             **os.environ,
             "GF_TITLE": APP_TITLE,

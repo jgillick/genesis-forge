@@ -3,10 +3,13 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { api } from "../shared/api";
 import { REFRESH_MS } from "./refresh";
 import { useLifetime } from "./useLifetime";
+import { AWAY_MS } from "./usePageCheckIn";
 import type { UnsavedEdits } from "./useUnsavedEdits";
 
-const TRAINING = { training: true, closing_stops_training: true, others_have_edits: false };
-const IDLE = { training: false, closing_stops_training: false, others_have_edits: false };
+const TRAINING = { training: true, closing_stops_training: true, others_have_edits: false, alerts: true };
+const IDLE = { training: false, closing_stops_training: false, others_have_edits: false, alerts: true };
+
+const SHOWN_RUNS = "specs/walk.json";
 
 const edits = (confirmLeave = true): UnsavedEdits => ({
   hasEdits: { current: false },
@@ -16,7 +19,9 @@ const edits = (confirmLeave = true): UnsavedEdits => ({
 
 const renderLifetime = (confirmLeave?: boolean) => {
   const unsaved = edits(confirmLeave);
-  return renderHook(() => useLifetime(unsaved, onError));
+  return renderHook((shownRuns: string | null) => useLifetime(unsaved, shownRuns, onError), {
+    initialProps: SHOWN_RUNS as string | null,
+  });
 };
 
 const beforeUnload = () => {
@@ -184,4 +189,50 @@ it("asks before closing the native window stops a run that just started", async 
   expect(result.current.asking).toBe(true);
   expect(close).not.toHaveBeenCalled();
   vi.unstubAllGlobals();
+});
+
+it("tells the server which runs you're looking at, as soon as you leave", async () => {
+  const checkIn = vi.spyOn(api, "checkIn").mockResolvedValue(TRAINING);
+  const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  renderLifetime();
+  const lastWatching = () => checkIn.mock.lastCall?.[2];
+  await waitFor(() => expect(lastWatching()).toBe("specs/walk.json"));
+  hasFocus.mockReturnValue(false);
+  await act(async () => window.dispatchEvent(new Event("blur")));
+  expect(lastWatching()).toBeNull();
+});
+
+it("tells the server as soon as you open something else", async () => {
+  const checkIn = vi.spyOn(api, "checkIn").mockResolvedValue(TRAINING);
+  vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  const { rerender } = renderLifetime();
+  await waitFor(() => expect(checkIn).toHaveBeenCalledOnce());
+  await act(async () => rerender(null));
+  expect(checkIn).toHaveBeenCalledTimes(2);
+  expect(checkIn.mock.lastCall?.[2]).toBeNull();
+});
+
+it("knows when you've left the computer with the page in front", async () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+  const checkIn = vi.spyOn(api, "checkIn").mockResolvedValue(TRAINING);
+  vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  renderLifetime();
+  const lastWatching = () => checkIn.mock.lastCall?.[2];
+  await act(() => vi.advanceTimersByTimeAsync(AWAY_MS - REFRESH_MS));
+  expect(lastWatching()).toBe(SHOWN_RUNS);
+  await act(() => vi.advanceTimersByTimeAsync(REFRESH_MS));
+  expect(lastWatching()).toBeNull();
+  window.dispatchEvent(new Event("pointermove"));
+  await act(() => vi.advanceTimersByTimeAsync(REFRESH_MS));
+  expect(lastWatching()).toBe(SHOWN_RUNS);
+});
+
+it("turns the alerts off", async () => {
+  vi.spyOn(api, "checkIn").mockResolvedValue(IDLE);
+  const setAlerts = vi.spyOn(api, "setAlerts").mockResolvedValue({});
+  const { result } = renderLifetime();
+  vi.spyOn(api, "checkIn").mockResolvedValue({ ...IDLE, alerts: false });
+  await act(() => result.current.setAlerts(false));
+  expect(setAlerts).toHaveBeenCalledWith(false);
+  expect(result.current.alerts).toBe(false);
 });

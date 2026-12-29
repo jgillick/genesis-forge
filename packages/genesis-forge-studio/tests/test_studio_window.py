@@ -6,6 +6,7 @@ import sys
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -192,3 +193,76 @@ def test_a_studio_has_one_window_on_a_mac(web_window: FakeWindow, monkeypatch):
     monkeypatch.setattr(native_window, "_bring_to_front", lambda file: True)
     native_window._show_only_window("http://a", studio)
     assert len(shown) == 1
+
+
+def test_a_window_that_cant_open_lets_its_process_end(
+    web_window: FakeWindow, monkeypatch
+):
+    from genesis_forge_studio import native_window
+
+    started = []
+
+    def fail(function=None, **options):
+        started.append(function)
+        raise RuntimeError("no display")
+
+    monkeypatch.setattr(native_window.webview, "start", fail)
+    monkeypatch.setattr(native_window.RunningStudio, "at", lambda url: None)
+    monkeypatch.setattr(web_window.native_window, "_prepare_windows", lambda: None)
+    monkeypatch.setattr(web_window.events, "before_show", FakeEvent(), raising=False)
+    threads = set(threading.enumerate())
+    with pytest.raises(RuntimeError):
+        web_window.native_window.show()
+    # pywebview would run a function of its own in a thread that keeps the process open
+    assert started == [None]
+    assert all(thread.daemon for thread in set(threading.enumerate()) - threads)
+
+
+def test_each_alert_asks_for_attention_once(web_window: FakeWindow, monkeypatch):
+    from genesis_forge_studio import native_window
+
+    # The window can open after an alert, and the studio can take a while to answer
+    counts = iter([1, None, 1, 2, 2, 4])
+    asked_at = []
+
+    def next_studio(url):
+        count = next(counts)
+        checked.append(count)
+        if count is None:
+            return None
+        return RunningStudio(url, None, False, False, 1, alert_count=count)
+
+    checked = []
+    window_ = web_window.native_window
+    monkeypatch.setattr(native_window.RunningStudio, "at", next_studio)
+    monkeypatch.setattr(native_window.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(
+        window_, "_ask_for_attention", lambda: asked_at.append(checked[-1])
+    )
+    with pytest.raises(StopIteration):
+        window_._watch_alerts()
+    assert asked_at == [2, 4]
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="uses the Mac's Dock")
+def test_the_dock_icon_bounces(web_window: FakeWindow, monkeypatch):
+    import AppKit
+    from PyObjCTools import AppHelper
+
+    requests = []
+
+    class FakeApp:
+        requestUserAttention_ = staticmethod(requests.append)
+
+    monkeypatch.setattr(AppKit, "NSApp", FakeApp)
+    monkeypatch.setattr(AppHelper, "callAfter", lambda function: function())
+    web_window.native_window._ask_for_attention()
+    assert requests == [AppKit.NSInformationalRequest]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="uses the Windows taskbar")
+def test_the_taskbar_flashes(web_window: FakeWindow):
+    # Windows ignores a window that doesn't exist, so this only checks that the call is right
+    handle = SimpleNamespace(ToInt64=lambda: 0)
+    web_window.native = SimpleNamespace(Handle=handle)
+    web_window.native_window._ask_for_attention()

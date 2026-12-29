@@ -1,6 +1,6 @@
 """
 The studio's own settings, kept for every workspace: the workspace it opens to, the ones opened
-before it, and the ones it may run code from.
+before it, the ones it may run code from, and whether it shows alerts.
 
 They're in ``$XDG_CONFIG_HOME/genesis-forge-studio/settings.json``, or under ``~/.config`` when
 that isn't set, so a studio started from any folder opens where the last one was.
@@ -42,6 +42,7 @@ class Settings:
         self.recent = self._paths(data, "recent_workspaces")
         #: The workspaces whose code the person has said the studio may run
         self.trusted = self._paths(data, "trusted_workspaces")
+        self._alerts = data.get("alerts") is not False
 
     @staticmethod
     def default_path() -> Path:
@@ -114,6 +115,25 @@ class Settings:
             if not already_trusted:
                 self.trusted.append(str(workspace.resolve()))
 
+    @property
+    def alerts(self) -> bool:
+        """
+        Whether to alert the person when a run finishes or fails. It's read from the file each
+        time, since they may have changed it in another studio.
+        """
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            # Keep the last choice
+            return self._alerts
+        self._alerts = not isinstance(data, dict) or data.get("alerts") is not False
+        return self._alerts
+
+    def set_alerts(self, on: bool) -> None:
+        """Turn the alerts about runs on or off."""
+        with self._latest():
+            self._alerts = on
+
     @contextmanager
     def _latest(self) -> Iterator[None]:
         """
@@ -130,5 +150,6 @@ class Settings:
         data = {
             "recent_workspaces": self.recent,
             "trusted_workspaces": self.trusted,
+            "alerts": self._alerts,
         }
         write_text(self.path, json.dumps(data, indent=2) + "\n")

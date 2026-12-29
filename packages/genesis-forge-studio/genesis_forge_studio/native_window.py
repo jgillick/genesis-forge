@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 import sys
 import threading
+import time
 from pathlib import Path
 
 import webview
@@ -20,6 +21,10 @@ from .running import RunningStudio, StudioRegistry
 from .settings import Settings
 from .shortcut import APP_ID, APP_TITLE, ICONS
 
+# How often to check whether the studio has shown an alert
+ALERT_CHECK_SEC = 2
+# Windows's FLASHW_ALL and FLASHW_TIMERNOFG: flash the taskbar until the window is in front
+FLASH_UNTIL_SEEN = 0x3 | 0xC
 SIZE = (1440, 900)
 MIN_SIZE = (800, 500)
 # For the About panel and alerts
@@ -39,6 +44,7 @@ class NativeWindow:
     """
 
     def __init__(self, url: str):
+        self._url = url
         self._may_close = False
         self._question: threading.Thread | None = None
         self._window = webview.create_window(
@@ -60,6 +66,9 @@ class NativeWindow:
             self._prepare_windows()
         elif sys.platform == "darwin":
             self._window.events.before_show += self._prepare_mac
+        # A daemon, unlike the thread webview.start would make. The process has to end if the
+        # window can't open, for the studio to use a browser instead.
+        threading.Thread(target=self._watch_alerts, daemon=True).start()
         webview.start(
             # Otherwise, the page forgets what it saved, like the panels that were collapsed
             private_mode=False,
@@ -97,6 +106,54 @@ class NativeWindow:
             is_asked = False
         if not is_asked:
             self.close()
+
+    def _watch_alerts(self) -> None:
+        """
+        Ask for attention each time the studio alerts the person about a run. That shows even when
+        notifications are off. This runs in a thread until the process ends.
+        """
+        seen = None
+        while True:
+            studio = RunningStudio.at(self._url)
+            if studio is not None:
+                has_new = seen is not None and studio.alert_count > seen
+                seen = studio.alert_count
+                if has_new:
+                    self._ask_for_attention()
+            time.sleep(ALERT_CHECK_SEC)
+
+    def _ask_for_attention(self) -> None:
+        """Bounce the icon in the Dock, or flash the taskbar. Does nothing for the window in front."""
+        if sys.platform == "darwin":
+            import AppKit
+            from PyObjCTools import AppHelper
+
+            AppHelper.callAfter(
+                lambda: AppKit.NSApp.requestUserAttention_(
+                    AppKit.NSInformationalRequest
+                )
+            )
+        elif sys.platform == "win32":
+            import ctypes
+            from ctypes import wintypes
+
+            class FlashInfo(ctypes.Structure):
+                _fields_ = (
+                    ("cbSize", wintypes.UINT),
+                    ("hwnd", wintypes.HWND),
+                    ("dwFlags", wintypes.DWORD),
+                    ("uCount", wintypes.UINT),
+                    ("dwTimeout", wintypes.DWORD),
+                )
+
+            info = FlashInfo(
+                ctypes.sizeof(FlashInfo),
+                self._window.native.Handle.ToInt64(),
+                FLASH_UNTIL_SEEN,
+                0,
+                0,
+            )
+            ctypes.windll.user32.FlashWindowEx(ctypes.byref(info))
 
     @staticmethod
     def _prepare_windows() -> None:

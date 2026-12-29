@@ -19,6 +19,7 @@ from typing import Literal, TypedDict
 
 from genesis_forge.spec import SpecError
 
+from .alerts import STUDIO_ERROR_LINE, STUDIO_LINE, Alerts
 from .files import write_text
 from .processes import ProcessTree, python_env
 from .workspace import Experiment, ExperimentKind, Workspace, complete_spec
@@ -242,10 +243,12 @@ class RunManager:
 
     Args:
         workspace: The workspace whose experiments are run.
+        alerts: Told when a run starts and ends.
     """
 
-    def __init__(self, workspace: Workspace):
+    def __init__(self, workspace: Workspace, alerts: Alerts | None = None):
         self.workspace = workspace
+        self.alerts = alerts
         self.index_path = workspace.state_dir / "runs.json"
         #: Where each run's printed output is kept
         self.console_log_dir = workspace.state_dir / "logs"
@@ -421,8 +424,7 @@ class RunManager:
                 # Whatever goes wrong in one run, the queue goes on to the next
                 logger.exception("Run %s failed in the studio", run.id)
                 self.log(run.id).append(
-                    f"[studio] the run failed in the studio: "
-                    f"{type(error).__name__}: {error}"
+                    f"{STUDIO_ERROR_LINE}{type(error).__name__}: {error}"
                 )
                 self._finish(run, "failed", None)
 
@@ -450,7 +452,7 @@ class RunManager:
         log = self.log(run.id)
         cwd = experiment.path if experiment.kind == "code" else experiment.path.parent
 
-        log.append(f"[studio] $ {' '.join(run.command)}")
+        log.append(f"{STUDIO_LINE}$ {' '.join(run.command)}")
         training = await ProcessTree.start(
             *run.command,
             cwd=cwd,
@@ -470,13 +472,15 @@ class RunManager:
         run.started_at = run.stage_at = time.time()
         run.stage = "loading"
         self._save()
+        if self.alerts is not None:
+            self.alerts.run_started()
 
         exit_code = await self._follow(run, training)
         if run.id in self._stopping:
             status: RunStatus = "stopped"
         else:
             status = "completed" if exit_code == 0 else "failed"
-        log.append(f"[studio] exited with code {exit_code}")
+        log.append(f"{STUDIO_LINE}exited with code {exit_code}")
         self._finish(run, status, exit_code)
 
     async def _follow(self, run: Run, training: ProcessTree) -> int:
@@ -574,6 +578,9 @@ class RunManager:
             self._training = None
         self._stopping.discard(run.id)
         self._save()
+        if self.alerts is not None:
+            output, _ = self.log(run.id).since(0)
+            self.alerts.run_ended(run, output)
 
     """
     The index

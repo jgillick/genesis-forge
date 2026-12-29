@@ -70,9 +70,9 @@ def parameter_docs_by_class(cls: type) -> dict[str, str]:
     docs: dict[str, str] = {}
     # Base classes come first, so a class's own descriptions replace the ones it inherits
     for base in reversed(cls.__mro__):
-        docs.update(_parameter_docs(base.__doc__))
+        docs.update(parameter_docs(base.__doc__))
         init = vars(base).get("__init__")
-        docs.update(_parameter_docs(getattr(init, "__doc__", None)))
+        docs.update(parameter_docs(getattr(init, "__doc__", None)))
     return docs
 
 
@@ -104,7 +104,7 @@ def key_docs(config_class: type) -> dict[str, str]:
     return docs
 
 
-def _parameter_docs(doc: str | None) -> dict[str, str]:
+def parameter_docs(doc: str | None) -> dict[str, str]:
     """
     Each parameter's description in a docstring. Genesis Forge writes them in a Google-style
     "Args:" section, and Genesis in a numpydoc "Parameters" section.

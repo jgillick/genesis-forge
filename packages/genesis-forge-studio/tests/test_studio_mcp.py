@@ -196,6 +196,12 @@ def test_searching_and_describing_the_catalog(call):
     assert manager["kind"] == "manager"
     assert "nothing named" in error(call("describe", name="rewards.nope"))
 
+    (stopped,) = result(call("search_catalog", query="when_stopped"))
+    assert stopped["category"] == "condition"
+    assert stopped["name"] == "VelocityCommandManager.when_stopped"
+    condition = result(call("describe", name=stopped["name"]))
+    assert "threshold" in condition["params"]
+
 
 def test_writing_your_own_function(call):
     written = result(

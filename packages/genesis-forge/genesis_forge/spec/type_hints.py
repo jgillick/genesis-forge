@@ -10,6 +10,10 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal, Union, get_args, get_origin
 
+import torch
+
+from genesis_forge.genesis_env import GenesisEnv
+
 logger = logging.getLogger(__name__)
 
 # The category of an MDP function, and of the function a config item takes. For most items, the
@@ -46,6 +50,10 @@ CONFIG_FN_CATEGORIES: dict[str, FunctionCategory] = {
 
 # What ref_kinds calls a method of an MDP function, like terrain_level's subterrain
 METHOD_KIND = "method"
+
+# What ref_kinds calls a function of the environment that's true or false for each one, like
+# what the velocity command's when_stopped returns
+CONDITION_KIND = "condition"
 
 # Types that are written as plain JSON, so a $ref can't point to one
 _PLAIN_TYPES = (int, float, bool, str, bytes, type(None), dict, list, tuple, set)
@@ -103,6 +111,15 @@ def is_no_argument_callable(annotation: Any) -> bool:
     return get_origin(annotation) is Callable and bool(args) and args[0] == []
 
 
+def is_env_condition(annotation: Any) -> bool:
+    """
+    Whether a type is ``Callable[[GenesisEnv], torch.Tensor]``, like a reward's ``when``. A
+    curriculum's ``when`` isn't, because it has one answer for all the environments.
+    """
+    is_callable = get_origin(annotation) is Callable
+    return is_callable and get_args(annotation) == ([GenesisEnv], torch.Tensor)
+
+
 def takes_int_keys(annotation: Any) -> bool:
     """Whether a parameter of this type takes a dict with whole numbers as its keys."""
     for member in _union_members(annotation):
@@ -135,6 +152,9 @@ def ref_kinds(annotation: Any) -> frozenset[str]:
     is_method = is_no_argument_callable(annotation)
     if is_method:
         return frozenset({METHOD_KIND})
+    is_condition = is_env_condition(annotation)
+    if is_condition:
+        return frozenset({CONDITION_KIND})
     members = union_args(annotation)
     origin = get_origin(annotation)
     if members is None and origin is not None and origin is not Literal:

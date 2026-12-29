@@ -75,7 +75,8 @@ export function selectionForRef(ref: string, spec: SpecData): Selection {
     const item = itemEntries(manager).find((entry) => ref === entry.ref || ref.startsWith(`${entry.ref}.`));
     if (item) return { kind: "manager", id: manager.id, item: item.name };
   }
-  return { kind: "manager", id: ref };
+  // The $ref can also be to a method of the manager
+  return { kind: "manager", id: ref.split(".")[0] };
 }
 
 /**

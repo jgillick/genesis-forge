@@ -20,7 +20,12 @@ export function itemSettingText(value: unknown): string {
   }
   const tagged = isPlainObject(value) ? value : {};
   const tag = tagOf(tagged);
-  if (tag === "$ref") return `→ ${String(tagged.$ref)}`;
+  if (tag === "$ref") {
+    // A manager's condition can have arguments, like "→ velocity_command.when_moving: threshold 0.1"
+    const { summary } = itemFunction({ fn: tagged });
+    const target = `→ ${String(tagged.$ref)}`;
+    return summary ? `${target}: ${summary}` : target;
+  }
   if (tag === "$fn") {
     // A curriculum's condition, like "reward_at_least: reward height · threshold 0.5"
     const { short, summary } = itemFunction({ fn: tagged });

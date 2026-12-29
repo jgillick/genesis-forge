@@ -42,6 +42,7 @@ it("opens what a $ref points to", () => {
   expect(selectionForRef("sensors.imu", spec)).toEqual({ kind: "sensor", name: "imu" });
   expect(selectionForRef("objects.boxes", spec)).toEqual({ kind: "object", name: "boxes" });
   expect(selectionForRef("actuators", spec)).toEqual({ kind: "manager", id: "actuators" });
+  expect(selectionForRef("actuators.when_stopped", spec)).toEqual({ kind: "manager", id: "actuators" });
   const height = { kind: "manager", id: "rewards", item: "height" };
   expect(selectionForRef("rewards.cfg.height", spec)).toEqual(height);
   expect(selectionForRef("rewards.cfg.height.method", spec)).toEqual(height);

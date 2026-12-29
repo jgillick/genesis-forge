@@ -20,6 +20,7 @@ from genesis_forge.mdp.curriculum import RewardConditionMdpFn
 
 from .docstrings import is_deprecated, key_docs
 from .type_hints import (
+    CONDITION_KIND,
     CONFIG_FN_CATEGORIES,
     METHOD_KIND,
     FunctionCategory,
@@ -219,8 +220,12 @@ def _typeddict_schema(
     if category and "fn" in properties:
         properties["fn"] = {"x-fn": category}
     if category and "when" in properties:
-        is_curriculum = category == "curriculum"
-        properties["when"] = {"x-fn": "condition" if is_curriculum else "any"}
+        takes_manager_condition = CONDITION_KIND in ref_kinds(hints["when"])
+        properties["when"] = (
+            {"anyOf": [{"x-ref": [CONDITION_KIND]}, {"x-fn": "any"}]}
+            if takes_manager_condition
+            else {"x-fn": "condition"}
+        )
     return {
         "type": "object",
         "title": config_class.__name__,

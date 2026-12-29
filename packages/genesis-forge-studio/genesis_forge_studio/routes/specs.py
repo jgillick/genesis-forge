@@ -97,7 +97,7 @@ def new_spec(studio: StudioDep, body: NewSpecRequest):
         ) from None
     try:
         return workspace.create_spec(body.name, source).to_dict()
-    except FileExistsError as error:
+    except (FileExistsError, PermissionError) as error:
         raise HTTPException(409, str(error)) from None
 
 

@@ -23,6 +23,30 @@ it("lists a manager's functions and their methods", () => {
   ]);
 });
 
+it("lists a manager's conditions, and renames them with the manager", () => {
+  const params = { threshold: { required: false, schema: { type: "number" as const } } };
+  const conditions = { when_stopped: { doc: "", params } };
+  const registry = testRegistry({
+    ActuatorManager: { type: "actuator", kinds: [], doc: "", params: {}, conditions },
+  });
+  const target = refTargets(testSpec(), registry).find(({ kinds }) => kinds.includes("condition"));
+  expect(target).toEqual({
+    id: "actuators.when_stopped",
+    kinds: ["condition"],
+    label: "actuators › when_stopped",
+    params,
+  });
+  const when = { $ref: "actuators.when_stopped", args: { threshold: 0.1 } };
+  expect(countRefs(when, "actuators")).toBe(1);
+  expect(renameRefs(when, "actuators", "legs")).toEqual({ ...when, $ref: "legs.when_stopped" });
+});
+
+it("finds a reference in a condition's arguments", () => {
+  const whenNear = (id: string) => ({ $ref: `${id}.when_near`, args: { target: { $ref: id } } });
+  expect(countRefs(whenNear("actuators"), "actuators")).toBe(2);
+  expect(renameRefs(whenNear("actuators"), "actuators", "legs")).toEqual(whenNear("legs"));
+});
+
 it("renames the references to a manager's items with the manager", () => {
   const value = [{ $ref: "rewards" }, { $ref: "rewards.cfg.height" }, { $ref: "rewards_2.cfg.height" }];
   expect(countRefs(value, "rewards")).toBe(2);

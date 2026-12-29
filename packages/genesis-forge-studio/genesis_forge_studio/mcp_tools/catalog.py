@@ -8,7 +8,7 @@ from fastapi import HTTPException
 from mcp.server.mcpserver.exceptions import ToolError
 
 from genesis_forge.spec import Registry
-from genesis_forge.spec.registry import ManagerInfo
+from genesis_forge.spec.registry import ConditionInfo, ManagerInfo
 
 from .tool_group import EDITS, ToolGroup, tool
 
@@ -49,7 +49,10 @@ class CatalogTools(ToolGroup):
         experiment to include its own functions and imports. Use describe for an entry's
         settings. What's deprecated is left out. "event" also finds the "duration_event"
         ones, which last and only run on_interval. "curriculum" functions change the
-        environment as training goes on, and a "condition" decides when one runs.
+        environment as training goes on, and a "condition" decides when one runs. A
+        "condition" named after a manager class, like "VelocityCommandManager.when_stopped", is
+        for the "when" of a reward or termination instead. Write it as a $ref, with the
+        manager's id in place of its class.
         """
         catalog = self._catalog_for(experiment)
         categories = self._searched_categories(category)
@@ -78,6 +81,7 @@ class CatalogTools(ToolGroup):
             **self._tables(catalog),
             "function": catalog.functions,
             "terrain_layout": {"TerrainLayout": catalog.terrain_layout},
+            "condition": self._manager_conditions(catalog),
         }
         for kind, entries in tables.items():
             if name in entries:
@@ -112,6 +116,16 @@ class CatalogTools(ToolGroup):
             "option": catalog.options,
         }
 
+    @staticmethod
+    def _manager_conditions(catalog: Registry) -> dict[str, ConditionInfo]:
+        """The conditions that managers make, by the manager's class and the method."""
+        return {
+            f"{name}.{method}": condition
+            for name, manager in catalog.managers.items()
+            if not manager.deprecated
+            for method, condition in manager.conditions.items()
+        }
+
     @classmethod
     def _entries(cls, catalog: Registry) -> list[dict]:
         """Everything in a catalog that isn't deprecated, as search_catalog returns it."""
@@ -130,6 +144,10 @@ class CatalogTools(ToolGroup):
             }
             for name, info in catalog.functions.items()
             if not info.deprecated
+        ]
+        entries += [
+            {"name": name, "category": "condition", "doc": condition.doc}
+            for name, condition in cls._manager_conditions(catalog).items()
         ]
         return entries
 

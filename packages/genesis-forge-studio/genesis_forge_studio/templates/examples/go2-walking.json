@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "name": "Go2 walking",
+  "name": "Go2 Walking",
   "imports": [],
   "env": {
     "dt": 0.02,

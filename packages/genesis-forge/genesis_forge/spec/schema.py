@@ -8,6 +8,8 @@ tagged values stand for what JSON can't hold directly:
 
 - ``{"$ref": "<id>"}``: a manager by its id, or ``robot``, ``terrain``, ``terrain_layout``,
   ``sensors.<name>``, ``objects.<name>``
+- ``{"$ref": "velocity_command.when_stopped", "args": {...}}``: a condition for an item's
+  ``when``, from a manager's method
 - ``{"$fn": "rewards.base_height", "args": {...}}``: a constructed MDP function
 - ``{"$obj": "NoisyValue", "args": {...}}``: one of the plain value classes managers take
 - ``{"$tensor": [0.5, 0.0], "per_env": true}``: a constant tensor, optionally repeated per env

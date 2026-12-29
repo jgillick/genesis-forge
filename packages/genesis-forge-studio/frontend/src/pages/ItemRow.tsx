@@ -77,7 +77,8 @@ export function ItemRow({ name, value, columns, size, hasProblems, isSelected, o
       )}
       {columns.settings.map((setting) => {
         // The text for a function, like a curriculum's condition, is long, so it wraps
-        const holdsFunction = tagOf(item[setting]) === "$fn";
+        const tag = tagOf(item[setting]);
+        const holdsFunction = tag === "$fn" || tag === "$ref";
         return (
           <td key={setting} className={holdsFunction ? "item-setting long" : "item-setting"}>
             {setting in item ? itemSettingText(item[setting]) : <span className="faint">—</span>}

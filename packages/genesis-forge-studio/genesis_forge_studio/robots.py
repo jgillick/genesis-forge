@@ -8,7 +8,6 @@ uploaded: a URDF or MJCF finds its meshes by paths relative to itself, which an 
 
 from __future__ import annotations
 
-import os
 import re
 import shutil
 from pathlib import Path
@@ -161,21 +160,8 @@ class RobotFiles:
         ]
 
     def spec_path(self, file: Path) -> str:
-        """
-        How a spec refers to ``file``. The path is relative to the spec's folder when both are in
-        the workspace, or both in the checkout, so the spec still works when that folder is moved.
-        Otherwise it's absolute. Either way it has forward slashes, which work on every system.
-        """
-        file = file.resolve()
-        for base in (self.workspace.root, self.workspace.repo_root):
-            if base is None:
-                continue
-            holds_both = file.is_relative_to(base) and self.spec_dir.is_relative_to(
-                base
-            )
-            if holds_both:
-                return Path(os.path.relpath(file, self.spec_dir)).as_posix()
-        return file.as_posix()
+        """How a spec refers to ``file``. See :meth:`Workspace.path_in_spec`."""
+        return self.workspace.path_in_spec(file, self.spec_dir)
 
     def choices(self) -> dict:
         """Every robot offered for the spec: Genesis's, the studio's and the workspace's."""

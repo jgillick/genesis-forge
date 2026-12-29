@@ -12,6 +12,7 @@ from .refs import (
     fanned_out,
     item_functions,
     iter_refs,
+    manager_conditions,
     manager_order,
     object_groups,
     scene_ref_kinds,
@@ -22,6 +23,7 @@ from .refs import (
 from .registry import GENESIS_OPTIONS, ManagerInfo, ParamInfo, Registry, option_enum
 from .schema import ManagerSpec, SensorSpec, Spec, SpecError, split_type
 from .type_hints import (
+    CONDITION_KIND,
     METHOD_KIND,
     item_hints,
     ref_kinds,
@@ -95,6 +97,10 @@ class _Checker:
         #: The function of each manager item, by its $ref name
         self.functions = item_functions(spec)
         self._add_function_targets()
+        #: The managers' methods that make a condition, by their $ref names
+        self.conditions = manager_conditions(spec, registry)
+        for name in self.conditions:
+            self.targets[name] = frozenset({CONDITION_KIND})
         self.curriculum = CurriculumChecks(spec, registry, self.functions)
 
     def _add_function_targets(self) -> None:
@@ -140,7 +146,11 @@ class _Checker:
                     )
                 singleton_ids[info.type] = manager.id
             self.check_item_names(manager)
-            targets = list(iter_refs(manager.args))
+            targets = [
+                split_method(target, (manager.id,))[0]
+                for target in iter_refs(manager.args)
+                if isinstance(target, str)
+            ]
             if manager.id in targets:
                 self.error("a manager can't refer to itself", where)
             self.check_args(manager.args, info.params, info.accepts_extra, where)
@@ -341,6 +351,7 @@ class _Checker:
             self.error(f"'{tag}' must be a name, got {value[tag]!r}", where)
         elif tag == "$ref":
             self.check_ref(value["$ref"], annotation, where, can_be_group)
+            self.check_ref_args(value, where)
         elif tag == "$fn":
             self.check_fn(value, where)
         elif tag == "$obj":
@@ -360,7 +371,10 @@ class _Checker:
         try:
             info = self.registry.function(value["$fn"])
         except SpecError as error:
-            self.error(str(error), where)
+            name = str(value["$fn"])
+            is_condition = name in self.conditions
+            message = f"'{name}' is a manager's condition; use '$ref' instead of '$fn'"
+            self.error(message if is_condition else str(error), where)
             return
         args = value.get("args") or {}
         is_args = isinstance(args, dict)
@@ -424,8 +438,13 @@ class _Checker:
         target_kinds = self.targets[target]
         # Either set is empty when the classes aren't known, and then anything is allowed
         if allowed_kinds and target_kinds and not (allowed_kinds & target_kinds):
-            expected = " or ".join(sorted(allowed_kinds))
-            self.error(f"'{target}' can't be used here: expected {expected}", where)
+            expected = "expected " + " or ".join(sorted(allowed_kinds))
+            if target in self.conditions:
+                expected = (
+                    "it has an answer for each environment, so it only works as the 'when' "
+                    "of a reward or termination"
+                )
+            self.error(f"'{target}' can't be used here: {expected}", where)
 
         function, _ = split_method(target, self.functions)
         if function in self.functions:
@@ -439,6 +458,15 @@ class _Checker:
                 "entity can be a group, which runs the event once for each object.",
                 where,
             )
+
+    def check_ref_args(self, value: dict[str, Any], where: str) -> None:
+        """Check the ``args`` of a ``$ref``. Only a manager's condition takes them."""
+        condition = self.conditions.get(value["$ref"])
+        if condition is not None:
+            args = value.get("args") or {}
+            self.check_args(args, condition.params, False, f"{where}.args")
+        elif "args" in value:
+            self.error(f"a '$ref' to '{value['$ref']}' takes no 'args'", where)
 
     def _check_runs_once(self, function: str, where: str) -> None:
         """Check that a function a ``$ref`` points to isn't copied for a group of objects."""

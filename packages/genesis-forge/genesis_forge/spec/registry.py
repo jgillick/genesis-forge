@@ -40,12 +40,13 @@ from genesis_forge.terrain.subterrains import Subterrain
 from .docstrings import (
     first_paragraph,
     is_deprecated,
+    parameter_docs,
     parameter_docs_by_class,
     tags,
 )
 from .json_schema import VALUE_CLASSES, function_category, type_schema
 from .schema import OBJECT_SHAPES, ROBOT_MORPHS, SpecError, default_settings
-from .type_hints import FunctionCategory, UnresolvedHint
+from .type_hints import FunctionCategory, UnresolvedHint, is_env_condition
 
 # The built-in MDP modules, and the category of their functions. A spec names a built-in
 # function relative to genesis_forge.mdp, like "rewards.base_height".
@@ -148,6 +149,23 @@ class ParamInfo:
 
 
 @dataclass
+class ConditionInfo:
+    """
+    A manager's method that makes a condition for an item's ``when``, like the velocity
+    command's ``when_stopped``.
+    """
+
+    doc: str
+    params: dict[str, ParamInfo]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "doc": self.doc,
+            "params": {name: param.to_dict() for name, param in self.params.items()},
+        }
+
+
+@dataclass
 class ManagerInfo:
     """
     A class in the catalog. This is a manager, or another class a spec can name, like a
@@ -165,6 +183,8 @@ class ManagerInfo:
     accepts_extra: bool = False
     #: Whether the docstring says the class is deprecated
     deprecated: bool = False
+    #: The methods of a manager that make a condition, which a $ref can call
+    conditions: dict[str, ConditionInfo] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         data = {
@@ -176,6 +196,10 @@ class ManagerInfo:
         }
         if self.deprecated:
             data["deprecated"] = True
+        if self.conditions:
+            data["conditions"] = {
+                name: condition.to_dict() for name, condition in self.conditions.items()
+            }
         return data
 
 
@@ -439,7 +463,32 @@ class Registry:
         )
         # The environment passes itself as `env`, so it isn't an argument in the spec
         info.params.pop("env", None)
+        info.conditions = self._conditions(cls)
         return info
+
+    def _conditions(self, cls: type) -> dict[str, ConditionInfo]:
+        """The public methods of a manager that return a condition for an item's ``when``."""
+        conditions = {}
+        for name, method in inspect.getmembers(cls, inspect.isfunction):
+            is_private = name.startswith("_")
+            is_static = isinstance(inspect.getattr_static(cls, name), staticmethod)
+            if is_private or is_static:
+                continue
+            try:
+                returned = self._hints(method).get("return")
+            except NameError:
+                # Python 3.14 evaluates a method's hints when they're read, which fails when one
+                # is only imported under TYPE_CHECKING. The manager can still be used.
+                continue
+            makes_condition = is_env_condition(returned)
+            if not makes_condition:
+                continue
+            params, _ = self._signature_params(method)
+            docs = parameter_docs(method.__doc__)
+            for param_name, param in params.items():
+                param.doc = docs.get(param_name, "")
+            conditions[name] = ConditionInfo(first_paragraph(method.__doc__), params)
+        return conditions
 
     def _class_info(self, name: str, cls: type, class_type: str) -> ManagerInfo:
         """Describe a class by its dataclass fields, or by its ``__init__`` signature."""
@@ -455,19 +504,7 @@ class Registry:
                 params=self._dataclass_params(cls),
                 deprecated=is_deprecated(cls.__doc__),
             )
-        signature = inspect.signature(cls.__init__)
-        hints = self._hints(cls.__init__)
-        params: dict[str, ParamInfo] = {}
-        accepts_extra = False
-        _self, *constructor_params = signature.parameters.values()
-        for param in constructor_params:
-            if param.kind in (param.VAR_POSITIONAL, param.VAR_KEYWORD):
-                accepts_extra = True
-                continue
-            has_default = param.default is not inspect.Parameter.empty
-            params[param.name] = self._param(
-                hints.get(param.name), has_default, param.default
-            )
+        params, accepts_extra = self._signature_params(cls.__init__)
         self._document(params, cls)
         return ManagerInfo(
             name=name,
@@ -478,6 +515,24 @@ class Registry:
             accepts_extra=accepts_extra,
             deprecated=is_deprecated(cls.__doc__),
         )
+
+    def _signature_params(
+        self, method: Callable[..., Any]
+    ) -> tuple[dict[str, ParamInfo], bool]:
+        """A method's parameters besides ``self``, and whether it also takes any others."""
+        hints = self._hints(method)
+        params: dict[str, ParamInfo] = {}
+        accepts_extra = False
+        _self, *own_params = inspect.signature(method).parameters.values()
+        for param in own_params:
+            if param.kind in (param.VAR_POSITIONAL, param.VAR_KEYWORD):
+                accepts_extra = True
+                continue
+            has_default = param.default is not inspect.Parameter.empty
+            params[param.name] = self._param(
+                hints.get(param.name), has_default, param.default
+            )
+        return params, accepts_extra
 
     def _add_patterns(self) -> None:
         """Add the ray patterns in ``gs.sensors``."""

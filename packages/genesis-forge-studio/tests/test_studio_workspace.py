@@ -76,13 +76,38 @@ def test_a_blank_spec_has_empty_managers_and_no_actions(workspace: Workspace):
     assert spec.training.cfg["algorithm"]["class_name"] == "PPO"
 
 
-def test_an_example_trains_as_it_is(workspace: Workspace):
-    (example,) = workspace.examples()
-    spec = Spec.from_file(workspace.starting_point(example["id"]))
-    registry = Registry()
-    types = {registry.manager(m.cls).type for m in spec.managers}
-    assert {"action", "observation", "reward", "termination"} <= types
-    assert validate(spec, registry) == []
+def test_every_example_trains_as_it_is(
+    workspace: Workspace, monkeypatch: pytest.MonkeyPatch
+):
+    examples = {example["id"]: example for example in workspace.examples()}
+    # One that comes with the studio, and one from this checkout, though the workspace isn't in it
+    assert {"example:go2-walking", "example:wheeled_robot_navigation"} <= set(examples)
+    assert "example:basic" not in examples
+    for example_id in examples:
+        path = workspace.starting_point(example_id)
+        spec = Spec.from_file(path)
+        with monkeypatch.context() as patch:
+            patch.syspath_prepend(path.parent)
+            registry = Registry(spec.imports)
+            types = {registry.manager(m.cls).type for m in spec.managers}
+            assert {"action", "observation", "reward", "termination"} <= types
+            assert validate(spec, registry) == [], example_id
+
+
+def test_a_copy_of_an_example_in_the_checkout_has_what_it_needs(workspace: Workspace):
+    source = workspace.starting_point("example:wheeled_robot_navigation")
+    copy = workspace.create_spec("rover", source)
+    assert (copy.path.parent / robot_file(copy.path)).is_file()
+    assert (copy.path.parent / "head_events.py").is_file()
+
+
+def test_an_example_that_cant_be_read_is_left_out(
+    workspace: Workspace, monkeypatch: pytest.MonkeyPatch
+):
+    broken = workspace.root / "broken.json"
+    broken.write_text('{"name": ')
+    monkeypatch.setattr(workspace, "_example_files", lambda: {"example:broken": broken})
+    assert workspace.examples() == []
 
 
 def test_starting_points(workspace: Workspace):
@@ -105,6 +130,179 @@ def test_a_new_spec_can_copy_another(workspace: Workspace):
 def test_a_new_spec_does_not_overwrite_another(workspace: Workspace):
     with pytest.raises(FileExistsError):
         workspace.create_spec("go2")
+
+
+@pytest.fixture
+def hopper(workspace: Workspace) -> Path:
+    """A spec outside specs/, with a robot and a module of its own beside it."""
+    folder = workspace.root / "hopper"
+    (folder / "model").mkdir(parents=True)
+    (folder / "model" / "hopper.xml").write_text("<mujoco/>")
+    (folder / "hopper_rewards.py").write_text("import hopper_helpers\n")
+    (folder / "hopper_helpers.py").write_text("SCALE = 2\n")
+    (folder / "unrelated.py").write_text("")
+    spec = {
+        "schema_version": 1,
+        "name": "hopper",
+        "imports": ["hopper_rewards"],
+        "scene": {"robot": {"morph": "MJCF", "file": "model/hopper.xml"}},
+    }
+    path = folder / "spec.json"
+    path.write_text(json.dumps(spec))
+    return path
+
+
+def robot_file(spec_path: Path) -> str:
+    return json.loads(spec_path.read_text())["scene"]["robot"]["file"]
+
+
+def test_a_copy_in_another_folder_keeps_its_robot_and_modules(
+    workspace: Workspace, hopper: Path
+):
+    specs = workspace.root / "specs"
+    copy = workspace.create_spec("copy", hopper)
+    assert robot_file(copy.path) == "../hopper/model/hopper.xml"
+    assert (specs / robot_file(copy.path)).is_file()
+    assert {path.name for path in specs.glob("*.py")} == {
+        "hopper_rewards.py",
+        "hopper_helpers.py",
+    }
+    # Another copy uses the modules that are already there
+    workspace.create_spec("second", hopper)
+
+
+def test_a_copy_does_not_replace_a_different_module(workspace: Workspace, hopper: Path):
+    module = workspace.root / "specs" / "hopper_helpers.py"
+    module.write_text("SCALE = 3\n")
+    with pytest.raises(FileExistsError, match="hopper_helpers.py"):
+        workspace.create_spec("copy", hopper)
+    # Nothing is left half copied
+    assert module.read_text() == "SCALE = 3\n"
+    assert not (module.parent / "hopper_rewards.py").exists()
+    assert not (module.parent / "copy.json").exists()
+
+
+def test_a_copy_keeps_the_path_of_a_robot_that_comes_with_genesis(
+    workspace: Workspace, hopper: Path
+):
+    data = json.loads(hopper.read_text())
+    data["scene"]["robot"]["file"] = "urdf/go2/urdf/go2.urdf"
+    hopper.write_text(json.dumps(data))
+    copy = workspace.create_spec("copy", hopper)
+    assert robot_file(copy.path) == "urdf/go2/urdf/go2.urdf"
+
+
+def test_a_copy_brings_a_module_that_has_a_syntax_error(
+    workspace: Workspace, hopper: Path
+):
+    (hopper.parent / "hopper_rewards.py").write_text("def broken(\n")
+    workspace.create_spec("copy", hopper)
+    assert (workspace.root / "specs" / "hopper_rewards.py").exists()
+
+
+def test_a_copy_brings_a_package(workspace: Workspace, hopper: Path):
+    (hopper.parent / "hopper_rewards.py").unlink()
+    package = hopper.parent / "hopper_rewards"
+    package.mkdir()
+    (package / "__init__.py").write_text("SCALE = 2\n")
+    workspace.create_spec("copy", hopper)
+    copied = workspace.root / "specs" / "hopper_rewards" / "__init__.py"
+    assert copied.read_text() == "SCALE = 2\n"
+    workspace.create_spec("second", hopper)
+    copied.write_text("SCALE = 3\n")
+    with pytest.raises(FileExistsError, match="hopper_rewards"):
+        workspace.create_spec("third", hopper)
+
+
+def test_a_copy_does_not_mix_up_a_module_and_a_package(
+    workspace: Workspace, hopper: Path
+):
+    folder = workspace.root / "specs" / "hopper_rewards"
+    folder.mkdir()
+    # Python imports the module before a folder without an __init__.py
+    workspace.create_spec("copy", hopper)
+    (folder / "__init__.py").write_text("")
+    with pytest.raises(FileExistsError, match="hopper_rewards already exists"):
+        workspace.create_spec("second", hopper)
+
+
+def test_a_copied_package_does_not_hide_a_module(workspace: Workspace, hopper: Path):
+    (hopper.parent / "hopper_helpers.py").unlink()
+    package = hopper.parent / "hopper_helpers"
+    package.mkdir()
+    (package / "__init__.py").write_text("")
+    module = workspace.root / "specs" / "hopper_helpers.py"
+    module.write_text("SCALE = 2\n")
+    with pytest.raises(FileExistsError, match="hopper_helpers.py already exists"):
+        workspace.create_spec("copy", hopper)
+
+
+def test_a_packages_data_is_part_of_it(workspace: Workspace, hopper: Path):
+    package = hopper.parent / "hopper_helpers"
+    package.mkdir()
+    (package / "__init__.py").write_text("")
+    (package / "gains.json").write_text("[1]")
+    workspace.create_spec("copy", hopper)
+    (package / "gains.json").write_text("[2]")
+    with pytest.raises(FileExistsError, match="hopper_helpers"):
+        workspace.create_spec("second", hopper)
+
+
+@pytest.fixture
+def outside(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A folder outside the workspace, with a file in it."""
+    folder = tmp_path_factory.mktemp("outside")
+    (folder / "secret.py").write_text("KEY = 1\n")
+    return folder
+
+
+@pytest.mark.parametrize("link", ["hopper_helpers.py", "copy.json"])
+def test_a_copy_does_not_write_through_a_link(
+    workspace: Workspace, hopper: Path, outside: Path, link: str
+):
+    (workspace.root / "specs" / link).symlink_to(outside / "created")
+    with pytest.raises(FileExistsError, match=link):
+        workspace.create_spec("copy", hopper)
+    assert not (outside / "created").exists()
+
+
+def test_a_copy_stays_in_the_workspace(
+    workspace: Workspace, hopper: Path, outside: Path
+):
+    specs = workspace.root / "specs"
+    specs.rename(workspace.root / "old_specs")
+    specs.symlink_to(outside)
+    for source in (hopper, None):
+        with pytest.raises(PermissionError, match="outside the workspace"):
+            workspace.create_spec("copy", source)
+    assert [path.name for path in outside.iterdir()] == ["secret.py"]
+
+
+def test_a_copy_does_not_bring_files_from_outside(
+    workspace: Workspace, hopper: Path, outside: Path
+):
+    module = hopper.parent / "hopper_helpers.py"
+    module.unlink()
+    package = hopper.parent / "hopper_helpers"
+    package.symlink_to(outside)
+    with pytest.raises(PermissionError, match="link to outside"):
+        workspace.create_spec("copy", hopper)
+    package.unlink()
+    package.mkdir()
+    (package / "data").symlink_to(outside)
+    with pytest.raises(PermissionError, match="has a link in it"):
+        workspace.create_spec("copy", hopper)
+    assert not (workspace.root / "specs" / "hopper_rewards.py").exists()
+
+
+def test_a_spec_with_mistakes_can_be_copied(workspace: Workspace, hopper: Path):
+    data = json.loads(hopper.read_text())
+    manager = {"id": "m", "class": "RewardManager", "args": {"cfg": {"$code": 5}}}
+    hopper.write_text(json.dumps({**data, "managers": [manager]}))
+    workspace.create_spec("bad-code", hopper)
+    hopper.write_text(json.dumps({**data, "managers": "none"}))
+    workspace.create_spec("unreadable", hopper)
+    assert (workspace.root / "specs" / "unreadable.json").exists()
 
 
 def test_specs_keep_short_lists_on_one_line():

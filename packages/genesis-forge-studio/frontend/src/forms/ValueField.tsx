@@ -52,7 +52,7 @@ export function ValueField({ schema, value, onChange, path, offerNone }: FieldPr
   // A tagged value gets the field for its tag, whatever the schema says
   const tag = tagOf(value);
   if (tag === "$ref" || schema["x-ref"]) {
-    return <RefField allowed={schema["x-ref"] ?? []} value={value} onChange={onChange} />;
+    return <RefField allowed={schema["x-ref"] ?? []} {...field} />;
   }
   if (tag === "$fn" || tag === "$code" || schema["x-fn"]) {
     return <FnField category={schema["x-fn"] ?? "any"} {...field} />;

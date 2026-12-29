@@ -164,6 +164,9 @@ def plain(value: Any, labels: dict[int, str]) -> Any:
         return {k: plain(v, labels) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
         return type(value)(plain(v, labels) for v in value)
+    # A manager's condition is a closure over the manager and its arguments
+    if isinstance(value, types.FunctionType) and value.__closure__:
+        return plain([cell.cell_contents for cell in value.__closure__], labels)
     if hasattr(value, "__dict__") and not isinstance(value, (type, types.FunctionType)):
         return (type(value).__name__, plain(vars(value), labels))
     return value
@@ -231,6 +234,8 @@ def test_the_exported_code_builds_what_the_spec_does(
     # ...but a list where one's taken
     rewards = next(args for name, args in spec_managers if name == "RewardManager")
     assert rewards["cfg"]["keep_clear"]["fn"][1]["entities"] == ["objects.goal[0]"]
+
+    assert isinstance(rewards["cfg"]["stand_still"]["when"][1], float)
 
     # A curriculum gets the function its event uses, not a copy of it
     curriculum = next(

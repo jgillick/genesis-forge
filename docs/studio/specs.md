@@ -69,6 +69,20 @@ A `$ref` can point to:
 - `objects.<name>`
 - the function of a manager's item, by the manager's `id`, the argument it's in, and its name, like `rewards.cfg.air_time`. A [curriculum](../guide/curriculum.md) uses this to change a function's settings.
 - a method of a function, like `curriculum.cfg.terrain.subterrain`, which tells a reset event which subterrain to put each robot on
+- a condition from a command manager, like `velocity_command.when_stopped`, for a reward or termination's `when`
+
+A condition can have `args`. This reward only counts while the robot is told to stand still:
+
+```json
+"stopped_dof_velocity": {
+  "weight": -0.1,
+  "fn": {
+    "$fn": "rewards.dof_velocity_l2",
+    "args": {"actuator_manager": {"$ref": "actuator_manager"}}
+  },
+  "when": {"$ref": "velocity_command.when_stopped", "args": {"threshold": 0.1}}
+}
+```
 
 The keys of an object in JSON are always text, so write the iterations of a curriculum as text too: `"iterations": {"0": 1.0, "200": 2.0}`.
 

@@ -31,7 +31,7 @@ The studio keeps your environments and training runs in a folder called the work
 The studio then asks you to start your first spec. A spec is the description of your environment: the robot, what it can sense and control, and what it's rewarded for.
 
 1. Name it `go2-walk`.
-2. Under **Start from**, choose **Go2 walking**.
+2. Under **Start from**, choose **Go2 Walking**.
 3. Click **Create**.
 
 ![The studio's builder, with the Go2 robot](../media/studio/builder.jpg)

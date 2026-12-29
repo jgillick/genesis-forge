@@ -5,7 +5,7 @@ import { api, errorMessage } from "../shared/api";
 import type { Example, Experiment } from "../shared/api";
 
 interface NewSpecFormProps {
-  /** The workspace's own specs, which a new one can copy */
+  /** The specs found in the workspace, which a new one can copy */
   specs: Experiment[];
   examples: Example[];
   onCreated: (experiment: Experiment) => void;
@@ -19,6 +19,17 @@ export function NewSpecForm({ specs, examples, onCreated, onCancel }: NewSpecFor
   // "blank", an example's id or a spec's id, as api.newSpec takes it
   const [startFrom, setStartFrom] = useState("blank");
   const [error, setError] = useState<string | null>(null);
+  // A workspace in the Genesis Forge checkout finds the checkout's examples too
+  const examplePaths = new Set(examples.map(({ path }) => path));
+  const ownSpecs = specs.filter(({ path }) => !examplePaths.has(path));
+
+  const chooseStart = (id: string) => {
+    const nameOf = (startId: string) => examples.find((example) => example.id === startId)?.name ?? "";
+    // Keep a name you typed, but not one that was filled in from another example
+    const isTyped = name.trim() !== "" && name !== nameOf(startFrom);
+    if (!isTyped) setName(nameOf(id));
+    setStartFrom(id);
+  };
 
   const create = async (event: FormEvent) => {
     event.preventDefault();
@@ -46,7 +57,7 @@ export function NewSpecForm({ specs, examples, onCreated, onCancel }: NewSpecFor
       </label>
       <label>
         Start from
-        <select className="input" value={startFrom} onChange={(event) => setStartFrom(event.target.value)}>
+        <select className="input" value={startFrom} onChange={(event) => chooseStart(event.target.value)}>
           <option value="blank">Blank template</option>
           {examples.length > 0 && (
             <optgroup label="Examples">
@@ -57,9 +68,9 @@ export function NewSpecForm({ specs, examples, onCreated, onCancel }: NewSpecFor
               ))}
             </optgroup>
           )}
-          {specs.length > 0 && (
+          {ownSpecs.length > 0 && (
             <optgroup label="In this workspace">
-              {specs.map((spec) => (
+              {ownSpecs.map((spec) => (
                 <option key={spec.id} value={spec.id}>
                   A copy of {spec.name}
                 </option>

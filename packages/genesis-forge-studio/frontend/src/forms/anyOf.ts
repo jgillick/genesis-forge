@@ -37,8 +37,8 @@ export function variantIndexOf(variants: Schema[], value: unknown): number {
 /** Whether a schema's field fits on one line. */
 export function isOneLine(schema: Schema): boolean {
   if (schema.type === "null") return false;
-  // The name of a function's method is too long to share its line with the menu
-  const takesMethod = schema["x-ref"]?.includes("method");
+  // The name of a method is too long to share its line with the menu
+  const takesMethod = schema["x-ref"]?.some((kind) => kind === "method" || kind === "condition");
   if (takesMethod) return false;
   if (schema.enum || schema["x-ref"] || schema["x-tensor"]) return true;
   return schema.type !== undefined && ONE_LINE_TYPES.includes(schema.type);

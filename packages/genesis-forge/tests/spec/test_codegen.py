@@ -11,7 +11,7 @@ import pytest
 from genesis_forge import ManagedEnvironment
 from genesis_forge.spec import Spec, SpecError
 from genesis_forge.spec.codegen import class_name
-from genesis_forge.spec.project import export, project_files
+from genesis_forge.spec.project import export, own_files, project_files
 
 OWN_MODULE = """
 from dataclasses import dataclass
@@ -93,6 +93,7 @@ def test_references_are_attributes(everything):
     source = environment_of(everything)
     assert "entity=self.robot" in source
     assert "imu=self.imu" in source
+    assert '"when": self.attitude.when_level(threshold=1.0)' in source
     # `actions` is already the env's, so the manager gets another name
     assert "self.actions_manager = ObservationManager(" in source
     assert "from builtins import print" in source
@@ -100,6 +101,7 @@ def test_references_are_attributes(everything):
     assert source.index("self.actuator_manager =") < source.index(
         "self.action_manager ="
     )
+    assert source.index("self.attitude =") < source.index("self.reward_manager =")
 
 
 def test_train_py_has_the_spec_training_settings(basic):
@@ -262,6 +264,27 @@ def test_export_brings_the_modules_yours_import(basic, tmp_path, monkeypatch):
     exported = {path.name for path in (tmp_path / "out").iterdir()}
     assert {"my_exported.py", "my_exported_helpers.py"} <= exported
     assert "unrelated.py" not in exported
+
+
+@pytest.mark.parametrize("name", ["", ".", "/tmp", "../other"])
+def test_only_a_module_name_is_looked_for(basic, tmp_path, name):
+    basic["imports"] = [name]
+    basic["managers"][0]["args"]["a"] = {"$code": "no_module"}
+    basic["managers"][0]["args"]["b"] = {"$code": 5}
+    assert own_files(Spec.from_dict(basic), tmp_path) == []
+
+
+def test_a_module_beside_a_folder_of_the_same_name(basic, tmp_path):
+    """The one Python would import is the one the spec needs."""
+    basic["imports"] = ["hop"]
+    spec = Spec.from_dict(basic)
+    folder, file = tmp_path / "hop", tmp_path / "hop.py"
+    folder.mkdir()
+    (folder / "robot.xml").write_text("")
+    file.write_text("")
+    assert own_files(spec, tmp_path) == [file]
+    (folder / "__init__.py").write_text("")
+    assert own_files(spec, tmp_path) == [folder]
 
 
 def test_a_module_named_like_a_project_file(basic, tmp_path, monkeypatch):

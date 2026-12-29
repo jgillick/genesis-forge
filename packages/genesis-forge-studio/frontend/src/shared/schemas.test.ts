@@ -19,6 +19,13 @@ it("makes a value to start from, which isn't none when there's a choice", () => 
   expect(defaultFor(pair, null, [])).toEqual([0, 0]);
 });
 
+it("starts with a manager's condition only when the spec has one", () => {
+  const when: Schema = { anyOf: [{ "x-ref": ["condition"] }, { "x-fn": "any" }] };
+  const condition = { id: "velocity.when_moving", kinds: ["condition"] };
+  expect(defaultFor(when, null, [condition])).toEqual({ $ref: "velocity.when_moving" });
+  expect(defaultFor(when, null, [{ id: "robot", kinds: ["RigidEntity"] }])).toEqual({ $fn: "" });
+});
+
 it("offers your own functions wherever a reward, observation or termination goes, but not for events", () => {
   expect(fitsCategory("any", "reward")).toBe(true);
   expect(fitsCategory("any", "event")).toBe(false);

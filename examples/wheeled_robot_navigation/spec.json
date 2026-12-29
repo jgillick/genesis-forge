@@ -1,0 +1,459 @@
+{
+  "schema_version": 1,
+  "name": "Wheeled Robot Navigation",
+  "imports": ["head_events"],
+  "env": {
+    "dt": 0.1,
+    "max_episode_length_sec": 30,
+    "max_episode_random_scaling": 0
+  },
+  "scene": {
+    "sim": {
+      "substeps": 10
+    },
+    "rigid": {
+      "constraint_solver": "Newton",
+      "enable_collision": true,
+      "enable_joint_limit": true
+    },
+    "terrain": {
+      "type": "plane"
+    },
+    "robot": {
+      "morph": "MJCF",
+      "file": "../wheeled_robot/Freenove4WD/Freenove4WD.xml",
+      "pos": [0, 0, 0.0458],
+      "quat": [1, 0, 0, 0]
+    },
+    "sensors": {
+      "ultrasonic": {
+        "type": "Raycaster",
+        "link": "Ultrasonic_HC-SR04_PCB",
+        "pos_offset": [0, 0, 0.03],
+        "euler_offset": [0, -90, 0],
+        "options": {
+          "pattern": {
+            "type": "SphericalPattern",
+            "fov": [15, 15],
+            "n_points": [5, 5]
+          },
+          "min_range": 0.02,
+          "max_range": 4,
+          "return_points": false,
+          "noise": 0.003,
+          "resolution": 0.003,
+          "draw_debug": true,
+          "debug_ray_start_color": [0, 0, 0, 0]
+        }
+      }
+    },
+    "objects": {
+      "obstacles": {
+        "shape": "Box",
+        "size": [0.1, 0.1, 0.1],
+        "count": 30,
+        "pos": [1, 0, 0.05],
+        "fixed": true,
+        "colors": [
+          [0.95, 0.8, 0.3, 1],
+          [0.75, 0.33, 0.95, 1],
+          [0.33, 0.93, 0.95, 1],
+          [0.75, 0.95, 0.33, 1],
+          [0.95, 0.33, 0.43, 1]
+        ]
+      }
+    },
+    "camera": {
+      "pos": [-1, 1, 1],
+      "lookat": [0, 0, 0],
+      "res": [1280, 720],
+      "fov": 40,
+      "follow_robot": true
+    }
+  },
+  "managers": [
+    {
+      "id": "terrain_manager",
+      "class": "TerrainManager",
+      "args": {
+        "terrain": {
+          "$ref": "terrain"
+        }
+      }
+    },
+    {
+      "id": "event_manager",
+      "class": "EventManager",
+      "args": {
+        "on_startup": {
+          "hold_head": {
+            "fn": {
+              "$fn": "head_events.hold_default_position",
+              "args": {
+                "actuator_manager": {
+                  "$ref": "head_manager"
+                }
+              }
+            }
+          }
+        },
+        "on_reset": {
+          "position": {
+            "fn": {
+              "$fn": "reset.position",
+              "args": {}
+            }
+          },
+          "rotation": {
+            "fn": {
+              "$fn": "reset.set_rotation",
+              "args": {
+                "z": [0, 6.283185]
+              }
+            }
+          },
+          "obstacles": {
+            "fn": {
+              "$fn": "reset.randomize_annulus_position",
+              "args": {
+                "entity": {
+                  "$ref": "objects.obstacles"
+                },
+                "radius_range": [0.5, 3],
+                "z": 0.05
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "wheel_motors",
+      "class": "ActuatorManager",
+      "args": {
+        "joint_names": ["TT_Motor-[1-4]_axel"],
+        "kv": 1
+      }
+    },
+    {
+      "id": "wheel_action_manager",
+      "class": "VelocityActionManager",
+      "args": {
+        "action_groups": [
+          ["TT_Motor-3_axel", "TT_Motor-4_axel"],
+          ["TT_Motor-1_axel", "TT_Motor-2_axel"]
+        ],
+        "scale": {
+          "TT_Motor-1_axel": -20,
+          "TT_Motor-2_axel": 20,
+          "TT_Motor-3_axel": -20,
+          "TT_Motor-4_axel": 20
+        },
+        "clip": [-20, 20],
+        "actuator_manager": {
+          "$ref": "wheel_motors"
+        }
+      }
+    },
+    {
+      "id": "head_manager",
+      "class": "ActuatorManager",
+      "args": {
+        "joint_names": ["servo-2", "servo_horn-1"],
+        "default_pos": {
+          "servo-2": 0,
+          "servo_horn-1": 0
+        },
+        "kp": 8,
+        "kv": 0.4
+      }
+    },
+    {
+      "id": "head_action_manager",
+      "class": "PositionActionManager",
+      "args": {
+        "scale": 0.5,
+        "use_default_offset": true,
+        "actuator_manager": {
+          "$ref": "head_manager"
+        },
+        "actuator_joints": ["servo-2"],
+        "clip": {
+          "servo-2": [-0.1309, 0.1309]
+        }
+      }
+    },
+    {
+      "id": "pose_command",
+      "class": "Pose2dCommand",
+      "args": {
+        "range": {
+          "x": [-2.5, 2.5],
+          "y": [-2.5, 2.5],
+          "heading": [-3.141593, 3.141593]
+        },
+        "goal_reached_threshold": 0.2,
+        "heading_reached_threshold": 0.523599,
+        "debug_visualizer": true
+      }
+    },
+    {
+      "id": "collision_manager",
+      "class": "ContactManager",
+      "args": {
+        "with_entity": {
+          "$ref": "objects.obstacles"
+        }
+      }
+    },
+    {
+      "id": "reward_manager",
+      "class": "RewardManager",
+      "args": {
+        "logging_enabled": true,
+        "cfg": {
+          "position_progress": {
+            "weight": 1,
+            "fn": {
+              "$fn": "rewards.position_progress",
+              "args": {
+                "pose_cmd_manager": {
+                  "$ref": "pose_command"
+                }
+              }
+            }
+          },
+          "heading_progress": {
+            "weight": 0.5,
+            "fn": {
+              "$fn": "rewards.heading_progress",
+              "args": {
+                "pose_cmd_manager": {
+                  "$ref": "pose_command"
+                },
+                "lines_up_within": 0.75
+              }
+            }
+          },
+          "reached_goal": {
+            "weight": 50,
+            "fn": {
+              "$fn": "rewards.reached_goal",
+              "args": {
+                "pose_cmd_manager": {
+                  "$ref": "pose_command"
+                }
+              }
+            }
+          },
+          "action_rate": {
+            "weight": -0.005,
+            "fn": {
+              "$fn": "rewards.action_rate_l2",
+              "args": {
+                "action_manager": {
+                  "$ref": "wheel_action_manager"
+                }
+              }
+            }
+          },
+          "body_acceleration_exp": {
+            "weight": -0.02,
+            "fn": {
+              "$fn": "rewards.body_acceleration_exp",
+              "args": {
+                "sensitivity": 0.02
+              }
+            }
+          },
+          "keep_clear": {
+            "weight": -2,
+            "fn": {
+              "$fn": "rewards.keep_clear",
+              "args": {
+                "entities": {
+                  "$ref": "objects.obstacles"
+                },
+                "clearance": 0.3
+              }
+            }
+          },
+          "collision": {
+            "weight": -50,
+            "fn": {
+              "$fn": "rewards.has_contact",
+              "args": {
+                "contact_manager": {
+                  "$ref": "collision_manager"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "termination_manager",
+      "class": "TerminationManager",
+      "args": {
+        "logging_enabled": true,
+        "term_cfg": {
+          "timeout": {
+            "time_out": true,
+            "fn": {
+              "$fn": "terminations.timeout",
+              "args": {}
+            }
+          },
+          "out_of_bounds": {
+            "time_out": true,
+            "fn": {
+              "$fn": "terminations.out_of_bounds",
+              "args": {
+                "terrain_manager": {
+                  "$ref": "terrain_manager"
+                }
+              }
+            }
+          },
+          "collision": {
+            "fn": {
+              "$fn": "terminations.has_contact",
+              "args": {
+                "contact_manager": {
+                  "$ref": "collision_manager"
+                },
+                "threshold": 0.25
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "observation_manager",
+      "class": "ObservationManager",
+      "args": {
+        "history_len": 2,
+        "cfg": {
+          "goal_pose": {
+            "fn": {
+              "$fn": "observations.command",
+              "args": {
+                "command_manager": {
+                  "$ref": "pose_command"
+                }
+              }
+            }
+          },
+          "angle_velocity": {
+            "fn": {
+              "$fn": "observations.entity_angular_velocity",
+              "args": {}
+            }
+          },
+          "linear_velocity": {
+            "fn": {
+              "$fn": "observations.entity_linear_velocity",
+              "args": {}
+            }
+          },
+          "dof_velocity": {
+            "fn": {
+              "$fn": "observations.entity_dofs_velocity",
+              "args": {
+                "action_manager": {
+                  "$ref": "wheel_action_manager"
+                }
+              }
+            },
+            "scale": 0.05
+          },
+          "head_pan": {
+            "fn": {
+              "$fn": "observations.entity_dofs_position",
+              "args": {
+                "action_manager": {
+                  "$ref": "head_action_manager"
+                }
+              }
+            }
+          },
+          "actions": {
+            "fn": {
+              "$fn": "observations.current_actions",
+              "args": {}
+            }
+          },
+          "ultrasonic": {
+            "fn": {
+              "$fn": "observations.raycaster_distance",
+              "args": {
+                "sensor": {
+                  "$ref": "sensors.ultrasonic"
+                },
+                "reduce": "min",
+                "normalize": true
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "training": {
+    "runner": "rsl_rl",
+    "num_envs": 2048,
+    "max_iterations": 250,
+    "video": {
+      "every_n_iterations": 25,
+      "length_sec": 20
+    },
+    "cfg": {
+      "algorithm": {
+        "class_name": "PPO",
+        "clip_param": 0.2,
+        "desired_kl": 0.01,
+        "entropy_coef": 0.002,
+        "gamma": 0.99,
+        "lam": 0.95,
+        "learning_rate": 0.001,
+        "max_grad_norm": 1,
+        "num_learning_epochs": 5,
+        "num_mini_batches": 4,
+        "schedule": "adaptive",
+        "use_clipped_value_loss": true,
+        "value_loss_coef": 1,
+        "rnd_cfg": null,
+        "symmetry_cfg": null
+      },
+      "actor": {
+        "class_name": "RNNModel",
+        "rnn_type": "gru",
+        "rnn_hidden_dim": 256,
+        "hidden_dims": [256, 128],
+        "activation": "elu",
+        "obs_normalization": true,
+        "distribution_cfg": {
+          "class_name": "GaussianDistribution",
+          "init_std": 1
+        }
+      },
+      "critic": {
+        "class_name": "RNNModel",
+        "rnn_type": "gru",
+        "rnn_hidden_dim": 256,
+        "hidden_dims": [256, 128],
+        "activation": "elu",
+        "obs_normalization": true
+      },
+      "seed": 1,
+      "num_steps_per_env": 48,
+      "save_interval": 100,
+      "obs_groups": {
+        "actor": ["policy"],
+        "critic": ["policy"]
+      }
+    }
+  }
+}

@@ -1,5 +1,5 @@
 // What a $ref in a spec can point to, and finding and renaming the refs to something
-import type { ManagerData, Registry, SpecData } from "./api";
+import type { ManagerData, ParamInfo, Registry, SpecData } from "./api";
 import { itemEntries, managerType } from "./managers";
 import { isPlainObject, mapValues, renameKey, tagOf } from "./json";
 import { objectsLabel } from "./words";
@@ -13,6 +13,8 @@ export interface RefTarget {
   label?: string;
   /** What the target is, when its id doesn't say */
   about?: string;
+  /** The arguments it takes. Only a manager's condition has them. */
+  params?: Record<string, ParamInfo>;
 }
 
 /**
@@ -30,6 +32,17 @@ function functionTargets(manager: ManagerData, registry: Registry | null): RefTa
       ...methods.map((method) => ({ id: `${ref}.${method}`, kinds: ["method"], label: `${label} › ${method}` })),
     ];
   });
+}
+
+/** A manager's methods that make a condition, like the velocity command's when_stopped. */
+function conditionTargets(manager: ManagerData, registry: Registry | null): RefTarget[] {
+  const conditions = registry?.managers[manager.class]?.conditions ?? {};
+  return Object.entries(conditions).map(([name, { params }]) => ({
+    id: `${manager.id}.${name}`,
+    kinds: ["condition"],
+    label: `${manager.id} › ${name}`,
+    params,
+  }));
 }
 
 /** Everything in the spec a $ref can point to. The scene's part matches the server's scene_ref_kinds. */
@@ -51,6 +64,7 @@ export function refTargets(spec: SpecData, registry: Registry | null): RefTarget
   }
   for (const manager of spec.managers) {
     targets.push({ id: manager.id, kinds: registry?.managers[manager.class]?.kinds ?? [] });
+    targets.push(...conditionTargets(manager, registry));
     targets.push(...functionTargets(manager, registry));
   }
   return targets;
@@ -73,8 +87,8 @@ export function countRefs(value: unknown, id: string): number {
   const isObject = isPlainObject(value);
   if (!isObject) return 0;
   const isRef = tagOf(value) === "$ref";
-  if (isRef) return pointsInto(value.$ref, id) ? 1 : 0;
-  return countIn(Object.values(value));
+  const inside = countIn(Object.values(value));
+  return isRef && pointsInto(value.$ref, id) ? inside + 1 : inside;
 }
 
 /** How many times the arguments of these managers refer to an id, or a part of it, with a $ref. */
@@ -88,14 +102,13 @@ export function renameRefs<T>(value: T, from: string, to: string): T {
   const isObject = isPlainObject(value);
   if (!isObject) return value;
   const isRef = tagOf(value) === "$ref";
-  if (isRef) {
-    const isRenamed = pointsInto(value.$ref, from);
-    if (!isRenamed) return value;
+  const renamed = mapValues(value, (item) => renameRefs(item, from, to));
+  const isRenamed = isRef && pointsInto(value.$ref, from);
+  if (isRenamed) {
     const part = String(value.$ref).slice(from.length);
-    return { ...value, $ref: `${to}${part}` } as T;
+    renamed.$ref = `${to}${part}`;
   }
-  const renamed = Object.entries(value).map(([key, item]) => [key, renameRefs(item, from, to)]);
-  return Object.fromEntries(renamed) as T;
+  return renamed as T;
 }
 
 /** The reward that a curriculum function or condition names in its settings, or null. */

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import dataclasses
 import importlib
-from collections.abc import Iterator, Mapping
+from collections.abc import Collection, Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -17,7 +17,7 @@ import torch
 
 from genesis_forge.mdp.curriculum import fn_param
 
-from .registry import FunctionInfo, ParamInfo, Registry
+from .registry import ConditionInfo, FunctionInfo, ParamInfo, Registry
 from .schema import Spec, SpecError
 from .type_hints import (
     item_hints,
@@ -54,6 +54,7 @@ def iter_refs(value: Any) -> Iterator[str]:
     if isinstance(value, dict):
         if "$ref" in value:
             yield value["$ref"]
+            yield from iter_refs(value.get("args"))
             return
         for item in value.values():
             yield from iter_refs(item)
@@ -92,15 +93,33 @@ def item_functions(spec: Spec) -> dict[str, dict[str, Any]]:
     return functions
 
 
-def split_method(target: str, functions: Mapping[str, Any]) -> tuple[str, str | None]:
+def manager_conditions(spec: Spec, registry: Registry) -> dict[str, ConditionInfo]:
     """
-    A ``$ref`` target, and the method if it's a method of an item's function. For example,
+    The methods of the spec's managers that make a condition. The key is the ``$ref`` name,
+    ``<manager id>.<method>``, like ``velocity_command.when_stopped``.
+    """
+    return {
+        f"{manager.id}.{name}": condition
+        for manager in spec.managers
+        # Validation reports a class that isn't in the catalog
+        if manager.cls in registry.managers
+        for name, condition in registry.managers[manager.cls].conditions.items()
+    }
+
+
+def split_method(target: str, owners: Collection[str]) -> tuple[str, str | None]:
+    """
+    A ``$ref`` target, and the method if it's a method of one of ``owners``. For example,
     ``curriculum.cfg.terrain.subterrain`` is ``curriculum.cfg.terrain`` and ``subterrain``.
+
+    Args:
+        target: The ``$ref`` target.
+        owners: The ``$ref`` names of the functions or managers whose methods to look for.
     """
-    if target in functions:
+    if target in owners:
         return target, None
-    function, _, method = target.rpartition(".")
-    return (function, method) if function in functions else (target, None)
+    owner, _, method = target.rpartition(".")
+    return (owner, method) if owner in owners else (target, None)
 
 
 @dataclass(frozen=True)
@@ -170,7 +189,7 @@ def _dependency_order(
     dependencies: dict[str, set[str]] = {}
     for name, value in sources.items():
         targets = {
-            split_method(target, shared)[0]
+            split_method(target, sources)[0]
             for target in iter_refs(value)
             if isinstance(target, str)
         }
@@ -313,6 +332,8 @@ class Resolver:
                  manager to this dict when it builds the manager.
         num_envs: The number of environments, for ``$tensor`` values with ``per_env``.
         functions: The functions of the manager items, from :func:`item_functions`.
+        conditions: The managers' methods that make a condition, from
+                    :func:`manager_conditions`.
     """
 
     def __init__(
@@ -321,11 +342,13 @@ class Resolver:
         objects: dict[str, Any],
         num_envs: int,
         functions: Mapping[str, dict[str, Any]] | None = None,
+        conditions: Mapping[str, ConditionInfo] | None = None,
     ):
         self.registry = registry
         self.objects = objects
         self.num_envs = num_envs
         self.functions = functions or {}
+        self.conditions = conditions or {}
 
     def args(
         self, args: dict[str, Any], params: dict[str, ParamInfo], where: str
@@ -348,6 +371,8 @@ class Resolver:
         """
         tag = tag_of(value)
         if tag == "$ref":
+            if value["$ref"] in self.conditions:
+                return self._condition(value, where)
             return self._ref(value["$ref"], annotation)
         if tag == "$fn":
             info = self.registry.function(value["$fn"])
@@ -384,6 +409,16 @@ class Resolver:
         if is_group_of_one and takes_one:
             return target[0]
         return target
+
+    def _condition(self, value: dict[str, Any], where: str) -> Any:
+        """Call a manager's method that makes a condition, with its decoded ``args``."""
+        name = value["$ref"]
+        manager_id, _, method = name.rpartition(".")
+        make_condition = getattr(self.objects[manager_id], method)
+        params = self.conditions[name].params
+        return make_condition(
+            **self.args(value.get("args") or {}, params, f"{where}.args")
+        )
 
     def _construct(
         self,

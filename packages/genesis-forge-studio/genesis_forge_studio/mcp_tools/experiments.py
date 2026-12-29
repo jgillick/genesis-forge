@@ -64,7 +64,7 @@ class ExperimentTools(ToolGroup):
             raise ToolError(f"nothing to start from called '{start_from}'") from None
         try:
             return workspace.create_spec(name, source).to_dict()
-        except FileExistsError as error:
+        except (FileExistsError, PermissionError) as error:
             raise ToolError(str(error)) from None
 
     @tool(EDITS)

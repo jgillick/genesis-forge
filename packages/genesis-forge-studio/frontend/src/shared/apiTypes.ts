@@ -49,6 +49,8 @@ export interface Experiment {
 export interface Example {
   id: string;
   name: string;
+  /** The spec's file */
+  path: string;
 }
 
 /** What the studio is doing, as it affects quitting it */
@@ -170,6 +172,13 @@ export interface ManagerInfo extends ClassInfo {
   type: string;
   /** The names of the class and its bases, to compare with an argument's x-ref */
   kinds: string[];
+  /** Its methods that make a condition for an item's `when`, like the velocity command's "when_stopped" */
+  conditions?: Record<string, ConditionInfo>;
+}
+
+export interface ConditionInfo {
+  doc: string;
+  params: Record<string, ParamInfo>;
 }
 
 export interface FunctionInfo extends ClassInfo {

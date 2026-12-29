@@ -2,6 +2,7 @@
 
 import copy
 import json
+import sys
 from dataclasses import dataclass
 
 import pytest
@@ -18,6 +19,7 @@ from genesis_forge.spec import (
     manager_order,
     validate,
 )
+from genesis_forge.spec.refs import iter_refs
 from genesis_forge.spec.schema import ObjectSpec
 from genesis_forge.spec.type_hints import ref_kinds
 
@@ -180,6 +182,40 @@ def test_registry_lists_the_curriculum(registry):
     item = items["additionalProperties"]["properties"]
     assert item["fn"] == {"x-fn": "curriculum"}
     assert item["when"] == {"x-fn": "condition"}
+
+
+def test_registry_lists_the_conditions_managers_make(registry):
+    velocity = registry.managers["VelocityCommandManager"].conditions
+    assert list(velocity) == ["when_moving", "when_stopped"]
+    threshold = velocity["when_stopped"].params["threshold"]
+    assert threshold.default == 0.0025 and "considered stopped" in threshold.doc
+    assert not registry.managers["ActuatorManager"].conditions
+
+    items = registry.managers["RewardManager"].params["cfg"].schema
+    when = items["additionalProperties"]["properties"]["when"]
+    assert when == {"anyOf": [{"x-ref": ["condition"]}, {"x-fn": "any"}]}
+
+
+def test_a_manager_with_a_type_checking_hint_is_still_listed(tmp_path, monkeypatch):
+    (tmp_path / "lazy_manager.py").write_text(
+        "from collections.abc import Callable\n"
+        "from typing import TYPE_CHECKING\n"
+        "import torch\n"
+        "from genesis_forge.genesis_env import GenesisEnv\n"
+        "from genesis_forge.managers import VelocityCommandManager\n"
+        "if TYPE_CHECKING:\n"
+        "    from somewhere import Gait\n"
+        "class LazyManager(VelocityCommandManager):\n"
+        "    def set_gait(self, gait: 'Gait') -> None: ...\n"
+        "    def when_fast(self) -> Callable[[GenesisEnv], torch.Tensor]: ...\n"
+        "    @staticmethod\n"
+        "    def when_static() -> Callable[[GenesisEnv], torch.Tensor]: ...\n"
+        # Python 3.14 only evaluates a hint without quotes when it's read
+        + ("    def walk(self, gait: Gait) -> None: ...\n" if sys.version_info >= (3, 14) else "")
+    )  # fmt: skip
+    monkeypatch.syspath_prepend(tmp_path)
+    manager = Registry(["lazy_manager"]).managers["lazy_manager.LazyManager"]
+    assert list(manager.conditions) == ["when_fast", "when_moving", "when_stopped"]
 
 
 def test_every_reference_param_knows_what_it_refers_to(registry):
@@ -531,6 +567,42 @@ def test_a_manager_cant_refer_to_itself(basic, registry):
     actuators = basic["managers"][1]
     actuators["args"]["entity"] = {"$ref": actuators["id"]}
     assert any("refer to itself" in e for e in errors_for(basic, registry))
+
+
+@pytest.mark.parametrize(
+    "when, message",
+    [
+        ({"$ref": "attitude.when_gone"}, "isn't in the spec"),
+        ({"$ref": "attitude.build"}, "isn't in the spec"),
+        ({"$ref": "attitude.when_level", "args": {"angle": 1}}, "unknown argument 'angle'"),
+        ({"$ref": "attitude.when_level", "args": [1]}, "'args' must be an object"),
+        ({"$ref": "attitude"}, "can't be used here"),
+        ({"$fn": "attitude.when_level"}, "use '$ref' instead"),
+        ({"$ref": "robot", "args": {}}, "takes no 'args'"),
+    ],
+)  # fmt: skip
+def test_a_managers_condition_is_checked(everything, registry, when, message):
+    rewards = next(m for m in everything["managers"] if m["class"] == "RewardManager")
+    rewards["args"]["cfg"]["stand_still"]["when"] = when
+    problems = errors_for(everything, registry)
+    assert any(".stand_still.when" in p and message in p for p in problems), problems
+
+
+def test_a_reference_in_a_conditions_arguments_counts():
+    when = {"$ref": "attitude.when_near", "args": {"target": {"$ref": "beacon"}}}
+    assert list(iter_refs({"when": when})) == ["attitude.when_near", "beacon"]
+
+
+def test_a_condition_goes_only_in_when(everything, registry):
+    """A curriculum's ``when`` has one answer for all the environments, not one for each."""
+    level = {"$ref": "attitude.when_level"}
+    curriculum = next(m for m in everything["managers"] if m["id"] == "curriculum")
+    curriculum["args"]["cfg"]["clear_the_goal"]["when"] = level
+    rewards = next(m for m in everything["managers"] if m["class"] == "RewardManager")
+    rewards["args"]["cfg"]["stand_still"]["fn"] = level
+    problems = errors_for(everything, registry)
+    explained = [p for p in problems if "'when' of a reward or termination" in p]
+    assert len(explained) == 2, problems
 
 
 """

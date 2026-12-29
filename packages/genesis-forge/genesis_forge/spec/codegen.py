@@ -24,6 +24,7 @@ from .refs import (
     build_plan,
     fanned_out,
     item_functions,
+    manager_conditions,
     object_groups,
     split_code_path,
     split_method,
@@ -130,6 +131,8 @@ class EnvironmentWriter:
         self.groups = object_groups(spec)
         #: The function of each manager item, by its ``$ref`` name
         self.functions = item_functions(spec)
+        #: The managers' methods that make a condition, by their ``$ref`` names
+        self.conditions = manager_conditions(spec, registry)
         self.plan = build_plan(spec)
         #: The variables in config() that hold the functions a ``$ref`` points to
         self.function_names: set[str] = set()
@@ -653,6 +656,8 @@ class EnvironmentWriter:
         """
         tag = tag_of(value)
         if tag == "$ref":
+            if value["$ref"] in self.conditions:
+                return self._condition(value, indent, column)
             return self._ref(value["$ref"], annotation)
         if tag == "$fn":
             return self._fn(value, indent, column)
@@ -682,6 +687,15 @@ class EnvironmentWriter:
         if object_count == 1 and wants_list:
             return f"[{self.refs[target]}]"
         return self.refs[target]
+
+    def _condition(self, value: dict[str, Any], indent: int, column: int) -> str:
+        """The call of a manager's method that makes a condition."""
+        target = value["$ref"]
+        manager_id, _, method = target.rpartition(".")
+        name = f"{self.refs[manager_id]}.{method}"
+        args = value.get("args") or {}
+        params = self.conditions[target].params
+        return self._class_call(name, args, params, indent, column)
 
     def _fn(self, value: dict[str, Any], indent: int, column: int) -> str:
         info = self.registry.function(value["$fn"])

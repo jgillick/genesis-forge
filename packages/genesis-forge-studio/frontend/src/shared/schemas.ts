@@ -67,7 +67,12 @@ export function defaultFor(schema: Schema, registry: Registry | null, targets: R
   if (schema["x-obj"]) return { $obj: schema["x-obj"], args: {} };
   if (schema["x-tensor"]) return { $tensor: [0], per_env: false };
   if (schema.anyOf) {
-    const variant = schema.anyOf.find((option) => option.type !== "null") ?? schema.anyOf[0];
+    // Skip a $ref that the spec has nothing for, like a condition without a command manager
+    const canStart = (option: Schema) => {
+      const allowed = option["x-ref"];
+      return option.type !== "null" && (!allowed || targets.some((target) => fitsRef(target, allowed)));
+    };
+    const variant = schema.anyOf.find(canStart) ?? schema.anyOf[0];
     return defaultFor(variant, registry, targets);
   }
   if (schema.enum) return schema.enum[0];
@@ -102,6 +107,8 @@ export function defaultFor(schema: Schema, registry: Registry | null, targets: R
 export function variantLabel(schema: Schema): string {
   const takesMethod = schema["x-ref"]?.includes("method");
   if (takesMethod) return "from a function";
+  const takesCondition = schema["x-ref"]?.includes("condition");
+  if (takesCondition) return "from a manager";
   if (schema["x-ref"]) return "reference";
   if (schema["x-fn"]) return "function";
   // A NoisyValue is a number with random noise added on each reset

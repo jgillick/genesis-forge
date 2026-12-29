@@ -167,8 +167,8 @@ def test_new_specs_are_listed(client: TestClient):
 
 def test_a_new_spec_can_start_from_an_example(client: TestClient):
     examples = client.get("/api/experiments").json()["examples"]
-    example = {"id": "example:go2-walking", "name": "Go2 walking"}
-    assert example in examples
+    example = next(e for e in examples if e["id"] == "example:go2-walking")
+    assert example["name"] == "Go2 Walking"
     created = client.post(
         "/api/specs", json={"name": "walking", "start_from": example["id"]}
     ).json()

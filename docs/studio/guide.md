@@ -54,8 +54,9 @@ The studio looks up to three folders deep in the workspace.
 
 To start a new spec, choose **+ New spec** from the same menu. It's saved in the workspace's `specs/` folder. **Start from** sets what's in it:
 
-- **Go2 walking:** a finished environment that's ready to train. Start here if you're new to this.
+- **Go2 Walking:** a finished environment that's ready to train. Start here if you're new to this.
 - **Blank template:** a Go2 on flat ground, with no actions, observations or rewards. You'll need to add all three before it can learn anything.
+- **Another example:** if you run the studio from a clone of the Genesis Forge repo, more of its [examples](../guide/examples.md) are listed too, like the Berkeley Humanoid.
 - **A copy** of a spec you already have.
 
 ### Train your own code

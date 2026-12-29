@@ -11,7 +11,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
-from genesis_forge.spec import Spec
+from genesis_forge.spec import Spec, SpecError
+from genesis_forge.spec.project import copy_module, own_files
 from genesis_forge.spec.schema import TrainingSpec
 
 from .files import write_text
@@ -260,14 +261,32 @@ class Workspace:
         raise KeyError(experiment_id)
 
     def examples(self) -> list[dict]:
-        """The examples a new spec can start from, by the id :meth:`starting_point` takes."""
+        """
+        The examples a new spec can start from, by the id :meth:`starting_point` takes: the ones
+        that come with the studio, and those in the checkout the studio runs from, if it does.
+        """
         examples = []
-        for path in sorted(EXAMPLES_DIR.glob("*.json")):
-            spec = json.loads(path.read_text(encoding="utf-8"))
-            examples.append(
-                {"id": f"{EXAMPLE_PREFIX}{path.stem}", "name": spec["name"]}
-            )
+        for example_id, path in self._example_files().items():
+            experiment = self._spec_experiment(path)
+            # One in the checkout could be half edited
+            is_usable = experiment is not None and experiment.unsupported is None
+            if is_usable:
+                examples.append(
+                    {"id": example_id, "name": experiment.name, "path": str(path)}
+                )
         return examples
+
+    def _example_files(self) -> dict[str, Path]:
+        """Each example's spec, by its id."""
+        files = {path.stem: path for path in sorted(EXAMPLES_DIR.glob("*.json"))}
+        # Some of these can't come with the studio, because of their robot's license
+        checkout = self.find_repo_root(Path(__file__).resolve().parent)
+        if checkout is not None:
+            for path in sorted(checkout.glob("examples/*/spec.json")):
+                files[path.parent.name] = path
+            # The studio's own Go2 example already covers this one
+            files.pop("basic", None)
+        return {f"{EXAMPLE_PREFIX}{name}": path for name, path in files.items()}
 
     def starting_point(self, start_from: str | None) -> Path:
         """
@@ -282,10 +301,9 @@ class Workspace:
         """
         if not start_from or start_from == "blank":
             return BLANK_SPEC
-        for example in self.examples():
-            if example["id"] == start_from:
-                file_stem = start_from.removeprefix(EXAMPLE_PREFIX)
-                return EXAMPLES_DIR / f"{file_stem}.json"
+        example = self._example_files().get(start_from)
+        if example is not None:
+            return example
         experiment = self.experiment(start_from)
         if experiment.kind != "spec":
             raise KeyError(start_from)
@@ -294,23 +312,142 @@ class Workspace:
     def create_spec(self, name: str, source: Path | None = None) -> Experiment:
         """
         Write a new spec to ``<workspace>/specs/``, as a copy of ``source`` or a blank one,
-        and return it as an experiment.
+        and return it as an experiment. The copy uses the same robot file as ``source``, and gets
+        its own copy of the Python modules that ``source`` imports from its folder.
 
         Raises:
-            FileExistsError: If a spec with that file name is already there.
+            FileExistsError: If a spec with that file name is already there, or a different
+                module with the name of one that ``source`` imports.
+            PermissionError: If a link would have it write or read outside the workspace. Copying
+                doesn't need the person's trust, so the workspace could be anyone's.
         """
+        source = (source or BLANK_SPEC).resolve()
         slug = re.sub(r"[^A-Za-z0-9_.-]+", "-", name).strip("-.") or "spec"
         path = self.root / "specs" / f"{slug}.json"
-        is_taken = path.exists()
+        is_in_workspace = path.parent.resolve().is_relative_to(self.root)
+        if not is_in_workspace:
+            raise PermissionError("specs/ is a link to a folder outside the workspace")
+        # Writing to a link whose file is missing would create that file, wherever it is
+        is_taken = os.path.lexists(path)
         if is_taken:
             raise FileExistsError(f"{self.label(path)} already exists")
-        data = json.loads((source or BLANK_SPEC).read_text(encoding="utf-8"))
+        data = json.loads(source.read_text(encoding="utf-8"))
         data["name"] = name
+        modules = {}
+        is_moving = source.parent != path.parent
+        if is_moving:
+            modules = self._modules_to_copy(data, source.parent, path.parent)
+            self._update_robot_path(data, source.parent, path.parent)
+
         path.parent.mkdir(parents=True, exist_ok=True)
+        for module, target in modules.items():
+            copy_module(module, target)
         write_text(path, spec_json(data))
         experiment = self._spec_experiment(path)
         assert experiment is not None
         return experiment
+
+    def _modules_to_copy(
+        self, data: dict, source_dir: Path, spec_dir: Path
+    ) -> dict[Path, Path]:
+        """
+        The modules a spec in ``source_dir`` needs to work in ``spec_dir``, and where each one
+        goes. One that's already there is left out.
+
+        Raises:
+            FileExistsError: If a different module with the same name is already there.
+            PermissionError: If a module is a link to somewhere else, or has a link in it.
+        """
+
+        def check_links(module: Path) -> None:
+            real_path = module.resolve()
+            is_inside = any(
+                real_path.is_relative_to(folder) for folder in (self.root, source_dir)
+            )
+            if not is_inside:
+                raise PermissionError(
+                    f"{module.name} is a link to outside the workspace"
+                )
+            has_link = any(path.is_symlink() for path in real_path.rglob("*"))
+            if has_link:
+                raise PermissionError(f"{module.name} has a link in it")
+
+        try:
+            modules = own_files(Spec.from_dict(data), source_dir, check_links)
+        except SpecError:
+            # The builder shows what's wrong with a spec that can't be read, so still copy it
+            return {}
+        to_copy = {}
+        for module in modules:
+            target = spec_dir / module.name
+            clash = self._clash(module, target)
+            if clash is not None:
+                raise FileExistsError(
+                    f"this spec needs its own {module.name}, but a different "
+                    f"{self.label(clash)} already exists"
+                )
+            is_there = target.exists()
+            if not is_there:
+                to_copy[module] = target
+        return to_copy
+
+    @classmethod
+    def _clash(cls, module: Path, target: Path) -> Path | None:
+        """What's in the way of copying ``module`` to ``target``, if anything is."""
+        if module.is_dir():
+            other = target.with_name(f"{target.name}.py")
+            has_other = os.path.lexists(other)
+        else:
+            # Python imports a package before a file of the same name, but not a plain folder
+            other = target.with_suffix("")
+            has_other = (other / "__init__.py").exists()
+        if has_other:
+            return other
+        is_taken = os.path.lexists(target)
+        if not is_taken:
+            return None
+        # A link whose file is missing is in the way too
+        is_same = target.exists() and cls._contents(module) == cls._contents(target)
+        return None if is_same else target
+
+    @staticmethod
+    def _contents(module: Path) -> dict[str, bytes]:
+        """What's in a module's file, or in each file of a package that a copy of it has."""
+        files = module.rglob("*") if module.is_dir() else [module]
+        return {
+            file.relative_to(module).as_posix(): file.read_bytes()
+            for file in files
+            if file.is_file() and "__pycache__" not in file.parts
+        }
+
+    def _update_robot_path(self, data: dict, source_dir: Path, spec_dir: Path) -> None:
+        """Point a spec that's moving to ``spec_dir`` at the robot file it used before."""
+        scene = data.get("scene")
+        robot = scene.get("robot") if isinstance(scene, dict) else None
+        file = robot.get("file") if isinstance(robot, dict) else None
+        if not isinstance(file, str) or Path(file).is_absolute():
+            return
+        robot_file = source_dir / file
+        # A robot that comes with Genesis isn't in the spec's folder, and works from anywhere
+        is_in_source_dir = robot_file.is_file()
+        if is_in_source_dir:
+            robot["file"] = self.path_in_spec(robot_file, spec_dir)
+
+    def path_in_spec(self, file: Path, spec_dir: Path) -> str:
+        """
+        How a spec in ``spec_dir`` refers to ``file``. The path is relative to the spec's folder
+        when both are in the workspace, or both in the checkout, so the spec still works when that
+        folder is moved. Otherwise it's absolute. Either way it has forward slashes, which work on
+        every system.
+        """
+        file, spec_dir = file.resolve(), spec_dir.resolve()
+        for base in (self.root, self.repo_root):
+            if base is None:
+                continue
+            holds_both = file.is_relative_to(base) and spec_dir.is_relative_to(base)
+            if holds_both:
+                return Path(os.path.relpath(file, spec_dir)).as_posix()
+        return file.as_posix()
 
     def code_folder(self, spec_path: Path, name: str) -> Path:
         """

@@ -11,7 +11,14 @@ import genesis as gs
 from genesis_forge.managed_env import ManagedEnvironment
 from genesis_forge.terrain import TerrainLayout
 
-from .refs import Resolver, build_plan, fanned_out, item_functions, object_groups
+from .refs import (
+    Resolver,
+    build_plan,
+    fanned_out,
+    item_functions,
+    manager_conditions,
+    object_groups,
+)
 from .registry import Registry, option_enum
 from .schema import OBJECT_SHAPES, ObjectSpec, SensorSpec, Spec, SpecError, split_type
 from .validation import require_valid
@@ -105,7 +112,11 @@ class SpecEnvironment(ManagedEnvironment):
         targets = self.ref_targets()
         # The resolver keeps this dict, so what's added to it below can be a $ref target
         resolver = Resolver(
-            self.registry, targets, self.num_envs, item_functions(self.spec)
+            self.registry,
+            targets,
+            self.num_envs,
+            item_functions(self.spec),
+            manager_conditions(self.spec, self.registry),
         )
         plan = build_plan(self.spec)
         groups = object_groups(self.spec)

@@ -97,7 +97,18 @@ def everything(basic) -> dict:
             },
         },
     }
+    # A manager's condition, which the reward manager has to be built after
+    rewards["args"]["cfg"]["stand_still"] = {
+        "weight": -0.1,
+        "fn": {"$fn": "rewards.dof_velocity_l2"},
+        "when": {"$ref": "attitude.when_level", "args": {"threshold": 1}},
+    }
     basic["managers"] += [
+        {
+            "id": "attitude",
+            "class": "AttitudeCommandManager",
+            "args": {"range": [0, 0]},
+        },
         {
             # Named like the env's own `actions`, so it can't be an attribute by that name
             "id": "actions",

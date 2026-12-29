@@ -18,6 +18,7 @@ import json
 import os
 import re
 import shutil
+from collections.abc import Callable
 from importlib import resources
 from pathlib import Path
 from string import Template
@@ -97,7 +98,7 @@ def export(
     contents: dict[Path, str | Path] = {
         out_dir / name: text for name, text in texts.items()
     }
-    for source in _own_files(spec, spec_dir):
+    for source in own_files(spec, spec_dir):
         target = out_dir / source.name
         if target in contents:
             raise SpecError(
@@ -118,11 +119,11 @@ def export(
         if isinstance(content, str):
             path.write_text(content, encoding="utf-8")
         else:
-            _copy(content, path)
+            copy_module(content, path)
     return list(contents)
 
 
-def _copy(source: Path, target: Path) -> None:
+def copy_module(source: Path, target: Path) -> None:
     """Copy a module's file, or a package's folder without its compiled files."""
     is_package = source.is_dir()
     if is_package:
@@ -151,8 +152,10 @@ def _imported_by_spec(spec: Spec) -> set[str]:
     def walk(value: Any) -> None:
         tag = tag_of(value)
         if tag == "$code":
-            module_path, _ = split_code_path(value["$code"])
-            modules.add(_top_level_name(module_path))
+            # The studio also copies specs that have mistakes in them, like a number here
+            if isinstance(value["$code"], str):
+                module_path, _ = split_code_path(value["$code"])
+                modules.add(_top_level_name(module_path))
         elif isinstance(value, dict):
             for item in value.values():
                 walk(item)
@@ -165,22 +168,38 @@ def _imported_by_spec(spec: Spec) -> set[str]:
     return modules
 
 
-def _own_files(spec: Spec, spec_dir: Path) -> list[Path]:
+def own_files(
+    spec: Spec, spec_dir: Path, check: Callable[[Path], None] | None = None
+) -> list[Path]:
     """
-    The modules and packages in the spec's folder that the project needs. These are the ones
-    the spec imports, and the ones those import in turn.
+    The modules and packages in the spec's folder that the spec needs. These are the ones it
+    imports, and the ones those import in turn.
+
+    Args:
+        spec: The spec.
+        spec_dir: The spec's folder.
+        check: Called with each file or folder before it's read. It can raise to stop there.
     """
     found: dict[str, Path] = {}
     to_find = _imported_by_spec(spec)
     while to_find:
         module = to_find.pop()
-        if module in found:
+        # Anything else could be a path to another folder, like "/home/me" or ""
+        is_module_name = module.isidentifier()
+        if module in found or not is_module_name:
             continue
-        for path in (spec_dir / f"{module}.py", spec_dir / module):
+        file, folder = spec_dir / f"{module}.py", spec_dir / module
+        # Python prefers a package to a file, and a file to a folder without an __init__.py,
+        # which may only hold the robot's meshes
+        is_package = (folder / "__init__.py").exists()
+        for path in (folder, file) if is_package else (file, folder):
             is_in_spec_dir = path.exists()
             if is_in_spec_dir:
+                if check is not None:
+                    check(path)
                 found[module] = path
                 to_find |= _imported_by_file(path)
+                break
     return [found[module] for module in sorted(found)]
 
 
@@ -193,7 +212,11 @@ def _imported_by_file(path: Path) -> set[str]:
     is_package = path.is_dir()
     sources = path.rglob("*.py") if is_package else [path]
     for source in sources:
-        tree = ast.parse(source.read_bytes())
+        try:
+            tree = ast.parse(source.read_bytes())
+        except SyntaxError:
+            # Half-written code still belongs to the spec, but what it imports can't be read
+            continue
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 modules |= {_top_level_name(alias.name) for alias in node.names}

@@ -32,6 +32,9 @@ A spec has a `scene` (the robot, terrain, sensors, objects and camera), a list o
   "events.on_interval.shove" for fn_param's "target". Add a method's name for a method of it:
   "curriculum.cfg.<item>.subterrain" is where terrain_level has each environment, for a
   reset's "subterrain".
+- {"$ref": "<manager id>.<condition>", "args": {...}} is a condition a manager makes, for the
+  "when" of a reward or termination, like "velocity_command.when_stopped". describe lists a
+  manager's "conditions".
 - curriculum.terrain_level needs a terrain made of subterrains, with a different "level" for
   the harder ones, and a TerrainManager.
 - {"$obj": "<value>", "args": {...}} is a value class, like NoisyValue or MotorSpec.

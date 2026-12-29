@@ -1,5 +1,6 @@
 """Adding the studio to the computer's apps, and what the shortcut runs."""
 
+import os
 import platform
 import plistlib
 import shlex
@@ -49,6 +50,14 @@ def test_the_mac_window_uses_the_app_that_was_added(tmp_path: Path, monkeypatch)
     # An app for another copy of the studio would open that one's window
     monkeypatch.setattr(shortcut.sys, "executable", "/another/python")
     assert shortcut.mac_window_app() == hidden
+
+
+def test_updating_the_mac_app_refreshes_its_icon(tmp_path: Path):
+    app = shortcut._add_mac_app(tmp_path)
+    os.utime(app, (0, 0))
+    shortcut._add_mac_app(tmp_path)
+    # macOS shows the old icon until the app's folder changes
+    assert app.stat().st_mtime > 0
 
 
 def test_the_linux_entry_quotes_the_path(tmp_path: Path, monkeypatch):

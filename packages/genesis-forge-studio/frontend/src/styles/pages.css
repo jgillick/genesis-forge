@@ -469,15 +469,21 @@
 }
 .size-seg:hover {
   background: color-mix(in srgb, var(--accent) 25%, var(--surface-2));
+  color: var(--text);
 }
 .size-seg.selected {
   background: var(--accent);
-  color: var(--accent-contrast, #fff);
+  color: var(--accent-contrast);
 }
 .size-seg.unknown {
   background: transparent;
   outline: 1px dashed var(--border);
   outline-offset: -1px;
+}
+/* It has no fill, so the text on it can't be the color for text on the accent */
+.size-seg.selected.unknown {
+  color: var(--accent);
+  outline-color: var(--accent);
 }
 .size-note {
   margin: 6px 0 0;

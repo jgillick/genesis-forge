@@ -1,13 +1,13 @@
 import { Grid } from "@react-three/drei";
 
-const FALLBACK_BACKGROUND = "#f0efec";
+const FALLBACK_BACKGROUND = "#e8edf1";
 
 /** The 3D view's background, lights and ground grid. */
 export function SceneBackdrop() {
   return (
     <>
       <color attach="background" args={[backgroundColor()]} />
-      <hemisphereLight args={["#ffffff", "#8a877f", 1.4]} />
+      <hemisphereLight args={["#ffffff", "#7f8a95", 1.4]} />
       <directionalLight position={[2, -3, 5]} intensity={1.6} />
       {/* Turned to lie on the ground, since the grid is drawn y-up */}
       <Grid
@@ -15,8 +15,8 @@ export function SceneBackdrop() {
         args={[10, 10]}
         cellSize={0.1}
         sectionSize={1}
-        cellColor="#9b988f"
-        sectionColor="#6d6a63"
+        cellColor="#94a2b0"
+        sectionColor="#5b6774"
         fadeDistance={8}
         infiniteGrid
       />

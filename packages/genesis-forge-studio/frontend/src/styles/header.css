@@ -53,8 +53,9 @@
 .brand-mark {
   width: 24px;
   height: 24px;
-  /* The Genesis Forge gear, filled with the studio's accent through a mask */
-  background: linear-gradient(135deg, var(--accent), #f4b03c);
+  /* The Genesis Forge gear, filled through a mask. The orange is the logo's own, and matches the
+     favicon, so it stays the same in light and dark mode. */
+  background: linear-gradient(135deg, #f08a3c, #f4b03c);
   mask: url("../assets/logo-mask.png") center / contain no-repeat;
   flex: none;
 }
@@ -270,7 +271,7 @@
 }
 .button.primary {
   background: var(--accent);
-  color: #fff;
+  color: var(--accent-contrast);
 }
 .button.secondary {
   background: var(--surface);

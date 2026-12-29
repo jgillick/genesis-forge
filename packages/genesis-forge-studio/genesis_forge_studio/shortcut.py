@@ -125,6 +125,9 @@ def _add_mac_app(folder: Path) -> Path:
         "LSUIElement": True,
     }
     (contents / "Info.plist").write_bytes(plistlib.dumps(info))
+    # macOS keeps showing the icon it saw first until the app's own folder changes, and writing
+    # over the files inside doesn't change it
+    os.utime(app)
     return app
 
 

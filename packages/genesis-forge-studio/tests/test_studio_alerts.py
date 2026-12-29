@@ -192,6 +192,7 @@ def test_a_linux_notification(monkeypatch):
     assert commands[0][-3:] == ["--", "-Go2 failed", "No link &lt;foot&gt;"]
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="locks a file the way a Mac does")
 def test_a_mac_notification(monkeypatch, tmp_path: Path):
     commands = []
     monkeypatch.setattr(notifications.sys, "platform", "darwin")

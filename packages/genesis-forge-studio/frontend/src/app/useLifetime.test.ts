@@ -6,8 +6,8 @@ import { useLifetime } from "./useLifetime";
 import { AWAY_MS } from "./usePageCheckIn";
 import type { UnsavedEdits } from "./useUnsavedEdits";
 
-const TRAINING = { training: true, closing_stops_training: true, others_have_edits: false, alerts: true };
-const IDLE = { training: false, closing_stops_training: false, others_have_edits: false, alerts: true };
+const TRAINING = { closing_stops_training: true, others_have_edits: false, alerts: true };
+const IDLE = { closing_stops_training: false, others_have_edits: false, alerts: true };
 
 const SHOWN_RUNS = "specs/walk.json";
 
@@ -71,7 +71,7 @@ it("asks before quitting while a run is training", async () => {
   const quit = vi.spyOn(api, "quit").mockResolvedValue({});
   const { result } = renderLifetime();
   await waitFor(() => expect(result.current.closingStopsTraining).toBe(true));
-  await act(() => result.current.askToQuit());
+  await act(async () => window.studioAskToClose?.());
   expect(result.current.asking).toBe(true);
   expect(quit).not.toHaveBeenCalled();
   await act(() => result.current.quit());
@@ -83,20 +83,9 @@ it("doesn't quit when you'd rather keep your unsaved edits", async () => {
   vi.spyOn(api, "checkIn").mockResolvedValue(IDLE);
   const quit = vi.spyOn(api, "quit").mockResolvedValue({});
   const { result } = renderLifetime(false);
-  await act(async () => result.current.askToQuit());
+  await act(() => result.current.quit());
   expect(quit).not.toHaveBeenCalled();
   expect(result.current.stopped).toBe(false);
-});
-
-it("asks about a run that started since the last check-in", async () => {
-  const checkIn = vi.spyOn(api, "checkIn").mockResolvedValueOnce(IDLE);
-  const quit = vi.spyOn(api, "quit").mockResolvedValue({});
-  const { result } = renderLifetime();
-  await waitFor(() => expect(checkIn).toHaveBeenCalled());
-  checkIn.mockResolvedValue(TRAINING);
-  await act(() => result.current.askToQuit());
-  expect(result.current.asking).toBe(true);
-  expect(quit).not.toHaveBeenCalled();
 });
 
 it("closes the window after quitting without another warning", async () => {
@@ -120,10 +109,10 @@ it("asks before quitting loses another window's edits", async () => {
   const quit = vi.spyOn(api, "quit").mockResolvedValue({});
   const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
   const { result } = renderLifetime();
-  await act(() => result.current.askToQuit());
+  await act(() => result.current.quit());
   expect(quit).not.toHaveBeenCalled();
   ask.mockReturnValue(true);
-  await act(() => result.current.askToQuit());
+  await act(() => result.current.quit());
   expect(quit).toHaveBeenCalled();
 });
 

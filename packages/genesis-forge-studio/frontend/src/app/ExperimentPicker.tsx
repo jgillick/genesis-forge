@@ -14,10 +14,9 @@ interface ExperimentPickerProps {
   onSelect: (id: string) => void;
   onCreated: (experiment: Experiment) => void;
   onSwitchWorkspace: () => void;
-  onQuit: () => void;
 }
 
-/** The open experiment's name, and a menu to open another, make a new spec, switch workspace or quit. */
+/** The open experiment's name, and a menu to open another, make a new spec or switch workspace. */
 export function ExperimentPicker({
   workspace,
   experiments,
@@ -27,7 +26,6 @@ export function ExperimentPicker({
   onSelect,
   onCreated,
   onSwitchWorkspace,
-  onQuit,
 }: ExperimentPickerProps) {
   const { open, setOpen, container, button } = useMenu();
   const [creating, setCreating] = useState(false);
@@ -96,17 +94,6 @@ export function ExperimentPicker({
                 + New spec
               </button>
             )}
-            <button
-              className="link quit"
-              onClick={() => {
-                setOpen(false);
-                // This button goes away with the menu, and the dialog gives the focus back when it closes
-                button.current?.focus();
-                onQuit();
-              }}
-            >
-              Quit Studio
-            </button>
           </div>
         </div>
       )}

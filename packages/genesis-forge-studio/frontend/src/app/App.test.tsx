@@ -24,7 +24,6 @@ beforeEach(() => {
 it("counts as looking at an experiment's runs only while they're shown", async () => {
   vi.spyOn(document, "hasFocus").mockReturnValue(true);
   const checkIn = vi.spyOn(api, "checkIn").mockResolvedValue({
-    training: true,
     closing_stops_training: false,
     others_have_edits: false,
     alerts: true,

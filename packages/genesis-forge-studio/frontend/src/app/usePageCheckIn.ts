@@ -11,7 +11,6 @@ const MAX_MISSED = 3;
 export const AWAY_MS = 2 * 60 * 1000;
 
 const NOTHING_RUNNING: AppStatus = {
-  training: false,
   closing_stops_training: false,
   others_have_edits: false,
   alerts: true,

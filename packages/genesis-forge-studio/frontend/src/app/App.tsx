@@ -112,7 +112,6 @@ export function App() {
           onSelect={(id) => page.openExperiment(id)}
           onCreated={showNewSpec}
           onSwitchWorkspace={switchWorkspace}
-          onQuit={lifetime.askToQuit}
         />
         {isSpec && <ViewTabs view={shownView} runCount={runs.length} onOpen={page.openView} />}
         <div className="topbar-tools" ref={setToolbar} />

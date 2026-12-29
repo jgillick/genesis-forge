@@ -53,8 +53,6 @@ export interface Example {
 
 /** What the studio is doing, as it affects quitting it */
 export interface AppStatus {
-  /** Whether a run is training or waiting to */
-  training: boolean;
   /** Whether closing this page quits the studio, and so stops the run */
   closing_stops_training: boolean;
   /** Whether another window of the studio has unsaved edits */

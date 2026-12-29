@@ -315,9 +315,9 @@ When the assistant saves a spec you have open, the studio loads the change. If y
 
 ### Quit the studio
 
-Open the menu at the top left and choose **Quit Studio**. If a run is training, quitting stops it, so the studio asks you first.
+Close the studio's window to quit it. If a run is training, that stops it, so the studio asks you first.
 
-Closing the studio's window quits it too. If the studio is in a browser tab, it depends on how you started it:
+If the studio is in a browser tab, it depends on how you started it:
 
 - **From your apps:** closing the last tab quits it, since there's no other sign that it's still running.
 - **With `gf-studio` in a terminal:** it goes on without the tab, and so does your run. Run `gf-studio` again to get back to it, or press Ctrl+C in the terminal to quit.

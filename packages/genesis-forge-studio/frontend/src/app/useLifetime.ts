@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, CLOSE_TIMEOUT_MS, errorMessage } from "../shared/api";
-import type { AppStatus } from "../shared/api";
 import { closeWindow, useNativeClose } from "./nativeWindow";
 import { usePageCheckIn } from "./usePageCheckIn";
 import { useUnloadWarning } from "./useUnloadWarning";
 import type { UnsavedEdits } from "./useUnsavedEdits";
 
-/** Quits the studio, and asks first when quitting it or closing the page would stop a run. */
+/** Closes the page, which can quit the studio, and asks first when that would stop a run. */
 export function useLifetime(
   { hasEdits, setHasEdits, confirmLeave }: UnsavedEdits,
   shownRuns: string | null,
@@ -45,7 +44,10 @@ export function useLifetime(
     if (stopped) closeWindow();
   }, [stopped]);
 
-  const quitKnowing = async ({ others_have_edits }: AppStatus) => {
+  /** Quit the studio, even if that stops a run. */
+  const quit = async () => {
+    setAsking(false);
+    const { others_have_edits } = (await checkIn()) ?? status;
     const mayLeave = confirmLeave();
     if (!mayLeave) return;
     const mayLoseOthers =
@@ -59,19 +61,6 @@ export function useLifetime(
     }
     setHasEdits(false);
     setStopped(true);
-  };
-  /** Quit the studio, even if that stops a run. */
-  const quit = async () => {
-    setAsking(false);
-    const latest = await checkIn();
-    await quitKnowing(latest ?? status);
-  };
-  /** Quit the studio, after asking if that would stop a run. */
-  const askToQuit = async () => {
-    // A run may have started since the last check-in
-    const latest = (await checkIn()) ?? status;
-    if (latest.training) setAsking(true);
-    else await quitKnowing(latest);
   };
 
   const setAlerts = async (on: boolean) => {
@@ -88,7 +77,6 @@ export function useLifetime(
     closingStopsTraining,
     asking,
     stopped,
-    askToQuit,
     stopAsking,
     quit,
     alerts: status.alerts,

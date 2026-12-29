@@ -79,7 +79,6 @@ async def page_seen(studio: StudioDep, page_id: str, body: PageRequest):
     """Each open page sends this every few seconds."""
     studio.lifetime.page_seen(page_id, body.unsaved_edits, body.watching)
     return {
-        "training": studio.has_active_run(),
         "closing_stops_training": studio.lifetime.closing_stops_training(),
         "others_have_edits": studio.lifetime.has_unsaved_edits(besides=page_id),
         "alerts": studio.settings.alerts,

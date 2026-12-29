@@ -204,7 +204,6 @@ def test_what_the_page_and_other_commands_are_told(workspace: Workspace):
     with TestClient(app, base_url="http://localhost") as client:
         status = client.post("/api/app/pages/a", json={"unsaved_edits": True}).json()
         assert status == {
-            "training": False,
             "closing_stops_training": False,
             "others_have_edits": False,
             "alerts": True,

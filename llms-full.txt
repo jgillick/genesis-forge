@@ -771,7 +771,7 @@ The studio keeps your environments and training runs in a folder called the work
 The studio then asks you to start your first spec. A spec is the description of your environment: the robot, what it can sense and control, and what it's rewarded for.
 
 1. Name it `go2-walk`.
-1. Under **Start from**, choose **Go2 walking**.
+1. Under **Start from**, choose **Go2 Walking**.
 1. Click **Create**.
 
 Your robot is in the middle, and the parts of its environment are on the left. Click **Rewards** to see what the robot will learn from. Much like training a dog with treats, a reward with a positive weight encourages a behavior, and one with a negative weight discourages it:
@@ -861,7 +861,7 @@ gf-studio
 
 `gf-studio shortcut` adds it to your apps. On Windows, pip installs a version of PyTorch that only uses the CPU. To train on an NVIDIA GPU, install the CUDA version with the command from [pytorch.org](https://pytorch.org/get-started/locally/).
 
-The studio opens in a window of its own if you have Chrome, Edge, Brave or Chromium, and in a browser tab if you don't.
+The studio opens in a window of its own. On Linux, that takes Chrome, Edge, Brave or Chromium, and without one of them it opens in a browser tab.
 
 The first time, it asks you to pick a workspace, which is the folder that holds your robot experiments. After that, it opens the workspace you used last. To change workspaces, open the menu at the top left and click **Switch…**, where the workspaces you've opened before are listed too.
 
@@ -882,8 +882,9 @@ The studio looks up to three folders deep in the workspace.
 
 To start a new spec, choose **+ New spec** from the same menu. It's saved in the workspace's `specs/` folder. **Start from** sets what's in it:
 
-- **Go2 walking:** a finished environment that's ready to train. Start here if you're new to this.
-- **Blank template:** a Go2 on a flat plane, with no actions, observations or rewards. You'll need to add all three before it can learn anything.
+- **Go2 Walking:** a finished environment that's ready to train. Start here if you're new to this.
+- **Blank template:** a Go2 on flat ground, with no actions, observations or rewards. You'll need to add all three before it can learn anything.
+- **Another example:** if you run the studio from a clone of the Genesis Forge repo, more of its [examples](https://docs.genesisforge.io/en/latest/guide/examples.html) are listed too, like the Berkeley Humanoid.
 - **A copy** of a spec you already have.
 
 ### Train your own code
@@ -912,7 +913,7 @@ The **Build** view has three parts:
 | Watching              | [Monitors](https://docs.genesisforge.io/en/latest/guide/managers/monitor.html), which log values like the power your motors draw                                              |
 | Training              | The training settings, and your own Python modules                                                                                                                            |
 
-A group only shows once it has something in it. The managers from Genesis Forge are in **+ Add a manager…**, below the groups, with a line about what each one does.
+A group only shows once it has something in it. The managers from Genesis Forge are in **+ Add a manager…**, at the top of the list, with a line about what each one does.
 
 Your edits aren't saved until you save them, with **Save** or ⌘S (Ctrl+S on Linux and Windows). Undo and redo are next to it. The status beside them shows any problems the studio finds in the spec, such as a reward that's missing a required setting.
 
@@ -953,7 +954,7 @@ If your robot can't learn the full task from scratch, a [curriculum](https://doc
 
 The first three can change in two ways. To change at fixed points in training, set **Iterations**, and add a row for each iteration with the value it starts using. To change a little at a time, set **Increment**, and a **Limit** to stop at. Set **When** as well, and it only changes while that's true. For example, `reward_at_least` waits until one of your rewards is high enough.
 
-For `terrain_level`, give each subterrain in your terrain a **Level**, and set the **Layout** of your terrain manager to `terrain_layout`. Then set **Promote** to what your robot has to do to move up a level, like a `reward_at_least`. It's required, or no robot would ever leave the first level. A robot that falls goes back down a level, and you can set **Demote** to move it down for other reasons too.
+For `terrain_level`, open **Terrain**, give each subterrain a **Level**, and choose **+ Add a terrain manager**. Then set **Promote** to what your robot has to do to move up a level, like a `reward_at_least`. It's required, or no robot would ever leave the first level. A robot that falls goes back down a level, and you can set **Demote** to move it down for other reasons too.
 
 To start each robot on its own level, add a `subterrain_center` reset event. Set its **Subterrain** to **from a function**, and pick your curriculum step's `subterrain`.
 
@@ -1021,6 +1022,14 @@ Choose **Train** at the top right. Set the number of environments, the number of
 A run trains the spec as it's saved, so save your edits first. Runs share one GPU, so the studio runs one at a time and queues the rest.
 
 If the spec is missing actions, observations or rewards, the form tells you which to add first.
+
+### Get an alert when a run ends
+
+Training can take hours, so the studio shows a notification when a run finishes or fails, with the error if there is one. Its icon also bounces in the Dock, or flashes in the Windows taskbar. You won't get one for a run you stop yourself, or while you're looking at that experiment's runs.
+
+On a Mac, the first run asks whether the studio may send notifications. On Linux, they need `notify-send`, which most desktops have. To turn alerts off, choose **Train** and clear **Alert me when a run ends**.
+
+The alerts show on the computer that's training, so you won't see them for a studio on a [remote training machine](#use-a-remote-training-machine).
 
 ## Watch it learn
 
@@ -1125,9 +1134,9 @@ When the assistant saves a spec you have open, the studio loads the change. If y
 
 ### Quit the studio
 
-Open the menu at the top left and choose **Quit Studio**. If a run is training, quitting stops it, so the studio asks you first.
+Close the studio's window to quit it. If a run is training, that stops it, so the studio asks you first.
 
-Closing the studio's window quits it too. If the studio is in a browser tab, it depends on how you started it:
+If the studio is in a browser tab, it depends on how you started it:
 
 - **From your apps:** closing the last tab quits it, since there's no other sign that it's still running.
 - **With `gf-studio` in a terminal:** it goes on without the tab, and so does your run. Run `gf-studio` again to get back to it, or press Ctrl+C in the terminal to quit.
@@ -1307,6 +1316,20 @@ A `$ref` can point to:
 - `objects.<name>`
 - the function of a manager's item, by the manager's `id`, the argument it's in, and its name, like `rewards.cfg.air_time`. A [curriculum](https://docs.genesisforge.io/en/latest/guide/curriculum.html) uses this to change a function's settings.
 - a method of a function, like `curriculum.cfg.terrain.subterrain`, which tells a reset event which subterrain to put each robot on
+- a condition from a command manager, like `velocity_command.when_stopped`, for a reward or termination's `when`
+
+A condition can have `args`. This reward only counts while the robot is told to stand still:
+
+```
+"stopped_dof_velocity": {
+  "weight": -0.1,
+  "fn": {
+    "$fn": "rewards.dof_velocity_l2",
+    "args": {"actuator_manager": {"$ref": "actuator_manager"}}
+  },
+  "when": {"$ref": "velocity_command.when_stopped", "args": {"threshold": 0.1}}
+}
+```
 
 The keys of an object in JSON are always text, so write the iterations of a curriculum as text too: `"iterations": {"0": 1.0, "200": 2.0}`.
 

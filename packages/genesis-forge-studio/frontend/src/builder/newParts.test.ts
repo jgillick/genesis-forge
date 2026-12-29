@@ -25,6 +25,16 @@ it("fills in a reference that only one manager fits", () => {
   expect(newManager("PowerMonitor", spec, registry).args).toEqual({});
 });
 
+it("gives a terrain manager the terrain's layout", () => {
+  const layout = { required: false, schema: { "x-ref": ["TerrainLayout"] } };
+  const terrainRegistry = testRegistry({
+    TerrainManager: { type: "terrain", kinds: ["TerrainManager"], doc: "", params: { layout } },
+  });
+  expect(newManager("TerrainManager", testSpec(), terrainRegistry).args).toEqual({
+    layout: { $ref: "terrain_layout" },
+  });
+});
+
 it("starts a ray-casting sensor with a pattern", () => {
   const lidar = newSensor("Lidar", { link: "base" }, registry);
   expect(lidar.options).toEqual({ pattern: { type: "SphericalPattern" } });

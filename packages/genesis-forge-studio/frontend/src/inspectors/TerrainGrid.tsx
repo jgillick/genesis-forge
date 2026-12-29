@@ -1,5 +1,6 @@
 import { useBuilder } from "../builder/BuilderContext";
-import { newCell, useEditGrid } from "./terrain";
+import { Problems } from "../forms/Problems";
+import { layoutOfTerrain, newCell, useEditLayout } from "./terrain";
 
 interface TerrainGridProps {
   /** The selected cell */
@@ -11,16 +12,16 @@ interface TerrainGridProps {
 /** The terrain's grid of subterrains, to select, add and remove cells. */
 export function TerrainGrid({ row, column, onSelect }: TerrainGridProps) {
   const { spec } = useBuilder();
-  const editGrid = useEditGrid();
-  const grid = spec.scene.terrain.grid ?? [];
+  const editLayout = useEditLayout();
+  const { grid } = layoutOfTerrain(spec.scene);
   const hasSelected = grid[row]?.[column] !== undefined;
   const columnCount = Math.max(...grid.map((cells) => cells.length), 1);
   const cellCount = grid.flat().length;
 
   const removeSelected = () => {
-    editGrid((draftGrid) => {
-      draftGrid[row].splice(column, 1);
-      if (!draftGrid[row].length) draftGrid.splice(row, 1);
+    editLayout((draftLayout) => {
+      draftLayout.grid[row].splice(column, 1);
+      if (!draftLayout.grid[row].length) draftLayout.grid.splice(row, 1);
     });
     onSelect([0, 0]);
   };
@@ -38,8 +39,10 @@ export function TerrainGrid({ row, column, onSelect }: TerrainGridProps) {
                   key={columnIndex}
                   className={`terrain-cell${isSelected ? " selected" : ""}`}
                   aria-current={isSelected}
+                  // Most cells can have the same type, so a screen reader needs the position too
+                  aria-label={`${cell.type}, row ${rowIndex + 1}, column ${columnIndex + 1}`}
                   onClick={() => onSelect([rowIndex, columnIndex])}
-                  title={`grid[${rowIndex}][${columnIndex}]`}
+                  title={String(cell.type)}
                 >
                   {String(cell.type)}
                 </button>
@@ -47,11 +50,11 @@ export function TerrainGrid({ row, column, onSelect }: TerrainGridProps) {
             })}
             <button
               className="icon-button"
-              aria-label={`Add a cell to grid[${rowIndex}]`}
-              title="Add a cell to this row"
+              aria-label={`Add a subterrain to row ${rowIndex + 1}`}
+              title="Add a subterrain to this row"
               onClick={() =>
-                editGrid((draftGrid) => {
-                  draftGrid[rowIndex].push(newCell());
+                editLayout((draftLayout) => {
+                  draftLayout.grid[rowIndex].push(newCell());
                 })
               }
             >
@@ -60,12 +63,14 @@ export function TerrainGrid({ row, column, onSelect }: TerrainGridProps) {
           </div>
         ))}
       </div>
+      <Problems path="scene.terrain.grid" />
       <div className="row-actions">
         <button
           className="add-button"
           onClick={() =>
-            editGrid((draftGrid) => {
-              draftGrid.push([newCell()]);
+            editLayout((draftLayout) => {
+              // Genesis Forge only builds a grid whose rows have the same length
+              draftLayout.grid.push(Array.from({ length: columnCount }, newCell));
             })
           }
         >
@@ -73,7 +78,7 @@ export function TerrainGrid({ row, column, onSelect }: TerrainGridProps) {
         </button>
         {hasSelected && cellCount > 1 && (
           <button className="add-button" onClick={removeSelected}>
-            Remove grid[{row}][{column}]
+            Remove selected
           </button>
         )}
       </div>

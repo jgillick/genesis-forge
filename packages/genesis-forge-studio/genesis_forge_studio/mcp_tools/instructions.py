@@ -33,7 +33,7 @@ A spec has a `scene` (the robot, terrain, sensors, objects and camera), a list o
   "curriculum.cfg.<item>.subterrain" is where terrain_level has each environment, for a
   reset's "subterrain".
 - curriculum.terrain_level needs a terrain made of subterrains, with a different "level" for
-  the harder ones, and {"$ref": "terrain_layout"} as the "layout" of the TerrainManager.
+  the harder ones, and a TerrainManager.
 - {"$obj": "<value>", "args": {...}} is a value class, like NoisyValue or MotorSpec.
 - {"$tensor": [...]} is a tensor, with "per_env": true for one row in each environment.
 - {"$code": "my_package.module:name"} is anything else Python can import.
@@ -42,9 +42,15 @@ The scene, besides objects:
 - scene.sensors is {"<name>": {"type": "<sensor>", ...its options}}, on a "link" with
   offsets, or on a "site". A sensor that casts rays takes a "pattern", {"type":
   "<pattern>", ...its options}.
-- scene.terrain is {"type": "plane"}, or {"type": "layout", "grid": [[...], ...], "args":
-  {...TerrainLayout's options}}, where each cell of the grid is a subterrain, {"type":
-  "<subterrain>", ...its options}.
+- scene.terrain is {"type": "layout", "grid": [[...], ...], "options": {...TerrainLayout's
+  options}}, where each cell of the grid is a subterrain, {"type": "<subterrain>", ...its
+  options}. Every row of the grid has the same number of cells. For flat ground, use one
+  "Flat" subterrain. "pos" is the terrain's corner, so with a "subterrain_size" of [x, y],
+  a "pos" of [-x/2, -y/2, 0] centers the first cell on the origin, where robots usually
+  start. Change them together. An older spec can have {"type": "plane"}, flat ground
+  without subterrains. Replace it with a layout before you use {"$ref": "terrain_layout"}.
+- {"$ref": "terrain_layout"} points at the terrain's layout. Always set it as the "layout"
+  of a TerrainManager, which is how it knows each subterrain's name and level.
 - scene.sim and scene.rigid are Genesis's simulation settings, the "option" entries.
 search_catalog lists the sensors, patterns, subterrains, values and options there are, and
 describe gives their settings.

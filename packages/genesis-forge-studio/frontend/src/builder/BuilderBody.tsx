@@ -49,7 +49,7 @@ export function BuilderBody({ panels, actions, robot, buildCheck, pointed }: Bui
           onShowOutline={() => panels.setShowOutline(true)}
         />
       )}
-      <Outline onAddManager={actions.addManager} onAddObjects={actions.addObjects} />
+      <Outline onAddObjects={actions.addObjects} />
       {pageManager && (
         <ManagerPage
           open={pageManager}

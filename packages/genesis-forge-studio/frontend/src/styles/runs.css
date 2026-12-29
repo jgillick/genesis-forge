@@ -259,13 +259,16 @@
   text-transform: inherit;
   cursor: pointer;
 }
-.metric-group-caret {
+/* The arrow of everything on the page that folds */
+.metric-group-caret,
+.trained-with > summary::before {
   font-size: 10px;
   line-height: 1;
   color: var(--text-muted);
   transition: transform 0.12s;
 }
-.metric-group.open .metric-group-caret {
+.metric-group.open .metric-group-caret,
+.trained-with[open] > summary::before {
   transform: rotate(90deg);
 }
 
@@ -282,18 +285,14 @@
 .trained-with > summary {
   display: flex;
   gap: 10px;
-  align-items: baseline;
+  align-items: center;
   padding: 9px 14px;
   cursor: pointer;
   list-style: none;
 }
 .trained-with > summary::before {
-  content: "▸";
-  color: var(--text-muted);
-  transition: transform 0.12s;
-}
-.trained-with[open] > summary::before {
-  transform: rotate(90deg);
+  /* U+FE0E draws the arrow as text, not as an emoji */
+  content: "▶\FE0E";
 }
 .trained-with-title {
   font-weight: 600;

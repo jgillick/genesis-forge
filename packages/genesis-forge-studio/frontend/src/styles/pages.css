@@ -333,7 +333,7 @@
     box-shadow: 8px 0 24px rgb(0 0 0 / 0.25);
   }
   .outline:not(:hover, :has(:focus-visible), :has(.fn-picker-search))
-    :is(.outline-item, .outline-heading-text, .outline-adds) {
+    :is(.outline-item, .outline-heading-text, .fn-picker) {
     display: none;
   }
   .outline:not(:hover, :has(:focus-visible), :has(.fn-picker-search)) .outline-group {
@@ -341,7 +341,7 @@
     margin-top: 0;
     border-top: 0;
   }
-  .outline:not(:hover, :has(:focus-visible), :has(.fn-picker-search)) .outline-heading {
+  .outline:not(:hover, :has(:focus-visible), :has(.fn-picker-search)) :is(.outline-heading, .outline-adds) {
     display: flex;
     justify-content: center;
     padding: 0;

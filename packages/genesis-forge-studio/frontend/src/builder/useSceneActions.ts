@@ -2,6 +2,7 @@
 import { useCallback } from "react";
 import type { ObjectShape, Registry, SpecData } from "../shared/api";
 import { uniqueName } from "../shared/names";
+import { layoutOfTerrain } from "../inspectors/terrain";
 import { newManager, newSensor, OBJECT_GROUP_NAMES } from "./newParts";
 import type { Mount, Selection } from "./selection";
 import type { SpecEdit } from "./useSpecHistory";
@@ -41,16 +42,23 @@ export function useSceneActions(
     select({ kind: "object", name });
   };
 
-  const addManager = (className: string) => {
-    if (!spec) return;
-    const manager = newManager(className, spec, registry);
-    edit((draft) => {
-      draft.managers.push(manager);
-    });
-    select({ kind: "manager", id: manager.id });
-  };
+  const addManager = useCallback(
+    (className: string) => {
+      if (!spec) return;
+      const manager = newManager(className, spec, registry);
+      const isForTerrain = registry?.managers[className]?.type === "terrain";
+      edit((draft) => {
+        // A new terrain manager points to the terrain's layout, which a plane doesn't have
+        if (isForTerrain) draft.scene.terrain = layoutOfTerrain(draft.scene);
+        draft.managers.push(manager);
+      });
+      // A terrain manager's settings are on the terrain's page
+      select(isForTerrain ? { kind: "scene", part: "terrain" } : { kind: "manager", id: manager.id });
+    },
+    [spec, registry, edit, select],
+  );
 
   return { addSensor, moveSensor, addObjects, addManager };
 }
 
-export type SceneActions = Omit<ReturnType<typeof useSceneActions>, "addSensor">;
+export type SceneActions = Omit<ReturnType<typeof useSceneActions>, "addSensor" | "addManager">;

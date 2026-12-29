@@ -69,7 +69,7 @@ class CatalogTools(ToolGroup):
     def describe(self, name: str, experiment: str | None = None) -> dict:
         """
         Anything from the catalog, by the name search_catalog gives, or "TerrainLayout" for
-        scene.terrain's args: what it's for, and each of its settings with its JSON schema,
+        scene.terrain's options: what it's for, and each of its settings with its JSON schema,
         its default and whether it's required. A setting with "x-ref" in its schema takes a
         {"$ref": ...} to one of those kinds.
         """

@@ -18,7 +18,12 @@
       "max_collision_pairs": 30
     },
     "terrain": {
-      "type": "plane"
+      "type": "layout",
+      "grid": [[{ "type": "Flat" }]],
+      "options": {
+        "subterrain_size": [50, 50],
+        "pos": [-25, -25, 0]
+      }
     },
     "robot": {
       "morph": "URDF",

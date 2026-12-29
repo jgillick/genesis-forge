@@ -179,13 +179,23 @@
 .outline {
   border-right: 1px solid var(--border);
   overflow-y: auto;
-  padding: 4px 8px 16px;
+  padding: 0 8px 16px;
+}
+/* Always in view, with the groups scrolling under it. Its list opens over the 3D view and inspector. */
+.outline-adds {
+  position: sticky;
+  z-index: 7;
+  top: 0;
+  margin: 0 -8px;
+  padding: 10px 8px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
 }
 .outline-group {
   padding-top: 12px;
 }
-/* A line between groups, so where one ends is plain; adding a manager sits within the line */
-.outline-group + .outline-group:not(.outline-adds) {
+/* A line between groups, so where one ends is plain */
+.outline-group + .outline-group {
   margin-top: 10px;
   border-top: 1px solid var(--border);
 }

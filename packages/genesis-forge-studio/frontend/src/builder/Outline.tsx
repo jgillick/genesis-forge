@@ -10,14 +10,12 @@ import { ScenePartItem } from "./ScenePartItem";
 import { WorldItems } from "./WorldItems";
 
 interface OutlineProps {
-  /** Add a manager of this class */
-  onAddManager: (className: string) => void;
   /** Add a group of objects of this shape, like obstacles */
   onAddObjects: (shape: ObjectShape) => void;
 }
 
-export function Outline({ onAddManager, onAddObjects }: OutlineProps) {
-  const { spec, registry } = useBuilder();
+export function Outline({ onAddObjects }: OutlineProps) {
+  const { spec, registry, addManager } = useBuilder();
   // The other groups only show when there's something in them
   const managerGroups = PURPOSES.filter((purpose) => {
     if (purpose === WORLD) return false;
@@ -30,26 +28,30 @@ export function Outline({ onAddManager, onAddObjects }: OutlineProps) {
 
   return (
     <nav className="outline" aria-label="Spec">
-      <div className="outline-group">
-        <OutlineHeading title={WORLD.title} icon={WORLD.icon} />
-        <WorldItems onAddObjects={onAddObjects} onAddManager={onAddManager} />
-      </div>
-      {managerGroups.map((purpose) => (
-        <div key={purpose.title} className="outline-group">
-          <OutlineHeading title={purpose.title} icon={purpose.icon} />
-          <ManagerItems purpose={purpose} onAddManager={onAddManager} />
-        </div>
-      ))}
-      <div className="outline-group outline-adds">
+      {/* Stays in view while the groups scroll under it */}
+      <div className="outline-adds">
+        <span className="outline-icon" aria-hidden title="Add a manager">
+          +
+        </span>
         <Picker
           className="add-manager"
           choices={managerChoices(registry)}
           placeholder="+ Add a manager…"
           searchHint="Find a manager, by name or by what it does"
-          onPick={onAddManager}
+          onPick={addManager}
           floating
         />
       </div>
+      <div className="outline-group">
+        <OutlineHeading title={WORLD.title} icon={WORLD.icon} />
+        <WorldItems onAddObjects={onAddObjects} />
+      </div>
+      {managerGroups.map((purpose) => (
+        <div key={purpose.title} className="outline-group">
+          <OutlineHeading title={purpose.title} icon={purpose.icon} />
+          <ManagerItems purpose={purpose} />
+        </div>
+      ))}
       <div className="outline-group">
         <OutlineHeading title="Training" icon={"▶\uFE0E"} />
         <ScenePartItem part="training" label="Training" />

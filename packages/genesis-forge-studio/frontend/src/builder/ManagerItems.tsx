@@ -8,15 +8,9 @@ import { managersFor, managerTitle, missingTypesFor } from "./purposes";
 import type { Purpose } from "./purposes";
 import { useHasProblemUnder } from "./useHasProblemUnder";
 
-interface ManagerItemsProps {
-  purpose: Purpose;
-  /** Add a manager of this class */
-  onAddManager: (className: string) => void;
-}
-
 /** One group's managers, then a box for each manager that's missing and needed to train. */
-export function ManagerItems({ purpose, onAddManager }: ManagerItemsProps) {
-  const { spec, registry } = useBuilder();
+export function ManagerItems({ purpose }: { purpose: Purpose }) {
+  const { spec, registry, addManager } = useBuilder();
   return (
     <>
       {managersFor(purpose, spec, registry).map((manager) => (
@@ -29,7 +23,7 @@ export function ManagerItems({ purpose, onAddManager }: ManagerItemsProps) {
           choices={managerChoices(registry).filter((choice) => registry?.managers[choice.name]?.type === type)}
           placeholder={purpose.types[type]}
           searchHint={`Find a manager for the ${purpose.types[type].toLowerCase()}`}
-          onPick={onAddManager}
+          onPick={addManager}
           floating
         />
       ))}

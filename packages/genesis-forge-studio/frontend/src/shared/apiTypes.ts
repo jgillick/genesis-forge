@@ -185,6 +185,8 @@ export interface Registry {
   functions: Record<string, FunctionInfo>;
   values: Record<string, ClassInfo>;
   subterrains: Record<string, ClassInfo>;
+  /** The options of the terrain's layout. Its params leave out the scene and the grid. */
+  terrain_layout?: ClassInfo;
   /** Genesis's option classes, by the scene key that holds them: "sim" and "rigid" */
   options?: Record<string, ClassInfo>;
   /** The options for loading a robot, by its file's format: "URDF" and "MJCF" */

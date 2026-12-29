@@ -50,5 +50,9 @@ export function newManager(className: string, spec: SpecData, registry: Registry
     const fitting = allowed ? targets.filter((target) => fitsRef(target, allowed)) : [];
     if (param.required && fitting.length === 1) args[name] = { $ref: fitting[0].id };
   }
+  // Its layout is optional, but it's what gives each subterrain its name and level
+  const takesLayout =
+    registry?.managers[className]?.type === "terrain" && "layout" in registry.managers[className].params;
+  if (takesLayout) args.layout = { $ref: "terrain_layout" };
   return { id: newManagerId(className, takenIds), class: className, args };
 }

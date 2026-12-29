@@ -254,6 +254,8 @@ class Registry:
         self.terrain_layout = self._class_info(
             "TerrainLayout", terrain_module.TerrainLayout, "terrain"
         )
+        # The environment passes the scene, and the spec has its own field for the grid
+        del self.terrain_layout.params["scene"], self.terrain_layout.params["grid"]
 
         self._add_managers()
         for module_name, category in BUILTIN_FUNCTION_MODULES.items():
@@ -314,6 +316,7 @@ class Registry:
             "subterrains": {
                 name: info.to_dict() for name, info in self.subterrains.items()
             },
+            "terrain_layout": self.terrain_layout.to_dict(),
             "options": {key: info.to_dict() for key, info in self.options.items()},
             "morphs": {name: info.to_dict() for name, info in self.morphs.items()},
             "sensors": {name: info.to_dict() for name, info in self.sensors.items()},

@@ -22,6 +22,8 @@ export interface BuilderContextValue {
   selection: Selection;
   select: (selection: Selection) => void;
   addSensor: (mount: Mount, type: string) => void;
+  /** Adds a manager of this class, and opens it */
+  addManager: (className: string) => void;
 }
 
 export const BuilderContext = createContext<BuilderContextValue | null>(null);

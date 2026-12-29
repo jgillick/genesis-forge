@@ -144,6 +144,11 @@ def _generic_schema(
     is_mapping = is_mapping_type(origin)
     if is_mapping:
         value_schema = type_schema(args[1], namespace, _seen) if args else {}
+        # The only keys are known, like the "x", "y" and "z" of a reset's rotation
+        has_known_keys = bool(args) and get_origin(args[0]) is Literal
+        if has_known_keys:
+            names = get_args(args[0])
+            return {"type": "object", "properties": dict.fromkeys(names, value_schema)}
         schema = {"type": "object", "additionalProperties": value_schema}
         # JSON's keys are always strings, so a whole number is a string of digits
         if args and args[0] is int:

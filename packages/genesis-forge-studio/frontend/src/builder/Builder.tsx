@@ -10,6 +10,7 @@ import { BuilderBody } from "./BuilderBody";
 import { BuilderContext } from "./BuilderContext";
 import { BuilderToolbar } from "./BuilderToolbar";
 import { JsonView } from "./JsonView";
+import { pageSelection } from "./pageSelection";
 import { useBuildCheck } from "./useBuildCheck";
 import { useBuilderPanels } from "./useBuilderPanels";
 import { useEscapeKey, useSaveAndUndoKeys } from "./useBuilderShortcuts";
@@ -61,9 +62,10 @@ export function Builder({
   const { posing, posed } = usePosing(experiment.id, spec, robot.preview, robot.ready, edit);
 
   const panels = useBuilderPanels(experiment.id);
-  const { selection, select, goBack } = panels;
+  const { select, goBack } = panels;
+  const selection = pageSelection(panels.selection, spec, registry);
   const { pointed, pointAt } = usePointedNames(selection);
-  const { addSensor, ...actions } = useSceneActions(spec, registry, edit, select);
+  const { addSensor, addManager, ...actions } = useSceneActions(spec, registry, edit, select);
 
   // What's open over the page
   const [codeRequest, setCodeRequest] = useState<CodeRequest | null>(null);
@@ -123,8 +125,9 @@ export function Builder({
         selection,
         select,
         addSensor,
+        addManager,
       },
-    [experiment.id, spec, edit, registry, posed, posing, selection, select, addSensor],
+    [experiment.id, spec, edit, registry, posed, posing, selection, select, addSensor, addManager],
   );
 
   /** After a module is saved, import it if the spec doesn't yet, and read the catalog again. */

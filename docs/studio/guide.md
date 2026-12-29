@@ -55,7 +55,7 @@ The studio looks up to three folders deep in the workspace.
 To start a new spec, choose **+ New spec** from the same menu. It's saved in the workspace's `specs/` folder. **Start from** sets what's in it:
 
 - **Go2 walking:** a finished environment that's ready to train. Start here if you're new to this.
-- **Blank template:** a Go2 on a flat plane, with no actions, observations or rewards. You'll need to add all three before it can learn anything.
+- **Blank template:** a Go2 on flat ground, with no actions, observations or rewards. You'll need to add all three before it can learn anything.
 - **A copy** of a spec you already have.
 
 ### Train your own code
@@ -84,7 +84,7 @@ The **Build** view has three parts:
 | Watching              | [Monitors](../guide/managers/monitor.md), which log values like the power your motors draw                                              |
 | Training              | The training settings, and your own Python modules                                                                                      |
 
-A group only shows once it has something in it. The managers from Genesis Forge are in **+ Add a manager…**, below the groups, with a line about what each one does.
+A group only shows once it has something in it. The managers from Genesis Forge are in **+ Add a manager…**, at the top of the list, with a line about what each one does.
 
 Your edits aren't saved until you save them, with **Save** or ⌘S (Ctrl+S on Linux and Windows). Undo and redo are next to it. The status beside them shows any problems the studio finds in the spec, such as a reward that's missing a required setting.
 
@@ -129,7 +129,7 @@ If your robot can't learn the full task from scratch, a [curriculum](../guide/cu
 
 The first three can change in two ways. To change at fixed points in training, set **Iterations**, and add a row for each iteration with the value it starts using. To change a little at a time, set **Increment**, and a **Limit** to stop at. Set **When** as well, and it only changes while that's true. For example, `reward_at_least` waits until one of your rewards is high enough.
 
-For `terrain_level`, give each subterrain in your terrain a **Level**, and set the **Layout** of your terrain manager to `terrain_layout`. Then set **Promote** to what your robot has to do to move up a level, like a `reward_at_least`. It's required, or no robot would ever leave the first level. A robot that falls goes back down a level, and you can set **Demote** to move it down for other reasons too.
+For `terrain_level`, open **Terrain**, give each subterrain a **Level**, and choose **+ Add a terrain manager**. Then set **Promote** to what your robot has to do to move up a level, like a `reward_at_least`. It's required, or no robot would ever leave the first level. A robot that falls goes back down a level, and you can set **Demote** to move it down for other reasons too.
 
 To start each robot on its own level, add a `subterrain_center` reset event. Set its **Subterrain** to **from a function**, and pick your curriculum step's `subterrain`.
 

@@ -44,9 +44,9 @@ TRAIN_PARSER_CALL = re.compile(r"\btrain_parser\(([^)]*)\)")
 TRAIN_PARSER_NUM_ENVS = 4096
 
 TEMPLATES = Path(__file__).parent / "templates"
-# A new spec to fill in: Genesis's Go2 on a plane. The actuators drive every joint, and each reset
-# puts the robot back where it started. It has no action manager, and its observations, rewards
-# and terminations are empty.
+# A new spec to fill in: Genesis's Go2 on flat ground. The actuators drive every joint, and each
+# reset puts the robot back where it started. It has no action manager, and its observations,
+# rewards and terminations are empty.
 BLANK_SPEC = TEMPLATES / "blank.json"
 # Finished specs that a new one can start from. The studio shows each by the "name" in its file.
 EXAMPLES_DIR = TEMPLATES / "examples"

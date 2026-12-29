@@ -14,8 +14,9 @@ export interface Purpose {
   types: Record<string, string>;
 }
 
-// The first group also holds the scene: the robot, its sensors, the terrain and so on
-export const WORLD: Purpose = { title: "Robot and world", icon: "⌂", types: { terrain: "Terrain map" } };
+// The first group holds the scene: the robot, its sensors, the terrain and so on. Its managers are
+// part of the terrain's page.
+export const WORLD: Purpose = { title: "Robot and world", icon: "⌂", types: { terrain: "Terrain" } };
 // For managers of a type that no group lists
 export const OTHER: Purpose = { title: "Other", icon: "…", types: {} };
 

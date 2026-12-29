@@ -182,10 +182,16 @@ class _Checker:
 
     def check_terrain(self) -> None:
         terrain = self.spec.scene.terrain
-        option_params = dict(self.registry.terrain_layout.params)
-        # The environment passes the scene, and the spec has its own field for the grid
-        del option_params["scene"], option_params["grid"]
+        option_params = self.registry.terrain_layout.params
         self.check_args(terrain.options, option_params, False, "scene.terrain.options")
+        lengths = [len(row) for row in terrain.grid]
+        is_uneven = len(set(lengths)) > 1 or 0 in lengths
+        if is_uneven:
+            self.error(
+                "every row needs the same number of subterrains, and at least one, got "
+                f"rows of {lengths}",
+                "scene.terrain.grid",
+            )
         for x, row in enumerate(terrain.grid):
             for y, cell in enumerate(row):
                 where = f"scene.terrain.grid[{x}][{y}]"

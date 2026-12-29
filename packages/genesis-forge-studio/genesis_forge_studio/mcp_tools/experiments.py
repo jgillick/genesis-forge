@@ -51,7 +51,7 @@ class ExperimentTools(ToolGroup):
     def new_spec(self, name: str, start_from: str | None = None) -> dict:
         """
         Start a new spec in the workspace's specs/ folder. start_from is one of:
-        - "blank" (the default): Genesis's Go2 robot on a plane, with actuators for every
+        - "blank" (the default): Genesis's Go2 robot on flat ground, with actuators for every
           joint and a position reset. Its observations, rewards and terminations are empty,
           and it has no actions yet.
         - an example's id, from list_experiments' "examples", which trains as it is.

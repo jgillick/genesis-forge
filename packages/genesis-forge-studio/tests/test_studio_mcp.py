@@ -313,7 +313,8 @@ def test_the_catalog_has_everything_a_spec_can_name(call):
         found = result(call("search_catalog", category=category))
         assert name in [entry["name"] for entry in found]
         assert result(call("describe", name=name))["kind"] == category
-    assert "grid" in result(call("describe", name="TerrainLayout"))["params"]
+    layout = result(call("describe", name="TerrainLayout"))
+    assert "subterrain_size" in layout["params"]
 
 
 def test_the_catalog_has_the_curriculum(call):

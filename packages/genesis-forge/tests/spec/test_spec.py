@@ -148,6 +148,18 @@ def test_registry_lists_the_library(registry):
     # Capitalized bases the modules share are not functions a spec can use
     assert "events.PushEvent" not in registry.functions
     assert "Flat" in registry.subterrains
+    # The scene and the grid aren't options, so the catalog leaves them out
+    layout_params = registry.to_dict()["terrain_layout"]["params"]
+    assert "subterrain_size" in layout_params
+    assert not {"scene", "grid"} & set(layout_params)
+
+
+def test_a_dict_with_known_keys_lists_them(registry):
+    """The studio shows a field for each one, instead of asking for its name."""
+    offset = registry.functions["reset.relative_position"].params["offset"].schema
+    assert list(offset["properties"]) == ["x", "y", "z"]
+    rotation = registry.functions["reset.subterrain_center"].params["rotation"].schema
+    assert list(rotation["anyOf"][0]["properties"]) == ["x", "y", "z"]
 
 
 def test_registry_lists_the_curriculum(registry):
@@ -420,6 +432,14 @@ def test_only_interval_events_can_last(basic, registry):
     }
     errors = errors_for(basic, registry)
     assert any("only runs on an interval" in e for e in errors)
+
+
+@pytest.mark.parametrize("grid", [[["Flat", "Flat"], ["Flat"]], [["Flat"], []]])
+def test_terrain_rows_need_the_same_length(grid, basic, registry):
+    cells = [[{"type": name} for name in row] for row in grid]
+    basic["scene"]["terrain"] = {"type": "layout", "grid": cells}
+    problems = errors_for(basic, registry)
+    assert any("same number of subterrains" in problem for problem in problems)
 
 
 def test_terrain_cells_are_checked(basic, registry):

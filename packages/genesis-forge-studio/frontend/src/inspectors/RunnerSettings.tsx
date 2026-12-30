@@ -30,7 +30,7 @@ export function RunnerSettings() {
   };
 
   return (
-    <InspectorSection doc="What the studio gives rsl_rl's OnPolicyRunner, with the settings above in it.">
+    <InspectorSection doc="The full config for RSL-RL's OnPolicyRunner, including the networks and algorithm above.">
       <textarea
         className="input mono cfg"
         aria-label="Runner config"

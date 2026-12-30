@@ -109,7 +109,7 @@ export function App() {
           examples={examples}
           selected={experiment}
           searching={!loaded && !error}
-          onSelect={(id) => page.openExperiment(id)}
+          onSelect={(id) => page.openExperiment(id, "build")}
           onCreated={showNewSpec}
           onSwitchWorkspace={switchWorkspace}
         />

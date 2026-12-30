@@ -8,6 +8,7 @@ export const PART_IDS = [
   "rewards",
   "terminations",
   "events",
+  "curriculum",
   "scene",
   "training",
 ] as const;
@@ -67,6 +68,12 @@ export const PARTS: Part[] = [
     id: "events",
     name: "Events",
     about: "Things that happen to the robot and objects, like going back to a starting position, or a push.",
+    showsRobot: false,
+  },
+  {
+    id: "curriculum",
+    name: "Curriculum",
+    about: "Changes the environment as training goes on, usually to make the task harder.",
     showsRobot: false,
   },
   {
@@ -142,17 +149,17 @@ export const SECTIONS: Section[] = [
   { id: "on_startup", part: "events", title: "On startup", about: "Once, when the environment is built." },
   { id: "on_reset", part: "events", title: "On reset", about: "At the start of every episode." },
   { id: "on_interval", part: "events", title: "On interval", about: "Every so often during an episode." },
+  { id: "curriculum", part: "curriculum" },
   { id: "terrain", part: "scene", title: "Terrain and objects" },
   { id: "simulation", part: "scene", title: "Camera and simulator" },
   { id: "run", part: "training", title: "Training run" },
-  {
-    id: "curriculum",
-    part: "training",
-    title: "Curriculum",
-    about: "Changes the environment as training goes on, usually to make it harder.",
-  },
   { id: "learning", part: "training", title: "Networks and algorithm" },
-  { id: "monitors", part: "training", title: "Monitors", about: "Extra values to chart." },
+  {
+    id: "monitors",
+    part: "training",
+    title: "Monitors",
+    about: "Log extra values to the run's charts, like the power your motors draw.",
+  },
   { id: "code", part: "training", title: "Your own code" },
 ];
 

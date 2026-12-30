@@ -14,6 +14,8 @@ const PATHS: Record<PartId, string> = {
   terminations: "M8.3 3h7.4L21 8.3v7.4L15.7 21H8.3L3 15.7V8.3zM9 9l6 6M15 9l-6 6",
   // Lightning
   events: "M13 2.5L4.5 13.5H11l-1 8 8.5-11H12z",
+  // Steps going up
+  curriculum: "M3 20h4.5v-4.5H12V11h4.5V6.5H21",
   // An eye
   observations: "M2 12c3-5 6.5-7 10-7s7 2 10 7c-3 5-6.5 7-10 7s-7-2-10-7zM12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6z",
   // Arrows in four directions

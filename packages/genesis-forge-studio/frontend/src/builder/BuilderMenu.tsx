@@ -35,19 +35,19 @@ export function BuilderMenu({ buildCheck, button, onRename, onShowJson, onExport
         <div className="popover builder-menu-items" role="menu">
           <button role="menuitem" onClick={choose(onRename)}>
             Rename
-            <span className="muted small">Change the name it has in the studio</span>
+            <span className="muted small">Change this spec's name. The file name stays the same.</span>
           </button>
           <button role="menuitem" onClick={choose(buildCheck.run)}>
             Check build
-            <span className="muted small">Build it once, to find what only building it shows</span>
+            <span className="muted small">Build the environment in Genesis to catch errors before training.</span>
           </button>
           <button role="menuitem" onClick={choose(onShowJson)}>
             Show the JSON
-            <span className="muted small">The spec's file, read only</span>
+            <span className="muted small">View the spec file (read only).</span>
           </button>
           <button role="menuitem" onClick={choose(onExport)}>
             Export to code
-            <span className="muted small">Write it as a plain Python project, to go on in code</span>
+            <span className="muted small">Create a Python project from this spec.</span>
           </button>
         </div>
       )}

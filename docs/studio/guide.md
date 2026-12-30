@@ -79,8 +79,9 @@ The **Build** view has the parts of your environment down the left. Click a part
 | Rewards      | The [rewards](../guide/managers/reward.md), with a negative weight for anything to discourage                                                                   |
 | Terminations | What [ends an episode](../guide/managers/termination.md), like falling over                                                                                     |
 | Events       | The [events](../guide/managers/event.md) that happen on startup, on reset, and at intervals                                                                     |
+| Curriculum   | What [changes as training goes on](../guide/curriculum.md), usually to make the task harder                                                                     |
 | Scene        | The [terrain](../guide/managers/terrain.md) and objects, the camera that records videos, and the simulation settings                                            |
-| Training     | The training settings, the [curriculum](../guide/curriculum.md), and [monitors](../guide/managers/monitor.md), which log values like the power your motors draw |
+| Training     | The training settings, and [monitors](../guide/managers/monitor.md), which log values like the power your motors draw                                           |
 
 Each row has its name in the spec, and what it does. Click it to see its settings. A setting you haven't changed shows its default, and you click it to change it.
 
@@ -126,7 +127,7 @@ Once it's added, its weight and settings open beside the list. A function that p
 
 ### Make it harder as it learns
 
-If your robot can't learn the full task from scratch, a [curriculum](../guide/curriculum.md) starts it on an easy version, and makes it harder as training goes on. Open **Training**, choose **Add a curriculum**, and pick what changes:
+If your robot can't learn the full task from scratch, a [curriculum](../guide/curriculum.md) starts it on an easy version, and makes it harder as training goes on. Open **Curriculum**, choose **Add a curriculum**, and pick what changes:
 
 - **`reward_weight`:** how much one of your rewards counts.
 - **`command_range`:** what your robot is asked to do, like how fast it walks.

@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ShownSetting } from "../forms/formContext";
 import { hashParams, navigate, setHash } from "../app/nav";
-import { onlyLookedAt, parseSelection, selectionFromHash, selectionHashItem } from "./selection";
+import { onlyLookedAt, selectionFromHash, selectionHashItem } from "./selection";
 import type { Selection } from "./selection";
 
 interface OpenState {
@@ -13,7 +13,7 @@ interface OpenState {
   setting: ShownSetting | null;
 }
 
-// Where a spec starts, with the robot to pick
+// Where a spec opens
 const FIRST_OPEN: Selection = { kind: "part", part: "robot" };
 
 /** Opens a selection. A quick look keeps the page that's open. */
@@ -24,13 +24,7 @@ const opened = (selection: Selection, page: Selection): OpenState => ({
 });
 
 export function useBuilderPanels(experimentId: string) {
-  // The last thing you had open in each spec, to go back to it. It's empty if you closed the panel.
-  const rememberedKey = `gf-studio:open:${experimentId}`;
-  const [open, setOpen] = useState<OpenState>(() => {
-    const remembered = localStorage.getItem(rememberedKey);
-    const first = remembered === null ? FIRST_OPEN : (parseSelection(remembered) ?? null);
-    return opened(selectionFromHash(experimentId) ?? first, first);
-  });
+  const [open, setOpen] = useState<OpenState>(() => opened(selectionFromHash(experimentId) ?? FIRST_OPEN, FIRST_OPEN));
   const { selection, page, setting } = open;
 
   // What's open is kept in the URL, so a reload opens it again
@@ -41,7 +35,6 @@ export function useBuilderPanels(experimentId: string) {
     else params.delete("item");
     setHash(params);
   }, [selection]);
-  useEffect(() => localStorage.setItem(rememberedKey, selectionHashItem(page) ?? ""), [rememberedKey, page]);
   // Back and Forward change the URL, so open what it names now, if it's still for this spec
   useEffect(() => {
     const onPop = () => {

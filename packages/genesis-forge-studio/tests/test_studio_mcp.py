@@ -267,6 +267,7 @@ def test_starting_and_stopping_a_run(call):
     assert [r["id"] for r in result(call("list_runs"))] == [run["id"]]
     assert result(call("stop_run", run_id=run["id"]))["status"] == "stopped"
     assert "no run" in error(call("get_run", run_id="nope"))
+    assert "no checkpoint" in error(call("resume_run", run_id=run["id"]))
 
 
 @pytest.mark.parametrize("setting", ["num_envs", "max_iterations"])

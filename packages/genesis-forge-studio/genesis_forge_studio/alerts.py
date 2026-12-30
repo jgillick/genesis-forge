@@ -69,7 +69,7 @@ class Alerts:
 
     @staticmethod
     def _summary(run: Run) -> str:
-        minutes = round((run.ended_at - run.started_at) / 60)
+        minutes = round((run.ended_at - run.started_at - run.idle_sec) / 60)
         hours, minutes_left = divmod(minutes, 60)
         if minutes < 1:
             duration = "less than a minute"

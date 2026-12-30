@@ -88,6 +88,24 @@ runner.load(checkpoint_path)
 env.iteration = runner.current_learning_iteration
 ```
 
+That's enough for values set at fixed iterations. Increments and terrain levels depend on how training went, so save how far they've got in the checkpoint:
+
+```python
+runner.save(
+    checkpoint_path,
+    infos={"curriculum": env.curriculum_manager.state_dict()},
+)
+```
+
+Then load them when you resume, and reset the environment so every episode starts with them:
+
+```python
+infos = runner.load(checkpoint_path)
+env.iteration = runner.current_learning_iteration
+env.curriculum_manager.load_state_dict(infos["curriculum"])
+env.reset()
+```
+
 ## What you can change
 
 These are the changes built into `genesis_forge.mdp.curriculum`:

@@ -395,9 +395,7 @@ class CurriculumMdpFn(MdpFn):
                 env.set_max_episode_length(min(length, self.limit))
     """
 
-    def __call__(
-        self, *args: Any, **kwargs: Any
-    ) -> None:  # pyright: ignore[reportIncompatibleMethodOverride]
+    def __call__(self, *args: Any, **kwargs: Any) -> None:  # pyright: ignore[reportIncompatibleMethodOverride]
         """
         Execute the curriculum item.
         Implement this with either ``(self, env)`` or ``(self, env, envs_idx)``.
@@ -414,6 +412,17 @@ class CurriculumMdpFn(MdpFn):
         The `CurriculumManager` logs them as ``"Curriculum / <item name> / <key>"``.
         """
         return {}
+
+    def state_dict(self) -> dict[str, Any]:
+        """
+        Optional. Return what this item needs to carry on from when training resumes, like
+        the weight it has got to. Use tensors, numbers, strings, and lists, tuples or dicts of
+        them, so a checkpoint can hold it.
+        """
+        return {}
+
+    def load_state_dict(self, state: dict[str, Any]) -> None:
+        """Optional. Go back to what `state_dict()` returned."""
 
 
 @deprecated(

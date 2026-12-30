@@ -11,6 +11,7 @@ import secrets
 import shutil
 import sys
 import time
+import zipfile
 from collections import deque
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
@@ -30,6 +31,8 @@ RunStatus = Literal[
     "queued", "running", "completed", "failed", "stopped", "interrupted"
 ]
 ACTIVE_STATUSES = ("queued", "running")
+# How a run ends when it has more to train
+UNFINISHED_STATUSES = ("failed", "stopped", "interrupted")
 
 # What a run trains on
 Device = Literal["gpu", "cpu"]
@@ -104,6 +107,8 @@ class Run:
     created_at: float = field(default_factory=time.time)
     started_at: float | None = None
     ended_at: float | None = None
+    #: How long the run wasn't training between its start and end, if it was resumed
+    idle_sec: float = 0
     exit_code: int | None = None
     iteration: int = 0
     total_iterations: int | None = None
@@ -117,6 +122,15 @@ class Run:
 
     def to_dict(self) -> dict:
         return asdict(self)
+
+    def last_checkpoint(self) -> dict | None:
+        """The latest checkpoint that was saved in full, or None if there isn't one."""
+        for checkpoint in reversed(self._checkpoints(Path(self.log_dir))):
+            # torch saves a zip file. One that was cut off, like by a full disk, isn't valid.
+            is_complete = zipfile.is_zipfile(Path(self.log_dir) / checkpoint["file"])
+            if is_complete:
+                return checkpoint
+        return None
 
     def trained_with(self) -> dict:
         """
@@ -326,11 +340,7 @@ class RunManager:
                 f"{experiment.name} can't be run: {experiment.unsupported}"
             )
         run_id = f"{datetime.now():%Y%m%d-%H%M%S}-{secrets.token_hex(2)}"
-        options = [
-            "--num_envs", str(num_envs),
-            "--max_iterations", str(max_iterations),
-            "--device", device,
-        ]  # fmt: skip
+        options = self._training_options(num_envs, max_iterations, device)
         if experiment.kind == "code":
             log_dir, command = self._code_command(experiment, run_id, options)
         else:
@@ -351,6 +361,61 @@ class RunManager:
         self._save()
         self._queue.put_nowait(run_id)
         return run
+
+    def resume(self, run: Run) -> Run:
+        """
+        Put a spec's run that didn't finish back in the queue, to go on from its latest
+        checkpoint. It trains the copy of the spec it started with, up to the same number of
+        iterations.
+
+        Raises:
+            ValueError: If the run can't go on.
+            PermissionError: If the run's folder isn't one that the studio made for it.
+        """
+        if run.experiment_kind != "spec":
+            raise ValueError("Only experiments built in the studio can be resumed")
+        if run.status not in UNFINISHED_STATUSES:
+            raise ValueError(f"This run is {run.status}, so there's nothing to resume")
+        log_dir = self._own_log_dir(run)
+        checkpoint = run.last_checkpoint()
+        if checkpoint is None:
+            raise ValueError("This run has no checkpoint to go on from")
+        iterations_done = checkpoint["iteration"] + 1
+        if iterations_done >= run.max_iterations:
+            raise ValueError("This run's latest checkpoint is from its last iteration")
+
+        # The index can come from someone else, so make the command again rather than run its own
+        options = self._training_options(run.num_envs, run.max_iterations, run.device)
+        run.command = [
+            *self._train_spec_command(log_dir, options),
+            "--resume", str(log_dir / checkpoint["file"]),
+        ]  # fmt: skip
+
+        log = self.log(run.id)
+        # Read the output so far back into memory, so the new lines are added to it
+        log.since(0)
+        if run.ended_at is None and log.path.exists():
+            # The studio closed before it could record the end. Its last output was about then.
+            run.ended_at = log.path.stat().st_mtime
+
+        run.status = "queued"
+        run.iteration = iterations_done
+        run.exit_code = None
+        run.eta = None
+        self._save()
+        self._queue.put_nowait(run.id)
+        return run
+
+    @staticmethod
+    def _training_options(
+        num_envs: int, max_iterations: int, device: Device
+    ) -> list[str]:
+        """The options that both a code experiment's train.py and the studio's take."""
+        return [
+            "--num_envs", str(num_envs),
+            "--max_iterations", str(max_iterations),
+            "--device", device,
+        ]  # fmt: skip
 
     @staticmethod
     def _code_command(
@@ -385,13 +450,32 @@ class RunManager:
         runs_dir = self.workspace.state_dir / "runs"
         log_dir = runs_dir / self.slug(experiment.name) / run_id
         log_dir.mkdir(parents=True)
-        spec_copy = log_dir / "spec.json"
-        shutil.copyfile(experiment.path, spec_copy)
-        command = [
-            sys.executable, "-m", "genesis_forge_studio.train_spec", str(spec_copy),
+        shutil.copyfile(experiment.path, log_dir / "spec.json")
+        return log_dir, self._train_spec_command(log_dir, options)
+
+    @staticmethod
+    def _train_spec_command(log_dir: Path, options: list[str]) -> list[str]:
+        """The command that trains the copy of a spec in a run's folder."""
+        return [
+            sys.executable, "-m", "genesis_forge_studio.train_spec",
+            str(log_dir / "spec.json"),
             "--log_dir", str(log_dir), *options,
         ]  # fmt: skip
-        return log_dir, command
+
+    def _own_log_dir(self, run: Run) -> Path:
+        """
+        The folder the studio made for a spec's run. The index can come from someone else, and
+        could name any folder on the computer.
+
+        Raises:
+            PermissionError: If the run's folder is another one.
+        """
+        log_dir = Path(run.log_dir).resolve()
+        runs_dir = (self.workspace.state_dir / "runs").resolve()
+        is_own_folder = log_dir.parent.parent == runs_dir and log_dir.name == run.id
+        if not is_own_folder:
+            raise PermissionError(f"{log_dir} isn't a folder the studio made for a run")
+        return log_dir
 
     async def stop(self, run_id: str) -> Run:
         """Stop a run, or take it out of the queue. A run that has ended is left as it is."""
@@ -420,13 +504,7 @@ class RunManager:
             PermissionError: If the run's folder isn't one that the studio made for it.
             OSError: If its files can't be moved.
         """
-        # The index can come from someone else, and could name any folder on the computer
-        log_dir = Path(run.log_dir).resolve()
-        runs_dir = (self.workspace.state_dir / "runs").resolve()
-        is_own_folder = log_dir.parent.parent == runs_dir and log_dir.name == run.id
-        if not is_own_folder:
-            raise PermissionError(f"{log_dir} isn't a folder the studio made for a run")
-        await asyncio.to_thread(move_to_trash, log_dir)
+        await asyncio.to_thread(move_to_trash, self._own_log_dir(run))
         await asyncio.to_thread(move_to_trash, self.console_log_dir / f"{run.id}.log")
         self.logs.pop(run.id, None)
         self.runs.pop(run.id, None)
@@ -494,7 +572,12 @@ class RunManager:
         self._training = training
         self._running_id = run.id
         run.status = "running"
-        run.started_at = run.stage_at = time.time()
+        run.stage_at = time.time()
+        if run.started_at is None:
+            run.started_at = run.stage_at
+        elif run.ended_at is not None:
+            run.idle_sec += run.stage_at - run.ended_at
+        run.ended_at = None
         run.stage = "loading"
         self._save()
         if self.alerts is not None:
@@ -583,7 +666,8 @@ class RunManager:
             run.stage = None
             run.stage_at = None
             self._save()
-        elif "stage" in progress and run.iteration == 0:
+        # A resumed run has iterations already, but it goes through the stages again
+        elif "stage" in progress and run.stage is not None:
             run.stage = progress["stage"]
             run.stage_at = time.time()
             self._save()
@@ -600,9 +684,12 @@ class RunManager:
 
     def _finish(self, run: Run, status: RunStatus, exit_code: int | None) -> None:
         """Record how a run ended, and free the studio for the next one."""
+        # A resumed run that's cancelled in the queue ended before, when it last trained
+        has_ended_before = run.status == "queued" and run.ended_at is not None
+        if not has_ended_before:
+            run.ended_at = time.time()
         run.status = status
         run.exit_code = exit_code
-        run.ended_at = time.time()
         if self._running_id == run.id:
             self._running_id = None
             self._training = None

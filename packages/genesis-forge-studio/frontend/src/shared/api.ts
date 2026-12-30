@@ -154,6 +154,8 @@ export const api = {
 
   stopRun: (runId: string) => request<Run>(`${runPath(runId)}/stop`, { method: "POST" }),
 
+  resumeRun: (runId: string) => request<Run>(`${runPath(runId)}/resume`, { method: "POST" }),
+
   /** Export a checkpoint for a robot. It takes up to a minute. */
   deployRun: (runId: string, checkpoint: string, contents: DeployContents) =>
     request<Deployed>(`${runPath(runId)}/deploy`, json("POST", { checkpoint, contents })),

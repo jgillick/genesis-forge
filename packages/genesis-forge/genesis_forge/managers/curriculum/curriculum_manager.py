@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import warnings
 from collections.abc import Iterator
+from typing import Any
 
 import torch
 
@@ -149,6 +150,32 @@ class CurriculumManager(BaseManager):
             for name, item in self.cfg.items():
                 for key, value in item.logging_values().items():
                     logging_dict[f"{self.logging_tag} / {name} / {key}"] = value
+
+    def state_dict(self) -> dict[str, dict[str, Any]]:
+        """
+        How far each item has got, like the weights and terrain levels. Save it in your
+        checkpoints, so the curriculum doesn't start over when you resume::
+
+            runner.save(path, infos={"curriculum": env.curriculum_manager.state_dict()})
+        """
+        states = {name: item.state_dict() for name, item in self.cfg.items()}
+        return {name: state for name, state in states.items() if state}
+
+    def load_state_dict(self, state: dict[str, dict[str, Any]]) -> None:
+        """
+        Go back to what `state_dict()` returned. Call it once the environment is built, then
+        reset the environment, so every episode starts with these values::
+
+            infos = runner.load(checkpoint)
+            env.iteration = runner.current_learning_iteration
+            env.curriculum_manager.load_state_dict(infos["curriculum"])
+            env.reset()
+
+        Items that aren't in ``state`` are left as they are.
+        """
+        for name, item_state in state.items():
+            if name in self.cfg:
+                self.cfg[name].load_state_dict(item_state)
 
     """
     Dict-like operations

@@ -247,6 +247,16 @@ The **Runs** view shows each run of the experiment, newest first. For the one yo
 - **Output:** everything the training script printed.
 - **Trained with:** what the run trained, so you can come back to it later. That's the random seed, the git commit and any uncommitted changes, the experiment as it was when the run started, and where its checkpoints and logs are. **View as trained** opens that version of it.
 
+### Resume a run
+
+If a run was stopped, failed or was interrupted (like when your computer restarts), choose **Resume** at the top of its page. It goes on from its latest checkpoint, up to the number of iterations you started it with.
+
+- **Some iterations are trained again.** By default there's a checkpoint every 100 iterations, so a run that stopped at 180 goes on from 100. To lose less, lower `save_interval` in the training settings before you start a run.
+- **It keeps the settings it started with.** Changes you've made to the experiment since aren't used. To train those, start a new run.
+- **In Weights & Biases,** the rest of the training shows up as a separate run.
+
+A [code experiment](#train-your-own-code) can't be resumed from the studio, since the studio runs your own `train.py`.
+
 ### Compare runs
 
 **Open TensorBoard** puts the charts of all your runs on the same axes. To see what you changed between two runs, open **Trained with** on the older one. It lists what's different in the experiment since that run.

@@ -80,6 +80,16 @@ class RunTools(ToolGroup):
         return run.to_dict()
 
     @tool(EDITS)
+    async def resume_run(self, run_id: str) -> dict:
+        """
+        Go on with a run that was stopped, failed or was interrupted, from its latest checkpoint
+        up to the number of iterations it was started with. It trains the experiment as it was
+        when the run started, so to train later changes, start a new run. Only for experiments
+        built in the studio.
+        """
+        return self.studio.resume_run(run_id).to_dict()
+
+    @tool(EDITS)
     async def deploy_run(
         self,
         run_id: str,

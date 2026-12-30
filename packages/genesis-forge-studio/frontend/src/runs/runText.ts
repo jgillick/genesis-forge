@@ -24,7 +24,7 @@ export function progressNote(run: Run): string {
 /** How long a finished run took, like "1h 5m" or "40s". */
 function duration(run: Run): string {
   if (!run.started_at || !run.ended_at) return "—";
-  const seconds = Math.round(run.ended_at - run.started_at);
+  const seconds = Math.round(run.ended_at - run.started_at - run.idle_sec);
   const hours = Math.floor(seconds / 3600);
   const minutes = Math.floor((seconds % 3600) / 60);
   const secondsLeft = seconds % 60;

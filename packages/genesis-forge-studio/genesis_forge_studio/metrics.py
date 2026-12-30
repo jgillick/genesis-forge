@@ -8,7 +8,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
+    from tensorboard.backend.event_processing.event_accumulator import (
+        EventAccumulator,
+        ScalarEvent,
+    )
 
 # rsl_rl 6.1 renamed its "Train" group to "Training", and runs from either can be opened
 TRAINING_GROUPS = ("Training", "Train")
@@ -122,10 +125,24 @@ class ScalarReader:
                     continue
                 result[tag] = [
                     [event.step, self._finite(event.value)]
-                    for event in accumulator.Scalars(tag)
+                    for event in self._in_order(accumulator.Scalars(tag))
                     if event.step > since_step
                 ]
             return result
+
+    @staticmethod
+    def _in_order(events: list[ScalarEvent]) -> list[ScalarEvent]:
+        """
+        The events without the ones that were logged over. rsl_rl logs some metrics by how many
+        seconds it has trained, which starts from 0 again when a run is resumed.
+        """
+        kept: list[ScalarEvent] = []
+        for event in events:
+            is_out_of_order = bool(kept) and event.step < kept[-1].step
+            if is_out_of_order:
+                kept = [earlier for earlier in kept if earlier.step < event.step]
+            kept.append(event)
+        return kept
 
     @staticmethod
     def _finite(value: float) -> float | None:

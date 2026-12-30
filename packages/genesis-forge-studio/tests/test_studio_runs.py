@@ -5,6 +5,7 @@ import errno
 import json
 import sys
 import time
+import zipfile
 from pathlib import Path
 
 import psutil
@@ -462,3 +463,106 @@ def test_a_workspace_opens_in_one_studio_at_a_time(workspace: Workspace):
     lock = WorkspaceLock(workspace.state_dir)
     lock.acquire()
     lock.release()
+
+
+def save_checkpoint(run: Run, iteration: int) -> None:
+    with zipfile.ZipFile(Path(run.log_dir) / f"model_{iteration}.pt", "w") as file:
+        file.writestr("data.pkl", b"")
+
+
+def test_a_stopped_run_goes_on_from_its_latest_checkpoint(workspace: Workspace):
+    async def scenario():
+        manager = RunManager(workspace)
+        manager.start()
+        run = manager.create(
+            workspace.experiment("spec:specs/go2.json"), 16, 350, "cpu"
+        )
+        first_command = run.command
+        run.command = [
+            sys.executable,
+            "-c",
+            "print('before', flush=True); import time; time.sleep(60)",
+        ]
+        while "before" not in manager.log(run.id).lines:
+            await asyncio.sleep(0.05)
+        await manager.stop(run.id)
+        await wait_until_done(manager, run.id)
+        started_at = run.started_at
+        save_checkpoint(run, 0)
+        save_checkpoint(run, 100)
+        # This one was being saved when training ended
+        (Path(run.log_dir) / "model_200.pt").write_bytes(b"cut off")
+
+        manager.resume(run)
+        queued = run.to_dict()
+        command = run.command
+        run.command = [
+            sys.executable, "-c",
+            "print('Logging to: x'); print('Learning iteration 101/350')",
+        ]  # fmt: skip
+        await wait_until_done(manager, run.id)
+        await manager.shutdown()
+        return manager, run, first_command, command, queued, started_at
+
+    manager, run, first_command, command, queued, started_at = asyncio.run(scenario())
+    checkpoint = str(Path(run.log_dir).resolve() / "model_100.pt")
+    assert command[-2:] == ["--resume", checkpoint]
+    assert command[1:3] == first_command[1:3]
+    assert command[-8:-2] == first_command[-6:]
+    assert (queued["status"], queued["iteration"]) == ("queued", 101)
+    assert (run.status, run.iteration, run.total_iterations) == ("completed", 102, 350)
+    # It's the same run, so it keeps its start and its output
+    assert run.started_at == started_at
+    assert run.idle_sec > 0
+    lines, _ = manager.log(run.id).since(0)
+    assert "before" in lines
+
+
+def test_a_run_resumed_after_a_restart_keeps_its_output(workspace: Workspace):
+    async def scenario():
+        manager = RunManager(workspace)
+        run = manager.create(
+            workspace.experiment("spec:specs/go2.json"), 16, 350, "cpu"
+        )
+        manager.log(run.id).append("before")
+        save_checkpoint(run, 100)
+
+        # The run was in the index as queued, so the next studio marks it interrupted
+        reopened = RunManager(workspace)
+        resumed = reopened.resume(reopened.get(run.id))
+        reopened.log(run.id).append("after")
+        ended_at = resumed.ended_at
+        await reopened.stop(run.id)
+        return reopened, resumed, ended_at
+
+    manager, run, ended_at = asyncio.run(scenario())
+    assert manager.log(run.id).since(0) == (["before", "after"], 2)
+    # Cancelling it in the queue doesn't change when it last trained
+    assert ended_at is not None
+    assert (run.status, run.ended_at) == ("stopped", ended_at)
+
+
+def test_runs_that_cant_be_resumed(workspace: Workspace, tmp_path: Path):
+    async def scenario():
+        manager = RunManager(workspace)
+        code = manager.create(workspace.experiment("code:walker"), 16, 3, "cpu")
+        run = manager.create(
+            workspace.experiment("spec:specs/go2.json"), 16, 101, "cpu"
+        )
+        with pytest.raises(ValueError, match="queued"):
+            manager.resume(run)
+        for each in (code, run):
+            await manager.stop(each.id)
+        with pytest.raises(ValueError, match="built in the studio"):
+            manager.resume(code)
+        with pytest.raises(ValueError, match="no checkpoint"):
+            manager.resume(run)
+        save_checkpoint(run, 100)
+        with pytest.raises(ValueError, match="last iteration"):
+            manager.resume(run)
+        # A list of runs from someone else can name any folder
+        run.log_dir = str(tmp_path)
+        with pytest.raises(PermissionError):
+            manager.resume(run)
+
+    asyncio.run(scenario())

@@ -96,6 +96,8 @@ export interface Run {
   created_at: number;
   started_at: number | null;
   ended_at: number | null;
+  /** How long the run wasn't training between its start and end, if it was resumed */
+  idle_sec: number;
   exit_code: number | null;
   iteration: number;
   total_iterations: number | null;

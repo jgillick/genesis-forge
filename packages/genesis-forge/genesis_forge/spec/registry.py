@@ -35,6 +35,7 @@ from genesis_forge.managers.config.mdp_fn import (
     DurationEventMdpFn,
     MdpFn,
 )
+from genesis_forge.mdp.curriculum import ValueCurriculumMdpFn
 from genesis_forge.terrain.subterrains import Subterrain
 
 from .docstrings import (
@@ -653,8 +654,8 @@ class Registry:
     @staticmethod
     def _methods(cls: type[MdpFn]) -> list[str]:
         """The public methods a function adds to its base class, that take no arguments."""
-        # DurationEventMdpFn and CurriculumMdpFn have methods the managers call
-        manager_methods = {*dir(DurationEventMdpFn), *dir(CurriculumMdpFn)}
+        # These base classes have methods the managers call
+        manager_methods = {*dir(DurationEventMdpFn), *dir(ValueCurriculumMdpFn)}
         methods = []
         for name, method in inspect.getmembers(cls, inspect.isfunction):
             is_private = name.startswith("_")

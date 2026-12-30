@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api, errorMessage, isActive } from "../shared/api";
 import type { Run } from "../shared/api";
 import { DeployButton } from "./DeployButton";
+import { ResumeButton } from "./ResumeButton";
 
 interface RunHeaderProps {
   run: Run;
@@ -9,12 +10,14 @@ interface RunHeaderProps {
   onDeployOpen: () => void;
 }
 
-/** The run's status and size, with buttons to open TensorBoard, deploy it and stop it. */
+/** The run's status and size, with buttons to open TensorBoard, deploy it, resume it and stop it. */
 export function RunHeader({ run, onChange, onDeployOpen }: RunHeaderProps) {
   const [stopping, setStopping] = useState(false);
   const [stopError, setStopError] = useState<string | null>(null);
   // The studio exports specs only. Training saves its first checkpoint in the first iteration.
   const canDeploy = run.experiment_kind === "spec" && run.iteration > 0;
+  // A code experiment's train.py has no way to go on from a checkpoint
+  const canResume = run.experiment_kind === "spec" && !isActive(run) && run.status !== "completed";
   const stopLabel = run.status === "queued" ? "Cancel" : "Stop";
 
   const stop = async () => {
@@ -49,6 +52,7 @@ export function RunHeader({ run, onChange, onDeployOpen }: RunHeaderProps) {
           Open TensorBoard ↗
         </a>
         {canDeploy && <DeployButton run={run} onOpen={onDeployOpen} />}
+        {canResume && <ResumeButton run={run} onResumed={onChange} />}
         {isActive(run) && (
           <button className="button danger" onClick={stop} disabled={stopping}>
             {stopping ? "Stopping…" : stopLabel}

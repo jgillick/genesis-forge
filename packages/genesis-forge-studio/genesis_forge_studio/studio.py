@@ -349,6 +349,19 @@ class Studio:
         except ValueError as error:
             raise HTTPException(400, str(error)) from None
 
+    def resume_run(self, run_id: str) -> Run:
+        """Queue a run that didn't finish, to go on from its latest checkpoint."""
+        run = self.run(run_id)
+        # It trains in the experiment's folder, so the experiment has to be there still
+        self.experiment(run.experiment_id)
+        self.require_trust()
+        try:
+            return self.runs.resume(run)
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from None
+        except PermissionError as error:
+            raise HTTPException(403, str(error)) from None
+
     async def check_build(self, experiment_id: str) -> dict:
         """Build a saved spec's environment. See :meth:`Previewer.check`."""
         path = self.spec_experiment(experiment_id).path

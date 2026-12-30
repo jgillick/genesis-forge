@@ -77,6 +77,11 @@ async def stop_run(studio: StudioDep, run_id: str):
     return run.to_dict()
 
 
+@router.post("/runs/{run_id}/resume")
+async def resume_run(studio: StudioDep, run_id: str):
+    return studio.resume_run(run_id).to_dict()
+
+
 @router.post("/runs/{run_id}/deploy")
 async def deploy_run(studio: StudioDep, run_id: str, body: DeployRequest):
     """Export a checkpoint for a robot. The file is then ready to download, below."""

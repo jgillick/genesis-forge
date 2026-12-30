@@ -165,6 +165,18 @@ class terrain_level(CurriculumMdpFn):
         level = self.level.float()
         return {"level_mean": level.mean(), "level_max": level.max()}
 
+    def state_dict(self) -> dict[str, torch.Tensor]:
+        return {"level_idx": self._level_idx}
+
+    def load_state_dict(self, state: dict[str, torch.Tensor]) -> None:
+        level_idx = state["level_idx"].to(gs.device)
+        # With another number of environments or levels, there's no level for each one
+        fits = level_idx.shape == self._level_idx.shape
+        if not fits or level_idx.max() >= len(self._layout_levels):
+            return
+        self._level_idx = level_idx.clone()
+        self._subterrain = self._sample_subterrains(self._level_idx)
+
     def _sample_subterrains(self, level_idx: torch.Tensor) -> torch.Tensor:
         """Pick a random subterrain on each of these levels."""
         choices = self._is_on_level[level_idx].float()

@@ -5,6 +5,8 @@ Train a spec, the way an example's ``train.py`` trains its environment.
 
 The number of environments and iterations default to the spec's ``training`` settings. The spec
 is copied into the log directory, so every run records exactly what it trained.
+
+With ``--resume``, a run goes on from one of its checkpoints, up to the same number of iterations.
 """
 
 from __future__ import annotations
@@ -19,6 +21,7 @@ parser.add_argument("--log_dir", type=Path, required=True)
 parser.add_argument("-n", "--num_envs", type=int, default=None)
 parser.add_argument("-i", "--max_iterations", type=int, default=None)
 parser.add_argument("-d", "--device", choices=["gpu", "cpu"], default="gpu")
+parser.add_argument("--resume", type=Path, default=None, metavar="CHECKPOINT")
 
 
 def main() -> None:
@@ -27,11 +30,11 @@ def main() -> None:
     # Genesis and torch are slow to import, so import them here to keep --help fast
     import genesis as gs
     import torch
-    from rsl_rl.runners import OnPolicyRunner
 
     from genesis_forge.spec import Spec, SpecEnvironment
     from genesis_forge.wrappers import RslRlWrapper, VideoWrapper
 
+    from .resumable_runner import ResumableRunner
     from .wandb_logging import prepare_wandb
 
     spec = Spec.from_file(args.spec)
@@ -66,10 +69,16 @@ def main() -> None:
     env.build()
     env.reset()
 
-    runner = OnPolicyRunner(
+    runner = ResumableRunner(
         env, copy.deepcopy(training.cfg), str(log_dir), device=gs.device
     )
-    runner.learn(num_learning_iterations=max_iterations, init_at_random_ep_len=False)
+    first_iteration = 0
+    if args.resume is not None:
+        first_iteration = runner.resume(args.resume)
+    runner.learn(
+        num_learning_iterations=max_iterations - first_iteration,
+        init_at_random_ep_len=False,
+    )
     env.close()
 
 

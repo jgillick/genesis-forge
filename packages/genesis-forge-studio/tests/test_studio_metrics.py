@@ -76,6 +76,27 @@ def test_scalar_reader_picks_up_new_events(tmp_path: Path):
     assert len(reader.scalars(["Train/mean_reward"])["Train/mean_reward"]) == 5
 
 
+def test_iterations_trained_again_are_charted_once(tmp_path: Path):
+    reader = ScalarReader(tmp_path)
+    write_events(tmp_path, range(5))
+    reader.scalars()
+
+    # What ResumableRunner does when a run goes on from the checkpoint of iteration 2
+    SummaryWriter(str(tmp_path), purge_step=3).close()
+    write_events(tmp_path, range(3, 4))
+    for each in (reader, ScalarReader(tmp_path)):
+        points = each.scalars(["Train/mean_reward"])["Train/mean_reward"]
+        assert [step for step, _ in points] == [0, 1, 2, 3]
+
+
+def test_a_metric_that_starts_over_only_goes_forward(tmp_path: Path):
+    # rsl_rl's "/time" metrics count seconds, from 0 again when a run is resumed
+    write_events(tmp_path, range(10, 13))
+    write_events(tmp_path, range(11, 12))
+    points = ScalarReader(tmp_path).scalars(["Train/mean_reward"])["Train/mean_reward"]
+    assert [step for step, _ in points] == [10, 11]
+
+
 def test_videos_newest_first(tmp_path: Path):
     assert list_videos(tmp_path) == []
     videos = tmp_path / "videos"

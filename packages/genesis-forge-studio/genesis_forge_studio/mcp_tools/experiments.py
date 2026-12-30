@@ -149,6 +149,8 @@ class ExperimentTools(ToolGroup):
             return files.add_bundled(robot)
         except KeyError as error:
             raise ToolError(error.args[0]) from None
+        except PermissionError as error:
+            raise ToolError(str(error)) from None
 
     @tool(DESTRUCTIVE)
     def export_to_code(

@@ -9,7 +9,6 @@ uploaded: a URDF or MJCF finds its meshes by paths relative to itself, which an 
 from __future__ import annotations
 
 import re
-import shutil
 from pathlib import Path
 
 from .workspace import Workspace, folder_info, visible_children, walk
@@ -27,16 +26,13 @@ BUILT_IN = [
     {"label": "Walker", "kind": "Biped, in a plane", "file": "xml/walker.xml"},
 ]  # fmt: skip
 
-# Robots from the Genesis Forge examples, which Genesis doesn't have. In the repo, models/ links
-# to the examples' own folders, and a built wheel holds copies of them. Only add a model whose
-# license allows that, with its LICENSE file in the folder.
-BUNDLED_DIR = Path(__file__).parent / "models"
+# Robots in the studio's models/ folder, which Genesis doesn't have. A model that a Genesis Forge
+# example also uses is a link to the example's folder, and a built wheel holds a copy of it. Only
+# add a model whose license or author allows that, with its LICENSE or NOTICE file in the folder.
 BUNDLED = [
-    {"id": "berkeley_humanoid", "label": "Berkeley Humanoid", "kind": "Humanoid", "file": "berkeley_humanoid.xml"},
+    {"id": "unitree_g1", "label": "Unitree G1", "kind": "Humanoid", "file": "g1_mjlab.xml"},
+    {"id": "puck", "label": "Puck", "kind": "Two-wheeled balancer", "file": "puck.xml"},
 ]  # fmt: skip
-
-# Where a robot that comes with the studio is copied to, in the workspace
-BUNDLED_COPIES = "robots"
 
 ROBOT_SUFFIXES = (".urdf", ".xml", ".mjcf")
 # How much of an XML file to read when looking for its <mujoco> tag, which is near the top
@@ -179,15 +175,12 @@ class RobotFiles:
 
         Raises:
             KeyError: If no robot that comes with the studio has this id.
+            PermissionError: If the workspace's robots folder is a link to somewhere else.
         """
         robot = next((robot for robot in BUNDLED if robot["id"] == robot_id), None)
         if robot is None:
             raise KeyError(f"no robot '{robot_id}' comes with the studio")
-        folder = self.workspace.root / BUNDLED_COPIES / robot_id
-        already_copied = folder.exists()
-        if not already_copied:
-            shutil.copytree(BUNDLED_DIR / robot_id, folder)
-        file = folder / robot["file"]
+        file = self.workspace.copy_bundled_robot(robot_id) / robot["file"]
         return {"file": self.spec_path(file), "morph": self.morph_of(file)}
 
     def in_workspace(self) -> list[dict]:

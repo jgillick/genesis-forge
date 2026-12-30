@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from genesis_forge_studio.robots import RobotFiles
+from genesis_forge_studio.robots import RobotFiles, model_files
 from genesis_forge_studio.workspace import Workspace
 
 URDF = '<robot name="r"><link name="base"/></robot>'
@@ -72,12 +72,21 @@ def test_a_bundled_robot_is_copied_into_the_workspace(robots: RobotFiles):
         assert path.is_file()
         assert path.is_relative_to(robots.workspace.root / "robots" / robot["id"])
         assert added["morph"] == robot["morph"] == "MJCF"
-        # Its meshes come with it
-        assert (
-            len(list(path.parent.rglob("*.stl")) + list(path.parent.rglob("*.obj"))) > 1
-        )
+        # Its meshes come with it, and who allows it to be shared
+        assert len(model_files(path)) > 5
+        assert (path.parent / "LICENSE").exists() or (path.parent / "NOTICE").exists()
         # A second pick uses the copy already there
         assert robots.add_bundled(robot["id"]) == added
+
+
+def test_a_bundled_robot_is_not_copied_through_a_link(
+    robots: RobotFiles, tmp_path_factory: pytest.TempPathFactory
+):
+    outside = tmp_path_factory.mktemp("outside")
+    (robots.workspace.root / "robots").symlink_to(outside)
+    with pytest.raises(PermissionError, match="outside the workspace"):
+        robots.add_bundled("puck")
+    assert list(outside.iterdir()) == []
 
 
 def test_an_unknown_bundled_robot(robots: RobotFiles):

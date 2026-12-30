@@ -6,6 +6,7 @@ import importlib.machinery
 import json
 import os
 import re
+import shutil
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -51,6 +52,10 @@ TEMPLATES = Path(__file__).parent / "templates"
 BLANK_SPEC = TEMPLATES / "blank.json"
 # Finished specs that a new one can start from. The studio shows each by the "name" in its file.
 EXAMPLES_DIR = TEMPLATES / "examples"
+# Robot models that come with the studio, each in a folder named by its id
+BUNDLED_DIR = Path(__file__).resolve().parent / "models"
+# Where a robot that comes with the studio is copied to, in the workspace
+BUNDLED_COPIES = "robots"
 # What an example's id starts with, which tells it apart from a spec experiment's id
 EXAMPLE_PREFIX = "example:"
 
@@ -312,8 +317,9 @@ class Workspace:
     def create_spec(self, name: str, source: Path | None = None) -> Experiment:
         """
         Write a new spec to ``<workspace>/specs/``, as a copy of ``source`` or a blank one,
-        and return it as an experiment. The copy uses the same robot file as ``source``, and gets
-        its own copy of the Python modules that ``source`` imports from its folder.
+        and return it as an experiment. The copy uses the same robot file as ``source``, unless
+        that robot comes with the studio, which is copied into the workspace. It also gets its own
+        copy of the Python modules that ``source`` imports from its folder.
 
         Raises:
             FileExistsError: If a spec with that file name is already there, or a different
@@ -421,7 +427,10 @@ class Workspace:
         }
 
     def _update_robot_path(self, data: dict, source_dir: Path, spec_dir: Path) -> None:
-        """Point a spec that's moving to ``spec_dir`` at the robot file it used before."""
+        """
+        Point a spec that's moving to ``spec_dir`` at the robot file it used before, or at the
+        workspace's copy of it when the robot comes with the studio.
+        """
         scene = data.get("scene")
         robot = scene.get("robot") if isinstance(scene, dict) else None
         file = robot.get("file") if isinstance(robot, dict) else None
@@ -430,8 +439,34 @@ class Workspace:
         robot_file = source_dir / file
         # A robot that comes with Genesis isn't in the spec's folder, and works from anywhere
         is_in_source_dir = robot_file.is_file()
-        if is_in_source_dir:
-            robot["file"] = self.path_in_spec(robot_file, spec_dir)
+        if not is_in_source_dir:
+            return
+        # A model's folder can be a link, so compare the paths without following it
+        robot_file = Path(os.path.normpath(robot_file))
+        is_bundled = robot_file.is_relative_to(BUNDLED_DIR)
+        if is_bundled:
+            robot_id, *rest = robot_file.relative_to(BUNDLED_DIR).parts
+            robot_file = self.copy_bundled_robot(robot_id).joinpath(*rest)
+        robot["file"] = self.path_in_spec(robot_file, spec_dir)
+
+    def copy_bundled_robot(self, robot_id: str) -> Path:
+        """
+        Copy the folder of a robot that comes with the studio into the workspace, unless it's
+        there already, and return the copy.
+
+        Raises:
+            PermissionError: If the workspace's robots folder is a link to somewhere else.
+        """
+        folder = self.root / BUNDLED_COPIES / robot_id
+        is_in_workspace = folder.resolve().is_relative_to(self.root)
+        if not is_in_workspace:
+            raise PermissionError(
+                f"{BUNDLED_COPIES}/ is a link to a folder outside the workspace"
+            )
+        already_copied = folder.exists()
+        if not already_copied:
+            shutil.copytree(BUNDLED_DIR / robot_id, folder)
+        return folder
 
     def path_in_spec(self, file: Path, spec_dir: Path) -> str:
         """

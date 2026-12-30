@@ -84,6 +84,8 @@ def add_bundled_robot(studio: StudioDep, body: AddRobotRequest):
         return files.add_bundled(body.robot_id)
     except KeyError as error:
         raise HTTPException(404, error.args[0]) from None
+    except PermissionError as error:
+        raise HTTPException(409, str(error)) from None
 
 
 @router.get("/files")

@@ -1,0 +1,529 @@
+{
+  "schema_version": 1,
+  "name": "G1 Walking",
+  "imports": [],
+  "env": {
+    "dt": 0.02,
+    "max_episode_length_sec": 20,
+    "max_episode_random_scaling": 0.1
+  },
+  "scene": {
+    "sim": {
+      "substeps": 2
+    },
+    "rigid": {
+      "constraint_solver": "Newton",
+      "enable_collision": true,
+      "enable_joint_limit": true,
+      "enable_self_collision": true
+    },
+    "terrain": {
+      "type": "layout",
+      "grid": [
+        [
+          {
+            "type": "Flat"
+          }
+        ]
+      ],
+      "options": {
+        "subterrain_size": [50, 50],
+        "pos": [-25, -25, 0]
+      }
+    },
+    "robot": {
+      "morph": "MJCF",
+      "file": "../../models/unitree_g1/g1_mjlab.xml",
+      "pos": [0, 0, -0.035],
+      "quat": [1, 0, 0, 0]
+    },
+    "sensors": {},
+    "objects": {},
+    "camera": {
+      "pos": [2.5, -2, 1.6],
+      "lookat": [0, 0, 0.7],
+      "res": [1280, 720],
+      "fov": 40,
+      "follow_robot": true
+    }
+  },
+  "managers": [
+    {
+      "id": "event_manager",
+      "class": "EventManager",
+      "args": {
+        "on_reset": {
+          "position": {
+            "fn": {
+              "$fn": "reset.position",
+              "args": {}
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "leg_actuators",
+      "class": "ActuatorManager",
+      "args": {
+        "joint_names": [".*_hip_.*", ".*_knee_.*", ".*_ankle_.*"],
+        "default_pos": {
+          ".*_hip_pitch_joint": -0.312,
+          ".*_hip_(roll|yaw)_joint": 0,
+          ".*_knee_joint": 0.669,
+          ".*_ankle_pitch_joint": -0.363,
+          ".*_ankle_roll_joint": 0
+        },
+        "kp": {
+          ".*_hip_(pitch|yaw)_joint": 40,
+          ".*_(hip_roll|knee)_joint": 99,
+          ".*_ankle_.*": 28.5
+        },
+        "kv": {
+          ".*_hip_(pitch|yaw)_joint": 2.6,
+          ".*_(hip_roll|knee)_joint": 6.3,
+          ".*_ankle_.*": 1.8
+        },
+        "max_force": {
+          ".*_hip_(pitch|yaw)_joint": 88,
+          ".*_(hip_roll|knee)_joint": 139,
+          ".*_ankle_.*": 50
+        },
+        "armature": {
+          ".*_hip_(pitch|yaw)_joint": 0.0102,
+          ".*_(hip_roll|knee)_joint": 0.0251,
+          ".*_ankle_.*": 0.0072
+        }
+      }
+    },
+    {
+      "id": "leg_actions",
+      "class": "PositionActionManager",
+      "args": {
+        "scale": {
+          ".*_hip_(pitch|yaw)_joint": 0.55,
+          ".*_(hip_roll|knee)_joint": 0.35,
+          ".*_ankle_.*": 0.44
+        },
+        "use_default_offset": true,
+        "actuator_manager": {
+          "$ref": "leg_actuators"
+        }
+      }
+    },
+    {
+      "id": "upper_body_actuators",
+      "class": "ActuatorManager",
+      "args": {
+        "joint_names": ["waist_.*", ".*_shoulder_.*", ".*_elbow_.*", ".*_wrist_.*"],
+        "default_pos": {
+          "waist_.*": 0,
+          ".*_shoulder_pitch_joint": 0.2,
+          "left_shoulder_roll_joint": 0.2,
+          "right_shoulder_roll_joint": -0.2,
+          ".*_shoulder_yaw_joint": 0,
+          ".*_elbow_joint": 0.6,
+          ".*_wrist_.*": 0
+        },
+        "kp": {
+          "waist_yaw_joint": 40,
+          "waist_(roll|pitch)_joint": 28.5,
+          ".*_(shoulder_.*|elbow|wrist_roll)_joint": 14.3,
+          ".*_wrist_(pitch|yaw)_joint": 16.8
+        },
+        "kv": {
+          "waist_yaw_joint": 2.6,
+          "waist_(roll|pitch)_joint": 1.8,
+          ".*_(shoulder_.*|elbow|wrist_roll)_joint": 0.9,
+          ".*_wrist_(pitch|yaw)_joint": 1.1
+        },
+        "max_force": {
+          "waist_yaw_joint": 88,
+          "waist_(roll|pitch)_joint": 50,
+          ".*_(shoulder_.*|elbow|wrist_roll)_joint": 25,
+          ".*_wrist_(pitch|yaw)_joint": 5
+        },
+        "armature": {
+          "waist_yaw_joint": 0.0102,
+          "waist_(roll|pitch)_joint": 0.0072,
+          ".*_(shoulder_.*|elbow|wrist_roll)_joint": 0.0036,
+          ".*_wrist_(pitch|yaw)_joint": 0.0043
+        }
+      }
+    },
+    {
+      "id": "upper_body_actions",
+      "class": "PositionActionManager",
+      "args": {
+        "scale": {
+          "waist_yaw_joint": 0.55,
+          "(waist_(roll|pitch)|.*_shoulder_.*|.*_elbow|.*_wrist_roll)_joint": 0.44,
+          ".*_wrist_(pitch|yaw)_joint": 0.07
+        },
+        "use_default_offset": true,
+        "actuator_manager": {
+          "$ref": "upper_body_actuators"
+        }
+      }
+    },
+    {
+      "id": "velocity_command",
+      "class": "VelocityCommandManager",
+      "args": {
+        "range": {
+          "lin_vel_x": [0, 1],
+          "lin_vel_y": [0, 0],
+          "ang_vel_z": [-0.5, 0.5]
+        },
+        "stopped_probability": 0.1,
+        "resample_time_sec": 5,
+        "debug_visualizer": true,
+        "debug_visualizer_cfg": {
+          "arrow_offset": 0.7
+        }
+      }
+    },
+    {
+      "id": "body_contact_manager",
+      "class": "ContactManager",
+      "args": {
+        "link_names": ["torso_link", "pelvis", ".*_knee_link", ".*_elbow_link", ".*_wrist_yaw_link"],
+        "with_entity": {
+          "$ref": "terrain"
+        }
+      }
+    },
+    {
+      "id": "feet_contact_manager",
+      "class": "ContactManager",
+      "args": {
+        "link_names": [".*_ankle_roll_link"],
+        "track_air_time": true
+      }
+    },
+    {
+      "id": "reward_manager",
+      "class": "RewardManager",
+      "args": {
+        "logging_enabled": true,
+        "cfg": {
+          "command_linear_velocity": {
+            "weight": 1.5,
+            "fn": {
+              "$fn": "rewards.command_tracking_lin_vel",
+              "args": {
+                "vel_cmd_manager": {
+                  "$ref": "velocity_command"
+                }
+              }
+            }
+          },
+          "command_angular_velocity": {
+            "weight": 1,
+            "fn": {
+              "$fn": "rewards.command_tracking_ang_vel",
+              "args": {
+                "vel_cmd_manager": {
+                  "$ref": "velocity_command"
+                },
+                "sensitivity": 0.25
+              }
+            }
+          },
+          "is_alive": {
+            "weight": 1,
+            "fn": {
+              "$fn": "rewards.is_alive",
+              "args": {}
+            }
+          },
+          "feet_air_time": {
+            "weight": 20,
+            "fn": {
+              "$fn": "rewards.feet_air_time",
+              "args": {
+                "time_threshold": 0.2,
+                "time_threshold_max": 0.5,
+                "contact_manager": {
+                  "$ref": "feet_contact_manager"
+                }
+              }
+            },
+            "when": {
+              "$ref": "velocity_command.when_moving",
+              "args": {
+                "threshold": 0.1
+              }
+            }
+          },
+          "foot_on_ground": {
+            "weight": 0.75,
+            "fn": {
+              "$fn": "rewards.has_contact",
+              "args": {
+                "contact_manager": {
+                  "$ref": "feet_contact_manager"
+                }
+              }
+            }
+          },
+          "both_feet_down": {
+            "weight": -0.75,
+            "fn": {
+              "$fn": "rewards.has_contact",
+              "args": {
+                "contact_manager": {
+                  "$ref": "feet_contact_manager"
+                },
+                "min_contacts": 2
+              }
+            },
+            "when": {
+              "$ref": "velocity_command.when_moving",
+              "args": {
+                "threshold": 0.1
+              }
+            }
+          },
+          "upright": {
+            "weight": -2,
+            "fn": {
+              "$fn": "rewards.flat_orientation_l2",
+              "args": {}
+            }
+          },
+          "linear_velocity_penalty": {
+            "weight": -0.5,
+            "fn": {
+              "$fn": "rewards.lin_vel_z_l2",
+              "args": {}
+            }
+          },
+          "angular_velocity_penalty": {
+            "weight": -0.02,
+            "fn": {
+              "$fn": "rewards.ang_vel_xy_l2",
+              "args": {}
+            }
+          },
+          "leg_posture": {
+            "weight": -0.05,
+            "fn": {
+              "$fn": "rewards.dof_similar_to_default",
+              "args": {
+                "actuator_manager": {
+                  "$ref": "leg_actuators"
+                }
+              }
+            }
+          },
+          "upper_body_posture": {
+            "weight": -0.1,
+            "fn": {
+              "$fn": "rewards.dof_similar_to_default",
+              "args": {
+                "actuator_manager": {
+                  "$ref": "upper_body_actuators"
+                }
+              }
+            }
+          },
+          "feet_slide": {
+            "weight": -0.2,
+            "fn": {
+              "$fn": "rewards.feet_slide",
+              "args": {
+                "contact_manager": {
+                  "$ref": "feet_contact_manager"
+                }
+              }
+            }
+          },
+          "action_rate": {
+            "weight": -0.005,
+            "fn": {
+              "$fn": "rewards.action_rate_l2",
+              "args": {}
+            }
+          },
+          "terminated": {
+            "weight": -100,
+            "fn": {
+              "$fn": "rewards.terminated",
+              "args": {}
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "termination_manager",
+      "class": "TerminationManager",
+      "args": {
+        "logging_enabled": true,
+        "term_cfg": {
+          "timeout": {
+            "time_out": true,
+            "fn": {
+              "$fn": "terminations.timeout",
+              "args": {}
+            }
+          },
+          "fall_over": {
+            "fn": {
+              "$fn": "terminations.bad_orientation",
+              "args": {
+                "limit_angle": 45
+              }
+            }
+          },
+          "body_contact": {
+            "fn": {
+              "$fn": "terminations.contact_force",
+              "args": {
+                "contact_manager": {
+                  "$ref": "body_contact_manager"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "observation_manager",
+      "class": "ObservationManager",
+      "args": {
+        "cfg": {
+          "velocity_cmd": {
+            "fn": {
+              "$fn": "observations.command",
+              "args": {
+                "command_manager": {
+                  "$ref": "velocity_command"
+                }
+              }
+            }
+          },
+          "angle_velocity": {
+            "fn": {
+              "$fn": "observations.entity_angular_velocity",
+              "args": {}
+            }
+          },
+          "linear_velocity": {
+            "fn": {
+              "$fn": "observations.entity_linear_velocity",
+              "args": {}
+            }
+          },
+          "projected_gravity": {
+            "fn": {
+              "$fn": "observations.entity_projected_gravity",
+              "args": {}
+            }
+          },
+          "leg_dof_position": {
+            "fn": {
+              "$fn": "observations.entity_dofs_position",
+              "args": {
+                "action_manager": {
+                  "$ref": "leg_actions"
+                }
+              }
+            }
+          },
+          "upper_body_dof_position": {
+            "fn": {
+              "$fn": "observations.entity_dofs_position",
+              "args": {
+                "action_manager": {
+                  "$ref": "upper_body_actions"
+                }
+              }
+            }
+          },
+          "leg_dof_velocity": {
+            "fn": {
+              "$fn": "observations.entity_dofs_velocity",
+              "args": {
+                "action_manager": {
+                  "$ref": "leg_actions"
+                }
+              }
+            },
+            "scale": 0.05
+          },
+          "upper_body_dof_velocity": {
+            "fn": {
+              "$fn": "observations.entity_dofs_velocity",
+              "args": {
+                "action_manager": {
+                  "$ref": "upper_body_actions"
+                }
+              }
+            },
+            "scale": 0.05
+          },
+          "actions": {
+            "fn": {
+              "$fn": "observations.current_actions",
+              "args": {}
+            }
+          }
+        }
+      }
+    }
+  ],
+  "training": {
+    "runner": "rsl_rl",
+    "num_envs": 4096,
+    "max_iterations": 600,
+    "video": {
+      "every_n_iterations": 50,
+      "length_sec": 12
+    },
+    "cfg": {
+      "algorithm": {
+        "class_name": "PPO",
+        "clip_param": 0.2,
+        "desired_kl": 0.01,
+        "entropy_coef": 0.004,
+        "gamma": 0.99,
+        "lam": 0.95,
+        "learning_rate": 0.001,
+        "max_grad_norm": 1,
+        "num_learning_epochs": 5,
+        "num_mini_batches": 4,
+        "schedule": "adaptive",
+        "use_clipped_value_loss": true,
+        "value_loss_coef": 1,
+        "rnd_cfg": null,
+        "symmetry_cfg": null
+      },
+      "actor": {
+        "class_name": "MLPModel",
+        "hidden_dims": [512, 256, 128],
+        "activation": "elu",
+        "obs_normalization": true,
+        "distribution_cfg": {
+          "class_name": "GaussianDistribution",
+          "init_std": 0.6
+        }
+      },
+      "critic": {
+        "class_name": "MLPModel",
+        "hidden_dims": [512, 256, 128],
+        "activation": "elu",
+        "obs_normalization": true
+      },
+      "seed": 1,
+      "num_steps_per_env": 24,
+      "save_interval": 100,
+      "obs_groups": {
+        "actor": ["policy"],
+        "critic": ["policy"]
+      }
+    }
+  }
+}

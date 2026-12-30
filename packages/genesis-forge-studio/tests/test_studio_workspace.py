@@ -7,6 +7,7 @@ import pytest
 
 from genesis_forge.spec import Registry, Spec, validate
 from genesis_forge.spec.schema import TrainingSpec
+from genesis_forge_studio.robots import model_files
 from genesis_forge_studio.workspace import Workspace, spec_json
 
 
@@ -80,8 +81,14 @@ def test_every_example_trains_as_it_is(
     workspace: Workspace, monkeypatch: pytest.MonkeyPatch
 ):
     examples = {example["id"]: example for example in workspace.examples()}
-    # One that comes with the studio, and one from this checkout, though the workspace isn't in it
-    assert {"example:go2-walking", "example:wheeled_robot_navigation"} <= set(examples)
+    # The ones that come with the studio, and one from this checkout, though the workspace isn't
+    # in it
+    assert {
+        "example:go2-walking",
+        "example:g1-walking",
+        "example:puck",
+        "example:wheeled_robot_navigation",
+    } <= set(examples)
     assert "example:basic" not in examples
     for example_id in examples:
         path = workspace.starting_point(example_id)
@@ -99,6 +106,25 @@ def test_a_copy_of_an_example_in_the_checkout_has_what_it_needs(workspace: Works
     copy = workspace.create_spec("rover", source)
     assert (copy.path.parent / robot_file(copy.path)).is_file()
     assert (copy.path.parent / "head_events.py").is_file()
+
+
+@pytest.mark.parametrize(
+    ("example", "robot"),
+    [
+        ("g1-walking", "../robots/unitree_g1/g1_mjlab.xml"),
+        ("puck", "../robots/puck/puck.xml"),
+    ],
+)
+def test_an_example_brings_its_robot_into_the_workspace(
+    workspace: Workspace, example: str, robot: str
+):
+    source = workspace.starting_point(f"example:{example}")
+    copy = workspace.create_spec("mine", source)
+    assert robot_file(copy.path) == robot
+    assert len(model_files(copy.path.parent / robot)) > 5
+    # Another spec uses the copy that's already there
+    second = workspace.create_spec("second", source)
+    assert robot_file(second.path) == robot
 
 
 def test_an_example_that_cant_be_read_is_left_out(

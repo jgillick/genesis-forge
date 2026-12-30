@@ -38,7 +38,7 @@
     },
     "robot": {
       "morph": "MJCF",
-      "file": "model/puck.xml",
+      "file": "../../models/puck/puck.xml",
       "pos": [0, 0, 0.236],
       "quat": [1, 0, 0, 0]
     },

@@ -259,7 +259,7 @@ A [code experiment](#train-your-own-code) can't be resumed from the studio, sinc
 
 ### Compare runs
 
-**Open TensorBoard** puts the charts of all your runs on the same axes. To see what you changed between two runs, open **Trained with** on the older one. It lists what's different in the experiment since that run.
+**Open TensorBoard** puts the charts of all your runs on the same axes. To see what you changed between two runs, open **Trained with** on the older one and click **View changes**. It lists what's different in the experiment since that run.
 
 ### Play back a policy
 

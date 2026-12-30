@@ -6,7 +6,7 @@ import { JsonView } from "../builder/JsonView";
 import { useCopy } from "../shared/useCopy";
 import { CodeVersion } from "./CodeVersion";
 import { CopyRow } from "./CopyRow";
-import { SpecChangeList } from "./SpecChangeList";
+import { SpecChangesDialog } from "./SpecChangesDialog";
 import { specChanges } from "./specChanges";
 import { quoteForShell, specComparison, summaryText } from "./trainedWithText";
 import { useTrainedWith } from "./useTrainedWith";
@@ -15,10 +15,12 @@ import { useTrainedWith } from "./useTrainedWith";
 export function TrainedWith({ run }: { run: Run }) {
   const { data, savedSpec } = useTrainedWith(run);
   const [viewingSpec, setViewingSpec] = useState(false);
+  const [viewingChanges, setViewingChanges] = useState(false);
   const { copy, copyLabel } = useCopy<"directory" | "command">();
 
   if (!data) return null;
   const changes = data.spec && savedSpec ? specChanges(data.spec, savedSpec) : null;
+  const hasChanges = changes !== null && changes.length > 0;
   const command = run.command.map(quoteForShell).join(" ");
 
   return (
@@ -35,11 +37,15 @@ export function TrainedWith({ run }: { run: Run }) {
             <dd>
               <div className="trained-with-row">
                 <span>{specComparison(changes)}</span>
+                {hasChanges && (
+                  <button className="button secondary small" onClick={() => setViewingChanges(true)}>
+                    View changes
+                  </button>
+                )}
                 <button className="button secondary small" onClick={() => setViewingSpec(true)}>
                   View as trained
                 </button>
               </div>
-              {changes && changes.length > 0 && <SpecChangeList changes={changes} />}
             </dd>
           </>
         )}
@@ -82,6 +88,7 @@ export function TrainedWith({ run }: { run: Run }) {
         </dd>
       </dl>
 
+      {viewingChanges && hasChanges && <SpecChangesDialog changes={changes} onClose={() => setViewingChanges(false)} />}
       {viewingSpec && data.spec && (
         <JsonView
           spec={data.spec}

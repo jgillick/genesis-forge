@@ -49,5 +49,5 @@ export function summaryText(data: TrainedWith, changes: SpecChange[] | null): st
 export function specComparison(changes: SpecChange[] | null): string {
   if (changes === null) return "Copied into the run";
   if (!changes.length) return "Not changed since this run";
-  return `${countText(changes.length, "change")} since this run:`;
+  return `${countText(changes.length, "change")} since this run`;
 }

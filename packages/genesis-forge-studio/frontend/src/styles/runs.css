@@ -311,12 +311,6 @@
   direction: rtl;
   text-align: left;
 }
-.spec-changes {
-  margin: 6px 0 0;
-  padding-left: 16px;
-  font-size: 12px;
-  line-height: 1.7;
-}
 .trained-with .warn {
   color: var(--warn);
 }

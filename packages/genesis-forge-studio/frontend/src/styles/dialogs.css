@@ -249,6 +249,54 @@
 }
 
 /* The spec as JSON */
+/* What changed in an experiment since a run */
+.modal.spec-changes {
+  width: min(720px, calc(100vw - 32px));
+}
+.spec-changes-note {
+  margin: 0;
+}
+.spec-changes-body {
+  min-height: 0;
+  overflow-y: auto;
+  font-size: 12px;
+}
+.spec-changes-body h4 {
+  margin: 12px 0 4px;
+  font-size: 13px;
+}
+.spec-changes-body ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.spec-changes-body li {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 16px;
+  padding: 5px 0;
+  border-top: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.spec-change-values {
+  display: flex;
+  /* A long value goes on a line of its own, so it doesn't squash the one beside it */
+  flex-wrap: wrap;
+  gap: 0 8px;
+}
+.spec-change-value {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+.spec-change-added {
+  color: var(--ok);
+}
+.spec-change-removed {
+  color: var(--danger);
+}
+
 .modal.json-view {
   width: min(900px, calc(100vw - 32px));
   max-height: none;

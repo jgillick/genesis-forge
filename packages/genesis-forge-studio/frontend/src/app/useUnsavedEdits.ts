@@ -2,7 +2,7 @@ import { useCallback, useRef } from "react";
 
 export type UnsavedEdits = ReturnType<typeof useUnsavedEdits>;
 
-/** Whether the builder has unsaved edits, which leaving the experiment would lose. */
+/** Whether the spec or the code editor has unsaved edits, which leaving the experiment would lose. */
 export function useUnsavedEdits() {
   const hasEdits = useRef(false);
   const setHasEdits = useCallback((dirty: boolean) => {
@@ -10,7 +10,7 @@ export function useUnsavedEdits() {
   }, []);
   /** Ask before losing unsaved edits. Returns true when there are none, or the user accepts. */
   const confirmLeave = useCallback(
-    () => !hasEdits.current || confirm("The spec has unsaved changes. Leave it anyway?"),
+    () => !hasEdits.current || confirm("You have unsaved changes. Leave and lose them?"),
     [],
   );
   return { hasEdits, setHasEdits, confirmLeave };

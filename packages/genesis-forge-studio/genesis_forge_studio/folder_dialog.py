@@ -27,8 +27,7 @@ class NoFolderDialog(Exception):
 
 
 def _mac_command(title: str, start: Path) -> list[str]:
-    # In a process of its own, since the dialog needs the main thread. AppleScript could have the
-    # front app show it, but macOS asks for permission before one app controls another.
+    # In a process of its own, since the dialog needs the main thread.
     script = (
         "import sys, AppKit\n"
         "title, start = sys.argv[1:]\n"

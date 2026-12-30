@@ -35,7 +35,7 @@ export interface SpecRow {
 type RowParts = Pick<SpecRow, "selection" | "section" | "name"> & Partial<SpecRow>;
 
 const makeRow = (parts: RowParts): SpecRow => ({
-  key: selectionHashItem(parts.selection) ?? "",
+  key: selectionHashItem(parts.selection),
   about: "",
   detail: null,
   codeName: "",

@@ -15,9 +15,10 @@ export function useOpenPage({ setHasEdits, confirmLeave }: UnsavedEdits) {
   const [view, setView] = useState<View>(() => readHash().view ?? "build");
 
   const openExperiment = (id: string, nextView?: View) => {
-    const mayLeave = id === experimentId || confirmLeave();
+    const isSameExperiment = id === experimentId;
+    const mayLeave = isSameExperiment || confirmLeave();
     if (!mayLeave) return;
-    setHasEdits(false);
+    if (!isSameExperiment) setHasEdits(false);
     navigate();
     setExperimentId(id);
     setRunId(undefined);

@@ -335,6 +335,30 @@ def test_only_starting_poses_are_saved(tmp_path: Path):
     assert second.requests == 1
 
 
+def test_a_changed_robot_isnt_shown_in_its_old_starting_pose(tmp_path: Path):
+    class NumberingPreviewer(Previewer):
+        requests = 0
+
+        async def _request(self, kind, **args):
+            self.requests += 1
+            return {"links": [], "lowest": self.requests}
+
+    robot_file = tmp_path / "go2.urdf"
+    robot_file.write_text("<robot name='go2'/>")
+    previewer = NumberingPreviewer(tmp_path / "previews")
+
+    def lowest(file: str) -> int:
+        robot = {"morph": "URDF", "file": file}
+        pose = previewer.pose(robot, tmp_path, {"knee": -1.5}, is_starting_pose=True)
+        return asyncio.run(pose)["lowest"]
+
+    assert lowest("go2.urdf") == 1
+    assert lowest("go2.urdf") == 1
+    assert lowest("a1.urdf") == 2
+    os.utime(robot_file, ns=(0, 0))
+    assert lowest("go2.urdf") == 3
+
+
 def test_robot_glbs_are_only_served_from_the_cache(tmp_path: Path):
     previewer = Previewer(tmp_path / "previews")
     (tmp_path / "previews").mkdir()

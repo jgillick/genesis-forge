@@ -16,6 +16,8 @@ export function BuilderMenu({ buildCheck, button, onRename, onShowJson, onExport
   const { open, setOpen, container } = useMenu(button);
   const choose = (action: () => void) => () => {
     setOpen(false);
+    // A dialog gives the focus back to what had it, and the menu's items are about to go
+    button.current?.focus();
     action();
   };
   return (

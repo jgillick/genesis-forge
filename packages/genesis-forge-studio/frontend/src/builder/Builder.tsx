@@ -36,6 +36,7 @@ interface BuilderProps {
   experiment: Experiment;
   /** Whether the workspace is trusted, so its own Python code can run */
   codeAllowed: boolean;
+  /** Called with whether the spec or the code editor has unsaved changes */
   onDirtyChange: (dirty: boolean) => void;
   /** Called with what to add before it can train, like "Add a reward" */
   onMissingChange: (missing: string[]) => void;
@@ -85,6 +86,7 @@ export function Builder({
 
   // What's open over the page
   const [codeRequest, setCodeRequest] = useState<CodeRequest | null>(null);
+  const [hasUnsavedCode, setHasUnsavedCode] = useState(false);
   const [showJson, setShowJson] = useState(false);
   const exportPanel = usePopover();
   const problemList = usePopover();
@@ -106,8 +108,9 @@ export function Builder({
     onReplaced: rereadCatalog,
   });
   const { dirty, save } = file;
-  useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
-  useUnsavedWarning(dirty);
+  const hasUnsaved = dirty || hasUnsavedCode;
+  useEffect(() => onDirtyChange(hasUnsaved), [hasUnsaved, onDirtyChange]);
+  useUnsavedWarning(hasUnsaved);
   const buildCheck = useBuildCheck({ experimentId: experiment.id, dirty, save });
 
   // Esc closes the problem list first, then a quick look at a link, a joint, the open row, and the panel
@@ -225,7 +228,12 @@ export function Builder({
         )}
         {codeRequest && (
           <Suspense fallback={null}>
-            <CodeEditor request={codeRequest} onSaved={onCodeSaved} onClose={() => setCodeRequest(null)} />
+            <CodeEditor
+              request={codeRequest}
+              onSaved={onCodeSaved}
+              onUnsavedChange={setHasUnsavedCode}
+              onClose={() => setCodeRequest(null)}
+            />
           </Suspense>
         )}
       </FormContext.Provider>

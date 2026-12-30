@@ -33,12 +33,11 @@ export function RenameSpec({ onClose }: { onClose: () => void }) {
             value={name}
             onChange={(event) => setName(event.target.value)}
             onFocus={(event) => event.target.select()}
-            autoFocus
             required
             {...NO_AUTOFILL}
           />
         </label>
-        <p className="muted small">Its file keeps the same name, so its past runs stay with it.</p>
+        <p className="muted small">The file name stays the same, so past runs stay with the spec.</p>
         <div className="row-actions">
           <button className="button primary" type="submit" disabled={!newName}>
             Rename

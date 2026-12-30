@@ -6,14 +6,18 @@
   background: var(--surface-2);
 }
 .workspace-picker {
+  position: relative;
   gap: 14px;
   overflow: auto;
 }
 .workspace-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
+  /* Clear of the close button */
+  padding-right: 40px;
+}
+.workspace-close {
+  position: absolute;
+  top: 16px;
+  right: 16px;
 }
 .workspace-picker h2 {
   margin: 0 0 4px;

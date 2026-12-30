@@ -1,5 +1,5 @@
 // Picking the workspace: the folder that holds the studio's specs, code and runs
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, errorMessage } from "../shared/api";
 import type { WorkspaceInfo } from "../shared/api";
 import { CrossIcon } from "../shared/CrossIcon";
@@ -35,6 +35,14 @@ export function WorkspacePicker({ info, onOpened, onCancel }: WorkspacePickerPro
   const [choosing, setChoosing] = useState(false);
   // Whether to show the field and folder list on the page, since the system's dialog couldn't open
   const [browsing, setBrowsing] = useState(false);
+  // The system's folder dialog stays open after the picker closes, and its answer shouldn't count then
+  const isShown = useRef(false);
+  useEffect(() => {
+    isShown.current = true;
+    return () => {
+      isShown.current = false;
+    };
+  }, []);
 
   const { listing, browse } = useFolderListing((listed) => {
     setTyped(listed.path);
@@ -61,7 +69,7 @@ export function WorkspacePicker({ info, onOpened, onCancel }: WorkspacePickerPro
     setError(null);
     try {
       const { path } = await api.chooseFolder();
-      if (path) await open(path);
+      if (path && isShown.current) await open(path);
     } catch (error) {
       // A machine with no display can't open the dialog, so offer the folders on the page
       setError(errorMessage(error));
@@ -74,24 +82,18 @@ export function WorkspacePicker({ info, onOpened, onCancel }: WorkspacePickerPro
   const picker = (
     <>
       <header className="workspace-head">
-        <div>
-          <h2>{onCancel ? "Switch workspace" : "Pick a workspace"}</h2>
-          <p className="muted small">
-            The folder where your training environments live. The studio opens it again next time.
-          </p>
-        </div>
-        {onCancel && (
-          <button className="icon-button" aria-label="Close" onClick={onCancel}>
-            <CrossIcon />
-          </button>
-        )}
+        <h2>{onCancel ? "Switch workspace" : "Pick a workspace"}</h2>
+        <p className="muted small">
+          The folder where your training environments live. The studio opens it again next time.
+        </p>
       </header>
 
       <button
         className="button primary workspace-choose"
         onClick={chooseWithDialog}
         disabled={choosing || opening}
-        autoFocus
+        // The dialog does this itself
+        autoFocus={!onCancel}
       >
         {choosing ? "Waiting for the folder dialog…" : "Choose a folder…"}
       </button>
@@ -100,7 +102,12 @@ export function WorkspacePicker({ info, onOpened, onCancel }: WorkspacePickerPro
         <section>
           <div className="nav-heading">Opened before</div>
           {info.recent.map((path) => (
-            <button key={path} className="nav-item workspace-recent" disabled={opening} onClick={() => open(path)}>
+            <button
+              key={path}
+              className="nav-item workspace-recent"
+              disabled={choosing || opening}
+              onClick={() => open(path)}
+            >
               <span className="nav-name">{folderName(path)}</span>
               <span className="nav-path">{path}</span>
             </button>
@@ -148,6 +155,10 @@ export function WorkspacePicker({ info, onOpened, onCancel }: WorkspacePickerPro
   return (
     <Dialog label="Switch workspace" className="workspace-picker" onClose={onCancel}>
       {picker}
+      {/* Last, because the browser gives a dialog's first button the focus */}
+      <button className="icon-button workspace-close" aria-label="Close" onClick={onCancel}>
+        <CrossIcon />
+      </button>
     </Dialog>
   );
 }

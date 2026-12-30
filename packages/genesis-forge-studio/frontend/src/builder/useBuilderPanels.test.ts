@@ -48,3 +48,19 @@ it("keeps the page when Back returns to a link", () => {
   expect(result.current.selection).toEqual({ kind: "link", name: "base" });
   expect(result.current.page).toEqual(HEIGHT);
 });
+
+it("keeps the panel closed after a reload", () => {
+  window.history.replaceState(null, "", `#experiment=${encodeURIComponent(EXPERIMENT)}`);
+  const first = renderHook(() => useBuilderPanels(EXPERIMENT));
+  act(() => first.result.current.select(null));
+  first.unmount();
+  expect(renderHook(() => useBuilderPanels(EXPERIMENT)).result.current.page).toBeNull();
+});
+
+it("opens the robot when Back returns to a URL from before anything was open", () => {
+  const { result } = renderHook(() => useBuilderPanels(EXPERIMENT));
+  act(() => result.current.select(HEIGHT));
+  window.history.replaceState(null, "", `#experiment=${encodeURIComponent(EXPERIMENT)}`);
+  act(() => void window.dispatchEvent(new PopStateEvent("popstate")));
+  expect(result.current.page).toEqual(ROBOT);
+});

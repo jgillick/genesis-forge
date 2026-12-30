@@ -147,10 +147,18 @@ def test_the_window_closes_when_the_page_cant_be_asked(
 
 
 def test_the_page_decides_when_it_reloads(web_window: FakeWindow, monkeypatch):
-    loaded = []
+    loaded, scripts = [], []
+
+    def answer(script) -> bool:
+        scripts.append(script)
+        return True
+
     monkeypatch.setattr(web_window, "load_url", loaded.append, raising=False)
+    monkeypatch.setattr(web_window, "evaluate_js", answer)
     web_window.native_window._reload()
     assert loaded == []
+    (script,) = scripts
+    assert "window.studioAskToReload()" in script
 
 
 def test_reloading_a_broken_page_skips_the_saved_copy(

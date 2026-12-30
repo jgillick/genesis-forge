@@ -16,6 +16,12 @@ interface OpenState {
 // Where a spec opens
 const FIRST_OPEN: Selection = { kind: "part", part: "robot" };
 
+/** What the URL has open in a spec, or where a spec opens if the URL doesn't say yet. */
+const getOpenInUrl = (experimentId: string): Selection => {
+  const inUrl = selectionFromHash(experimentId);
+  return inUrl === undefined ? FIRST_OPEN : inUrl;
+};
+
 /** Opens a selection. A quick look keeps the page that's open. */
 const opened = (selection: Selection, page: Selection): OpenState => ({
   selection,
@@ -24,15 +30,13 @@ const opened = (selection: Selection, page: Selection): OpenState => ({
 });
 
 export function useBuilderPanels(experimentId: string) {
-  const [open, setOpen] = useState<OpenState>(() => opened(selectionFromHash(experimentId) ?? FIRST_OPEN, FIRST_OPEN));
+  const [open, setOpen] = useState<OpenState>(() => opened(getOpenInUrl(experimentId), FIRST_OPEN));
   const { selection, page, setting } = open;
 
   // What's open is kept in the URL, so a reload opens it again
   useEffect(() => {
     const params = hashParams();
-    const item = selectionHashItem(selection);
-    if (item) params.set("item", item);
-    else params.delete("item");
+    params.set("item", selectionHashItem(selection));
     setHash(params);
   }, [selection]);
   // Back and Forward change the URL, so open what it names now, if it's still for this spec
@@ -40,7 +44,7 @@ export function useBuilderPanels(experimentId: string) {
     const onPop = () => {
       const urlExperiment = hashParams().get("experiment");
       if (urlExperiment !== experimentId) return;
-      setOpen((current) => opened(selectionFromHash(experimentId) ?? null, current.page));
+      setOpen((current) => opened(getOpenInUrl(experimentId), current.page));
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);

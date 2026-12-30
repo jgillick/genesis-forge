@@ -29,14 +29,6 @@ SIZE = (1440, 900)
 MIN_SIZE = (800, 500)
 # For the About panel and alerts
 MAC_ICON_SIZE = (64, 64)
-# Returns whether the page is there to ask. It closes the window itself, once it's ready to.
-ASK_PAGE_TO_CLOSE = (
-    "Boolean(window.studioAskToClose && (window.studioAskToClose(), true))"
-)
-# Returns whether the page is there to ask. It reloads itself, unless that would lose edits.
-ASK_PAGE_TO_RELOAD = (
-    "Boolean(window.studioAskToReload && (window.studioAskToReload(), true))"
-)
 
 
 class NativeWindow:
@@ -92,7 +84,8 @@ class NativeWindow:
 
     def _reload(self) -> None:
         """Load the page again. The page asks first if that would lose edits."""
-        if not self._ask_page(ASK_PAGE_TO_RELOAD):
+        # A page that's there reloads itself
+        if not self._ask_page("studioAskToReload"):
             self._window.load_url(self._new_page_url())
 
     def _on_closing(self) -> bool:
@@ -112,11 +105,13 @@ class NativeWindow:
         return False
 
     def _close_page(self) -> None:
-        if not self._ask_page(ASK_PAGE_TO_CLOSE):
+        # A page that's there closes the window itself, once it's ready to
+        if not self._ask_page("studioAskToClose"):
             self.close()
 
-    def _ask_page(self, script: str) -> bool:
-        """Run one of the ``ASK_PAGE`` scripts. Returns whether the page was there to ask."""
+    def _ask_page(self, function: str) -> bool:
+        """Call one of the page's functions. Returns whether the page was there to ask."""
+        script = f"Boolean(window.{function} && (window.{function}(), true))"
         try:
             return bool(self._window.evaluate_js(script))
         except (JavascriptException, WebViewException):

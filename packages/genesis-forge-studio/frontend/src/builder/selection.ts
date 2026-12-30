@@ -38,6 +38,9 @@ const SCENE_PARTS = [
 ] as const;
 export type ScenePart = (typeof SCENE_PARTS)[number];
 
+// The URL's "item" while the panel is closed. Without an item, a spec opens on its first part.
+const CLOSED = "none";
+
 // Matches "managers[4] (rewards)", and an item after it, like ".cfg.height". The groups are the
 // manager's index, the argument that holds the item, and the item's name.
 const MANAGER_PATH = /^managers\[(\d+)\][^.]*(?:\.([^.]+)\.([^.]+))?/;
@@ -111,7 +114,8 @@ function splitAtFirst(text: string, separator: string): [string, string | undefi
 }
 
 /** The selection that this text names, like "manager:rewards" or "link:base". selectionHashItem writes it. */
-export function parseSelection(text: string): Selection | undefined {
+function parseSelection(text: string): Selection | undefined {
+  if (text === CLOSED) return null;
   const [kind, name] = splitAtFirst(text, ":");
   if (name === undefined) return undefined;
   switch (kind) {
@@ -139,8 +143,8 @@ export function parseSelection(text: string): Selection | undefined {
 }
 
 /**
- * The selection in the URL. Undefined if it names none, or if the URL is for another experiment,
- * which it still is for a moment after you open this one.
+ * The selection in the URL, which is null if the panel was closed. Undefined if the URL has no item, or
+ * is for another experiment, which it still is for a moment after you open this one.
  */
 export function selectionFromHash(experimentId: string): Selection | undefined {
   const params = hashParams();
@@ -149,8 +153,8 @@ export function selectionFromHash(experimentId: string): Selection | undefined {
 }
 
 /** The URL's "item" for a selection, so a reload opens it again. parseSelection reads it back. */
-export function selectionHashItem(selection: Selection): string | null {
-  if (!selection) return null;
+export function selectionHashItem(selection: Selection): string {
+  if (!selection) return CLOSED;
   if (selection.kind === "scene" || selection.kind === "part") return `${selection.kind}:${selection.part}`;
   if (selection.kind !== "manager") return `${selection.kind}:${selection.name}`;
   const manager = `manager:${selection.id}`;

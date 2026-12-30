@@ -15,8 +15,9 @@ describe("the selection in the URL", () => {
     { kind: "link", name: "base" },
     { kind: "scene", part: "terrain" },
     { kind: "part", part: "rewards" },
+    null,
   ])("opens again as it was: %o", (selection) => {
-    openHash(selectionHashItem(selection) ?? "");
+    openHash(selectionHashItem(selection));
     expect(selectionFromHash("spec:a")).toEqual(selection);
   });
 

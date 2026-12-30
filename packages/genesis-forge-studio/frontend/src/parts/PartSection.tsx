@@ -1,4 +1,4 @@
-import { PartRow } from "./PartRow";
+import { PartRows } from "./PartRows";
 import { ListManager } from "./ListManager";
 import { partNamed } from "./parts";
 import type { Section } from "./parts";
@@ -76,19 +76,7 @@ function Group({ section, manager, rows, openRow, isWide, todo }: GroupProps) {
         </>
       )}
       {isEmpty && <p className="muted part-section-empty">None yet.</p>}
-      {rows.length > 0 && (
-        <div className="part-rows">
-          {rows.map((row) => (
-            <PartRow
-              key={row.key}
-              row={row}
-              isOpen={row.key === openRow}
-              isWide={isWide}
-              hasProblems={rowsWithProblems.has(row.key)}
-            />
-          ))}
-        </div>
-      )}
+      {rows.length > 0 && <PartRows rows={rows} openRow={openRow} isWide={isWide} />}
     </section>
   );
 }

@@ -1,6 +1,7 @@
 """Opening the studio's page in a window or a tab, and closing the window."""
 
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -293,3 +294,16 @@ def test_the_taskbar_flashes(web_window: FakeWindow):
     handle = SimpleNamespace(ToInt64=lambda: 0)
     web_window.native = SimpleNamespace(Handle=handle)
     web_window.native_window._ask_for_attention()
+
+
+def test_the_window_starts_in_the_pages_background():
+    """The two places that hold the color before the styles load have to match the styles."""
+    pytest.importorskip("webview", reason="Linux uses a browser's window")
+    from genesis_forge_studio.native_window import DARK_BACKGROUND, LIGHT_BACKGROUND
+
+    frontend = Path(__file__).parents[1] / "frontend"
+    styles = (frontend / "src/styles/base.css").read_text(encoding="utf-8")
+    page = (frontend / "index.html").read_text(encoding="utf-8")
+    colors = [LIGHT_BACKGROUND, DARK_BACKGROUND]
+    assert re.findall(r"--bg: (#\w+);", styles) == colors
+    assert re.findall(r"background: (#\w+);", page) == colors

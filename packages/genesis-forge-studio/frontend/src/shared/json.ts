@@ -36,6 +36,19 @@ export function renameKey<T>(dict: Record<string, T>, from: string, to: string):
   return Object.fromEntries(renamed);
 }
 
+/** Move a key of a dict in front of another one, or to the end. This changes the dict itself. */
+export function moveKey(dict: Record<string, unknown>, name: string, before: string | null) {
+  const names = Object.keys(dict).filter((key) => key !== name);
+  const index = before === null ? -1 : names.indexOf(before);
+  names.splice(index === -1 ? names.length : index, 0, name);
+  // A dict keeps its keys in the order they were added
+  for (const key of names) {
+    const value = dict[key];
+    delete dict[key];
+    dict[key] = value;
+  }
+}
+
 /** Items grouped by a key. Groups and their items keep the order they first appear in. */
 export function groupBy<T>(items: T[], keyOf: (item: T) => string): [string, T[]][] {
   const groups = new Map<string, T[]>();

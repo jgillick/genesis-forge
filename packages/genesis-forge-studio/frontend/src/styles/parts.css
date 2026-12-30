@@ -310,6 +310,11 @@ h2 + .list-manager {
   right: 0;
   width: auto;
 }
+/* An open menu covers the rows, which look much like its choices, so they fade behind it */
+.part-list:has(.part-section-adds .fn-picker-search)
+  :is(.part-rows, .part-row-body, .part-section-about, .part-section-empty) {
+  opacity: 0.3;
+}
 .needed-part .fn-picker-button {
   padding: 18px;
   border: 2px dashed var(--accent);
@@ -322,6 +327,58 @@ h2 + .list-manager {
 .part-rows {
   border: 1px solid var(--border);
   border-radius: var(--radius);
+}
+.part-row {
+  position: relative;
+}
+/* In the panel's margin, so the rows have the same room as without it */
+.drag-handle {
+  position: absolute;
+  top: 0;
+  left: -16px;
+  display: grid;
+  place-items: center;
+  width: 15px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--text-muted);
+  opacity: 0.45;
+  cursor: grab;
+  touch-action: none;
+}
+.part-row:hover > .drag-handle,
+.drag-handle:focus-visible {
+  color: var(--accent);
+  opacity: 1;
+}
+.part-rows.reordering,
+.part-rows.reordering * {
+  cursor: grabbing;
+}
+.part-row.dragged > .part-row-head {
+  background: var(--accent-soft);
+  opacity: 0.6;
+}
+/* Where the row will go */
+.part-row:is(.drop-before, .drop-after)::after {
+  content: "";
+  position: absolute;
+  z-index: 3;
+  left: 0;
+  right: 0;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+.part-row.drop-before::after {
+  top: -2px;
+}
+.part-row.drop-after::after {
+  bottom: -2px;
 }
 .part-row + .part-row {
   border-top: 1px solid var(--border);

@@ -27,6 +27,9 @@ ALERT_CHECK_SEC = 2
 FLASH_UNTIL_SEEN = 0x3 | 0xC
 SIZE = (1440, 900)
 MIN_SIZE = (800, 500)
+# The page's background, to show until the page does. The same as --bg in the frontend's base.css.
+LIGHT_BACKGROUND = "#f2f5f7"
+DARK_BACKGROUND = "#0c1015"
 # For the About panel and alerts
 MAC_ICON_SIZE = (64, 64)
 
@@ -50,10 +53,34 @@ class NativeWindow:
             height=SIZE[1],
             min_size=MIN_SIZE,
             text_select=True,
+            background_color=self._background_color(),
         )
         # The page calls this as window.pywebview.api.close()
         self._window.expose(self.close)
         self._window.events.closing += self._on_closing
+
+    @staticmethod
+    def _background_color() -> str:
+        """The page's background in the system's theme, light or dark."""
+        is_dark = False
+        if sys.platform == "darwin":
+            import AppKit
+
+            # It's only set in dark mode
+            defaults = AppKit.NSUserDefaults.standardUserDefaults()
+            is_dark = defaults.stringForKey_("AppleInterfaceStyle") == "Dark"
+        elif sys.platform == "win32":
+            import winreg
+
+            key = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
+            try:
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as theme:
+                    uses_light, _ = winreg.QueryValueEx(theme, "AppsUseLightTheme")
+            except OSError:
+                # Windows only saves it once someone has picked a theme
+                uses_light = True
+            is_dark = not uses_light
+        return DARK_BACKGROUND if is_dark else LIGHT_BACKGROUND
 
     def show(self) -> None:
         """Show the window until it closes."""

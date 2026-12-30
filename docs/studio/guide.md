@@ -135,6 +135,8 @@ A new pose can leave your robot floating above the ground, or sunk into it. Clic
 
 Open **Rewards**, choose **Add a reward**, and search by name or tag. The tags group the functions by what they're about, like `posture`, `motion` or `contact`, so you can find what's there without knowing the names. Each function shows the first line of its documentation, so you can see what it does before you add it.
 
+To reorder a list, drag the dots beside a row, or press the up and down arrow keys on them. For most lists, the order is only for you to read. The order of your observations is also the order the policy gets them in, so a policy you trained before the change no longer fits the experiment. You can still deploy that policy, since its run keeps its own copy of the experiment.
+
 Once it's added, its weight and settings open beside the list. A function that penalizes something starts with a weight of -1, so it counts against your robot. Observations, terminations and events work the same way.
 
 ### Make it harder as it learns

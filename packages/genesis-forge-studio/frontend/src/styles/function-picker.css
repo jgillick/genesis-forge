@@ -23,10 +23,10 @@
   width: min(420px, 90vw);
   display: flex;
   flex-direction: column;
-  background: var(--surface);
-  border: 1px solid var(--border);
+  background: var(--menu);
+  border: 1px solid var(--accent);
   border-radius: 8px;
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.14);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.35);
 }
 .fn-picker-list {
   max-height: min(360px, 60vh);
@@ -83,7 +83,7 @@ li:not(:first-child) > .fn-picker-module {
   cursor: pointer;
 }
 .fn-option.active {
-  background: var(--surface-2);
+  background: var(--menu-active);
 }
 .fn-option.current .fn-option-name {
   color: var(--accent);

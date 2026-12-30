@@ -5,6 +5,9 @@
   --bg: #f2f5f7;
   --surface: #ffffff;
   --surface-2: #e8edf1;
+  /* A menu that opens over a panel, and its highlighted choice */
+  --menu: #ffffff;
+  --menu-active: #e8edf1;
   --border: #d3dae1;
   --grid: #e2e8ed;
   --text: #131920;
@@ -32,6 +35,8 @@
     --bg: #0c1015;
     --surface: #131920;
     --surface-2: #1c242d;
+    --menu: #222c37;
+    --menu-active: #33414f;
     --border: #2c3742;
     --grid: #232d37;
     --text: #e6ecf1;

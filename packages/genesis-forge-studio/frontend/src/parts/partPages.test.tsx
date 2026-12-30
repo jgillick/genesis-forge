@@ -272,3 +272,47 @@ it("goes to a search result as soon as you press on it, and marks its setting", 
   expect(screen.getByRole("heading", { level: 1, name: "Rewards" })).toBeTruthy();
   expect(document.querySelector(".param.found")?.textContent).toContain("Weight");
 });
+
+/** Opens three rewards, and returns a function that lists them in the spec's order. */
+function openRewards() {
+  const spec = testSpec();
+  const reward = { weight: 1, fn: { $fn: "rewards.base_height" } };
+  spec.managers[2].args.cfg = { first: reward, second: reward, third: reward };
+  const { specNow } = openBuilder(spec, { kind: "part", part: "rewards" });
+  return () => Object.keys(specNow().managers[2].args.cfg as object);
+}
+
+it("reorders a list with the arrow keys", () => {
+  const order = openRewards();
+  const press = (name: string, key: string) =>
+    fireEvent.keyDown(screen.getByRole("button", { name: new RegExp(`^Reorder ${name}`) }), { key });
+  press("first", "ArrowDown");
+  expect(order()).toEqual(["second", "first", "third"]);
+  press("third", "ArrowUp");
+  expect(order()).toEqual(["second", "third", "first"]);
+  // The ends stay where they are
+  press("first", "ArrowDown");
+  press("second", "ArrowUp");
+  expect(order()).toEqual(["second", "third", "first"]);
+});
+
+it("reorders a list by dragging, unless you press Escape", () => {
+  const order = openRewards();
+  // jsdom has no layout, so give each row a place, 40 pixels apart
+  const rows = Array.from(document.querySelectorAll(".part-row"));
+  rows.forEach((row, index) => {
+    row.getBoundingClientRect = () => ({ top: index * 40 }) as DOMRect;
+  });
+  const drag = () => {
+    fireEvent.pointerDown(screen.getByRole("button", { name: /^Reorder first/ }), { button: 0, clientY: 0 });
+    fireEvent.pointerMove(window, { clientY: 70 });
+  };
+  drag();
+  fireEvent.keyDown(window, { key: "Escape" });
+  fireEvent.pointerUp(window, { clientY: 70 });
+  expect(order()).toEqual(["first", "second", "third"]);
+
+  drag();
+  fireEvent.pointerUp(window, { clientY: 70 });
+  expect(order()).toEqual(["second", "first", "third"]);
+});

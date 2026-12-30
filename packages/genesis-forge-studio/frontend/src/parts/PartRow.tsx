@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import type { ReactNode } from "react";
 import { useBuilder } from "../builder/BuilderContext";
 import { partOfSection } from "./parts";
 import { RowSettings } from "./RowSettings";
@@ -10,10 +11,13 @@ interface PartRowProps {
   hasProblems: boolean;
   /** Whether its settings show beside the list, rather than under the row */
   isWide: boolean;
+  className: string;
+  /** The handle to drag it by, if it has one */
+  children: ReactNode;
 }
 
 /** One thing in the spec, with the first line of its docs. It opens to show its settings. */
-export function PartRow({ row, isOpen, hasProblems, isWide }: PartRowProps) {
+export function PartRow({ row, isOpen, hasProblems, isWide, className, children }: PartRowProps) {
   const { select } = useBuilder();
   const { name, about, detail, selection, section } = row;
   // Something elsewhere can open it, like the search or a problem, while it's out of view
@@ -23,7 +27,8 @@ export function PartRow({ row, isOpen, hasProblems, isWide }: PartRowProps) {
   }, [isOpen]);
   const toggle = () => select(isOpen && !isWide ? { kind: "part", part: partOfSection(section) } : selection);
   return (
-    <div className={`part-row${isOpen ? " open" : ""}`}>
+    <div className={`part-row ${className}${isOpen ? " open" : ""}`}>
+      {children}
       <button
         ref={head}
         className="part-row-head"

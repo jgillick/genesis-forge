@@ -11,6 +11,7 @@ import os
 import sys
 import threading
 import time
+import uuid
 from pathlib import Path
 
 import webview
@@ -107,7 +108,7 @@ class NativeWindow:
 
     def _new_page_url(self) -> str:
         """The page's address, with a part that's never been used, so no saved copy can be shown."""
-        return f"{self._url}/?opened={time.time_ns()}"
+        return f"{self._url}/?opened={uuid.uuid4().hex}"
 
     def _reload(self) -> None:
         """Load the page again. The page asks first if that would lose edits."""

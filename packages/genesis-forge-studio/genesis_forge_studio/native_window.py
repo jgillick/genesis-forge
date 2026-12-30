@@ -195,6 +195,15 @@ class NativeWindow:
         app_icon = AppKit.NSRunningApplication.currentApplication().icon()
         app_icon.setSize_(MAC_ICON_SIZE)
 
+        # Or macOS adds menu items for these
+        AppKit.NSWindow.setAllowsAutomaticWindowTabbing_(False)
+        AppKit.NSUserDefaults.standardUserDefaults().registerDefaults_(
+            {
+                "NSDisabledDictationMenuItem": True,
+                "NSDisabledCharacterPaletteMenuItem": True,
+            }
+        )
+
         # Remembers the window's size and place
         self._window.native.setFrameAutosaveName_("studio")
 
@@ -230,14 +239,26 @@ class NativeWindow:
             about.setTarget_(self._about_panel)
             about.setAction_("show:")
             # The app, Edit and View menus are pywebview's
-            view = AppKit.NSApp.mainMenu().itemAtIndex_(2).submenu()
-            view.insertItemWithTitle_action_keyEquivalent_atIndex_(
-                "Reload", "reload:", "r", 0
-            ).setTarget_(self._reloader)
+            edit_item, view_item = AppKit.NSApp.mainMenu().itemArray()[1:3]
+            edit = edit_item.submenu()
+            # macOS adds its own items to a menu for editing text, like AutoFill
+            for item in edit.itemArray():
+                if item.action() not in ("cut:", "copy:", "paste:", "selectAll:"):
+                    edit.removeItem_(item)
+            # Too little is left for a View menu
+            full_screen = view_item.submenu().itemAtIndex_(0)
+            view_item.submenu().removeItem_(full_screen)
+            AppKit.NSApp.mainMenu().removeItem_(view_item)
+
             menu = AppKit.NSMenu.alloc().initWithTitle_("Window")
+            menu.addItemWithTitle_action_keyEquivalent_(
+                "Reload", "reload:", "r"
+            ).setTarget_(self._reloader)
+            menu.addItem_(AppKit.NSMenuItem.separatorItem())
             menu.addItemWithTitle_action_keyEquivalent_(
                 "Minimize", "performMiniaturize:", "m"
             )
+            menu.addItem_(full_screen)
             menu.addItemWithTitle_action_keyEquivalent_("Close", "performClose:", "w")
             item = AppKit.NSMenuItem.alloc().init()
             item.setSubmenu_(menu)

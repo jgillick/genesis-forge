@@ -1,5 +1,6 @@
 // Where you write your own MDP functions: a Python editor for a module next to the spec. It saves
 // the module, shows the line an error is on, and can run a function on the robot as you've posed it.
+import { CrossIcon } from "../shared/CrossIcon";
 import { Dialog } from "../shared/Dialog";
 import { StatusPill } from "./StatusPill";
 import type { CodeRequest } from "./templates";
@@ -51,7 +52,7 @@ export default function CodeEditor({ request, onSaved, onClose }: CodeEditorProp
             Save
           </button>
           <button className="icon-button" aria-label="Close" onClick={close}>
-            ×
+            <CrossIcon />
           </button>
         </div>
       </header>

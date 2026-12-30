@@ -102,7 +102,8 @@
 }
 /* Points right when what it opens is closed, and down when it's open */
 .caret,
-.more-settings::before {
+.more-settings::before,
+.trained-with > summary::before {
   content: "";
   flex: none;
   display: inline-block;
@@ -115,7 +116,8 @@
   transition: transform 0.12s;
 }
 [aria-expanded="true"] > .caret,
-.more-settings[aria-expanded="true"]::before {
+.more-settings[aria-expanded="true"]::before,
+.trained-with[open] > summary::before {
   transform: translateY(-2px) rotate(135deg);
 }
 .more-settings::before {

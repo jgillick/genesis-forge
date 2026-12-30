@@ -3,6 +3,7 @@ import { useBuilder } from "../builder/BuilderContext";
 import { NO_AUTOFILL } from "../forms/autofill";
 import { api, errorMessage } from "../shared/api";
 import type { Folder } from "../shared/api";
+import { CrossIcon } from "../shared/CrossIcon";
 import { Dialog } from "../shared/Dialog";
 import { useLatestRequest } from "../shared/useLatestRequest";
 
@@ -60,7 +61,7 @@ export function FileBrowser({ onPick, onClose }: { onPick: (file: RobotFile) => 
       <header className="modal-head">
         <h3>Choose a robot file</h3>
         <button className="icon-button" aria-label="Close" onClick={onClose}>
-          ×
+          <CrossIcon />
         </button>
       </header>
       <form className="file-path" onSubmit={onSubmit}>

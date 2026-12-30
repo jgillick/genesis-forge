@@ -29,7 +29,7 @@ export function BuilderMenu({ buildCheck, button, onRename, onShowJson, onExport
         onClick={() => setOpen(!open)}
       >
         {buildCheck.running ? "Building…" : "More"}
-        {!buildCheck.running && <span aria-hidden> ▾</span>}
+        {!buildCheck.running && <span className="menu-caret" aria-hidden />}
       </button>
       {open && (
         <div className="popover builder-menu-items" role="menu">

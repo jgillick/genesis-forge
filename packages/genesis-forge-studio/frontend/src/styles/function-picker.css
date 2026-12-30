@@ -11,9 +11,9 @@
   white-space: nowrap;
 }
 .fn-pick .fn-picker-button {
-  padding-right: 22px;
-  background: var(--surface) no-repeat right 8px center / 8px
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 5'%3E%3Cpath d='M0 0l4 5 4-5z' fill='%23888'/%3E%3C/svg%3E");
+  padding-right: 28px;
+  background: var(--surface) no-repeat right 10px center / 10px
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23999' stroke-width='1.75' stroke-linecap='round'/%3E%3C/svg%3E");
 }
 .fn-picker-pop {
   position: absolute;

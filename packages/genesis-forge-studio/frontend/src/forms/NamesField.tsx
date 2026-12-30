@@ -1,4 +1,5 @@
 import { useContext } from "react";
+import { CrossIcon } from "../shared/CrossIcon";
 import { NamePicker } from "./NamePicker";
 import { FormContext, pointing } from "./formContext";
 import type { NameTarget } from "./formContext";
@@ -53,7 +54,7 @@ export function NamesField({
               aria-label={`Remove ${pattern}`}
               onClick={() => setPatterns(patterns.filter((other) => other !== pattern))}
             >
-              ×
+              <CrossIcon />
             </button>
           </span>
         ))}

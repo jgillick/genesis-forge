@@ -1,5 +1,6 @@
 import { useBuilder } from "../builder/BuilderContext";
 import { ShowAllSettingsContext } from "../forms/formContext";
+import { CrossIcon } from "../shared/CrossIcon";
 import type { NeededPart } from "./missingParts";
 import { PartSection } from "./PartSection";
 import { partNamed, SECTIONS } from "./parts";
@@ -41,7 +42,7 @@ export function PartPage({ part, openRow, missing, isWide }: PartPageProps) {
           title={isWide ? "Close, and show the robot" : "Close"}
           aria-label="Close the panel"
         >
-          ×
+          <CrossIcon />
         </button>
         <p className="part-about">{about}</p>
       </header>

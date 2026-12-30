@@ -3,6 +3,7 @@ import { Row } from "../forms/Row";
 import { JointSlider } from "../robot/JointSlider";
 import { movableJoints } from "../robot/pose";
 import type { SensorData } from "../shared/api";
+import { CrossIcon } from "../shared/CrossIcon";
 import { formatVector } from "./formatVector";
 import { SensorAdds } from "./SensorAdds";
 import { SensorList } from "./SensorList";
@@ -35,7 +36,7 @@ export function LinkInspector({ name }: { name: string }) {
           title="Close (Esc)"
           onClick={() => select(null)}
         >
-          ×
+          <CrossIcon />
         </button>
       </header>
       <Row label="parent">

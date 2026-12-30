@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { api, errorMessage } from "../shared/api";
 import type { WorkspaceInfo } from "../shared/api";
+import { CrossIcon } from "../shared/CrossIcon";
 import { Dialog } from "../shared/Dialog";
 import { fileName } from "../shared/words";
 import { FolderBrowser } from "./FolderBrowser";
@@ -81,7 +82,7 @@ export function WorkspacePicker({ info, onOpened, onCancel }: WorkspacePickerPro
         </div>
         {onCancel && (
           <button className="icon-button" aria-label="Close" onClick={onCancel}>
-            ×
+            <CrossIcon />
           </button>
         )}
       </header>

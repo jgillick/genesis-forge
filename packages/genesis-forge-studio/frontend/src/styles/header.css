@@ -91,10 +91,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.picker-caret {
-  color: var(--text-muted);
-  font-size: 11px;
-}
 .picker-menu {
   position: absolute;
   z-index: 20;

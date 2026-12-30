@@ -44,15 +44,6 @@
 .term-toggle:hover {
   background: var(--surface-2);
 }
-.term-caret {
-  flex: none;
-  font-size: 10px;
-  color: var(--text-muted);
-  transition: transform 0.12s;
-}
-.term.open .term-caret {
-  transform: rotate(90deg);
-}
 .term-name {
   font-weight: 500;
   overflow: hidden;

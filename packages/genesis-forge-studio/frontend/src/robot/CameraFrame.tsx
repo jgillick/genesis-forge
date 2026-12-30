@@ -1,4 +1,5 @@
 import type { CSSProperties } from "react";
+import { CrossIcon } from "../shared/CrossIcon";
 
 interface CameraFrameProps {
   /** The width of the camera's picture over its height */
@@ -13,7 +14,7 @@ export function CameraFrame({ aspect, onClose }: CameraFrameProps) {
       <span className="camera-frame-label">
         What the camera records
         <button aria-label="Stop looking through the camera" title="Stop looking through the camera" onClick={onClose}>
-          ×
+          <CrossIcon />
         </button>
       </span>
     </div>

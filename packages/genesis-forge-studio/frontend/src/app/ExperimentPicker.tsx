@@ -48,9 +48,7 @@ export function ExperimentPicker({
       <button ref={button} className="picker-button" onClick={toggle} aria-expanded={open} title={selected?.path}>
         {selected && <span className={`kind kind-${selected.kind}`}>{selected.kind}</span>}
         <span className="picker-name">{selected?.name ?? emptyLabel}</span>
-        <span className="picker-caret" aria-hidden>
-          ▾
-        </span>
+        <span className="menu-caret" aria-hidden />
       </button>
       {open && (
         <div className="picker-menu">

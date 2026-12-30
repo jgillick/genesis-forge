@@ -1,4 +1,5 @@
 import { useContext } from "react";
+import { CrossIcon } from "../shared/CrossIcon";
 import { ValueField } from "./ValueField";
 import type { PartFieldProps } from "./fieldProps";
 import { FieldLabelContext, FormContext, partLabel, useFieldLabel } from "./formContext";
@@ -37,7 +38,7 @@ export function ListField({ item, value, onChange, path }: PartFieldProps & { it
               aria-label={`Remove ${itemLabel}`}
               onClick={() => removeValue(index)}
             >
-              ×
+              <CrossIcon />
             </button>
           </div>
         );

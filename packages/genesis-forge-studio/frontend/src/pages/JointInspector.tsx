@@ -1,5 +1,6 @@
 import { useBuilder } from "../builder/BuilderContext";
 import type { ManagerData } from "../shared/api";
+import { CrossIcon } from "../shared/CrossIcon";
 import { filterKeys } from "../shared/json";
 import { JointParam } from "./JointParam";
 import { perJointParams } from "./joints";
@@ -40,7 +41,7 @@ export function JointInspector({ manager, joint, onClose }: JointInspectorProps)
       <header>
         <h3 className="mono">{joint}</h3>
         <button className="icon-button" aria-label={`Close ${joint}`} title="Close (Esc)" onClick={onClose}>
-          ×
+          <CrossIcon />
         </button>
       </header>
       {info && (

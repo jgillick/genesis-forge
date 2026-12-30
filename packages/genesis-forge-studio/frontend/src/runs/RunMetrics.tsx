@@ -71,12 +71,10 @@ interface MetricGroupProps {
 
 function MetricGroup({ group, scalars, open, onToggle }: MetricGroupProps) {
   return (
-    <div className={`metric-group${open ? " open" : ""}`}>
+    <div className="metric-group">
       <h4>
         <button className="metric-group-toggle" onClick={onToggle} aria-expanded={open}>
-          <span className="metric-group-caret" aria-hidden>
-            {"▶\uFE0E"}
-          </span>
+          <span className="caret" aria-hidden />
           {group.name}
           {!open && <span className="muted">({group.tags.length})</span>}
         </button>

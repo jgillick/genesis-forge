@@ -67,7 +67,8 @@ export function LaunchForm({ experiment, missingParts, onStarted, onError, alert
         aria-expanded={open}
         disabled={isMissingParts}
       >
-        Train <span aria-hidden>▾</span>
+        Train
+        <span className="menu-caret" aria-hidden />
       </button>
       {open && !isMissingParts && (
         <form className="popover launch-form" onSubmit={start}>

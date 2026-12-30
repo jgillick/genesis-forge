@@ -447,7 +447,8 @@ h2 + .list-manager {
 /* Finding any setting, from the top bar */
 .setting-search {
   position: relative;
-  width: 220px;
+  /* Narrower in a small window, so the Train button stays on the same line */
+  width: clamp(150px, 16vw, 220px);
 }
 .setting-hits {
   width: min(420px, calc(100vw - 32px));

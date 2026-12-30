@@ -1,4 +1,5 @@
 import { useContext } from "react";
+import { CrossIcon } from "../shared/CrossIcon";
 import { NamePicker } from "./NamePicker";
 import { NoisyNumber } from "./NoisyNumber";
 import { NumberInput } from "./NumberInput";
@@ -59,7 +60,7 @@ export function PerNameValues({
                 aria-label={`Remove ${lineName}`}
                 onClick={() => removeLine(index)}
               >
-                ×
+                <CrossIcon />
               </button>
             )}
           </div>

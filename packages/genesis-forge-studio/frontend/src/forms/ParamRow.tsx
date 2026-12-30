@@ -1,4 +1,5 @@
 import { useContext } from "react";
+import { CrossIcon } from "../shared/CrossIcon";
 import { Problems } from "./Problems";
 import { ValueField } from "./ValueField";
 import { FieldLabelContext, FormContext } from "./formContext";
@@ -104,7 +105,7 @@ export function ParamRow({
                 aria-label={`Set ${label} back to the default`}
                 onClick={unsetArg}
               >
-                ×
+                <CrossIcon />
               </button>
             )}
           </div>

@@ -1,4 +1,5 @@
 import { useContext } from "react";
+import { CrossIcon } from "../shared/CrossIcon";
 import { AddKey } from "./AddKey";
 import { FnItemList } from "./FnItemList";
 import { RenameInput } from "./RenameInput";
@@ -38,7 +39,7 @@ export function MapField({ item, value, onChange, path }: PartFieldProps & { ite
             aria-label={`Remove ${key}`}
             onClick={() => remove(key)}
           >
-            ×
+            <CrossIcon />
           </button>
         );
         const valueField = (

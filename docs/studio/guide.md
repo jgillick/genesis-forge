@@ -242,7 +242,7 @@ The alerts show on the computer that's training, so you won't see them for a stu
 
 ![A training run](../media/studio/run.jpg)
 
-The **Runs** view shows each run of the experiment, newest first. For the one you pick, it shows:
+The **Runs** view opens on the experiment's newest run. To see an earlier one, open the menu at the top and pick it from the list, which has when each run started, how it ended and how long it took. For the run you pick, it shows:
 
 - **Progress:** the iteration it's on, how long each one takes, and about how long the run has left. **Stop** ends it early, and the checkpoints saved so far are kept.
 - **Charts:** the mean reward and episode length, updating as it trains. **Show all metrics** adds a chart for every value training logs, including each of your rewards and terminations on their own.

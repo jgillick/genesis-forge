@@ -1,7 +1,7 @@
 import { RunView } from "../runs/RunView";
 import type { Experiment, Run } from "../shared/api";
 import { NoRuns } from "./NoRuns";
-import { RunTabs } from "./RunTabs";
+import { RunMenu } from "./RunMenu";
 
 interface RunsPageProps {
   experiment: Experiment;
@@ -26,7 +26,7 @@ export function RunsPage({
   if (!selectedRun) return <NoRuns experiment={experiment} />;
   return (
     <>
-      <RunTabs runs={runs} selectedId={selectedRun.id} onSelect={onSelect} />
+      <RunMenu runs={runs} selected={selectedRun} onSelect={onSelect} />
       {closingStopsTraining && <p className="muted small">Closing this window stops the run that's training.</p>}
       <RunView
         key={selectedRun.id}

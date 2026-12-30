@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import type { Experiment, WorkspaceInfo } from "../shared/api";
 import { ErrorBoundary } from "../shared/ErrorBoundary";
 import { ExperimentPicker } from "./ExperimentPicker";
+import { rememberExperiment } from "./lastExperiment";
 import { LaunchForm } from "./LaunchForm";
 import { writeHash } from "./pageHash";
 import type { View } from "./pageHash";
@@ -65,6 +66,10 @@ export function App() {
   };
 
   const experiment = experiments.find(({ id }) => id === page.experimentId);
+  const shownId = experiment?.id;
+  useEffect(() => {
+    if (workspace && shownId) rememberExperiment(workspace, shownId);
+  }, [workspace, shownId]);
   const hasSpecs = experiments.some(({ kind }) => kind === "spec");
   const isSpec = experiment?.kind === "spec";
   // Only a spec has a builder

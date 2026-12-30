@@ -862,7 +862,7 @@ gf-studio
 
 The studio opens in a window of its own. On Linux, that takes Chrome, Edge, Brave or Chromium, and without one of them it opens in a browser tab.
 
-The first time, it asks you to pick a workspace, which is the folder that holds your robot experiments. After that, it opens the workspace you used last. To change workspaces, open the menu at the top left and click **Switch…**, where the workspaces you've opened before are listed too.
+The first time, it asks you to pick a workspace, which is the folder that holds your robot experiments. After that, it opens the workspace and experiment you used last. To change workspaces, open the menu at the top left and click **Switch…**, where the workspaces you've opened before are listed too.
 
 Workspaces from someone else
 

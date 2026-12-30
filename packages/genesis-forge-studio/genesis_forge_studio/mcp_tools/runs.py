@@ -54,6 +54,10 @@ class RunTools(ToolGroup):
         newest first, and its checkpoints, the latest last. Training only logs the mean
         reward and episode length once episodes start ending, which a very short run may
         not reach.
+
+        "iteration_sec" is how long the latest iteration took. "idle_sec" is how long a resumed
+        run wasn't training between "started_at" and "ended_at", so leave it out of how long
+        the run trained.
         """
         run = self.studio.run(run_id)
         log = self.studio.runs.log(run.id)
@@ -72,6 +76,17 @@ class RunTools(ToolGroup):
             "checkpoints": checkpoints,
         }
 
+    @tool(READ_ONLY)
+    async def read_run_spec(self, run_id: str) -> dict:
+        """
+        What a run trained with: the run's own copy of its spec, its "seed", and the "git"
+        commit, branch and changed files of each repository it used. Compare the spec with
+        read_spec's to see what changed in the experiment since the run. A code experiment's run
+        has no spec.
+        """
+        trained_with = self.studio.run(run_id).trained_with()
+        return {key: trained_with[key] for key in ("spec", "seed", "git")}
+
     @tool(DESTRUCTIVE)
     async def stop_run(self, run_id: str) -> dict:
         """Stop a run, or take it out of the queue. Its checkpoints so far are kept."""
@@ -83,9 +98,10 @@ class RunTools(ToolGroup):
     async def resume_run(self, run_id: str) -> dict:
         """
         Go on with a run that was stopped, failed or was interrupted, from its latest checkpoint
-        up to the number of iterations it was started with. It trains the experiment as it was
-        when the run started, so to train later changes, start a new run. Only for experiments
-        built in the studio.
+        up to the number of iterations it was started with. It keeps the settings the experiment
+        had when the run started, so to train settings changed since, start a new run. But the
+        experiment's own Python modules and its robot's files are used as they are now. Only for
+        experiments built in the studio.
         """
         return self.studio.resume_run(run_id).to_dict()
 

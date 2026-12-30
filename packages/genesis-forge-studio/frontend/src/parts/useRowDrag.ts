@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, PointerEvent as ReactPointerEvent } from "react";
-import { canReorder } from "./reorder";
+import { rowsInSameList } from "./reorder";
 import type { SpecRow } from "./specRows";
 
 // How close to the list's edge the pointer has to be for the list to scroll, and by how much each frame
@@ -45,14 +45,19 @@ export function useRowDrag(rows: SpecRow[], onMove: (row: SpecRow, before: SpecR
   const stopDrag = useRef(() => {});
   useEffect(() => () => stopDrag.current(), []);
 
-  // The terrain is always first, above its objects
-  const firstGap = rows.findIndex(canReorder);
+  /** The first and last places a row can go, which are the ends of its own list. */
+  const gapsFor = (row: SpecRow) => {
+    const sameList = rowsInSameList(row, rows);
+    return { first: rows.indexOf(sameList[0]), last: rows.indexOf(sameList[sameList.length - 1]) + 1 };
+  };
 
   const move = (row: SpecRow, to: number) => {
+    const { first, last } = gapsFor(row);
     const from = rows.indexOf(row);
     const staysInPlace = to === from || to === from + 1;
-    if (staysInPlace || to < firstGap || to > rows.length) return;
-    onMove(row, rows[to] ?? null);
+    if (staysInPlace || to < first || to > last) return;
+    // The row at the last place is already in another list
+    onMove(row, to === last ? null : rows[to]);
   };
 
   const startDrag = (event: ReactPointerEvent, row: SpecRow) => {
@@ -66,7 +71,8 @@ export function useRowDrag(rows: SpecRow[], onMove: (row: SpecRow, before: SpecR
     let pointerY = event.clientY;
     let frame = 0;
 
-    const findGap = () => Math.max(firstGap, gapAt(element, pointerY));
+    const { first, last } = gapsFor(row);
+    const findGap = () => Math.min(last, Math.max(first, gapAt(element, pointerY)));
     const followPointer = () => {
       if (scroller) scrollNearEdge(scroller, pointerY);
       setGap(findGap());

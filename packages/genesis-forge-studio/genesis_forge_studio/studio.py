@@ -79,6 +79,8 @@ class Studio:
         self.closing = False
         #: Held while checking that a file hasn't changed and saving it
         self._saving = threading.Lock()
+        #: The ids of the specs that are being moved to the trash
+        self._deleting: set[str] = set()
 
     def has_active_run(self) -> bool:
         """Whether a run is training or waiting to."""
@@ -343,6 +345,7 @@ class Studio:
     ) -> Run:
         """Queue a training run of an experiment, as it's saved."""
         experiment = self.experiment(experiment_id)
+        self._require_not_deleting(experiment_id)
         self.require_trust()
         try:
             return self.runs.create(experiment, num_envs, max_iterations, device)
@@ -354,6 +357,7 @@ class Studio:
         run = self.run(run_id)
         # It trains in the experiment's folder, so the experiment has to be there still
         self.experiment(run.experiment_id)
+        self._require_not_deleting(run.experiment_id)
         self.require_trust()
         try:
             return self.runs.resume(run)
@@ -361,6 +365,11 @@ class Studio:
             raise HTTPException(400, str(error)) from None
         except PermissionError as error:
             raise HTTPException(403, str(error)) from None
+
+    def _require_not_deleting(self, experiment_id: str) -> None:
+        """Refuse to train an experiment while its files are being moved to the trash."""
+        if experiment_id in self._deleting:
+            raise HTTPException(409, "This experiment is being deleted")
 
     async def check_build(self, experiment_id: str) -> dict:
         """Build a saved spec's environment. See :meth:`Previewer.check`."""
@@ -539,6 +548,25 @@ class Studio:
             "revision": revision(text),
         }
 
+    def create_spec(self, name: str, start_from: str | None) -> Experiment:
+        """
+        Start a new spec. See :meth:`Workspace.starting_point` for what it can start from.
+
+        Raises:
+            HTTPException: If there's nothing called that to start from, or the file can't be made.
+        """
+        try:
+            source = self.workspace.starting_point(start_from)
+        except KeyError:
+            raise HTTPException(
+                404, f"nothing to start from called '{start_from}'"
+            ) from None
+        ids_with_runs = {run.experiment_id for run in self.runs.list_runs()}
+        try:
+            return self.workspace.create_spec(name, source, ids_with_runs)
+        except (FileExistsError, PermissionError) as error:
+            raise HTTPException(409, str(error)) from None
+
     async def delete_spec(self, experiment_id: str, with_runs: bool = False) -> dict:
         """
         Move a spec's file to the computer's trash, and return where the file was. Its robot's
@@ -567,6 +595,7 @@ class Studio:
             raise HTTPException(
                 409, f"{path} is outside the workspace, so the studio won't delete it."
             )
+        self._deleting.add(experiment_id)
         try:
             # The runs go first. If one can't be moved, the spec is still there to try again from.
             if with_runs:
@@ -578,6 +607,8 @@ class Studio:
             raise HTTPException(
                 409, f"Couldn't move everything to the trash: {error}"
             ) from None
+        finally:
+            self._deleting.discard(experiment_id)
         return {"path": str(path)}
 
     def _trash_spec(self, path: Path) -> None:

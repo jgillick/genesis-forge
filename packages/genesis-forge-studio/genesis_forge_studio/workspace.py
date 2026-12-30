@@ -7,7 +7,8 @@ import json
 import os
 import re
 import shutil
-from collections.abc import Iterator
+import tempfile
+from collections.abc import Collection, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
@@ -314,12 +315,23 @@ class Workspace:
             raise KeyError(start_from)
         return experiment.path
 
-    def create_spec(self, name: str, source: Path | None = None) -> Experiment:
+    def create_spec(
+        self,
+        name: str,
+        source: Path | None = None,
+        ids_with_runs: Collection[str] = (),
+    ) -> Experiment:
         """
         Write a new spec to ``<workspace>/specs/``, as a copy of ``source`` or a blank one,
         and return it as an experiment. The copy uses the same robot file as ``source``, unless
         that robot comes with the studio, which is copied into the workspace. It also gets its own
         copy of the Python modules that ``source`` imports from its folder.
+
+        Args:
+            name: The spec's name, which its file is named after.
+            source: The spec to copy, or ``None`` for a blank one.
+            ids_with_runs: The experiments that have runs. Runs that were kept when their spec
+                was deleted would show up as the new spec's, so its file gets another name.
 
         Raises:
             FileExistsError: If a spec with that file name is already there, or a different
@@ -337,6 +349,7 @@ class Workspace:
         is_taken = os.path.lexists(path)
         if is_taken:
             raise FileExistsError(f"{self.label(path)} already exists")
+        path = self._path_without_runs(path, ids_with_runs)
         data = json.loads(source.read_text(encoding="utf-8"))
         data["name"] = name
         modules = {}
@@ -352,6 +365,18 @@ class Workspace:
         experiment = self._spec_experiment(path)
         assert experiment is not None
         return experiment
+
+    def _path_without_runs(self, path: Path, ids_with_runs: Collection[str]) -> Path:
+        """The path, or if an earlier spec there has runs, the first numbered one that's free."""
+        candidate = path
+        number = 2
+        while True:
+            is_free = not os.path.lexists(candidate)
+            has_runs = f"spec:{self.label(candidate)}" in ids_with_runs
+            if is_free and not has_runs:
+                return candidate
+            candidate = path.with_name(f"{path.stem}-{number}.json")
+            number += 1
 
     def _modules_to_copy(
         self, data: dict, source_dir: Path, spec_dir: Path
@@ -465,8 +490,26 @@ class Workspace:
             )
         already_copied = folder.exists()
         if not already_copied:
-            shutil.copytree(BUNDLED_DIR / robot_id, folder)
+            self._copy_whole_folder(BUNDLED_DIR / robot_id, folder)
         return folder
+
+    @staticmethod
+    def _copy_whole_folder(source: Path, folder: Path) -> None:
+        """
+        Copy a folder all at once. The files go to a temporary folder first, which is then
+        renamed, so a copy that's cut off is never taken for a finished one.
+        """
+        folder.parent.mkdir(parents=True, exist_ok=True)
+        temporary = Path(tempfile.mkdtemp(dir=folder.parent, prefix=f".{folder.name}."))
+        try:
+            shutil.copytree(source, temporary, dirs_exist_ok=True)
+            temporary.rename(folder)
+        except BaseException as error:
+            shutil.rmtree(temporary, ignore_errors=True)
+            # Another request can have finished the same copy in the meantime
+            is_there = folder.exists()
+            if not isinstance(error, OSError) or not is_there:
+                raise
 
     def path_in_spec(self, file: Path, spec_dir: Path) -> str:
         """

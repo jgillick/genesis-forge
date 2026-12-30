@@ -265,6 +265,9 @@ def test_starting_and_stopping_a_run(call):
 
     assert result(call("get_run", run_id=run["id"]))["output"] == []
     assert [r["id"] for r in result(call("list_runs"))] == [run["id"]]
+    trained = result(call("read_run_spec", run_id=run["id"]))
+    assert trained["spec"]["name"] == "go2"
+    assert trained["git"] == []
     assert result(call("stop_run", run_id=run["id"]))["status"] == "stopped"
     assert "no run" in error(call("get_run", run_id="nope"))
     assert "no checkpoint" in error(call("resume_run", run_id=run["id"]))

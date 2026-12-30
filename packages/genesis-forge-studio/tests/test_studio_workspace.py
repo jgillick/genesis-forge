@@ -1,6 +1,8 @@
 """Finding experiments in a workspace, and adding specs to it."""
 
+import errno
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -125,6 +127,24 @@ def test_an_example_brings_its_robot_into_the_workspace(
     # Another spec uses the copy that's already there
     second = workspace.create_spec("second", source)
     assert robot_file(second.path) == robot
+
+
+def test_a_robot_copy_that_was_cut_off_is_made_again(
+    workspace: Workspace, monkeypatch: pytest.MonkeyPatch
+):
+    def run_out_of_space(source, target, **options):
+        (Path(target) / "puck.xml").write_text("half of it")
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(shutil, "copytree", run_out_of_space)
+    with pytest.raises(OSError, match="No space"):
+        workspace.copy_bundled_robot("puck")
+    assert not list((workspace.root / "robots").iterdir())
+
+    monkeypatch.undo()
+    folder = workspace.copy_bundled_robot("puck")
+    assert (folder / "puck.xml").is_file()
+    assert [path.name for path in folder.parent.iterdir()] == ["puck"]
 
 
 def test_an_example_that_cant_be_read_is_left_out(

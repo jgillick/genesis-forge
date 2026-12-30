@@ -15,6 +15,8 @@ import traceback
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from .checkpoints import require_safe_checkpoint
+
 if TYPE_CHECKING:
     from genesis_forge.spec import Spec
 
@@ -128,27 +130,6 @@ def checkpoint_iteration(checkpoint: str) -> int:
 
     match = CHECKPOINT_FILE.fullmatch(checkpoint)
     return int(match[1]) if match else 0
-
-
-def require_safe_checkpoint(path: Path) -> None:
-    """
-    Refuse a checkpoint that has more in it than numbers and settings.
-
-    A checkpoint can hold code that runs when it's loaded, and rsl_rl loads it without checking.
-    Someone could have sent this one along with their workspace.
-
-    Raises:
-        ValueError: It has something else in it, or it can't be read.
-    """
-    import torch
-
-    try:
-        torch.load(path, map_location="cpu", weights_only=True)
-    except Exception as error:
-        raise ValueError(
-            f"{path.name} is damaged, or has something in it besides a trained policy, so the "
-            "studio won't load it. A checkpoint like that could run code on your computer."
-        ) from error
 
 
 if __name__ == "__main__":

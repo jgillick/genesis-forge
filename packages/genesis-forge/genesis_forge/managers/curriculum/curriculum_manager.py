@@ -167,7 +167,7 @@ class CurriculumManager(BaseManager):
         reset the environment, so every episode starts with these values::
 
             infos = runner.load(checkpoint)
-            env.iteration = runner.current_learning_iteration
+            env.iteration = runner.current_learning_iteration + 1
             env.curriculum_manager.load_state_dict(infos["curriculum"])
             env.reset()
 

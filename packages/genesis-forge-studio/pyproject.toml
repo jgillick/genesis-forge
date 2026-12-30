@@ -13,6 +13,9 @@ dependencies = [
   # 1.4.1 is the first with genesis_forge.spec, which the studio is built on. A new minor can change
   # the spec, so each one needs a studio release.
   "genesis-forge>=1.4.1,<1.5",
+  # Resuming a run counts on rsl_rl going on from the iteration after the checkpoint's. Version 5
+  # trains the checkpoint's iteration again.
+  "rsl-rl-lib>=6.1",
   "fastapi>=0.115",
   # opentelemetry-api 1.46 made get_logger's arguments keyword-only, which breaks every
   # request in fastapi 0.165's built-in telemetry. Drop this once fastapi has caught up.

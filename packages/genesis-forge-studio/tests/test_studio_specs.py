@@ -9,6 +9,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from genesis_forge_studio import files
@@ -17,6 +18,8 @@ from genesis_forge_studio.preview.default_pose import default_pose
 from genesis_forge_studio.robots import model_files
 from genesis_forge_studio.runs import Run
 from genesis_forge_studio.server import create_app
+from genesis_forge_studio.settings import Settings
+from genesis_forge_studio.studio import Studio
 from genesis_forge_studio.workspace import Workspace
 
 SPEC_ID = "spec:specs/go2.json"
@@ -255,6 +258,52 @@ def test_a_run_that_names_another_folder_isnt_deleted(
     assert (other / "model_0.pt").exists()
     assert (workspace.root / "specs" / "go2.json").exists()
     assert not list(trash.iterdir())
+
+
+def test_runs_behind_a_link_out_of_the_workspace_arent_deleted(
+    workspace: Workspace, trash: Path, tmp_path_factory
+):
+    documents = tmp_path_factory.mktemp("documents")
+    workspace.state_dir.mkdir(parents=True, exist_ok=True)
+    (workspace.state_dir / "runs").symlink_to(documents, target_is_directory=True)
+    add_ended_run(workspace, workspace.state_dir / "runs" / "go2" / "a-run")
+    client = TestClient(create_app(workspace), base_url="http://localhost")
+
+    response = delete_spec(client, with_runs=True)
+    assert response.status_code == 409
+    assert "is a link" in response.json()["detail"]
+    assert (documents / "go2" / "a-run" / "model_0.pt").exists()
+    assert not list(trash.iterdir())
+
+
+def test_a_new_spec_doesnt_take_over_a_deleted_ones_runs(
+    workspace: Workspace, trash: Path
+):
+    add_ended_run(workspace, workspace.state_dir / "runs" / "go2" / "a-run")
+    client = TestClient(create_app(workspace), base_url="http://localhost")
+    assert delete_spec(client).status_code == 200
+
+    created = client.post("/api/specs", json={"name": "go2"}).json()
+    assert (created["id"], created["name"]) == ("spec:specs/go2-2.json", "go2")
+    assert client.get("/api/runs", params={"experiment": created["id"]}).json() == []
+
+
+def test_nothing_trains_while_its_deleted(
+    workspace: Workspace, trash: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Another tab could start a run while the files are being moved."""
+    studio = Studio(workspace, Settings())
+    refused = []
+
+    def start_runs(path):
+        with pytest.raises(HTTPException) as error:
+            studio.start_run(SPEC_ID, 1, 1, "cpu")
+        refused.append(error.value.status_code)
+        path.unlink()
+
+    monkeypatch.setattr(files, "send2trash", start_runs)
+    asyncio.run(studio.delete_spec(SPEC_ID))
+    assert refused == [409]
 
 
 def test_only_specs_in_the_workspace_are_deleted(

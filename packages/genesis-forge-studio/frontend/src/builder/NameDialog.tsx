@@ -25,7 +25,7 @@ export function NameDialog({ title, initialName, note, submitLabel, error, busy,
     onSubmit(newName);
   };
   return (
-    <Dialog label={title} className="name-dialog" onClose={onClose}>
+    <Dialog label={title} className="name-dialog" onClose={onClose} busy={busy}>
       <header className="modal-head">
         <h3>{title}</h3>
       </header>
@@ -51,7 +51,7 @@ export function NameDialog({ title, initialName, note, submitLabel, error, busy,
           <button className="button primary" type="submit" disabled={!newName || busy}>
             {submitLabel}
           </button>
-          <button className="button secondary" type="button" onClick={onClose}>
+          <button className="button secondary" type="button" onClick={onClose} disabled={busy}>
             Cancel
           </button>
         </div>

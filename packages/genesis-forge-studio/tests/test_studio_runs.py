@@ -60,6 +60,15 @@ async def wait_until_done(
         await asyncio.sleep(0.05)
 
 
+async def wait_for_line(
+    manager: RunManager, run_id: str, line: str, timeout: float = 30
+) -> None:
+    deadline = time.monotonic() + timeout
+    while line not in manager.log(run_id).lines:
+        assert time.monotonic() < deadline, f"the run never printed {line!r}"
+        await asyncio.sleep(0.05)
+
+
 def wait_until_gone(pid: int) -> None:
     deadline = time.monotonic() + 5
     while psutil.pid_exists(pid):
@@ -315,8 +324,6 @@ def test_what_a_run_trained_with(tmp_path):
         "Changes not staged for commit:\n\tmodified:   train.py\n\n"
         "Untracked files:\n\tnotes.md\n\n\n--- git diff ---\n+changed\n"
     )
-    for name in ("model_0.pt", "model_100.pt", "model_50.pt"):
-        (tmp_path / name).write_bytes(b"")
     run = Run(
         id="r",
         experiment_id="e",
@@ -327,6 +334,10 @@ def test_what_a_run_trained_with(tmp_path):
         max_iterations=1,
         device="cpu",
     )
+    for iteration in (0, 100, 50):
+        save_checkpoint(run, iteration)
+    # This one was cut off while it was being saved
+    (tmp_path / "model_150.pt").write_bytes(b"cut off")
 
     trained = run.trained_with()
 
@@ -483,8 +494,7 @@ def test_a_stopped_run_goes_on_from_its_latest_checkpoint(workspace: Workspace):
             "-c",
             "print('before', flush=True); import time; time.sleep(60)",
         ]
-        while "before" not in manager.log(run.id).lines:
-            await asyncio.sleep(0.05)
+        await wait_for_line(manager, run.id, "before")
         await manager.stop(run.id)
         await wait_until_done(manager, run.id)
         started_at = run.started_at
@@ -566,3 +576,106 @@ def test_runs_that_cant_be_resumed(workspace: Workspace, tmp_path: Path):
             manager.resume(run)
 
     asyncio.run(scenario())
+
+
+SPEC_ID = "spec:specs/go2.json"
+
+
+def test_a_resumed_run_goes_through_the_stages_again(workspace: Workspace):
+    async def scenario():
+        manager = RunManager(workspace)
+        manager.start()
+        run = manager.create(workspace.experiment(SPEC_ID), 16, 350, "cpu")
+        await manager.stop(run.id)
+        save_checkpoint(run, 100)
+        manager.resume(run)
+        code = (
+            "import time; print('Logging to: x', flush=True); time.sleep(1); "
+            "print('Learning iteration 101/350')"
+        )
+        run.command = [sys.executable, "-c", code]
+        await wait_for_line(manager, run.id, "Logging to: x")
+        during = (run.stage, run.iteration)
+        await wait_until_done(manager, run.id)
+        await manager.shutdown()
+        return run, during
+
+    run, during = asyncio.run(scenario())
+    assert during == ("building", 101)
+    assert (run.stage, run.iteration) == (None, 102)
+
+
+def test_a_resumed_run_waits_behind_the_ones_already_queued(workspace: Workspace):
+    async def scenario():
+        manager = RunManager(workspace)
+        first, second = (
+            manager.create(workspace.experiment(SPEC_ID), 16, 350, "cpu")
+            for _ in range(2)
+        )
+        await manager.stop(first.id)
+        save_checkpoint(first, 100)
+        manager.resume(first)
+        for run in (first, second):
+            run.command = [sys.executable, "-c", ""]
+        manager.start()
+        for run in (first, second):
+            await wait_until_done(manager, run.id)
+        await manager.shutdown()
+        return first, second
+
+    first, second = asyncio.run(scenario())
+    assert second.started_at < first.started_at
+
+
+def test_a_failed_resume_is_reported_with_its_own_error(workspace: Workspace):
+    ended = []
+
+    class FakeAlerts:
+        def run_started(self):
+            pass
+
+        def run_ended(self, run, output):
+            ended.append(list(output))
+
+    async def scenario():
+        manager = RunManager(workspace, FakeAlerts())
+        manager.start()
+        run = manager.create(workspace.experiment(SPEC_ID), 16, 350, "cpu")
+        run.command = [sys.executable, "-c", "raise ValueError('the first error')"]
+        await wait_until_done(manager, run.id)
+        save_checkpoint(run, 100)
+        manager.resume(run)
+        run.command = [sys.executable, "-c", "raise SystemExit('the second error')"]
+        await wait_until_done(manager, run.id)
+        await manager.shutdown()
+
+    asyncio.run(scenario())
+    first, second = ended
+    assert "ValueError: the first error" in first
+    assert "ValueError: the first error" not in second
+    assert "the second error" in second
+
+
+@pytest.mark.parametrize("saved_as", ["relative", "absolute"])
+def test_a_run_still_works_when_the_workspace_is_moved(tmp_path: Path, saved_as: str):
+    """Runs used to be saved with their whole path, so those have to be found too."""
+    before = tmp_path / "before"
+    log_dir = before / ".studio" / "runs" / "go2" / "a-run"
+    log_dir.mkdir(parents=True)
+    run = Run(
+        id="a-run", experiment_id=SPEC_ID, experiment_kind="spec", name="go2",
+        log_dir=str(log_dir), num_envs=1, max_iterations=350, device="cpu",
+        status="stopped",
+    )  # fmt: skip
+    save_checkpoint(run, 100)
+    index = before / ".studio" / "runs.json"
+    index.write_text(json.dumps([run.to_dict()]))
+    if saved_as == "relative":
+        RunManager(Workspace(before))._save()
+        assert json.loads(index.read_text())[0]["log_dir"] == ".studio/runs/go2/a-run"
+
+    after = before.rename(tmp_path / "after")
+    manager = RunManager(Workspace(after))
+    moved = manager.get("a-run")
+    assert Path(moved.log_dir) == after.resolve() / ".studio/runs/go2/a-run"
+    assert manager.resume(moved).status == "queued"

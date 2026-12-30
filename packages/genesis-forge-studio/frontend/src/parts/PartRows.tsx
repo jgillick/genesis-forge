@@ -1,7 +1,7 @@
 import { useBuilder } from "../builder/BuilderContext";
 import { DragHandle } from "./DragHandle";
 import { PartRow } from "./PartRow";
-import { canReorder, moveRow } from "./reorder";
+import { canReorder, moveRow, rowsInSameList } from "./reorder";
 import type { SpecRow } from "./specRows";
 import { useProblemRows } from "./useProblemRows";
 import { useRowDrag } from "./useRowDrag";
@@ -20,7 +20,6 @@ export function PartRows({ rows, openRow, isWide }: PartRowsProps) {
   const { list, draggedKey, gap, startDrag, moveWithKeys } = useRowDrag(rows, (row, before) =>
     edit((draft) => moveRow(row, before, draft, registry)),
   );
-  const movable = rows.filter(canReorder);
 
   const dropClass = (index: number) => {
     if (gap === index) return "drop-before";
@@ -29,25 +28,28 @@ export function PartRows({ rows, openRow, isWide }: PartRowsProps) {
   };
   return (
     <div className={`part-rows${draggedKey ? " reordering" : ""}`} ref={list}>
-      {rows.map((row, index) => (
-        <PartRow
-          key={row.key}
-          row={row}
-          isOpen={row.key === openRow}
-          isWide={isWide}
-          hasProblems={rowsWithProblems.has(row.key)}
-          className={`${dropClass(index)}${row.key === draggedKey ? " dragged" : ""}`}
-        >
-          {movable.length > 1 && movable.includes(row) && (
-            <DragHandle
-              name={row.name}
-              place={`${movable.indexOf(row) + 1} of ${movable.length}`}
-              onPointerDown={(event) => startDrag(event, row)}
-              onKeyDown={(event) => moveWithKeys(event, row)}
-            />
-          )}
-        </PartRow>
-      ))}
+      {rows.map((row, index) => {
+        const sameList = canReorder(row) ? rowsInSameList(row, rows) : [];
+        return (
+          <PartRow
+            key={row.key}
+            row={row}
+            isOpen={row.key === openRow}
+            isWide={isWide}
+            hasProblems={rowsWithProblems.has(row.key)}
+            className={`${dropClass(index)}${row.key === draggedKey ? " dragged" : ""}`}
+          >
+            {sameList.length > 1 && (
+              <DragHandle
+                name={row.name}
+                place={`${sameList.indexOf(row) + 1} of ${sameList.length}`}
+                onPointerDown={(event) => startDrag(event, row)}
+                onKeyDown={(event) => moveWithKeys(event, row)}
+              />
+            )}
+          </PartRow>
+        );
+      })}
     </div>
   );
 }

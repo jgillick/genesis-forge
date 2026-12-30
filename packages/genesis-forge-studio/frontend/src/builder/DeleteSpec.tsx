@@ -43,7 +43,7 @@ export function DeleteSpec({ onDeleted, onClose }: DeleteSpecProps) {
   const runs = countText(runCount, "past run");
   const deletesRuns = withRuns && runCount > 0;
   return (
-    <Dialog label={`Delete ${spec.name}?`} className="delete-spec" onClose={onClose}>
+    <Dialog label={`Delete ${spec.name}?`} className="delete-spec" onClose={onClose} busy={deleting}>
       <header className="modal-head">
         <h3>
           <WarningIcon />
@@ -78,7 +78,7 @@ export function DeleteSpec({ onDeleted, onClose }: DeleteSpecProps) {
         </p>
       )}
       <div className="row-actions">
-        <button className="button secondary" onClick={onClose}>
+        <button className="button secondary" onClick={onClose} disabled={deleting}>
           Cancel
         </button>
         <button className="button danger-solid" onClick={moveToTrash} disabled={deleting}>

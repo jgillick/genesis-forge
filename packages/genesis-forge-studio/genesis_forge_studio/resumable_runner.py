@@ -7,6 +7,8 @@ from pathlib import Path
 from rsl_rl.runners import OnPolicyRunner
 from torch.utils.tensorboard import SummaryWriter
 
+from .checkpoints import require_safe_checkpoint
+
 
 class ResumableRunner(OnPolicyRunner):
     """
@@ -24,7 +26,11 @@ class ResumableRunner(OnPolicyRunner):
 
         Returns:
             The iteration that training goes on from.
+
+        Raises:
+            ValueError: If loading the checkpoint could run code, or it can't be read.
         """
+        require_safe_checkpoint(checkpoint)
         infos = self.load(str(checkpoint), map_location=str(self.device)) or {}
         next_iteration = self.current_learning_iteration + 1
         self.env.unwrapped.iteration = next_iteration

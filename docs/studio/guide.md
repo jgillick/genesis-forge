@@ -139,7 +139,10 @@ A new pose can leave your robot floating above the ground, or sunk into it. Clic
 
 Open **Rewards**, choose **Add a reward**, and search by name or tag. The tags group the functions by what they're about, like `posture`, `motion` or `contact`, so you can find what's there without knowing the names. Each function shows the first line of its documentation, so you can see what it does before you add it.
 
-To reorder a list, drag the dots beside a row, or press the up and down arrow keys on them. For most lists, the order is only for you to read. The order of your observations is also the order the policy gets them in, so a policy you trained before the change no longer fits the experiment. You can still deploy that policy, since its run keeps its own copy of the experiment.
+To reorder a list, drag the dots beside a row, or press the up and down arrow keys on them. For most lists, the order is only for you to read, but it matters for two of them:
+
+- **Observations.** The policy gets them in this order, so a policy you trained before the change no longer fits the experiment. You can still deploy that policy, since its run keeps its own copy of the experiment.
+- **Startup and reset events.** They run in this order, so an event can build on what the one before it did.
 
 Once it's added, its weight and settings open beside the list. A function that penalizes something starts with a weight of -1, so it counts against your robot. Observations, terminations and events work the same way.
 
@@ -253,6 +256,7 @@ If a run was stopped, failed or was interrupted (like when your computer restart
 
 - **Some iterations are trained again.** By default there's a checkpoint every 100 iterations, so a run that stopped at 180 goes on from 100. To lose less, lower `save_interval` in the training settings before you start a run.
 - **It keeps the settings it started with.** Changes you've made to the experiment since aren't used. To train those, start a new run.
+- **It uses your Python code and robot files as they are now.** The run only keeps a copy of the experiment's settings, so if you've changed your own functions or the robot's model since, the rest of the training uses the new ones.
 - **In Weights & Biases,** the rest of the training shows up as a separate run.
 
 A [code experiment](#train-your-own-code) can't be resumed from the studio, since the studio runs your own `train.py`.
@@ -420,7 +424,7 @@ The studio remembers your workspaces in `~/.config/genesis-forge-studio/settings
 ## What it can't do yet
 
 - **Train with another library.** Specs only train with [RSL-RL](https://github.com/leggedrobotics/rsl_rl). A code experiment can use any library.
-- **Continue a run.** Every run starts from scratch. In code, you can [continue training](../guide/training.md#continue-training) from a checkpoint.
+- **Train a finished run for longer.** You can only [resume a run](#resume-a-run) that didn't finish. In code, you can [continue training](../guide/training.md#continue-training) from any checkpoint.
 - **Run a trained policy live.** The studio only shows the videos recorded during training. To watch a policy in Genesis's own 3D window, [play it back](specs.md#play-back-a-policy) with a short script.
 - **Deploy a code experiment.** Use the script in [Deploy to Robot](../guide/deployment.md).
 
@@ -452,7 +456,7 @@ The first one shows up once training reaches its first recording. If it never do
 
 ### A run says "interrupted"
 
-The studio stopped while the run was training or waiting. Its checkpoints are kept, but you'll need to start a new run.
+The studio stopped while the run was training or waiting. Its checkpoints are kept, so you can [resume it](#resume-a-run). If there's no **Resume** button, it stopped before it saved a checkpoint, and you'll need to start a new run.
 
 ## Next steps
 

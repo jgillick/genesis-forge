@@ -5,6 +5,7 @@ import json
 import os
 import sys
 import time
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -14,6 +15,7 @@ from test_studio_mcp import call, error, result, studio  # noqa: F401
 
 from genesis_forge.spec import Spec
 from genesis_forge_studio import deploy, export_run
+from genesis_forge_studio.checkpoints import require_safe_checkpoint
 from genesis_forge_studio.one_off import run_module
 from genesis_forge_studio.runs import Run
 from genesis_forge_studio.server import create_app
@@ -32,7 +34,8 @@ def add_run(manager, workspace: Workspace, **changes) -> Run:
     spec["imports"] = ["my_rewards"]
     (log_dir / "spec.json").write_text(json.dumps(spec))
     for name in ("model_0.pt", "model_50.pt"):
-        (log_dir / name).write_bytes(b"")
+        # torch saves a zip file
+        zipfile.ZipFile(log_dir / name, "w").close()
     for name in ("go2.urdf", "my_rewards.py"):
         file = workspace.root / "specs" / name
         file.write_text("")
@@ -159,7 +162,7 @@ def test_a_checkpoint_that_runs_code_is_refused(tmp_path):
     trained = tmp_path / "model_0.pt"
     weights = {"actor_state_dict": {"weight": torch.ones(2)}, "iter": 0, "infos": None}
     torch.save(weights, trained)
-    export_run.require_safe_checkpoint(trained)
+    require_safe_checkpoint(trained)
 
     planted = tmp_path / "model_1.pt"
     torch.save({**weights, "infos": Planted()}, planted)

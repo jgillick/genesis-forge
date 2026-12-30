@@ -198,8 +198,10 @@ If your environment uses the training iteration, for a [curriculum](curriculum.m
 
 ```python
 runner.load(str(previous.checkpoint))
-env.iteration = runner.current_learning_iteration  # <~ continue from the last run's iteration
+env.iteration = runner.current_learning_iteration + 1  # <~ the next iteration to train
 ```
+
+RSL-RL 5 trains the checkpoint's own iteration again, so leave out the `+ 1` if that's the version you have.
 
 ## Troubleshooting
 

@@ -845,6 +845,38 @@ def test_a_range_carries_on_from_where_it_was(make_managed_env, tmp_path):
     assert env.command.range["x"] != (-0.5, 0.5)
 
 
+def env_with_param(make_managed_env, start, **change):
+    """An env whose curriculum changes the threshold of a function, and that function."""
+    fn = counting_fn(threshold=start)
+    env = build_env(
+        make_managed_env,
+        lambda env: {
+            "param": {"fn": curriculum.fn_param(target=fn, param="threshold", **change)}
+        },
+        rewards={"counted": {"weight": 1.0, "fn": fn}},
+    )
+    return env, fn
+
+
+@pytest.mark.parametrize("start", [0.3, (0.2, 0.4)])
+def test_a_functions_param_carries_on_from_where_it_was(
+    make_managed_env, tmp_path, start
+):
+    env, fn = env_with_param(make_managed_env, start, increment=0.1)
+    step(env, 3)
+    resumed, resumed_fn = env_with_param(make_managed_env, start, increment=0.1)
+    resumed.curriculum_manager.load_state_dict(saved_and_loaded(env, tmp_path))
+    assert resumed_fn.threshold == fn.threshold
+    assert fn.threshold != start
+
+
+def test_a_param_that_a_checkpoint_cant_hold_isnt_saved(make_managed_env, tmp_path):
+    env, fn = env_with_param(make_managed_env, "low", iterations={1: "high"})
+    step(env, 3)
+    assert fn.threshold == "high"
+    assert saved_and_loaded(env, tmp_path) == {}
+
+
 def test_terrain_levels_carry_on_from_where_they_were(make_managed_env, tmp_path):
     env, fn = terrain_env(make_managed_env, start_level=1)
     end_episodes(env, [0.9, 0.6, 0.3, 0.9], envs=[0, 1, 2])

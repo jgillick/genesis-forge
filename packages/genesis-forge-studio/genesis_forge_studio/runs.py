@@ -56,6 +56,9 @@ LAST_OUTPUT_SEC = 2
 # How long the studio waits, when it closes, for a stopped run's result to be recorded
 SHUTDOWN_RECORD_SEC = LAST_OUTPUT_SEC + 1
 
+# What the studio logs before the command that starts a run's training
+COMMAND_LINE = f"{STUDIO_LINE}$ "
+
 # The codes that color text in a terminal
 ANSI_CODE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 # rsl_rl prints this at the top of every iteration's summary, counting from 0
@@ -125,12 +128,8 @@ class Run:
 
     def last_checkpoint(self) -> dict | None:
         """The latest checkpoint that was saved in full, or None if there isn't one."""
-        for checkpoint in reversed(self._checkpoints(Path(self.log_dir))):
-            # torch saves a zip file. One that was cut off, like by a full disk, isn't valid.
-            is_complete = zipfile.is_zipfile(Path(self.log_dir) / checkpoint["file"])
-            if is_complete:
-                return checkpoint
-        return None
+        checkpoints = self._checkpoints(Path(self.log_dir))
+        return checkpoints[-1] if checkpoints else None
 
     def trained_with(self) -> dict:
         """
@@ -186,11 +185,13 @@ class Run:
 
     @staticmethod
     def _checkpoints(log_dir: Path) -> list[dict]:
-        """The checkpoints saved so far, the latest last."""
+        """The checkpoints that were saved in full, the latest last."""
         checkpoints = []
         for path in log_dir.glob("model_*.pt"):
             match = CHECKPOINT_FILE.fullmatch(path.name)
-            if match:
+            # torch saves a zip file. One that was cut off, like by a full disk, isn't valid.
+            is_complete = zipfile.is_zipfile(path)
+            if match and is_complete:
                 checkpoints.append(
                     {"iteration": int(match.group(1)), "file": path.name}
                 )
@@ -272,7 +273,10 @@ class RunManager:
         self.console_log_dir = workspace.state_dir / "logs"
         self.runs: dict[str, Run] = {}
         self.logs: dict[str, RunLog] = {}
-        self._queue: asyncio.Queue[str] = asyncio.Queue()
+        #: The ids of the runs waiting to train, the next one first
+        self._queue: list[str] = []
+        #: Wakes the worker when a run is added to the queue
+        self._has_queued = asyncio.Event()
         #: The run that's training
         self._training: ProcessTree | None = None
         self._running_id: str | None = None
@@ -359,14 +363,15 @@ class RunManager:
         )
         self.runs[run_id] = run
         self._save()
-        self._queue.put_nowait(run_id)
+        self._enqueue(run_id)
         return run
 
     def resume(self, run: Run) -> Run:
         """
         Put a spec's run that didn't finish back in the queue, to go on from its latest
         checkpoint. It trains the copy of the spec it started with, up to the same number of
-        iterations.
+        iterations. The spec's Python modules and robot files aren't copied, so it uses those as
+        they are now.
 
         Raises:
             ValueError: If the run can't go on.
@@ -394,7 +399,8 @@ class RunManager:
         log = self.log(run.id)
         # Read the output so far back into memory, so the new lines are added to it
         log.since(0)
-        if run.ended_at is None and log.path.exists():
+        has_output = log.path.exists()
+        if run.ended_at is None and has_output:
             # The studio closed before it could record the end. Its last output was about then.
             run.ended_at = log.path.stat().st_mtime
 
@@ -403,8 +409,12 @@ class RunManager:
         run.exit_code = None
         run.eta = None
         self._save()
-        self._queue.put_nowait(run.id)
+        self._enqueue(run.id)
         return run
+
+    def _enqueue(self, run_id: str) -> None:
+        self._queue.append(run_id)
+        self._has_queued.set()
 
     @staticmethod
     def _training_options(
@@ -468,10 +478,16 @@ class RunManager:
         could name any folder on the computer.
 
         Raises:
-            PermissionError: If the run's folder is another one.
+            PermissionError: If the run's folder is another one, or a link puts it outside the
+                workspace.
         """
         log_dir = Path(run.log_dir).resolve()
         runs_dir = (self.workspace.state_dir / "runs").resolve()
+        is_in_workspace = runs_dir.is_relative_to(self.workspace.root)
+        if not is_in_workspace:
+            raise PermissionError(
+                ".studio/runs is a link to a folder outside the workspace"
+            )
         is_own_folder = log_dir.parent.parent == runs_dir and log_dir.name == run.id
         if not is_own_folder:
             raise PermissionError(f"{log_dir} isn't a folder the studio made for a run")
@@ -481,7 +497,9 @@ class RunManager:
         """Stop a run, or take it out of the queue. A run that has ended is left as it is."""
         run = self.runs[run_id]
         if run.status == "queued":
-            # The worker skips it when it comes up in the queue
+            # It's out of the queue already if the worker is just starting it
+            if run_id in self._queue:
+                self._queue.remove(run_id)
             self._finish(run, "stopped", None)
         elif run.status == "running" and self._running_id == run_id and self._training:
             self._stopping.add(run_id)
@@ -517,7 +535,11 @@ class RunManager:
     async def _work(self) -> None:
         """Train the queued runs, one after another, until the studio closes."""
         while not self._closing:
-            run_id = await self._queue.get()
+            await self._has_queued.wait()
+            if not self._queue:
+                self._has_queued.clear()
+                continue
+            run_id = self._queue.pop(0)
             run = self.runs.get(run_id)
             if run is None or run.status != "queued":
                 continue
@@ -555,7 +577,7 @@ class RunManager:
         log = self.log(run.id)
         cwd = experiment.path if experiment.kind == "code" else experiment.path.parent
 
-        log.append(f"{STUDIO_LINE}$ {' '.join(run.command)}")
+        log.append(f"{COMMAND_LINE}{' '.join(run.command)}")
         training = await ProcessTree.start(
             *run.command,
             cwd=cwd,
@@ -696,8 +718,19 @@ class RunManager:
         self._stopping.discard(run.id)
         self._save()
         if self.alerts is not None:
-            output, _ = self.log(run.id).since(0)
-            self.alerts.run_ended(run, output)
+            self.alerts.run_ended(run, self._latest_output(run))
+
+    def _latest_output(self, run: Run) -> list[str]:
+        """
+        What a run printed since it last started. A resumed run's log also has the output from
+        before, with the error that ended it then.
+        """
+        output, _ = self.log(run.id).since(0)
+        for index in range(len(output) - 1, -1, -1):
+            is_command = output[index].startswith(COMMAND_LINE)
+            if is_command:
+                return output[index:]
+        return output
 
     """
     The index
@@ -727,11 +760,34 @@ class RunManager:
                 run.status = "interrupted"
             # The file can come from someone else. A relative path would mean another folder to
             # an export, which runs in the spec's folder.
-            run.log_dir = str(self.workspace.root / run.log_dir)
+            run.log_dir = str(self._find_log_dir(run))
             self.runs[run.id] = run
 
+    def _find_log_dir(self, run: Run) -> Path:
+        """The folder of a run in the index, even if the workspace was moved since it was saved."""
+        log_dir = self.workspace.root / run.log_dir
+        is_there = log_dir.exists()
+        if is_there or run.experiment_kind != "spec":
+            return log_dir
+        # Runs used to be saved with their whole path, which a moved workspace no longer has
+        moved = self.workspace.state_dir / "runs" / log_dir.parent.name / log_dir.name
+        is_moved = moved.exists()
+        return moved if is_moved else log_dir
+
+    def _saved(self, run: Run) -> dict:
+        """
+        A run as it's saved in the index. A folder in the workspace is saved relative to it, so
+        the run still works when the workspace is moved.
+        """
+        data = run.to_dict()
+        log_dir = Path(run.log_dir)
+        is_in_workspace = log_dir.is_relative_to(self.workspace.root)
+        if is_in_workspace:
+            data["log_dir"] = log_dir.relative_to(self.workspace.root).as_posix()
+        return data
+
     def _save(self) -> None:
-        data = [run.to_dict() for run in self.list_runs()]
+        data = [self._saved(run) for run in self.list_runs()]
         try:
             self.console_log_dir.mkdir(parents=True, exist_ok=True)
             write_text(self.index_path, json.dumps(data, indent=2))

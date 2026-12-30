@@ -41,7 +41,7 @@ export function ResumeButton({ run, onResumed }: ResumeButtonProps) {
         className="button secondary"
         onClick={resume}
         disabled={resuming}
-        title={`Goes on from its latest checkpoint, at iteration ${latest.iteration.toLocaleString()}, with the settings the run started with`}
+        title={`Goes on from its latest checkpoint, at iteration ${latest.iteration.toLocaleString()}, with the settings the run started with, and your Python code and robot files as they are now`}
       >
         {resuming ? "Resuming…" : "Resume"}
       </button>

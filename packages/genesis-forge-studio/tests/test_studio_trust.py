@@ -3,6 +3,7 @@
 import asyncio
 import json
 import sys
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -152,3 +153,32 @@ def test_the_folder_the_studio_was_started_in_isnt_imported_from(
     with pytest.raises(folder_dialog.NoFolderDialog):
         asyncio.run(folder_dialog.choose_folder("Pick", tmp_path))
     assert not proof.exists()
+
+
+def test_resuming_needs_trust(folder: Path):
+    """The run's copy of the spec can name code, even when the workspace has none."""
+    log_dir = folder / ".studio" / "runs" / "walk" / "r"
+    log_dir.mkdir(parents=True)
+    spec_file = log_dir / "spec.json"
+    spec_file.write_text(json.dumps({**SPEC, "imports": ["planted"]}))
+    with zipfile.ZipFile(log_dir / "model_100.pt", "w") as checkpoint:
+        checkpoint.writestr("data.pkl", b"")
+    run = {
+        "id": "r", "experiment_id": SPEC_ID, "experiment_kind": "spec", "name": "walk",
+        "log_dir": ".studio/runs/walk/r", "num_envs": 1, "max_iterations": 350,
+        "device": "cpu", "status": "stopped",
+    }  # fmt: skip
+    (folder / ".studio" / "runs.json").write_text(json.dumps([run]))
+    app = create_app(Workspace(folder))
+    # Without its lifespan, no worker starts the run
+    client = TestClient(app, base_url="http://localhost:8765")
+
+    assert client.post("/api/runs/r/resume").status_code == 403
+    assert client.get("/api/runs/r").json()["status"] == "stopped"
+
+    spec_file.write_text(json.dumps(SPEC))
+    resumed = client.post("/api/runs/r/resume")
+    assert resumed.status_code == 200
+    assert (resumed.json()["status"], resumed.json()["iteration"]) == ("queued", 101)
+    assert client.post("/api/runs/r/resume").status_code == 400
+    assert client.post("/api/runs/nope/resume").status_code == 404

@@ -10,6 +10,17 @@ export function canReorder({ selection }: SpecRow): boolean {
   return selection.kind === "sensor" || selection.kind === "object";
 }
 
+/**
+ * The rows in the same list as this one, with this one. The rows of two managers can be shown
+ * together, but each manager has a list of its own.
+ */
+export function rowsInSameList(row: SpecRow, rows: SpecRow[]): SpecRow[] {
+  const managerOf = ({ selection }: SpecRow) => (selection.kind === "manager" ? selection.id : null);
+  return rows.filter(
+    (other) => canReorder(other) && other.selection.kind === row.selection.kind && managerOf(other) === managerOf(row),
+  );
+}
+
 /** The dict of the spec that a row is in. */
 function listOf({ selection }: SpecRow, spec: SpecData, registry: Registry | null): Record<string, unknown> {
   switch (selection.kind) {

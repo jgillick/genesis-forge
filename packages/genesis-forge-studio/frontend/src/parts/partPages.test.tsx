@@ -323,3 +323,30 @@ it("reorders a list by dragging, unless you press Escape", () => {
   fireEvent.pointerUp(window, { clientY: 70 });
   expect(order()).toEqual(["second", "first", "third"]);
 });
+
+it("keeps a row in its own manager's list when two managers are shown together", () => {
+  const spec = testSpec();
+  const reward = { weight: 1, fn: { $fn: "rewards.base_height" } };
+  spec.managers[2].args.cfg = { first: reward, second: reward };
+  spec.managers.push({ id: "more", class: "RewardManager", args: { cfg: { third: reward, fourth: reward } } });
+  const { specNow } = openBuilder(spec, { kind: "part", part: "rewards" });
+  const order = () =>
+    specNow()
+      .managers.slice(2)
+      .map((manager) => Object.keys(manager.args.cfg as object));
+  const press = (name: string, key: string) =>
+    fireEvent.keyDown(screen.getByRole("button", { name: new RegExp(`^Reorder ${name}`) }), { key });
+  // The end of one list, and the start of the next
+  press("second", "ArrowDown");
+  press("third", "ArrowUp");
+  expect(order()).toEqual([
+    ["first", "second"],
+    ["third", "fourth"],
+  ]);
+  press("first", "ArrowDown");
+  press("fourth", "ArrowUp");
+  expect(order()).toEqual([
+    ["second", "first"],
+    ["fourth", "third"],
+  ]);
+});

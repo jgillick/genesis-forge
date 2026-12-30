@@ -57,15 +57,7 @@ class ExperimentTools(ToolGroup):
         - an example's id, from list_experiments' "examples", which trains as it is.
         - a spec experiment's id, to copy it.
         """
-        workspace = self.studio.workspace
-        try:
-            source = workspace.starting_point(start_from)
-        except KeyError:
-            raise ToolError(f"nothing to start from called '{start_from}'") from None
-        try:
-            return workspace.create_spec(name, source).to_dict()
-        except (FileExistsError, PermissionError) as error:
-            raise ToolError(str(error)) from None
+        return self.studio.create_spec(name, start_from).to_dict()
 
     @tool(EDITS)
     def read_spec(self, experiment: str) -> dict:
@@ -94,12 +86,14 @@ class ExperimentTools(ToolGroup):
         Delete a spec experiment by moving its file to the computer's trash, where the person
         can get it back. with_runs moves its runs there too: their checkpoints, videos, logs and
         exports. Ask the person first, about the runs as well. Without with_runs they stay on
-        disk, but the studio only lists runs of experiments it finds. Robot files and Python
+        disk, and list_runs still returns them, but the studio's pages don't show them and they
+        can't be resumed or deployed. Robot files and Python
         modules are always kept, since other experiments can use them. Refused while the
         experiment is training, or while the person has unsaved edits. Returns the "path" the
         file was at. A code experiment can't be deleted.
         """
-        if self.studio.lifetime.has_unsaved_edits():
+        has_unsaved_edits = self.studio.lifetime.has_unsaved_edits()
+        if has_unsaved_edits:
             raise ToolError(
                 "The person has unsaved edits in the studio. Ask them to save or undo them first."
             )

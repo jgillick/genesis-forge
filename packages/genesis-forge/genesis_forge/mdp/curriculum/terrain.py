@@ -170,9 +170,12 @@ class terrain_level(CurriculumMdpFn):
 
     def load_state_dict(self, state: dict[str, torch.Tensor]) -> None:
         level_idx = state["level_idx"].to(gs.device)
-        # With another number of environments or levels, there's no level for each one
+        # With another number of environments or levels, the saved ones can't be used
         fits = level_idx.shape == self._level_idx.shape
-        if not fits or level_idx.max() >= len(self._layout_levels):
+        if not fits:
+            return
+        has_level_for_each = bool(level_idx.max() < len(self._layout_levels))
+        if not has_level_for_each:
             return
         self._level_idx = level_idx.clone()
         self._subterrain = self._sample_subterrains(self._level_idx)

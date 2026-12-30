@@ -962,7 +962,10 @@ A new pose can leave your robot floating above the ground, or sunk into it. Clic
 
 Open **Rewards**, choose **Add a reward**, and search by name or tag. The tags group the functions by what they're about, like `posture`, `motion` or `contact`, so you can find what's there without knowing the names. Each function shows the first line of its documentation, so you can see what it does before you add it.
 
-To reorder a list, drag the dots beside a row, or press the up and down arrow keys on them. For most lists, the order is only for you to read. The order of your observations is also the order the policy gets them in, so a policy you trained before the change no longer fits the experiment. You can still deploy that policy, since its run keeps its own copy of the experiment.
+To reorder a list, drag the dots beside a row, or press the up and down arrow keys on them. For most lists, the order is only for you to read, but it matters for two of them:
+
+- **Observations.** The policy gets them in this order, so a policy you trained before the change no longer fits the experiment. You can still deploy that policy, since its run keeps its own copy of the experiment.
+- **Startup and reset events.** They run in this order, so an event can build on what the one before it did.
 
 Once it's added, its weight and settings open beside the list. A function that penalizes something starts with a weight of -1, so it counts against your robot. Observations, terminations and events work the same way.
 
@@ -1070,6 +1073,7 @@ If a run was stopped, failed or was interrupted (like when your computer restart
 
 - **Some iterations are trained again.** By default there's a checkpoint every 100 iterations, so a run that stopped at 180 goes on from 100. To lose less, lower `save_interval` in the training settings before you start a run.
 - **It keeps the settings it started with.** Changes you've made to the experiment since aren't used. To train those, start a new run.
+- **It uses your Python code and robot files as they are now.** The run only keeps a copy of the experiment's settings, so if you've changed your own functions or the robot's model since, the rest of the training uses the new ones.
 - **In Weights & Biases,** the rest of the training shows up as a separate run.
 
 A [code experiment](#train-your-own-code) can't be resumed from the studio, since the studio runs your own `train.py`.
@@ -1237,7 +1241,7 @@ The studio remembers your workspaces in `~/.config/genesis-forge-studio/settings
 ## What it can't do yet
 
 - **Train with another library.** Specs only train with [RSL-RL](https://github.com/leggedrobotics/rsl_rl). A code experiment can use any library.
-- **Continue a run.** Every run starts from scratch. In code, you can [continue training](https://docs.genesisforge.io/en/latest/guide/training.html#continue-training) from a checkpoint.
+- **Train a finished run for longer.** You can only [resume a run](#resume-a-run) that didn't finish. In code, you can [continue training](https://docs.genesisforge.io/en/latest/guide/training.html#continue-training) from any checkpoint.
 - **Run a trained policy live.** The studio only shows the videos recorded during training. To watch a policy in Genesis's own 3D window, [play it back](https://docs.genesisforge.io/en/latest/studio/specs.html#play-back-a-policy) with a short script.
 - **Deploy a code experiment.** Use the script in [Deploy to Robot](https://docs.genesisforge.io/en/latest/guide/deployment.html).
 
@@ -1269,7 +1273,7 @@ The first one shows up once training reaches its first recording. If it never do
 
 ### A run says "interrupted"
 
-The studio stopped while the run was training or waiting. Its checkpoints are kept, but you'll need to start a new run.
+The studio stopped while the run was training or waiting. Its checkpoints are kept, so you can [resume it](#resume-a-run). If there's no **Resume** button, it stopped before it saved a checkpoint, and you'll need to start a new run.
 
 ## Next steps
 
@@ -1919,8 +1923,10 @@ If your environment uses the training iteration, for a [curriculum](https://docs
 
 ```
 runner.load(str(previous.checkpoint))
-env.iteration = runner.current_learning_iteration  # <~ continue from the last run's iteration
+env.iteration = runner.current_learning_iteration + 1  # <~ the next iteration to train
 ```
+
+RSL-RL 5 trains the checkpoint's own iteration again, so leave out the `+ 1` if that's the version you have.
 
 ## Troubleshooting
 
@@ -2262,24 +2268,32 @@ When you resume from a checkpoint, set `env.iteration` too. Otherwise the curric
 
 ```
 runner.load(checkpoint_path)
-env.iteration = runner.current_learning_iteration
+env.iteration = runner.current_learning_iteration + 1  # <~ the next iteration to train
 ```
 
-That's enough for values set at fixed iterations. Increments and terrain levels depend on how training went, so save how far they've got in the checkpoint:
+RSL-RL 5 trains the checkpoint's own iteration again, so leave out the `+ 1` if that's the version you have.
+
+That's enough for values set at fixed iterations. Increments and terrain levels depend on how training went, so save how far they've got in the checkpoint. RSL-RL saves the checkpoints itself while it trains, and it doesn't know about your curriculum. To add it, make your own runner and use that in place of `OnPolicyRunner`:
 
 ```
-runner.save(
-    checkpoint_path,
-    infos={"curriculum": env.curriculum_manager.state_dict()},
-)
+from rsl_rl.runners import OnPolicyRunner
+
+
+class CurriculumRunner(OnPolicyRunner):
+    def save(self, path, infos=None):
+        curriculum = self.env.unwrapped.curriculum_manager
+        super().save(path, {**(infos or {}), "curriculum": curriculum.state_dict()})
 ```
 
-Then load them when you resume, and reset the environment so every episode starts with them:
+Then load it when you resume, and reset the environment so every episode starts with it:
 
 ```
-infos = runner.load(checkpoint_path)
-env.iteration = runner.current_learning_iteration
-env.curriculum_manager.load_state_dict(infos["curriculum"])
+infos = runner.load(checkpoint_path) or {}
+env.iteration = runner.current_learning_iteration + 1
+
+# A checkpoint from before you added your own runner doesn't have the curriculum
+if "curriculum" in infos:
+    env.unwrapped.curriculum_manager.load_state_dict(infos["curriculum"])
 env.reset()
 ```
 

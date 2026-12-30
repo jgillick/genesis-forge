@@ -15,6 +15,9 @@ export interface SpecChange {
 // The arguments that hold a manager's items. Every item is in one, so it's left out.
 const ITEMS_ARGS = ["cfg", "term_cfg"];
 
+// The arguments whose items an event manager runs in order
+const ORDERED_EVENTS = ["on_startup", "on_reset"];
+
 /** Keys as text. They can have dots of their own, like ".*_hip", so an arrowhead goes between them. */
 const joinKeys = (keys: string[]) => keys.join(" › ");
 
@@ -50,6 +53,23 @@ const withManagersById = (spec: SpecData) => ({
 });
 
 /**
+ * Whether these keys lead to items whose order matters. The policy gets its observations in order,
+ * and events can build on the ones before them. Every other order is only for reading.
+ */
+function isOrdered(keys: string[], spec: SpecData): boolean {
+  const [area, id, args, param] = keys;
+  const isArgument = area === "managers" && args === "args" && keys.length === 4;
+  if (!isArgument) return false;
+  const manager = spec.managers.find((candidate) => candidate.id === id);
+  const isObservations = manager?.class === "ObservationManager" && param === "cfg";
+  return isObservations || ORDERED_EVENTS.includes(param);
+}
+
+/** The names that two dicts both have, in the order the first one has them. */
+const sharedNames = (dict: Record<string, unknown>, other: Record<string, unknown>) =>
+  Object.keys(dict).filter((name) => name in other);
+
+/**
  * The values that differ between two specs. Managers are compared by id rather than by position,
  * so adding one doesn't make every manager after it a change.
  */
@@ -60,6 +80,9 @@ export function specChanges(before: SpecData, after: SpecData): SpecChange[] {
     if (areObjects) {
       const allKeys = new Set([...Object.keys(old), ...Object.keys(updated)]);
       for (const key of allKeys) compare(old[key], updated[key], [...keys, key]);
+      // An added or removed item is a change of its own, so only compare the order of the others
+      const hasOrder = isOrdered(keys, after);
+      if (hasOrder) compare(sharedNames(old, updated), sharedNames(updated, old), [...keys, "order"]);
       return;
     }
     const isSame = JSON.stringify(old) === JSON.stringify(updated);

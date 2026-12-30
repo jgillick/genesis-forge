@@ -94,17 +94,7 @@ async def check_spec(studio: StudioDep, experiment: str):
 
 @router.post("/specs")
 def new_spec(studio: StudioDep, body: NewSpecRequest):
-    workspace = studio.workspace
-    try:
-        source = workspace.starting_point(body.start_from)
-    except KeyError:
-        raise HTTPException(
-            404, f"nothing to start from called '{body.start_from}'"
-        ) from None
-    try:
-        return workspace.create_spec(body.name, source).to_dict()
-    except (FileExistsError, PermissionError) as error:
-        raise HTTPException(409, str(error)) from None
+    return studio.create_spec(body.name, body.start_from).to_dict()
 
 
 @router.get("/spec/export")

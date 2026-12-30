@@ -28,7 +28,9 @@ interface BuilderBodyProps {
   onMoveSensor: (name: string, pos: number[], euler: number[]) => void;
 }
 
-/** The builder under the top bar: the rail of parts, the open one's panel, and the robot in 3D if there's a use for it. */
+/**
+ * The builder under the top bar: the rail of parts, the open one's panel, and the robot in 3D if there's a use for it.
+ */
 export function BuilderBody({ panels, part, isWide, missing, robot, pointed, onMoveSensor }: BuilderBodyProps) {
   const { spec, registry } = useBuilder();
   const isNarrow = useIsNarrow();

@@ -29,7 +29,7 @@ export function ListManager({ manager, title, isOpen, isWide, hasProblems, child
   const toggle = () => select(isOpen && !isWide ? { kind: "part", part: partOfSection(section) } : selection);
   return (
     <>
-      <header ref={head} className={`part-section-head${isOpen ? " open" : ""}`}>
+      <header ref={head} className="part-section-head">
         {title && <h2>{title}</h2>}
         <p className="list-manager" title={about}>
           <span className="mono">{name}</span>

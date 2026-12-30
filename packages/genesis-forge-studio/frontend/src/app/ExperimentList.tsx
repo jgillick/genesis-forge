@@ -17,6 +17,7 @@ export function ExperimentList({ heading, experiments, selectedId, onPick }: Exp
         const isSelected = experiment.id === selectedId;
         // An id is the experiment's kind and its path in the workspace, like "spec:specs/go2-walk"
         const relativePath = experiment.id.slice(experiment.id.indexOf(":") + 1);
+        const sharesName = experiments.some(({ id, name }) => name === experiment.name && id !== experiment.id);
         return (
           <button
             key={experiment.id}
@@ -26,7 +27,8 @@ export function ExperimentList({ heading, experiments, selectedId, onPick }: Exp
             onClick={() => onPick(experiment.id)}
           >
             <span className="nav-name">{experiment.name}</span>
-            <span className="nav-path">{relativePath}</span>
+            {/* The name is enough, unless two have the same one */}
+            {sharesName && <span className="nav-path">{relativePath}</span>}
           </button>
         );
       })}

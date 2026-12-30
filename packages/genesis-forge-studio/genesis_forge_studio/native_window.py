@@ -33,6 +33,10 @@ MAC_ICON_SIZE = (64, 64)
 ASK_PAGE_TO_CLOSE = (
     "Boolean(window.studioAskToClose && (window.studioAskToClose(), true))"
 )
+# Returns whether the page is there to ask. It reloads itself, unless that would lose edits.
+ASK_PAGE_TO_RELOAD = (
+    "Boolean(window.studioAskToReload && (window.studioAskToReload(), true))"
+)
 
 
 class NativeWindow:
@@ -49,7 +53,7 @@ class NativeWindow:
         self._question: threading.Thread | None = None
         self._window = webview.create_window(
             APP_TITLE,
-            url,
+            self._new_page_url(),
             width=SIZE[0],
             height=SIZE[1],
             min_size=MIN_SIZE,
@@ -82,6 +86,15 @@ class NativeWindow:
         self._may_close = True
         self._window.destroy()
 
+    def _new_page_url(self) -> str:
+        """The page's address, with a part that's never been used, so no saved copy can be shown."""
+        return f"{self._url}/?opened={time.time_ns()}"
+
+    def _reload(self) -> None:
+        """Load the page again. The page asks first if that would lose edits."""
+        if not self._ask_page(ASK_PAGE_TO_RELOAD):
+            self._window.load_url(self._new_page_url())
+
     def _on_closing(self) -> bool:
         """
         Have the page ask before it loses edits or stops a run, since a web view doesn't.
@@ -94,18 +107,21 @@ class NativeWindow:
         if self._may_close or is_stuck:
             return True
         # The page can't answer until this returns
-        self._question = threading.Thread(target=self._ask_page, daemon=True)
+        self._question = threading.Thread(target=self._close_page, daemon=True)
         self._question.start()
         return False
 
-    def _ask_page(self) -> None:
+    def _close_page(self) -> None:
+        if not self._ask_page(ASK_PAGE_TO_CLOSE):
+            self.close()
+
+    def _ask_page(self, script: str) -> bool:
+        """Run one of the ``ASK_PAGE`` scripts. Returns whether the page was there to ask."""
         try:
-            is_asked = self._window.evaluate_js(ASK_PAGE_TO_CLOSE)
+            return bool(self._window.evaluate_js(script))
         except (JavascriptException, WebViewException):
             # The page never loaded, or it's broken
-            is_asked = False
-        if not is_asked:
-            self.close()
+            return False
 
     def _watch_alerts(self) -> None:
         """
@@ -198,13 +214,26 @@ class NativeWindow:
                     {AppKit.NSAboutPanelOptionApplicationIcon: app_icon}
                 )
 
+        reload = self._reload
+
+        class Reloader(AppKit.NSObject):
+            def reload_(self, sender) -> None:
+                # The page can't answer until this returns
+                threading.Thread(target=reload, daemon=True).start()
+
         # Menu items don't keep their target
         self._about_panel = AboutPanel.alloc().init()
+        self._reloader = Reloader.alloc().init()
 
         def finish_menus() -> None:
             about = AppKit.NSApp.mainMenu().itemAtIndex_(0).submenu().itemAtIndex_(0)
             about.setTarget_(self._about_panel)
             about.setAction_("show:")
+            # The app, Edit and View menus are pywebview's
+            view = AppKit.NSApp.mainMenu().itemAtIndex_(2).submenu()
+            view.insertItemWithTitle_action_keyEquivalent_atIndex_(
+                "Reload", "reload:", "r", 0
+            ).setTarget_(self._reloader)
             menu = AppKit.NSMenu.alloc().initWithTitle_("Window")
             menu.addItemWithTitle_action_keyEquivalent_(
                 "Minimize", "performMiniaturize:", "m"

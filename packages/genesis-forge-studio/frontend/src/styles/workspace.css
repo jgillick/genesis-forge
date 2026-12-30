@@ -9,6 +9,12 @@
   gap: 14px;
   overflow: auto;
 }
+.workspace-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
 .workspace-picker h2 {
   margin: 0 0 4px;
 }
@@ -55,11 +61,6 @@
 }
 .folder-list .muted {
   padding: 4px 8px;
-}
-.picker-workspace .nav-heading .link {
-  margin-left: 8px;
-  text-transform: none;
-  letter-spacing: 0;
 }
 
 /* An empty workspace's first spec */

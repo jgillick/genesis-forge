@@ -51,7 +51,9 @@ function itemAbout(item: Record<string, unknown>, registry: Registry | null): st
   return aboutOf(registry?.functions[name]?.doc) || name || "No function yet";
 }
 
-/** The section that a manager's items go in. Observations that the policy doesn't see are apart from the ones it does. */
+/**
+ * The section that a manager's items go in. Observations that the policy doesn't see are apart from the ones it does.
+ */
 export function managerSection(manager: ManagerData, spec: SpecData, registry: Registry | null): SectionId {
   const type = managerType(registry, manager);
   const isForTraining =

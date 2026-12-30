@@ -18,7 +18,9 @@ export function rewardDetail(weight: unknown): RowDetail | null {
   return weight < 0 ? { text: rounded, tone: "bad" } : { text: `+${rounded}`, tone: "good" };
 }
 
-/** The settings that say the most about what they're in, with the unit after each. The first one that's set is shown. */
+/**
+ * The settings that say the most about what they're in, with the unit after each. The first one that's set is shown.
+ */
 const KEY_SETTINGS: [name: string, unit: string][] = [
   ["limit_angle", "°"],
   ["minimum_height", " m"],

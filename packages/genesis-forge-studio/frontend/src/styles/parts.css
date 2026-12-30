@@ -214,6 +214,9 @@
 
 /* A part's sections, with a row for each thing in them */
 .part-section {
+  margin-top: 28px;
+}
+.part-section:first-child {
   margin-top: 16px;
 }
 .part-section-head {
@@ -228,16 +231,8 @@
 }
 .part-section-head h2 {
   margin: 0;
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 600;
-}
-/* Its settings are the ones that are open */
-.part-section-head.open {
-  background: var(--surface-2);
-  box-shadow: inset 2px 0 0 var(--accent);
-}
-.part-section-head.open > :is(h2, .list-manager) {
-  padding-left: 8px;
 }
 .list-manager {
   margin: 0;
@@ -281,8 +276,9 @@ h2 + .list-manager {
 }
 .part-section-empty {
   margin: 0;
-  padding: 10px 8px;
-  border-top: 1px solid var(--border);
+  padding: 10px 12px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
 }
 .add-item .fn-picker-button {
   width: auto;
@@ -322,11 +318,22 @@ h2 + .list-manager {
   color: var(--accent);
   font-size: 15px;
 }
-.part-row {
+/* A box around each section's rows, so it's clear where one section ends and the next starts */
+.part-rows {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.part-row + .part-row {
   border-top: 1px solid var(--border);
 }
-.part-row:last-child {
-  border-bottom: 1px solid var(--border);
+/* The rows cover the box's corners. Clipping them would stop the open row's heading from sticking. */
+.part-row:first-child > .part-row-head {
+  border-top-left-radius: 7px;
+  border-top-right-radius: 7px;
+}
+.part-row:last-child > .part-row-head:last-child {
+  border-bottom-left-radius: 7px;
+  border-bottom-right-radius: 7px;
 }
 .part-row-head {
   display: grid;
@@ -335,7 +342,7 @@ h2 + .list-manager {
   gap: 2px 8px;
   width: 100%;
   min-height: 40px;
-  padding: 6px 8px;
+  padding: 6px 12px;
   border: 0;
   background: none;
   color: inherit;

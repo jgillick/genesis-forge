@@ -146,11 +146,9 @@ def test_the_dialogs_answers(monkeypatch, tmp_path: Path):
         return asyncio.run(folder_dialog.choose_folder("Pick", tmp_path))
 
     assert dialog("print('/a/folder/')") == Path("/a/folder")
-    # Tk prints nothing when it's cancelled; zenity exits with 1; AppleScript errs with -128
+    # The Mac's dialog and Tk print nothing when they're cancelled, and zenity exits with 1
     assert dialog("print('')") is None
     assert dialog("raise SystemExit(1)", frozenset({1})) is None
-    cancel = "import sys; sys.stderr.write('User canceled. (-128)'); sys.exit(1)"
-    assert dialog(cancel) is None
     with pytest.raises(folder_dialog.NoFolderDialog):
         dialog("import sys; sys.stderr.write('no session'); sys.exit(1)")
 

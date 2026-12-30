@@ -76,15 +76,19 @@ function Group({ section, manager, rows, openRow, isWide, todo }: GroupProps) {
         </>
       )}
       {isEmpty && <p className="muted part-section-empty">None yet.</p>}
-      {rows.map((row) => (
-        <PartRow
-          key={row.key}
-          row={row}
-          isOpen={row.key === openRow}
-          isWide={isWide}
-          hasProblems={rowsWithProblems.has(row.key)}
-        />
-      ))}
+      {rows.length > 0 && (
+        <div className="part-rows">
+          {rows.map((row) => (
+            <PartRow
+              key={row.key}
+              row={row}
+              isOpen={row.key === openRow}
+              isWide={isWide}
+              hasProblems={rowsWithProblems.has(row.key)}
+            />
+          ))}
+        </div>
+      )}
     </section>
   );
 }

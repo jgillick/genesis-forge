@@ -146,6 +146,25 @@ def test_the_window_closes_when_the_page_cant_be_asked(
     assert web_window.destroyed.wait(5)
 
 
+def test_the_page_decides_when_it_reloads(web_window: FakeWindow, monkeypatch):
+    loaded = []
+    monkeypatch.setattr(web_window, "load_url", loaded.append, raising=False)
+    web_window.native_window._reload()
+    assert loaded == []
+
+
+def test_reloading_a_broken_page_skips_the_saved_copy(
+    web_window: FakeWindow, monkeypatch
+):
+    loaded = []
+    monkeypatch.setattr(web_window, "load_url", loaded.append, raising=False)
+    web_window.page_answers = False
+    web_window.native_window._reload()
+    web_window.native_window._reload()
+    first, second = loaded
+    assert first.startswith("http://a/?") and first != second
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="opens a real window")
 def test_a_page_can_close_its_window():
     requests = []

@@ -189,7 +189,11 @@ def _add_frontend(app: FastAPI) -> None:
             if is_static_file:
                 return FileResponse(file)
             # Any other path is a page, which the frontend shows by reading the URL
-            return FileResponse(STATIC_DIR / "index.html")
+            # The studio's window keeps its cache when it's closed. A saved page would show the
+            # old frontend after an update.
+            return FileResponse(
+                STATIC_DIR / "index.html", headers={"Cache-Control": "no-store"}
+            )
 
     else:
 

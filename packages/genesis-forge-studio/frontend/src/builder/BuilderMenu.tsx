@@ -6,12 +6,13 @@ interface BuilderMenuProps {
   buildCheck: BuildCheck;
   /** The menu's button, which the export panel gives the focus back to */
   button: RefObject<HTMLButtonElement>;
+  onRename: () => void;
   onShowJson: () => void;
   onExport: () => void;
 }
 
 /** What you can do with the whole spec, besides editing and training it. */
-export function BuilderMenu({ buildCheck, button, onShowJson, onExport }: BuilderMenuProps) {
+export function BuilderMenu({ buildCheck, button, onRename, onShowJson, onExport }: BuilderMenuProps) {
   const { open, setOpen, container } = useMenu(button);
   const choose = (action: () => void) => () => {
     setOpen(false);
@@ -32,6 +33,10 @@ export function BuilderMenu({ buildCheck, button, onShowJson, onExport }: Builde
       </button>
       {open && (
         <div className="popover builder-menu-items" role="menu">
+          <button role="menuitem" onClick={choose(onRename)}>
+            Rename
+            <span className="muted small">Change the name it has in the studio</span>
+          </button>
           <button role="menuitem" onClick={choose(buildCheck.run)}>
             Check build
             <span className="muted small">Build it once, to find what only building it shows</span>

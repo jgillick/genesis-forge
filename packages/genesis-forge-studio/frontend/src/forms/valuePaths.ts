@@ -27,7 +27,10 @@ const TUPLE_AXES = [
   },
 ];
 
-/** The name of each number of a vector, like x, y and z for a position, or the min and max of a range. Null if they have none. */
+/**
+ * The name of each number of a vector, like x, y and z for a position, or the min and max of a range. Null if they have
+ * none.
+ */
 export function tupleAxes(path: string, length: number): string[] | null {
   const lastPart = path.slice(path.lastIndexOf(".") + 1);
   const name = lastPart.replace(/\[\d+\]$/, "");

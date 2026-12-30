@@ -20,9 +20,9 @@ interface WorkspacePickerProps {
 }
 
 /**
- * Picks a workspace. There are three ways: the system's folder dialog, a workspace opened before,
- * or a folder typed or browsed to on the page. The first time, the picker fills the page. After
- * that, it opens in a dialog to switch workspaces.
+ * Picks a workspace, with the system's folder dialog or from the ones opened before. If that dialog
+ * can't open, you can type or browse to a folder on the page instead. The first time, the picker
+ * fills the page. After that, it opens in a dialog to switch workspaces.
  */
 export function WorkspacePicker({ info, onOpened, onCancel }: WorkspacePickerProps) {
   const [typed, setTyped] = useState("");
@@ -32,9 +32,8 @@ export function WorkspacePicker({ info, onOpened, onCancel }: WorkspacePickerPro
   const [opening, setOpening] = useState(false);
   // Whether the system's folder dialog is open
   const [choosing, setChoosing] = useState(false);
-  // Whether to show the field and folder list on the page. The first time, they only show if the
-  // system's dialog couldn't open.
-  const [browsing, setBrowsing] = useState(Boolean(onCancel));
+  // Whether to show the field and folder list on the page, since the system's dialog couldn't open
+  const [browsing, setBrowsing] = useState(false);
 
   const { listing, browse } = useFolderListing((listed) => {
     setTyped(listed.path);
@@ -73,11 +72,18 @@ export function WorkspacePicker({ info, onOpened, onCancel }: WorkspacePickerPro
 
   const picker = (
     <>
-      <header>
-        <h2>{onCancel ? "Switch workspace" : "Pick a workspace"}</h2>
-        <p className="muted small">
-          The folder where your training environments live. The studio opens it again next time.
-        </p>
+      <header className="workspace-head">
+        <div>
+          <h2>{onCancel ? "Switch workspace" : "Pick a workspace"}</h2>
+          <p className="muted small">
+            The folder where your training environments live. The studio opens it again next time.
+          </p>
+        </div>
+        {onCancel && (
+          <button className="icon-button" aria-label="Close" onClick={onCancel}>
+            ×
+          </button>
+        )}
       </header>
 
       <button
@@ -127,13 +133,6 @@ export function WorkspacePicker({ info, onOpened, onCancel }: WorkspacePickerPro
             </>
           )}
         </p>
-      )}
-      {onCancel && (
-        <div className="row-actions">
-          <button className="button secondary" onClick={onCancel}>
-            Cancel
-          </button>
-        </div>
       )}
     </>
   );

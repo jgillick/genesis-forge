@@ -179,6 +179,8 @@ Some problems only show up when Genesis builds the environment, like a link name
 
 ### The spec file
 
+To change a spec's name, choose **More**, then **Rename**, and save. Its file keeps the same name, so its past runs stay with it.
+
 A spec is plain JSON, so you can read it, keep it in git, and see what changed between two versions. To see it in the studio, choose **More**, then **Show the JSON**. Here's part of the reward manager from [examples/basic/spec.json](https://github.com/jgillick/genesis-forge/blob/main/examples/basic/spec.json):
 
 ```json

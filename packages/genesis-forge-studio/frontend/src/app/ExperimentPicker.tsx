@@ -55,19 +55,19 @@ export function ExperimentPicker({
       {open && (
         <div className="picker-menu">
           <div className="picker-workspace">
-            <span className="nav-heading">
-              Workspace
-              <button
-                className="link"
-                onClick={() => {
-                  setOpen(false);
-                  onSwitchWorkspace();
-                }}
-              >
-                Switch…
-              </button>
+            <span className="nav-heading">Workspace</span>
+            <span className="picker-folder" title={workspace}>
+              {workspace.split(/[/\\]/).pop()}
             </span>
-            {workspace}
+            <button
+              className="link"
+              onClick={() => {
+                setOpen(false);
+                onSwitchWorkspace();
+              }}
+            >
+              Switch…
+            </button>
           </div>
           <nav>
             <ExperimentList heading="Spec experiments" experiments={specs} selectedId={selected?.id} onPick={pick} />

@@ -1,4 +1,4 @@
-import { useContext } from "react";
+import { useContext, useState } from "react";
 import { FormContext } from "../forms/formContext";
 import { useBuilder } from "./BuilderContext";
 import { BuilderMenu } from "./BuilderMenu";
@@ -7,6 +7,7 @@ import { ExportCode } from "./ExportCode";
 import { FileNotice } from "./FileNotice";
 import { HistoryIcon } from "./HistoryIcon";
 import { ProblemList } from "./ProblemList";
+import { RenameSpec } from "./RenameSpec";
 import { SettingSearch } from "./SettingSearch";
 import { StatusButton } from "./StatusButton";
 import type { BuildCheck } from "./useBuildCheck";
@@ -41,6 +42,7 @@ export function BuilderToolbar({
   const { experimentId } = useBuilder();
   const { problems } = useContext(FormContext);
   const { steps, undo, redo } = history;
+  const [renaming, setRenaming] = useState(false);
   return (
     <div className="builder-tools">
       <button className="icon-button" onClick={undo} disabled={!steps.undo} title="Undo (⌘Z)" aria-label="Undo">
@@ -64,6 +66,7 @@ export function BuilderToolbar({
       <BuilderMenu
         buildCheck={buildCheck}
         button={exportPanel.button}
+        onRename={() => setRenaming(true)}
         onShowJson={onShowJson}
         onExport={exportPanel.open}
       />
@@ -75,6 +78,7 @@ export function BuilderToolbar({
       {problemList.isOpen && problems.length > 0 && <ProblemList onClose={problemList.close} />}
       {buildCheck.result && <CheckBanner result={buildCheck.result} onClose={buildCheck.dismiss} />}
       <FileNotice file={file} />
+      {renaming && <RenameSpec onClose={() => setRenaming(false)} />}
       {exportPanel.isOpen && (
         <ExportCode
           experimentId={experimentId}

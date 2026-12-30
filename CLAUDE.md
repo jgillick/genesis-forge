@@ -373,6 +373,18 @@ the unwrapped env.
   those run after the step, so a write there reaches the observations the policy acts on
   next without ever being simulated. Writes belong in an `EventManager` event.
 
+## Code style
+
+In the studio's TypeScript, lines are up to 120 characters. A doc comment that needs more than
+one line has `/**` and `*/` on lines of their own:
+
+```ts
+/**
+ * Tells the server every few seconds that this page is open, and when it closes. The server quits a while after the
+ * last page has closed.
+ */
+```
+
 ## Naming and file conventions
 
 Paths in this section and the next are relative to

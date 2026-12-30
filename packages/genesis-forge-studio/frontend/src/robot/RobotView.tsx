@@ -11,6 +11,7 @@ import { CameraRig } from "./CameraRig";
 import { LinkPanel } from "./LinkPanel";
 import { LoadingOverlay } from "./LoadingOverlay";
 import { Objects } from "./Objects";
+import { PosingNote } from "./PosingNote";
 import { RobotMesh } from "./RobotMesh";
 import { SceneBackdrop } from "./SceneBackdrop";
 import { Sensors } from "./Sensors";
@@ -100,7 +101,7 @@ export function RobotView({ loading, stage, error, highlight, onMoveSensor }: Ro
       {framing && <CameraFrame aspect={framing.aspect} onClose={() => setFraming(null)} />}
       <ViewerToolbar settings={settings} />
       <LinkPanel hidden={hidden} highlight={highlight} onToggleHidden={toggleHidden} />
-      {(loading || error || !preview) && <LoadingOverlay error={error} stage={stage} />}
+      {loading || error || !preview ? <LoadingOverlay error={error} stage={stage} /> : <PosingNote />}
     </div>
   );
 }

@@ -67,15 +67,23 @@ export function ExperimentPicker({
               Switch…
             </button>
           </div>
-          <nav>
-            <ExperimentList heading="Built in the studio" experiments={specs} selectedId={selected?.id} onPick={pick} />
-            <ExperimentList
-              heading="From your code"
-              experiments={codeExperiments}
-              selectedId={selected?.id}
-              onPick={pick}
-            />
-          </nav>
+          {/* The form takes the list's place, so a long one doesn't leave it at the bottom of the window */}
+          {!creating && (
+            <nav>
+              <ExperimentList
+                heading="Built in the studio"
+                experiments={specs}
+                selectedId={selected?.id}
+                onPick={pick}
+              />
+              <ExperimentList
+                heading="From your code"
+                experiments={codeExperiments}
+                selectedId={selected?.id}
+                onPick={pick}
+              />
+            </nav>
+          )}
           <div className="picker-foot">
             {creating ? (
               <NewSpecForm

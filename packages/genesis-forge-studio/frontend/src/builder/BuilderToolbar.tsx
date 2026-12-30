@@ -1,9 +1,11 @@
 import { useContext, useState } from "react";
 import { FormContext } from "../forms/formContext";
+import type { Experiment } from "../shared/api";
 import { useBuilder } from "./BuilderContext";
 import { BuilderMenu } from "./BuilderMenu";
 import { CheckBanner } from "./CheckBanner";
 import { DeleteSpec } from "./DeleteSpec";
+import { DuplicateSpec } from "./DuplicateSpec";
 import { ExportCode } from "./ExportCode";
 import { FileNotice } from "./FileNotice";
 import { HistoryIcon } from "./HistoryIcon";
@@ -27,6 +29,8 @@ interface BuilderToolbarProps {
   onShowJson: () => void;
   /** Open another experiment, like the code a spec was exported to */
   onOpenExperiment: (experimentId: string) => void;
+  /** Called after a copy of the spec is made */
+  onDuplicated: (copy: Experiment) => void;
   /** Called after the spec is deleted */
   onDeleted: () => void;
 }
@@ -41,12 +45,14 @@ export function BuilderToolbar({
   exportPanel,
   onShowJson,
   onOpenExperiment,
+  onDuplicated,
   onDeleted,
 }: BuilderToolbarProps) {
   const { experimentId } = useBuilder();
   const { problems } = useContext(FormContext);
   const { steps, undo, redo } = history;
   const [renaming, setRenaming] = useState(false);
+  const [duplicating, setDuplicating] = useState(false);
   const [deleting, setDeleting] = useState(false);
   return (
     <div className="builder-tools">
@@ -72,6 +78,7 @@ export function BuilderToolbar({
         buildCheck={buildCheck}
         button={exportPanel.button}
         onRename={() => setRenaming(true)}
+        onDuplicate={() => setDuplicating(true)}
         onShowJson={onShowJson}
         onExport={exportPanel.open}
         onDelete={() => setDeleting(true)}
@@ -85,6 +92,7 @@ export function BuilderToolbar({
       {buildCheck.result && <CheckBanner result={buildCheck.result} onClose={buildCheck.dismiss} />}
       <FileNotice file={file} />
       {renaming && <RenameSpec onClose={() => setRenaming(false)} />}
+      {duplicating && <DuplicateSpec file={file} onCreated={onDuplicated} onClose={() => setDuplicating(false)} />}
       {deleting && <DeleteSpec onDeleted={onDeleted} onClose={() => setDeleting(false)} />}
       {exportPanel.isOpen && (
         <ExportCode

@@ -7,13 +7,22 @@ interface BuilderMenuProps {
   /** The menu's button, which the export panel gives the focus back to */
   button: RefObject<HTMLButtonElement>;
   onRename: () => void;
+  onDuplicate: () => void;
   onShowJson: () => void;
   onExport: () => void;
   onDelete: () => void;
 }
 
 /** What you can do with the whole spec, besides editing and training it. */
-export function BuilderMenu({ buildCheck, button, onRename, onShowJson, onExport, onDelete }: BuilderMenuProps) {
+export function BuilderMenu({
+  buildCheck,
+  button,
+  onRename,
+  onDuplicate,
+  onShowJson,
+  onExport,
+  onDelete,
+}: BuilderMenuProps) {
   const { open, setOpen, container } = useMenu(button);
   const choose = (action: () => void) => () => {
     setOpen(false);
@@ -39,6 +48,10 @@ export function BuilderMenu({ buildCheck, button, onRename, onShowJson, onExport
           <button role="menuitem" onClick={choose(onRename)}>
             Rename
             <span className="muted small">Change this experiment's name.</span>
+          </button>
+          <button role="menuitem" onClick={choose(onDuplicate)}>
+            Duplicate
+            <span className="muted small">Make a copy of this experiment to change.</span>
           </button>
           <button role="menuitem" onClick={choose(buildCheck.run)}>
             Check build

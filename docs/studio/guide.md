@@ -59,11 +59,15 @@ To start a new one, choose **+ New experiment** from the same menu. It's saved i
 - **Unitree Humanoid Walk:** the Unitree G1, a humanoid robot, learning to walk.
 - **Puck:** a robot that learns to balance on two wheels, on flat and wavy ground.
 - **Another example:** if you run the studio from a clone of the Genesis Forge repo, it also lists the [wheeled robot navigation](../guide/examples.md) example.
-- **A copy** of an experiment you already have.
+- **Copy one of yours:** a copy of an experiment you already have.
 
-### Rename or delete an experiment
+The list has a search field, so you can type part of a name to find one.
+
+### Rename, duplicate or delete an experiment
 
 To change an experiment's name, choose **More**, then **Rename**, and save. Its file keeps the same name, so its past runs stay with it.
+
+To try a change without losing what you have, choose **More**, then **Duplicate**. The copy opens with a name you choose, and has no runs yet. If you have unsaved changes, they're saved to the original first, so both have them.
 
 To delete it, choose **More**, then **Delete**. It goes to your computer's trash. If the experiment is training, stop the run first.
 

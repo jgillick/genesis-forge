@@ -5,31 +5,39 @@ import { NewSpecForm } from "./NewSpecForm";
 
 const spec = (name: string) => ({ id: `spec:${name}`, name, path: `/work/${name}/spec.json` }) as Experiment;
 
+// jsdom has no layout, so it has no scrolling
+Element.prototype.scrollIntoView = () => {};
+
+const openStartFrom = () =>
+  fireEvent.click(within(screen.getByRole("group", { name: "Start from" })).getByRole("button"));
+
 it("lists an example once when it's in the workspace too", () => {
   const examples = [{ id: "example:puck", name: "puck", path: "/work/puck/spec.json" }];
   render(<NewSpecForm specs={[spec("puck"), spec("walk")]} examples={examples} onCreated={() => {}} />);
-  const optionsIn = (group: string) =>
-    within(screen.getByRole("group", { name: group }))
-      .getAllByRole("option")
-      .map((option) => option.textContent);
-  expect(optionsIn("Examples")).toEqual(["puck"]);
-  expect(optionsIn("In this workspace")).toEqual(["A copy of walk"]);
+  openStartFrom();
+  const options = screen.getAllByRole("option").map((option) => option.textContent);
+  expect(options).toEqual([expect.stringContaining("Blank template"), "puck", expect.stringContaining("walk")]);
 });
 
 it("names the spec after the example, unless you typed a name", () => {
   const examples = ["Puck", "Rover"].map((name) => ({ id: `example:${name}`, name, path: `/${name}` }));
-  render(<NewSpecForm specs={[]} examples={examples} onCreated={() => {}} />);
+  render(<NewSpecForm specs={[spec("walk")]} examples={examples} onCreated={() => {}} />);
   const name = screen.getByLabelText<HTMLInputElement>("Name");
-  const startFrom = (value: string) => fireEvent.change(screen.getByLabelText("Start from"), { target: { value } });
+  const startFrom = (choice: string) => {
+    openStartFrom();
+    fireEvent.click(screen.getByRole("option", { name: new RegExp(`^${choice}`) }));
+  };
 
-  startFrom("example:Puck");
+  startFrom("Puck");
   expect(name.value).toBe("Puck");
-  startFrom("example:Rover");
+  startFrom("Rover");
   expect(name.value).toBe("Rover");
-  startFrom("blank");
+  startFrom("walk");
+  expect(name.value).toBe("walk copy");
+  startFrom("Blank template");
   expect(name.value).toBe("");
 
   fireEvent.change(name, { target: { value: "mine" } });
-  startFrom("example:Puck");
+  startFrom("Puck");
   expect(name.value).toBe("mine");
 });

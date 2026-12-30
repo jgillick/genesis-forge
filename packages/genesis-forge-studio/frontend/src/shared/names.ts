@@ -7,6 +7,9 @@ export function uniqueName(base: string, taken: string[]): string {
   return name;
 }
 
+/** What a copy of an experiment is called, until you name it. */
+export const copyName = (name: string) => `${name} copy`;
+
 /** Names a $ref uses for parts of the scene, so no manager can have them. The server refuses them too. */
 const RESERVED_IDS = ["robot", "terrain", "terrain_layout", "sensors", "camera", "objects"];
 

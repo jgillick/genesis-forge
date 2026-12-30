@@ -26,6 +26,7 @@ export function PickerTags({
       {tags.map((name) => (
         <button
           key={name}
+          type="button"
           className={name === tag ? "on" : ""}
           aria-pressed={name === tag}
           onClick={() => onToggle(name)}

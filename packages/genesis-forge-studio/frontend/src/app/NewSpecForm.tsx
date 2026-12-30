@@ -3,6 +3,8 @@ import type { FormEvent } from "react";
 import { NO_AUTOFILL } from "../forms/autofill";
 import { api, errorMessage } from "../shared/api";
 import type { Example, Experiment } from "../shared/api";
+import { copyName } from "../shared/names";
+import { BLANK, StartFromPicker } from "./StartFromPicker";
 
 interface NewSpecFormProps {
   /** The specs found in the workspace, which a new one can copy */
@@ -16,16 +18,19 @@ interface NewSpecFormProps {
 /** Makes a spec in the workspace: a blank one, or a copy of an example or another spec. */
 export function NewSpecForm({ specs, examples, onCreated, onCancel }: NewSpecFormProps) {
   const [name, setName] = useState("");
-  // "blank", an example's id or a spec's id, as api.newSpec takes it
-  const [startFrom, setStartFrom] = useState("blank");
+  const [startFrom, setStartFrom] = useState(BLANK);
   const [error, setError] = useState<string | null>(null);
   // A workspace in the Genesis Forge checkout finds the checkout's examples too
   const examplePaths = new Set(examples.map(({ path }) => path));
   const ownSpecs = specs.filter(({ path }) => !examplePaths.has(path));
 
   const chooseStart = (id: string) => {
-    const nameOf = (startId: string) => examples.find((example) => example.id === startId)?.name ?? "";
-    // Keep a name you typed, but not one that was filled in from another example
+    const nameOf = (startId: string) => {
+      const copied = ownSpecs.find((spec) => spec.id === startId);
+      if (copied) return copyName(copied.name);
+      return examples.find((example) => example.id === startId)?.name ?? "";
+    };
+    // Keep a name you typed, but not one that was filled in for another choice
     const isTyped = name.trim() !== "" && name !== nameOf(startFrom);
     if (!isTyped) setName(nameOf(id));
     setStartFrom(id);
@@ -55,30 +60,7 @@ export function NewSpecForm({ specs, examples, onCreated, onCancel }: NewSpecFor
           {...NO_AUTOFILL}
         />
       </label>
-      <label>
-        Start from
-        <select className="input" value={startFrom} onChange={(event) => chooseStart(event.target.value)}>
-          <option value="blank">Blank template</option>
-          {examples.length > 0 && (
-            <optgroup label="Examples">
-              {examples.map((example) => (
-                <option key={example.id} value={example.id}>
-                  {example.name}
-                </option>
-              ))}
-            </optgroup>
-          )}
-          {ownSpecs.length > 0 && (
-            <optgroup label="In this workspace">
-              {ownSpecs.map((spec) => (
-                <option key={spec.id} value={spec.id}>
-                  A copy of {spec.name}
-                </option>
-              ))}
-            </optgroup>
-          )}
-        </select>
-      </label>
+      <StartFromPicker value={startFrom} examples={examples} specs={ownSpecs} onPick={chooseStart} />
       {error && <p className="bad small">{error}</p>}
       <div className="row-actions">
         <button className="button primary" type="submit" disabled={!name.trim()}>

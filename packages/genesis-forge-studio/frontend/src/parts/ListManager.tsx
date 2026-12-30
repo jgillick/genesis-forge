@@ -24,8 +24,11 @@ export function ListManager({ manager, title, isOpen, isWide, hasProblems, child
   // Something elsewhere can open it, like the search or a problem, while it's out of view
   const head = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (isOpen) head.current?.scrollIntoView({ block: "nearest" });
-  }, [isOpen]);
+    if (!isOpen) return;
+    // The heading stays in view while its list scrolls, but the settings under it don't
+    const opened = isWide ? head.current : head.current?.parentElement;
+    opened?.scrollIntoView({ block: isWide ? "nearest" : "start" });
+  }, [isOpen, isWide]);
   const toggle = () => select(isOpen && !isWide ? { kind: "part", part: partOfSection(section) } : selection);
   return (
     <>

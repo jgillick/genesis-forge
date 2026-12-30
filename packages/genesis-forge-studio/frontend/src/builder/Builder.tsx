@@ -46,6 +46,8 @@ interface BuilderProps {
   onOpen: (experimentId: string) => void;
   /** Called after a save, which can change the experiment's name and training defaults */
   onSaved: () => void;
+  /** Called after a copy of the experiment is made */
+  onDuplicated: (copy: Experiment) => void;
   /** Called after the experiment is deleted */
   onDeleted: () => void;
 }
@@ -58,6 +60,7 @@ export function Builder({
   toolbar,
   onOpen,
   onSaved,
+  onDuplicated,
   onDeleted,
 }: BuilderProps) {
   // The spec as edited, and what the server says about it
@@ -206,6 +209,7 @@ export function Builder({
                 exportPanel={exportPanel}
                 onShowJson={() => setShowJson(true)}
                 onOpenExperiment={onOpen}
+                onDuplicated={onDuplicated}
                 onDeleted={onDeleted}
               />,
               toolbar,

@@ -214,20 +214,39 @@
 
 /* A part's sections, with a row for each thing in them */
 .part-section {
-  margin-top: 28px;
+  margin-top: 20px;
 }
 .part-section:first-child {
-  margin-top: 16px;
+  margin-top: 8px;
 }
+/* It stays at the top while its section scrolls, so you can always add to the list */
 .part-section-head {
-  position: relative;
+  position: sticky;
+  z-index: 4;
+  /* The panel's padding would leave a gap above it */
+  top: -14px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 4px 16px;
-  min-height: 36px;
-  margin-bottom: 4px;
+  min-height: 48px;
+  padding: 8px 0 4px;
+}
+/* Covers the rows that scroll behind it, and their handles in the margin */
+.part-section-head::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 0 -16px;
+  background: var(--surface);
+}
+/* Its menu goes over the headings of the sections below */
+.part-section-head:has(.fn-picker-search) {
+  z-index: 5;
+}
+.part-panel.wide .part-section-head {
+  top: 0;
 }
 .part-section-head h2 {
   margin: 0;
@@ -407,7 +426,7 @@ h2 + .list-manager {
   text-align: left;
   cursor: pointer;
   /* Shows some of the settings under it, when something else opens it */
-  scroll-margin: 16px 0 240px;
+  scroll-margin: calc(var(--heading-height, 0px) + 16px) 0 240px;
 }
 .part-row-head:hover,
 .part-row.open > .part-row-head {
@@ -417,8 +436,8 @@ h2 + .list-manager {
 .part-row.open > .part-row-head {
   position: sticky;
   z-index: 2;
-  /* The panel's padding would leave a gap above it */
-  top: -14px;
+  /* Right below the section's heading. They overlap by a pixel, so nothing shows between them. */
+  top: calc(var(--heading-height, 0px) - 15px);
 }
 /* Its settings are beside the list, so it has no caret */
 .part-panel.wide .part-row-head {
@@ -593,8 +612,17 @@ h2 + .list-manager {
     border-right: 0;
   }
   /* Below the rail, which stays at the top */
+  .part-section-head {
+    top: 72px;
+  }
+  .part-section {
+    scroll-margin-top: 72px;
+  }
   .part-row.open > .part-row-head {
-    top: 78px;
+    top: calc(var(--heading-height, 0px) + 71px);
+  }
+  .part-row-head {
+    scroll-margin-top: calc(var(--heading-height, 0px) + 88px);
   }
   /* The tools wrap onto lines of their own rather than run off the left of the screen */
   .builder-tools {

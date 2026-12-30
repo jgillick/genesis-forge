@@ -4,6 +4,7 @@ import { partNamed } from "./parts";
 import type { Section } from "./parts";
 import { SectionAdd } from "./SectionAdd";
 import type { SpecRow } from "./specRows";
+import { usePinnedHeading } from "./usePinnedHeading";
 import { useProblemRows } from "./useProblemRows";
 
 interface PartSectionProps {
@@ -46,12 +47,13 @@ interface GroupProps extends PartSectionProps {
 
 function Group({ section, manager, rows, openRow, isWide, todo }: GroupProps) {
   const { rowsWithProblems } = useProblemRows();
+  const pinnedHeading = usePinnedHeading();
   // The events are listed by when they happen, apart from their manager
   const isOnlyManager = section.id === "event-managers";
   const isEmpty = !todo && !isOnlyManager && rows.length === 0;
   const add = <SectionAdd section={section.id} managerId={manager?.name} />;
   return (
-    <section className="part-section" aria-label={section.title ?? partNamed(section.part).name}>
+    <section ref={pinnedHeading} className="part-section" aria-label={section.title ?? partNamed(section.part).name}>
       {manager ? (
         <ListManager
           manager={manager}

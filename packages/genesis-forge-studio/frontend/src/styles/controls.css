@@ -120,12 +120,21 @@ select.input {
   flex-direction: column;
   gap: 8px;
 }
-.new-spec-form label {
+.new-spec-form label,
+.start-from {
   display: flex;
   flex-direction: column;
   gap: 4px;
   font-size: 12px;
   color: var(--text-muted);
+}
+.start-from .fn-picker-button,
+.start-from .fn-option-name {
+  font-family: inherit;
+}
+.start-from .fn-option-name {
+  font-size: 13px;
+  color: var(--text);
 }
 .new-spec-form p {
   margin: 0;

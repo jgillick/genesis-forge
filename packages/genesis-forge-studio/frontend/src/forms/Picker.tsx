@@ -73,6 +73,7 @@ export function Picker({
         />
       ) : (
         <button
+          type="button"
           className={`input fn-picker-button${current ? " mono" : ""}`}
           autoFocus={focusButton}
           onClick={start}

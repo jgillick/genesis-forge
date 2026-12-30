@@ -118,7 +118,7 @@
   margin: 0;
 }
 
-.modal.rename-spec {
+.modal.name-dialog {
   width: min(420px, calc(100vw - 32px));
 }
 

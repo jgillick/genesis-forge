@@ -164,6 +164,7 @@ export function App() {
                   onDirtyChange={setHasEdits}
                   onMissingChange={setMissingParts}
                   onSaved={loadExperiments}
+                  onDuplicated={showNewSpec}
                   onDeleted={leaveDeleted}
                   toolbar={shownView === "build" ? toolbar : null}
                   onOpen={showNewExperiment}

@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { BuilderContext } from "../builder/BuilderContext";
 import type { BuilderContextValue } from "../builder/BuilderContext";
 import { SettingSearch } from "../builder/SettingSearch";
@@ -104,6 +104,13 @@ function openBuilder(spec: SpecData, first: Selection = null, isWide = false) {
 
 // jsdom has no layout, so it has no scrolling
 Element.prototype.scrollIntoView = () => {};
+vi.stubGlobal(
+  "ResizeObserver",
+  class {
+    observe() {}
+    disconnect() {}
+  },
+);
 
 it("opens a part from the rail, a row in place, and closes the part again", () => {
   openBuilder(testSpec());

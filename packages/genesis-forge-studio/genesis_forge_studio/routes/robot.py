@@ -24,6 +24,8 @@ class RobotPreviewRequest(BaseModel):
 class PoseRequest(RobotPreviewRequest):
     #: Positions by joint name, in radians or metres
     joints: dict[str, float]
+    #: Whether these are the spec's default_pos, for every joint
+    is_starting_pose: bool = False
 
 
 class AddRobotRequest(BaseModel):
@@ -61,7 +63,9 @@ def preview_robot_glb(studio: StudioDep, key: str):
 @router.post("/preview/pose")
 async def preview_pose(studio: StudioDep, body: PoseRequest):
     folder = studio.spec_folder(body.experiment_id)
-    return await studio.previewer.pose(body.robot, folder, body.joints)
+    return await studio.previewer.pose(
+        body.robot, folder, body.joints, body.is_starting_pose
+    )
 
 
 @router.post("/preview/rays")

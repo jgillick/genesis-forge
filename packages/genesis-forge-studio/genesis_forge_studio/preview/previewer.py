@@ -24,8 +24,8 @@ REQUEST_TIMEOUT_SEC = 600
 # How long a function being tried can run. Most return right away, so one that takes this long is
 # probably in an endless loop.
 FUNCTION_TIMEOUT_SEC = 30
-# The version of the cached previews' format. Raise it when the GLB or its metadata change, so
-# previews cached in the old format aren't used.
+# The version of the cached previews' format. Raise it when the GLB, its metadata or a pose
+# change, so previews cached in the old format aren't used.
 PREVIEW_FORMAT = 4
 # The parts of scene.robot that say where the robot is. The preview is built without them, and
 # posed with them afterwards, so moving the robot doesn't rebuild it.
@@ -89,7 +89,13 @@ class Previewer:
             write_text(metadata_path, json.dumps(metadata))
         return key, json.loads(metadata_path.read_text(encoding="utf-8"))
 
-    async def pose(self, robot: dict, cwd: Path, joints: dict[str, float]) -> dict:
+    async def pose(
+        self,
+        robot: dict,
+        cwd: Path,
+        joints: dict[str, float],
+        is_starting_pose: bool = False,
+    ) -> dict:
         """
         The robot placed where ``scene.robot`` says, with its joints at the given positions.
 
@@ -100,23 +106,37 @@ class Previewer:
             cwd: The folder the robot's file is relative to, the spec's own.
             joints: Positions by joint name, in radians or metres. Joints left out stay where
                     the last pose put them.
+            is_starting_pose: Whether it's the pose the robot starts in, with every joint given.
+                    That's kept, so a spec that was open before shows posed without waiting for
+                    Genesis to start.
 
         Returns:
             ``{"links": [{"name", "pos", "quat"}, …], "lowest": z}``, with ``lowest`` the bottom
             of the robot's collision shapes, or None if it has none.
         """
+        # As floats, because the browser sends 0.0 as 0, which would give the same pose another key
         placement = {
-            "pos": list(robot.get("pos", (0, 0, 0))),
-            "quat": list(robot.get("quat", (1, 0, 0, 0))),
+            "pos": [float(value) for value in robot.get("pos", (0, 0, 0))],
+            "quat": [float(value) for value in robot.get("quat", (1, 0, 0, 0))],
         }
-        return await self._request(
+        key = self.robot_key(robot, cwd)
+        pose_key = self._hash({"joints": joints, **placement})
+        saved_pose = self.cache_dir / f"{key}.{pose_key}.json"
+        is_saved = saved_pose.exists()
+        if is_saved:
+            return json.loads(saved_pose.read_text(encoding="utf-8"))
+        pose = await self._request(
             "pose",
-            key=self.robot_key(robot, cwd),
+            key=key,
             robot=self._unplaced(robot),
             cwd=str(cwd),
             joints=joints,
             **placement,
         )
+        if is_starting_pose:
+            self.cache_dir.mkdir(parents=True, exist_ok=True)
+            write_text(saved_pose, json.dumps(pose))
+        return pose
 
     async def ground_height(self, spec: dict, cwd: Path) -> float | None:
         """
@@ -140,7 +160,9 @@ class Previewer:
             for joint in preview["joints"]
             if len(joint["dofs"]) == 1 and joint["type"] in ("revolute", "prismatic")
         ]
-        pose = await self.pose(robot, cwd, default_pose(spec, joints))
+        pose = await self.pose(
+            robot, cwd, default_pose(spec, joints), is_starting_pose=True
+        )
         if pose["lowest"] is None:
             return None
         z = robot.get("pos", (0, 0, 0))[2]
@@ -171,6 +193,11 @@ class Previewer:
             source["files"] = [
                 (str(path), path.stat().st_mtime_ns) for path in model_files(file)
             ]
+        return self._hash(source)
+
+    @staticmethod
+    def _hash(source: dict) -> str:
+        """The part of a cached file's name that says what it was built from."""
         text = json.dumps(source, sort_keys=True)
         return hashlib.sha1(text.encode()).hexdigest()[:CACHE_KEY_LENGTH]
 

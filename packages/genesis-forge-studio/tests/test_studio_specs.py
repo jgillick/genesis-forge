@@ -305,6 +305,36 @@ def test_a_cancelled_request_doesnt_leave_its_reply_for_the_next(tmp_path: Path)
     assert asyncio.run(cancel_then_ask()) == {"asked": "second"}
 
 
+def test_only_starting_poses_are_saved(tmp_path: Path):
+    class CountingPreviewer(Previewer):
+        requests = 0
+
+        async def _request(self, kind, **args):
+            self.requests += 1
+            return {"links": [], "lowest": args["pos"][2]}
+
+    robot = {"morph": "URDF", "file": "go2.urdf", "pos": [0, 0, 0.4]}
+
+    def pose(previewer, robot, knee, is_starting_pose) -> dict:
+        return asyncio.run(
+            previewer.pose(robot, tmp_path, {"knee": knee}, is_starting_pose)
+        )
+
+    first = CountingPreviewer(tmp_path / "previews")
+    starting_pose = pose(first, robot, -1.5, True)
+    pose(first, robot, -1.0, False)
+    pose(first, robot, -1.0, False)
+    assert first.requests == 3
+
+    # The next studio has it without asking Genesis, unless the robot has moved
+    second = CountingPreviewer(tmp_path / "previews")
+    assert pose(second, robot, -1.5, True) == starting_pose
+    assert pose(second, {**robot, "pos": [0.0, 0.0, 0.4]}, -1.5, True) == starting_pose
+    assert second.requests == 0
+    assert pose(second, {**robot, "pos": [0, 0, 0.5]}, -1.5, True) != starting_pose
+    assert second.requests == 1
+
+
 def test_robot_glbs_are_only_served_from_the_cache(tmp_path: Path):
     previewer = Previewer(tmp_path / "previews")
     (tmp_path / "previews").mkdir()
@@ -326,7 +356,7 @@ def test_the_ground_height_is_measured_in_the_default_pose(tmp_path: Path):
         async def robot(self, robot, cwd):
             return "key", {"joints": list(joints.values())}
 
-        async def pose(self, robot, cwd, joints):
+        async def pose(self, robot, cwd, joints, is_starting_pose=False):
             self.posed = joints
             # A hair under the millimetre, as Genesis's float32 measures a placed robot
             return {"links": [], "lowest": robot["pos"][2] - 0.3480000001}

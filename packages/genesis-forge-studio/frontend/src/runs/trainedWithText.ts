@@ -36,7 +36,11 @@ export function summaryText(data: TrainedWith, changes: SpecChange[] | null): st
   const commit = commitSummary(data.git[0]);
   if (commit) parts.push(commit);
   if (changes) {
-    parts.push(changes.length ? `${countText(changes.length, "change")} since` : "the experiment as it is now");
+    parts.push(
+      changes.length
+        ? `${countText(changes.length, "change")} to the experiment since`
+        : "experiment not changed since",
+    );
   }
   return parts.join(" · ");
 }
@@ -44,6 +48,6 @@ export function summaryText(data: TrainedWith, changes: SpecChange[] | null): st
 /** How the spec the run trained compares with the saved one. `changes` is null if it can't be compared. */
 export function specComparison(changes: SpecChange[] | null): string {
   if (changes === null) return "Copied into the run";
-  if (!changes.length) return "The same as the experiment as it's saved now";
-  return `${countText(changes.length, "change")} since, in the experiment as it's saved now:`;
+  if (!changes.length) return "Not changed since this run";
+  return `${countText(changes.length, "change")} since this run:`;
 }

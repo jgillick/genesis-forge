@@ -285,6 +285,8 @@
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
   gap: 8px 20px;
+  /* Lines each label up with its text, since a row with a button is taller */
+  align-items: baseline;
   margin: 0;
   padding: 4px 14px 14px 32px;
 }

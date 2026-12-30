@@ -17,6 +17,7 @@ interface FormContextOptions {
   preview: RobotPreview | null;
   pointAt: NonNullable<FormContextValue["pointAt"]>;
   select: (selection: Selection) => void;
+  shownSetting: string | null;
 }
 
 /** What the forms in the builder share. */
@@ -29,6 +30,7 @@ export function useFormContextValue({
   preview,
   pointAt,
   select,
+  shownSetting,
 }: FormContextOptions): FormContextValue {
   return useMemo(
     () => ({
@@ -45,8 +47,9 @@ export function useFormContextValue({
           }
         : undefined,
       pointAt,
+      shownSetting,
       open: (ref: string) => spec && select(selectionForRef(ref, spec)),
     }),
-    [registry, spec, problems, codeModules, openCode, preview, pointAt, select],
+    [registry, spec, problems, codeModules, openCode, preview, pointAt, select, shownSetting],
   );
 }

@@ -18,8 +18,8 @@ export function TryPanel({ code, functionTry, category }: TryPanelProps) {
     <section>
       <h4>Try it</h4>
       <p className="muted small">
-        Runs it on the robot as it's posed in the Robot panel, standing still. The first try builds the environment,
-        which takes a few seconds.
+        Runs it on the robot as it's posed in the 3D view, standing still. The first try builds the environment, which
+        takes a few seconds.
       </p>
       <div className="try-row">
         <select

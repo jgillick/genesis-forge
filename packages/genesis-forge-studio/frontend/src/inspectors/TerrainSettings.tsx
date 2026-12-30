@@ -1,9 +1,9 @@
 import { useContext, useState } from "react";
 import { useBuilder } from "../builder/BuilderContext";
-import { managersFor, WORLD } from "../builder/purposes";
 import { FormContext } from "../forms/formContext";
 import { ParamsForm } from "../forms/ParamsForm";
 import { filterKeys, mapValues } from "../shared/json";
+import { managerType } from "../shared/managers";
 import { refTargets } from "../shared/refs";
 import { InspectorSection } from "./InspectorSection";
 import { ManagerSettings } from "./ManagerSettings";
@@ -21,13 +21,13 @@ export function TerrainSettings() {
   const isPlane = spec.scene.terrain.type !== "layout";
   // This page shows a plane as a layout, so a manager's settings here can point to it like one
   const targets = refTargets({ ...spec, scene: { ...spec.scene, terrain } }, registry);
-  const terrainManagers = managersFor(WORLD, spec, registry);
+  const terrainManagers = spec.managers.filter((manager) => managerType(registry, manager) === "terrain");
   const [[row, column], setSelectedCell] = useState<[number, number]>([0, 0]);
   // A terrain manager can be what's selected. Once its id is gone, that selection has no page.
   const stayHere = () => select({ kind: "scene", part: "terrain" });
 
   return (
-    <InspectorSection title="Terrain" doc="The ground, as a grid of subterrains.">
+    <InspectorSection doc="The ground, as a grid of subterrains.">
       <TerrainGrid row={row} column={column} onSelect={setSelectedCell} />
       <TerrainCellSettings row={row} column={column} />
 

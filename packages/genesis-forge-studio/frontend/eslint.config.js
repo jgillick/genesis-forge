@@ -33,8 +33,9 @@ export default tseslint.config(
       ],
       // A panel you've just opened puts the focus in its first field
       "jsx-a11y/no-autofocus": "off",
-      // A region that scrolls needs the focus, so that the keys can scroll it
-      "jsx-a11y/no-noninteractive-tabindex": ["error", { roles: ["region", "tabpanel"], tags: [] }],
+      // A region that scrolls needs the focus, so that the keys can scroll it.
+      // So does an edge you can drag, so that the keys can move it.
+      "jsx-a11y/no-noninteractive-tabindex": ["error", { roles: ["region", "tabpanel", "separator"], tags: [] }],
     },
   },
   // Prettier formats the code, so ESLint leaves that alone

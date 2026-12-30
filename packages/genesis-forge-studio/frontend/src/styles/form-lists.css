@@ -68,18 +68,11 @@
 }
 /* Only where the settings have the room, in the wide layout */
 .term-args {
-  display: none;
   font-size: 12px;
   color: var(--text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.inspector.wide .term-args {
-  display: inline;
-}
-.inspector.wide .term-row {
-  grid-template-columns: minmax(0, 1fr) 96px 26px;
 }
 .term-toggle .dot {
   flex: none;
@@ -444,4 +437,9 @@
 .inspector-body > .param > .param-name,
 .inspector-body > .params > .param > .param-name {
   padding-right: 16px;
+}
+/* Joint names next to values and noise need the row to themselves */
+.inspector-body .param:has(> .param-value .per-name-key) {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
 }

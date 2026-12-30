@@ -67,7 +67,7 @@ export function ExportCode({ experimentId, dirty, problems, onOpen, onClose }: E
   };
   const onPopoverKeyDown = (event: KeyboardEvent) => {
     if (event.key !== "Escape") return;
-    // Stops the builder from closing its inspector as well
+    // Stops the builder from closing the open row as well
     event.preventDefault();
     onClose();
   };

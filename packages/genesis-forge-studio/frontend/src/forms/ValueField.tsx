@@ -6,6 +6,7 @@ import { IterationsField } from "./IterationsField";
 import { KeptLinksField } from "./KeptLinksField";
 import { ListField } from "./ListField";
 import { MapField } from "./MapField";
+import { NameField } from "./NameField";
 import { NamesField } from "./NamesField";
 import { NoisyNumber } from "./NoisyNumber";
 import { NumberInput } from "./NumberInput";
@@ -28,14 +29,17 @@ export function ValueField({ schema, value, onChange, path, offerNone }: FieldPr
   const field = { value, onChange, path };
   const variants = schema.anyOf ?? [];
 
-  // Check the path first. Only the path says that a list of strings holds joint or link names.
+  // Check the path first. Only the path says that strings are joint or link names.
   const isKeptLinks = isKeptLinksPath(path);
   if (isKeptLinks) return <KeptLinksField value={value} onChange={onChange} />;
   const namesKind = namesKindAt(path);
-  const takesNames = isStringList(schema) || variants.some(isStringList);
-  if (namesKind && takesNames) {
-    const nullable = variants.some(isNullType);
-    return <NamesField kind={namesKind} value={value} onChange={onChange} nullable={nullable} />;
+  if (namesKind) {
+    const types = variants.length ? variants : [schema];
+    const names = { kind: namesKind, value, onChange, nullable: types.some(isNullType) };
+    const takesList = types.some(isStringList);
+    if (takesList) return <NamesField {...names} />;
+    const takesOne = types.some(({ type }) => type === "string");
+    if (takesOne) return <NameField {...names} />;
   }
 
   // Next, the values that can be set for every joint at once, or for each joint

@@ -60,11 +60,6 @@
   border-color: var(--accent);
   background: var(--accent-soft);
 }
-/* Opened from the right of a page's header, it opens leftward to stay on screen */
-.item-adds .fn-picker-pop {
-  left: auto;
-  right: 0;
-}
 .fn-picker-module {
   padding: 8px 8px 3px;
   font-size: 11px;
@@ -125,9 +120,6 @@ li:not(:first-child) > .fn-picker-module {
 .fn-pick .fn-picker-pop {
   width: auto;
   right: 0;
-}
-.item-adds .fn-picker-search {
-  width: 280px;
 }
 
 /* Export to code, from the builder's toolbar */

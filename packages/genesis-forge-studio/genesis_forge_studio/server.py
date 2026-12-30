@@ -197,7 +197,7 @@ def _add_frontend(app: FastAPI) -> None:
         def frontend_missing():
             return HTMLResponse(
                 "<h1>Genesis Forge Studio</h1><p>The frontend isn't built. Run "
-                "<code>just studio</code>, or <code>just studio-dev</code> to develop it.</p>",
+                "<code>just studio-build</code>, or <code>just studio-dev</code> to develop it.</p>",
                 status_code=503,
             )
 

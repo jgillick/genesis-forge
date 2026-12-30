@@ -1,11 +1,13 @@
 import { useContext } from "react";
 import { FormContext } from "../forms/formContext";
 import { useBuilder } from "./BuilderContext";
+import { BuilderMenu } from "./BuilderMenu";
 import { CheckBanner } from "./CheckBanner";
 import { ExportCode } from "./ExportCode";
 import { FileNotice } from "./FileNotice";
 import { HistoryIcon } from "./HistoryIcon";
 import { ProblemList } from "./ProblemList";
+import { SettingSearch } from "./SettingSearch";
 import { StatusButton } from "./StatusButton";
 import type { BuildCheck } from "./useBuildCheck";
 import type { Popover } from "./usePopover";
@@ -58,26 +60,13 @@ export function BuilderToolbar({
           Not saved
         </span>
       )}
-      <button className="button ghost" onClick={onShowJson} title="The spec as JSON, read only">
-        {"{ }"} JSON
-      </button>
-      <button
-        className="button ghost"
-        onClick={buildCheck.run}
-        disabled={buildCheck.running}
-        title="Build the environment once, on the CPU, to find what only building it shows"
-      >
-        {buildCheck.running ? "Building…" : "Check build"}
-      </button>
-      <button
-        ref={exportPanel.button}
-        className="button ghost"
-        onClick={exportPanel.toggle}
-        aria-expanded={exportPanel.isOpen}
-        title="Write the spec as a project of plain Python, to go on in code"
-      >
-        Export to code
-      </button>
+      <SettingSearch />
+      <BuilderMenu
+        buildCheck={buildCheck}
+        button={exportPanel.button}
+        onShowJson={onShowJson}
+        onExport={exportPanel.open}
+      />
       {file.dirty && (
         <button className="button secondary" onClick={file.save} disabled={file.saving} title="⌘S">
           Save

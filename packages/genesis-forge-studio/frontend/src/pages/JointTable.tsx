@@ -1,9 +1,7 @@
-// The page of an actuator or action manager: a table of the joints it controls. Settings are
+// The joints an actuator or action manager controls, as a table. Settings are
 // written for name patterns, so the table shows the value each joint gets.
 import { useBuilder } from "../builder/BuilderContext";
-import type { OpenManager } from "../builder/layout";
-import { PageTitle } from "../builder/PageTitle";
-import { managerTitle } from "../builder/purposes";
+import type { OpenManager } from "../builder/openManager";
 import { humanize } from "../shared/words";
 import { actionColumn } from "./actionRange";
 import { claimFor } from "./jointClaims";
@@ -21,8 +19,7 @@ const ALWAYS_SHOWN = new Set(["default_pos", "scale"]);
 
 interface JointTableProps {
   open: OpenManager;
-  /** Open a joint, or the manager's own settings for null */
-  onSelect: (joint: string | null) => void;
+  onSelect: (joint: string) => void;
 }
 
 export function JointTable({ open, onSelect }: JointTableProps) {
@@ -34,7 +31,6 @@ export function JointTable({ open, onSelect }: JointTableProps) {
   const columns = perJointParams(params).filter((name) => ALWAYS_SHOWN.has(name) || name in manager.args);
   const action = actionColumn(manager, spec, registry, preview);
   const colours = patternColours(manager, columns);
-  const count = joints ? `${listed.length} joint${listed.length === 1 ? "" : "s"}` : "…";
   const noJointsNote =
     info?.type === "action"
       ? "It picks none of its actuator manager's joints."
@@ -42,11 +38,8 @@ export function JointTable({ open, onSelect }: JointTableProps) {
   const jointNames = listed.map((joint) => joint.name);
 
   return (
-    <div className="item-page">
-      <header className="item-page-head">
-        <PageTitle manager={manager} count={count} selected={!selected} onSettings={() => onSelect(null)} />
-        {colours.size > 0 && <PatternLegend colours={colours} />}
-      </header>
+    <div className="joint-table-wrap">
+      {colours.size > 0 && <PatternLegend colours={colours} />}
       {!joints && <p className="muted item-empty">Loading the robot's joints…</p>}
       {joints && !joints.length && <p className="muted item-empty">{noJointsNote}</p>}
       {listed.length > 0 && (
@@ -54,7 +47,7 @@ export function JointTable({ open, onSelect }: JointTableProps) {
           className="item-table joint-table"
           role="grid"
           tabIndex={0}
-          aria-label={managerTitle(spec, registry, manager).title}
+          aria-label={`Joints of ${manager.id}`}
           onKeyDown={rowArrowKeys(jointNames, selected, onSelect)}
         >
           <thead>

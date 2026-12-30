@@ -15,7 +15,6 @@ function episodeLimitSec(spec: SpecData, registry: Registry | null): number | nu
 interface TimelineProps {
   /** The events, by name */
   items: Record<string, unknown>;
-  selected: string | null;
   onSelect: (name: string) => void;
 }
 
@@ -23,7 +22,7 @@ interface TimelineProps {
  * An example episode that shows when each event happens. It helps to see how often events
  * overlap, and how much of an episode they fill.
  */
-export function Timeline({ items, selected, onSelect }: TimelineProps) {
+export function Timeline({ items, onSelect }: TimelineProps) {
   const { spec, registry } = useBuilder();
   const episodeSec = episodeLimitSec(spec, registry);
   const shownSec = episodeSec ?? OPEN_EPISODE_SEC;
@@ -47,12 +46,7 @@ export function Timeline({ items, selected, onSelect }: TimelineProps) {
         </button>
       </header>
       {lanes.map(({ key, spans, everyStep }) => (
-        <button
-          key={key}
-          className={`timeline-lane${key === selected ? " selected" : ""}`}
-          aria-pressed={key === selected}
-          onClick={() => onSelect(key)}
-        >
+        <button key={key} className="timeline-lane" onClick={() => onSelect(key)}>
           <span className="timeline-name">{key}</span>
           <span className="timeline-track">
             {spans.map(([start, end], index) => {

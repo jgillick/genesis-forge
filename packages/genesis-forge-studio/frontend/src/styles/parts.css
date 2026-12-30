@@ -1,0 +1,538 @@
+/* The builder: the rail of parts, the open one's panel, and the robot */
+
+.builder-body {
+  flex: 1;
+  min-height: 420px;
+  display: flex;
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.part-rail {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+  border-right: 1px solid var(--border);
+  overflow-y: auto;
+}
+.part-rail-button {
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 84px;
+  min-height: 56px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.part-rail-button:hover {
+  background: var(--surface-2);
+}
+.part-rail-button[aria-expanded="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.part-rail-button .dot {
+  position: absolute;
+  top: 8px;
+  right: 20px;
+  margin: 0;
+}
+.part-rail-button .dot.needed {
+  background: var(--accent);
+}
+
+.part-panel {
+  flex: none;
+  /* Wide enough for a table of joints, with the most room left for the robot */
+  width: var(--panel-width, clamp(440px, 42vw, 680px));
+  min-width: 380px;
+  /* Leaves room for the rail, and for the robot with its buttons */
+  max-width: calc(100% - 460px);
+  box-sizing: border-box;
+  overflow-y: auto;
+  padding: 14px 16px 40px;
+  border-right: 1px solid var(--border);
+}
+/* The edge between the panel and the robot. It takes no room, but is wide enough to grab. */
+.panel-resizer {
+  position: relative;
+  z-index: 5;
+  flex: none;
+  width: 8px;
+  margin: 0 -6px 0 -2px;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+}
+.panel-resizer::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+}
+.panel-resizer:is(:hover, :active, :focus-visible)::before {
+  background: var(--accent);
+}
+.panel-resizer:focus {
+  outline: none;
+}
+
+/* A part that doesn't need the robot has its room, for a list with the open row's settings beside it */
+.robot-hidden > .robot-pane {
+  display: none;
+}
+.robot-hidden > .part-panel {
+  flex: 1;
+  max-width: none;
+  border-right: 0;
+}
+.part-panel.wide {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / minmax(340px, 40%) minmax(0, 1fr);
+  padding: 0;
+  overflow: hidden;
+}
+.part-panel.wide > .part-head {
+  grid-column: 1 / -1;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--border);
+}
+.part-panel.wide > .part-list {
+  overflow-y: auto;
+  padding: 0 20px 40px;
+}
+/* Nothing to show beside an empty list */
+.part-panel.wide > .part-list:last-child {
+  grid-column: 1 / -1;
+}
+.part-detail {
+  overflow-y: auto;
+  padding: 16px 24px 40px;
+  border-left: 1px solid var(--border);
+}
+.part-detail > h2 {
+  margin: 0 0 12px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.part-detail > .inspector-body {
+  max-width: 720px;
+  padding: 0;
+}
+/* What a manager is, above its settings */
+.part-panel .inspector-body > .doc {
+  margin: 2px 0 14px;
+}
+.part-panel > .inspector-body {
+  padding: 16px 0;
+}
+.part-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+.part-head h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+}
+.part-about {
+  grid-column: 1 / -1;
+  max-width: 90ch;
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+/* The robot, with what you've clicked on it */
+.robot-pane {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.viewer-host {
+  position: relative;
+  flex: 1 1 260px;
+  min-height: 220px;
+  display: flex;
+  overflow: hidden;
+  container: viewer / inline-size;
+}
+.viewer-host > .viewer {
+  flex: 1;
+  min-width: 0;
+}
+/* A narrow view has no room for both panels in a row, so an open pose goes above the links */
+@container viewer (max-width: 490px) {
+  .pose-float.open {
+    bottom: 60px;
+    width: calc(100% - 20px);
+    max-height: calc(100% - 150px);
+  }
+  .link-panel {
+    max-width: calc(100% - 140px);
+    max-height: calc(100% - 100px);
+  }
+}
+/* Over the view rather than under it, so the robot keeps its size */
+.robot-pane > .inspector-body {
+  position: absolute;
+  z-index: 3;
+  left: 10px;
+  top: 52px;
+  width: min(320px, calc(100% - 20px));
+  box-sizing: border-box;
+  max-height: calc(100% - 114px);
+  overflow-y: auto;
+  padding: 14px 16px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.inspector-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+}
+.robot-pane > .contact-links {
+  margin: 10px;
+}
+
+/* A part's sections, with a row for each thing in them */
+.part-section {
+  margin-top: 16px;
+}
+.part-section-head {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 16px;
+  min-height: 36px;
+  margin-bottom: 4px;
+}
+.part-section-head h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+/* Its settings are the ones that are open */
+.part-section-head.open {
+  background: var(--surface-2);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.part-section-head.open > :is(h2, .list-manager) {
+  padding-left: 8px;
+}
+.list-manager {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+/* Under the title and its buttons, so they fit on one line */
+h2 + .list-manager {
+  order: 1;
+  flex: 1 0 100%;
+  margin: -8px 0 6px;
+}
+.list-manager .dot {
+  margin-left: 8px;
+}
+.list-settings {
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.list-settings:is(:hover, [aria-current], [aria-expanded="true"]) {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.part-section-adds,
+.row-adds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.part-section-about {
+  margin: -4px 0 8px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.part-section-empty {
+  margin: 0;
+  padding: 10px 8px;
+  border-top: 1px solid var(--border);
+}
+.add-item .fn-picker-button {
+  width: auto;
+  padding: 6px 10px;
+  border-color: transparent;
+  background: none;
+  color: var(--accent);
+  font-size: 13px;
+}
+.add-item .fn-picker-button::before {
+  content: "+ ";
+}
+.add-item .fn-picker-button:hover {
+  background: var(--accent-soft);
+}
+/* An open menu spans the panel, below the section's heading */
+.part-section-adds:has(.fn-picker-search),
+.part-section-adds .fn-picker:has(.fn-picker-search) {
+  flex: 1 0 100%;
+}
+/* The search takes their place */
+.part-section-head:has(.fn-picker-search) :is(.list-manager, .list-settings) {
+  display: none;
+}
+.part-section-adds .fn-picker {
+  position: static;
+}
+.part-section-adds .fn-picker-pop {
+  right: 0;
+  width: auto;
+}
+.needed-part .fn-picker-button {
+  padding: 18px;
+  border: 2px dashed var(--accent);
+  border-radius: 10px;
+  background: none;
+  color: var(--accent);
+  font-size: 15px;
+}
+.part-row {
+  border-top: 1px solid var(--border);
+}
+.part-row:last-child {
+  border-bottom: 1px solid var(--border);
+}
+.part-row-head {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px 8px;
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 8px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  /* Shows some of the settings under it, when something else opens it */
+  scroll-margin: 16px 0 240px;
+}
+.part-row-head:hover,
+.part-row.open > .part-row-head {
+  background: var(--surface-2);
+}
+/* Stays in view above its settings, so you can always close it */
+.part-row.open > .part-row-head {
+  position: sticky;
+  z-index: 2;
+  /* The panel's padding would leave a gap above it */
+  top: -14px;
+}
+/* Its settings are beside the list, so it has no caret */
+.part-panel.wide .part-row-head {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.part-panel.wide .part-row-about {
+  grid-column-start: 1;
+}
+.part-panel.wide .part-row.open > .part-row-head {
+  position: static;
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.part-row-head:hover .caret,
+.part-row.open > .part-row-head .caret {
+  color: var(--accent);
+}
+.part-row-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 500 13px var(--font-mono);
+  overflow-wrap: anywhere;
+}
+.part-row-about {
+  grid-area: 2 / 2 / auto / -1;
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.part-row-detail {
+  text-align: right;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.part-row-detail.good {
+  color: var(--ok);
+}
+.part-row-detail.bad {
+  color: var(--bad);
+}
+/* Its line shows where the settings of the open row end */
+.part-row-body {
+  padding: 0 8px 16px 12px;
+  border-left: 2px solid var(--accent);
+}
+.part-row-body .inspector-body {
+  padding: 8px 0;
+}
+/* The setting the search went to */
+.param.found {
+  border-radius: 6px;
+  background: var(--accent-soft);
+}
+.joint-values {
+  grid-column: 1 / -1;
+  min-width: 0;
+  margin-top: 8px;
+}
+.joint-table-wrap {
+  margin: 12px 0;
+  overflow-x: auto;
+}
+.joint-settings > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.joint-settings {
+  margin: 12px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.joint-settings h3 {
+  margin: 0;
+  font-size: 14px;
+}
+
+/* Finding any setting, from the top bar */
+.setting-search {
+  position: relative;
+  width: 220px;
+}
+.setting-hits {
+  width: min(420px, calc(100vw - 32px));
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+}
+.setting-hits li {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  font-size: 14px;
+}
+.setting-hits li[role="option"] {
+  cursor: pointer;
+}
+.setting-hits li[aria-selected="true"] {
+  background: var(--surface-2);
+}
+.builder-menu {
+  position: relative;
+}
+.builder-menu-items {
+  width: 300px;
+  padding: 6px;
+}
+.builder-menu-items button {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+.builder-menu-items button:hover {
+  background: var(--surface-2);
+}
+
+/* Too narrow for all three in a row, so the rail goes across the top, then the robot, then the panel */
+@media (max-width: 860px) {
+  .builder-body {
+    flex-direction: column;
+    overflow-y: auto;
+  }
+  .part-rail {
+    position: sticky;
+    z-index: 6;
+    top: 0;
+    flex-direction: row;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+    overflow-x: auto;
+  }
+  /* Small enough for every part to fit on a tablet */
+  .part-rail-button {
+    width: 72px;
+    font-size: 11px;
+  }
+  .robot-pane {
+    order: 1;
+    flex: 1 0 auto;
+    border-bottom: 1px solid var(--border);
+  }
+  .viewer-host {
+    flex: 1 0 300px;
+  }
+  .part-panel,
+  .robot-hidden > .part-panel {
+    flex: none;
+    order: 2;
+    width: auto;
+    min-width: 0;
+    max-width: none;
+    overflow: visible;
+    border-right: 0;
+  }
+  /* Below the rail, which stays at the top */
+  .part-row.open > .part-row-head {
+    top: 78px;
+  }
+  /* The tools wrap onto lines of their own rather than run off the left of the screen */
+  .builder-tools {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+}

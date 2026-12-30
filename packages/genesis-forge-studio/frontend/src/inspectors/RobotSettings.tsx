@@ -17,7 +17,7 @@ export function RobotSettings() {
       draft.scene.robot.options = value as Record<string, unknown>;
     });
   return (
-    <InspectorSection title="Robot" doc="One of Genesis's own robots, or your own URDF or MJCF file.">
+    <InspectorSection doc="One of Genesis's own robots, or your own URDF or MJCF file.">
       <RobotPicker
         onPick={(robot) => {
           // The height of the last robot is rarely right for a new one

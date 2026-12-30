@@ -29,6 +29,14 @@ export function LinkInspector({ name }: { name: string }) {
       <header className="inspector-head">
         <span className="kind">link</span>
         <h2>{name}</h2>
+        <button
+          className="icon-button inspector-close"
+          aria-label="Close"
+          title="Close (Esc)"
+          onClick={() => select(null)}
+        >
+          ×
+        </button>
       </header>
       <Row label="parent">
         {parent ? (

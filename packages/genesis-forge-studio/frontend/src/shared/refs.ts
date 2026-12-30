@@ -120,7 +120,7 @@ function rewardNamedBy(fn: Record<string, unknown>, registry: Registry | null): 
 }
 
 /** How many of the curriculum's functions and conditions name this reward, at any depth of a value. */
-export function countRewardNames(value: unknown, registry: Registry | null, reward: string): number {
+function countRewardNames(value: unknown, registry: Registry | null, reward: string): number {
   const countIn = (items: unknown[]) =>
     items.reduce<number>((total, item) => total + countRewardNames(item, registry, reward), 0);
   const isList = Array.isArray(value);

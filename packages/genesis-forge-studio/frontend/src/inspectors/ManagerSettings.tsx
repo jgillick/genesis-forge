@@ -1,4 +1,5 @@
 import { Fragment } from "react";
+import type { ReactNode } from "react";
 import { useBuilder } from "../builder/BuilderContext";
 import { ParamsForm } from "../forms/ParamsForm";
 import { Problems } from "../forms/Problems";
@@ -17,10 +18,12 @@ interface ManagerSettingsProps {
   hidden: string[];
   onRenamed: (id: string) => void;
   onRemoved: () => void;
+  /** Shown under the settings */
+  children?: ReactNode;
 }
 
 /** A manager's id and arguments, and a button to remove it. */
-export function ManagerSettings({ id, hidden, onRenamed, onRemoved }: ManagerSettingsProps) {
+export function ManagerSettings({ id, hidden, onRenamed, onRemoved, children }: ManagerSettingsProps) {
   const { spec, registry, edit } = useBuilder();
   const index = spec.managers.findIndex((candidate) => candidate.id === id);
   const manager = spec.managers[index];
@@ -87,6 +90,7 @@ export function ManagerSettings({ id, hidden, onRenamed, onRemoved }: ManagerSet
         <p className="bad">'{manager.class}' isn't a manager the catalog knows. Add its module under Your code.</p>
       )}
       {!registry && <p className="muted">Reading the catalog…</p>}
+      {children}
       <div className="inspector-foot">
         <button className="button danger" onClick={remove}>
           Remove {manager.id}

@@ -1,5 +1,4 @@
 import { useBuilder } from "../builder/BuilderContext";
-import { managerTitle } from "../builder/purposes";
 import type { ManagerData } from "../shared/api";
 import { filterKeys } from "../shared/json";
 import { JointParam } from "./JointParam";
@@ -11,14 +10,15 @@ interface JointInspectorProps {
   manager: ManagerData;
   /** The name of the joint to edit */
   joint: string;
+  onClose: () => void;
 }
 
 /**
  * One joint's settings. A value is written for a pattern, so changing it changes every joint the
  * pattern matches. "Only this joint" gives the joint its own value instead.
  */
-export function JointInspector({ manager, joint }: JointInspectorProps) {
-  const { spec, registry, edit, select } = useBuilder();
+export function JointInspector({ manager, joint, onClose }: JointInspectorProps) {
+  const { spec, registry, edit } = useBuilder();
   const joints = useManagerJoints(manager) ?? [];
   const info = joints.find(({ name }) => name === joint);
   const params = registry?.managers[manager.class]?.params ?? {};
@@ -36,19 +36,19 @@ export function JointInspector({ manager, joint }: JointInspectorProps) {
   };
 
   return (
-    <div className="inspector-body">
-      <header className="inspector-head">
-        <button className="link-button crumb" onClick={() => select({ kind: "manager", id: manager.id })}>
-          {managerTitle(spec, registry, manager).title} ›
+    <section className="joint-settings" aria-label={joint}>
+      <header>
+        <h3 className="mono">{joint}</h3>
+        <button className="icon-button" aria-label={`Close ${joint}`} title="Close (Esc)" onClick={onClose}>
+          ×
         </button>
-        <h2 className="mono">{joint}</h2>
-        {info && (
-          <p className="doc">
-            A {info.type} joint{info.limits[0] ? `, limits ${limitsText(info)}` : ""}. A value is written for a pattern,
-            so changing it changes every joint the pattern sets.
-          </p>
-        )}
       </header>
+      {info && (
+        <p className="doc">
+          A {info.type} joint{info.limits[0] ? `, limits ${limitsText(info)}` : ""}. A value is written for a pattern,
+          so changing it changes every joint the pattern sets.
+        </p>
+      )}
       {perJointParams(params).map((name) => (
         <JointParam
           key={name}
@@ -60,6 +60,6 @@ export function JointInspector({ manager, joint }: JointInspectorProps) {
           onChange={(setting) => setParam(name, setting)}
         />
       ))}
-    </div>
+    </section>
   );
 }

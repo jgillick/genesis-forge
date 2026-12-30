@@ -199,6 +199,8 @@
 /* The launch form */
 .launch {
   position: relative;
+  display: flex;
+  align-items: center;
 }
 .launch-form {
   width: 240px;
@@ -221,12 +223,9 @@
   justify-content: center;
 }
 .launch-missing {
-  font-size: 12px;
+  margin-right: 10px;
+  font-size: 13px;
   color: var(--warn);
-}
-.launch-missing ul {
-  margin: 4px 0 0;
-  padding-left: 16px;
 }
 .launch-warning {
   font-size: 13px;

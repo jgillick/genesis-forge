@@ -20,6 +20,14 @@ export function SiteInspector({ name }: { name: string }) {
       <header className="inspector-head">
         <span className="kind">site</span>
         <h2>{name}</h2>
+        <button
+          className="icon-button inspector-close"
+          aria-label="Close"
+          title="Close (Esc)"
+          onClick={() => select(null)}
+        >
+          ×
+        </button>
         <p className="doc">A point the robot's model marks on a link. A sensor added here sits exactly where it is.</p>
       </header>
       <Row label="link">

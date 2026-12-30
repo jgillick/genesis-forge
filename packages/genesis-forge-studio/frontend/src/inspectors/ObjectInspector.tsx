@@ -13,7 +13,7 @@ import { paramsFor } from "./objectParams";
 
 /** The settings of a group of objects in the scene, like obstacles: shape, count, start position and colors. */
 export function ObjectInspector({ name }: { name: string }) {
-  const { spec, registry, edit, select } = useBuilder();
+  const { spec, registry, edit, select, close } = useBuilder();
   const objects = spec.scene.objects?.[name];
   if (!objects) return <p className="muted inspector-empty">There's no object '{name}' any more.</p>;
 
@@ -63,14 +63,12 @@ export function ObjectInspector({ name }: { name: string }) {
     edit((draft) => {
       delete draft.scene.objects?.[name];
     });
-    select(null);
+    close();
   };
 
   return (
     <div className="inspector-body">
       <header className="inspector-head">
-        <span className="kind">objects</span>
-        <h2>{name}</h2>
         <p className="doc">
           {objectsLabel(objects)} in the scene. Managers take them as <span className="mono">{refId}</span>: a list of
           them, or the one object of a group of one. Give an event this group as its entity, like a reset that scatters

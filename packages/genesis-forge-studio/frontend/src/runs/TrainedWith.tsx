@@ -31,7 +31,7 @@ export function TrainedWith({ run }: { run: Run }) {
       <dl className="trained-with-list">
         {data.spec && (
           <>
-            <dt>Spec</dt>
+            <dt>Experiment</dt>
             <dd>
               <div className="trained-with-row">
                 <span>{specComparison(changes)}</span>
@@ -88,7 +88,7 @@ export function TrainedWith({ run }: { run: Run }) {
           file={`spec.json, as run ${run.id} trained it`}
           selection={null}
           dirty={false}
-          note="Read only. The spec this run copied into its log directory when it started."
+          note="Read only. This run copied the experiment into its log directory when it started."
           onClose={() => setViewingSpec(false)}
         />
       )}

@@ -122,6 +122,43 @@
   width: min(420px, calc(100vw - 32px));
 }
 
+/* Deleting an experiment */
+.modal.delete-spec {
+  width: min(460px, calc(100vw - 32px));
+  border: 1px solid var(--danger);
+  border-top-width: 5px;
+}
+.modal.delete-spec p {
+  margin: 0;
+}
+.modal.delete-spec h3 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--bad);
+}
+.modal.delete-spec h3 svg {
+  flex: none;
+}
+.modal.delete-spec .banner {
+  margin: 0;
+}
+.delete-runs {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.delete-runs.checked {
+  border-color: var(--bad);
+}
+.delete-runs span {
+  display: block;
+}
+
 /* Exporting a policy for a robot */
 .modal.deploy {
   width: min(480px, calc(100vw - 32px));

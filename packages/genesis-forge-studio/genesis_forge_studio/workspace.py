@@ -389,7 +389,7 @@ class Workspace:
             clash = self._clash(module, target)
             if clash is not None:
                 raise FileExistsError(
-                    f"this spec needs its own {module.name}, but a different "
+                    f"this experiment needs its own {module.name}, but a different "
                     f"{self.label(clash)} already exists"
                 )
             is_there = target.exists()

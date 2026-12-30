@@ -59,7 +59,9 @@ def test_a_curriculum_function_says_what_it_changed(env):
 
 
 def test_a_target_that_isnt_in_the_spec(env):
-    with pytest.raises(SpecError, match="nothing in the spec called 'rewards.cfg.x'"):
+    with pytest.raises(
+        SpecError, match="nothing in the experiment called 'rewards.cfg.x'"
+    ):
         tried._call(fn_param("rewards.cfg.x"), {}, env)
 
 

@@ -71,6 +71,12 @@ def save_spec(
     return studio.save_spec(experiment, spec, based_on)
 
 
+@router.delete("/spec")
+async def delete_spec(studio: StudioDep, experiment: str, with_runs: bool = False):
+    """Move a spec to the trash, and its runs if asked. See :meth:`Studio.delete_spec`."""
+    return await studio.delete_spec(experiment, with_runs)
+
+
 @router.post("/spec/validate")
 def validate_spec(
     studio: StudioDep,

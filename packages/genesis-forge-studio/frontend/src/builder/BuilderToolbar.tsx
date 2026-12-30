@@ -3,6 +3,7 @@ import { FormContext } from "../forms/formContext";
 import { useBuilder } from "./BuilderContext";
 import { BuilderMenu } from "./BuilderMenu";
 import { CheckBanner } from "./CheckBanner";
+import { DeleteSpec } from "./DeleteSpec";
 import { ExportCode } from "./ExportCode";
 import { FileNotice } from "./FileNotice";
 import { HistoryIcon } from "./HistoryIcon";
@@ -26,6 +27,8 @@ interface BuilderToolbarProps {
   onShowJson: () => void;
   /** Open another experiment, like the code a spec was exported to */
   onOpenExperiment: (experimentId: string) => void;
+  /** Called after the spec is deleted */
+  onDeleted: () => void;
 }
 
 /** The builder's buttons in the top bar, and the popovers under them. */
@@ -38,11 +41,13 @@ export function BuilderToolbar({
   exportPanel,
   onShowJson,
   onOpenExperiment,
+  onDeleted,
 }: BuilderToolbarProps) {
   const { experimentId } = useBuilder();
   const { problems } = useContext(FormContext);
   const { steps, undo, redo } = history;
   const [renaming, setRenaming] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   return (
     <div className="builder-tools">
       <button className="icon-button" onClick={undo} disabled={!steps.undo} title="Undo (⌘Z)" aria-label="Undo">
@@ -69,6 +74,7 @@ export function BuilderToolbar({
         onRename={() => setRenaming(true)}
         onShowJson={onShowJson}
         onExport={exportPanel.open}
+        onDelete={() => setDeleting(true)}
       />
       {file.dirty && (
         <button className="button secondary" onClick={file.save} disabled={file.saving} title="⌘S">
@@ -79,6 +85,7 @@ export function BuilderToolbar({
       {buildCheck.result && <CheckBanner result={buildCheck.result} onClose={buildCheck.dismiss} />}
       <FileNotice file={file} />
       {renaming && <RenameSpec onClose={() => setRenaming(false)} />}
+      {deleting && <DeleteSpec onDeleted={onDeleted} onClose={() => setDeleting(false)} />}
       {exportPanel.isOpen && (
         <ExportCode
           experimentId={experimentId}

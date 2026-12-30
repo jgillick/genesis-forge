@@ -9,10 +9,11 @@ interface BuilderMenuProps {
   onRename: () => void;
   onShowJson: () => void;
   onExport: () => void;
+  onDelete: () => void;
 }
 
 /** What you can do with the whole spec, besides editing and training it. */
-export function BuilderMenu({ buildCheck, button, onRename, onShowJson, onExport }: BuilderMenuProps) {
+export function BuilderMenu({ buildCheck, button, onRename, onShowJson, onExport, onDelete }: BuilderMenuProps) {
   const { open, setOpen, container } = useMenu(button);
   const choose = (action: () => void) => () => {
     setOpen(false);
@@ -37,7 +38,7 @@ export function BuilderMenu({ buildCheck, button, onRename, onShowJson, onExport
         <div className="popover builder-menu-items" role="menu">
           <button role="menuitem" onClick={choose(onRename)}>
             Rename
-            <span className="muted small">Change this spec's name. The file name stays the same.</span>
+            <span className="muted small">Change this experiment's name.</span>
           </button>
           <button role="menuitem" onClick={choose(buildCheck.run)}>
             Check build
@@ -45,11 +46,15 @@ export function BuilderMenu({ buildCheck, button, onRename, onShowJson, onExport
           </button>
           <button role="menuitem" onClick={choose(onShowJson)}>
             Show the JSON
-            <span className="muted small">View the spec file (read only).</span>
+            <span className="muted small">View the experiment's file (read only).</span>
           </button>
           <button role="menuitem" onClick={choose(onExport)}>
             Export to code
-            <span className="muted small">Create a Python project from this spec.</span>
+            <span className="muted small">Create a Python project from this experiment.</span>
+          </button>
+          <button role="menuitem" onClick={choose(onDelete)}>
+            Delete
+            <span className="muted small">Move this experiment to the trash.</span>
           </button>
         </div>
       )}

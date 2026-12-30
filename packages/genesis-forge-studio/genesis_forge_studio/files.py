@@ -9,6 +9,8 @@ import tempfile
 import time
 from pathlib import Path
 
+from send2trash import send2trash
+
 if sys.platform == "win32":
     import msvcrt
 else:
@@ -184,3 +186,15 @@ class WorkspaceLock:
 
     def release(self) -> None:
         self._lock.release()
+
+
+def move_to_trash(path: Path) -> None:
+    """
+    Move a file or folder to the computer's trash, if it's there.
+
+    Raises:
+        OSError: If it can't be moved.
+    """
+    is_there = os.path.lexists(path)
+    if is_there:
+        send2trash(path)

@@ -20,7 +20,7 @@ interface ExportCodeProps {
 
 /** Why the spec can't be exported yet, or null if it can. */
 function blockedReason(dirty: boolean, problems: number): string | null {
-  if (dirty) return "Save first: it's the saved spec that's written out.";
+  if (dirty) return "Save first: it's the saved experiment that's written out.";
   if (problems) return "Fix the problems first: the code would have them too.";
   return null;
 }
@@ -81,9 +81,10 @@ export function ExportCode({ experimentId, dirty, problems, onOpen, onClose }: E
     <div className="popover export-code" role="dialog" aria-label="Export to code" onKeyDown={onPopoverKeyDown}>
       <h3>Export to code</h3>
       <p className="muted">
-        Writes the spec as a project of plain Python, like the examples: <span className="mono">environment.py</span>,{" "}
-        <span className="mono">train.py</span> and <span className="mono">eval.py</span>. The code doesn't read the
-        spec, so from then on it's the code you change.
+        Writes this experiment as a project of plain Python, like the examples:{" "}
+        <span className="mono">environment.py</span>, <span className="mono">train.py</span> and{" "}
+        <span className="mono">eval.py</span>. The code doesn't read the experiment, so from then on it's the code you
+        change.
       </p>
       {result ? (
         <>

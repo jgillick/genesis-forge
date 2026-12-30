@@ -18,6 +18,6 @@ it("quotes only the arguments a shell would change", () => {
 
 it("sums up the seed, the commit and the spec's changes", () => {
   const change = { path: "name", before: "walk", after: "run" };
-  expect(summaryText(trainedWith, [change])).toBe("seed 1 · main @ 1a2b3c4 + 2 uncommitted · 1 spec change since");
-  expect(summaryText({ ...trainedWith, seed: null, git: [] }, [])).toBe("the spec as it is now");
+  expect(summaryText(trainedWith, [change])).toBe("seed 1 · main @ 1a2b3c4 + 2 uncommitted · 1 change since");
+  expect(summaryText({ ...trainedWith, seed: null, git: [] }, [])).toBe("the experiment as it is now");
 });

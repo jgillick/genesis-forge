@@ -16,7 +16,7 @@ interface ExperimentPickerProps {
   onSwitchWorkspace: () => void;
 }
 
-/** The open experiment's name, and a menu to open another, make a new spec or switch workspace. */
+/** The open experiment's name, and a menu to open another, make a new one or switch workspace. */
 export function ExperimentPicker({
   workspace,
   experiments,
@@ -46,7 +46,7 @@ export function ExperimentPicker({
   return (
     <div className="picker" ref={container}>
       <button ref={button} className="picker-button" onClick={toggle} aria-expanded={open} title={selected?.path}>
-        {selected && <span className={`kind kind-${selected.kind}`}>{selected.kind}</span>}
+        {selected?.kind === "code" && <span className="kind">code</span>}
         <span className="picker-name">{selected?.name ?? emptyLabel}</span>
         <span className="menu-caret" aria-hidden />
       </button>
@@ -68,9 +68,9 @@ export function ExperimentPicker({
             </button>
           </div>
           <nav>
-            <ExperimentList heading="Spec experiments" experiments={specs} selectedId={selected?.id} onPick={pick} />
+            <ExperimentList heading="Built in the studio" experiments={specs} selectedId={selected?.id} onPick={pick} />
             <ExperimentList
-              heading="Code experiments"
+              heading="From your code"
               experiments={codeExperiments}
               selectedId={selected?.id}
               onPick={pick}
@@ -89,7 +89,7 @@ export function ExperimentPicker({
               />
             ) : (
               <button className="button secondary new-spec" onClick={() => setCreating(true)}>
-                + New spec
+                + New experiment
               </button>
             )}
           </div>

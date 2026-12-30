@@ -46,6 +46,8 @@ interface BuilderProps {
   onOpen: (experimentId: string) => void;
   /** Called after a save, which can change the experiment's name and training defaults */
   onSaved: () => void;
+  /** Called after the experiment is deleted */
+  onDeleted: () => void;
 }
 
 export function Builder({
@@ -56,6 +58,7 @@ export function Builder({
   toolbar,
   onOpen,
   onSaved,
+  onDeleted,
 }: BuilderProps) {
   // The spec as edited, and what the server says about it
   const history = useSpecHistory();
@@ -187,7 +190,7 @@ export function Builder({
   };
 
   if (file.loadError) return <div className="banner error">{file.loadError}</div>;
-  if (!builder) return <p className="muted">Loading the spec…</p>;
+  if (!builder) return <p className="muted">Loading the experiment…</p>;
   return (
     <BuilderContext.Provider value={builder}>
       <FormContext.Provider value={formContext}>
@@ -203,6 +206,7 @@ export function Builder({
                 exportPanel={exportPanel}
                 onShowJson={() => setShowJson(true)}
                 onOpenExperiment={onOpen}
+                onDeleted={onDeleted}
               />,
               toolbar,
             )}

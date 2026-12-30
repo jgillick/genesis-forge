@@ -198,10 +198,6 @@
   background: var(--surface-2);
   color: var(--text-muted);
 }
-.kind-spec {
-  background: var(--accent-soft);
-  color: var(--accent);
-}
 
 /* The launch form */
 .launch {
@@ -302,6 +298,14 @@
 }
 .button.danger:hover:not(:disabled) {
   background: var(--bad-soft);
+}
+/* For something you can't easily undo, so it stands out right away */
+.button.danger-solid {
+  background: var(--danger);
+  color: #fff;
+}
+.button.danger-solid:hover:not(:disabled) {
+  filter: brightness(1.15);
 }
 .link {
   border: 0;

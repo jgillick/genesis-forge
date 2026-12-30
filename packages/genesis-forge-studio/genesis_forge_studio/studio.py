@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import threading
@@ -27,6 +28,7 @@ from .files import (
     FileChangedError,
     WorkspaceInUseError,
     WorkspaceLock,
+    move_to_trash,
     revision,
     write_text,
 )
@@ -314,7 +316,7 @@ class Studio:
 
     def tensorboard_roots(self) -> dict[str, Path]:
         """Every folder runs log to, by the name TensorBoard shows for it."""
-        roots = {"spec runs": self.workspace.state_dir / "runs"}
+        roots = {"studio runs": self.workspace.state_dir / "runs"}
         for experiment in self.workspace.experiments():
             if experiment.kind != "code":
                 continue
@@ -412,7 +414,10 @@ class Studio:
     def spec_experiment(self, experiment_id: str) -> Experiment:
         experiment = self.experiment(experiment_id)
         if experiment.kind != "spec":
-            raise HTTPException(400, f"{experiment.name} isn't a spec")
+            raise HTTPException(
+                400,
+                f"{experiment.name} is a code project, which the studio can only train",
+            )
         return experiment
 
     def spec_folder(self, experiment_id: str) -> Path:
@@ -520,6 +525,52 @@ class Studio:
             "errors": errors,
             "revision": revision(text),
         }
+
+    async def delete_spec(self, experiment_id: str, with_runs: bool = False) -> dict:
+        """
+        Move a spec's file to the computer's trash, and return where the file was. Its robot's
+        files and its Python modules stay where they are, since other specs can use them too.
+
+        Args:
+            experiment_id: The spec's experiment.
+            with_runs: Move its runs' files to the trash too: the checkpoints, videos, logs and
+                exports.
+
+        Raises:
+            HTTPException: If the spec has a run that's training or queued, its file is outside
+                the workspace, or a file can't be moved to the trash.
+        """
+        experiment = self.spec_experiment(experiment_id)
+        path = experiment.path
+        runs = self.runs.list_runs(experiment_id)
+        is_training = any(run.status in ACTIVE_STATUSES for run in runs)
+        if is_training:
+            raise HTTPException(
+                409, f"{experiment.name} is training. Stop its run before deleting it."
+            )
+        # The examples of a Genesis Forge checkout are listed too, and the checkout may be shared
+        is_in_workspace = path.parent.resolve().is_relative_to(self.workspace.root)
+        if not is_in_workspace:
+            raise HTTPException(
+                409, f"{path} is outside the workspace, so the studio won't delete it."
+            )
+        try:
+            # The runs go first. If one can't be moved, the spec is still there to try again from.
+            if with_runs:
+                for run in runs:
+                    await self.runs.delete(run)
+                    self.readers.pop(run.id, None)
+            await asyncio.to_thread(self._trash_spec, path)
+        except OSError as error:
+            raise HTTPException(
+                409, f"Couldn't move everything to the trash: {error}"
+            ) from None
+        return {"path": str(path)}
+
+    def _trash_spec(self, path: Path) -> None:
+        # A save that's running would write the file again after it's gone
+        with self._saving:
+            move_to_trash(path)
 
     def code_files(self, experiment_id: str) -> CodeFiles:
         """Your own Python modules in a spec's folder."""

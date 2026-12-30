@@ -26,9 +26,9 @@ export function TrustBanner({ workspace, onTrusted }: TrustBannerProps) {
       <div>
         <strong>Do you trust the code in this workspace?</strong>
         <p>
-          <span className="mono">{workspace}</span> has Python code, or specs that use some. The studio runs it when you
-          open, check or train an experiment, so only trust it if you know where it came from. Until then, you can look
-          around, but not train.
+          <span className="mono">{workspace}</span> has Python code, or experiments that use some. The studio runs it
+          when you open, check or train an experiment, so only trust it if you know where it came from. Until then, you
+          can look around, but not train.
         </p>
         {error && <p className="bad">Couldn't trust it: {error}</p>}
       </div>

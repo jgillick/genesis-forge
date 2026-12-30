@@ -117,7 +117,7 @@ def test_the_studios_errors_reach_the_assistant(call):
     assert "no experiment 'spec:nope.json'" in error(
         call("read_spec", experiment="spec:nope.json")
     )
-    assert "isn't a spec" in error(call("read_spec", experiment="code:walker"))
+    assert "is a code project" in error(call("read_spec", experiment="code:walker"))
 
 
 def test_genesiss_error_reaches_the_assistant(
@@ -142,6 +142,16 @@ def test_the_workspace_isnt_switched_while_a_run_is_training(
     listed = result(call("list_experiments"))
     assert listed["workspace"] == str(workspace.root)
     assert result(call("get_run", run_id=run["id"]))["status"] == "queued"
+
+
+def test_deleting_an_experiment(call, studio: Studio, trash: Path):
+    studio.lifetime.page_seen("page", unsaved_edits=True)
+    assert "unsaved edits" in error(call("delete_experiment", experiment=SPEC_ID))
+    assert not list(trash.iterdir())
+
+    studio.lifetime.page_seen("page", unsaved_edits=False)
+    result(call("delete_experiment", experiment=SPEC_ID))
+    assert [file.name for file in trash.iterdir()] == ["go2.json"]
 
 
 def test_the_workspace_isnt_switched_while_there_are_unsaved_edits(
@@ -352,7 +362,13 @@ def test_tools_that_replace_things_say_so(studio: Studio):
 
     hints = {tool.name: tool.annotations for tool in asyncio.run(scenario())}
     destructive = {name for name, hint in hints.items() if hint.destructive_hint}
-    assert destructive == {"save_spec", "write_code", "export_to_code", "stop_run"}
+    assert destructive == {
+        "save_spec",
+        "delete_experiment",
+        "write_code",
+        "export_to_code",
+        "stop_run",
+    }
     # These run the workspace's own code
     for name in ("read_spec", "check_build", "search_catalog", "try_function"):
         assert not hints[name].read_only_hint

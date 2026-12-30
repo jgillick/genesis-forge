@@ -41,25 +41,35 @@ The first time, it asks you to pick a workspace, which is the folder that holds 
 
     A workspace can include Python code, like custom reward functions, which runs when you open, check or train an experiment. The studio won't run any of it until you say that you trust the workspace.
 
-    If the workspace came from someone else, read through its `.py` files and specs before you click **Trust**.
+    If the workspace came from someone else, read through its `.py` files and the JSON files in `specs/` before you click **Trust**.
 
 ## Experiments
 
 An experiment is one environment you train. Pick one from the menu at the top left. The studio finds two kinds in your workspace:
 
-- **Specs:** a `spec.json`, or any JSON file in a `specs/` folder. A spec describes the whole environment as JSON, and the studio builds and edits it for you.
-- **Code:** a folder with an `environment.py` and a `train.py`, like the examples. The studio can train and watch these, but you edit them in your own editor.
+- **Built in the studio:** the ones you make and edit here. Each is a JSON file called a [spec](#the-spec-file), which is a `spec.json`, or any JSON file in a `specs/` folder.
+- **From your code:** a folder with an `environment.py` and a `train.py`, like the examples. The studio can train and watch these, but you edit them in your own editor.
 
 The studio looks up to three folders deep in the workspace.
 
-To start a new spec, choose **+ New spec** from the same menu. It's saved in the workspace's `specs/` folder. **Start from** sets what's in it:
+To start a new one, choose **+ New experiment** from the same menu. It's saved in the workspace's `specs/` folder. **Start from** sets what's in it:
 
 - **Go2 Walking:** a finished environment that's ready to train. Start here if you're new to this.
 - **Blank template:** a Go2 on flat ground, with no actions, observations or rewards. You'll need to add all three before it can learn anything.
 - **Unitree Humanoid Walk:** the Unitree G1, a humanoid robot, learning to walk.
 - **Puck:** a robot that learns to balance on two wheels, on flat and wavy ground.
 - **Another example:** if you run the studio from a clone of the Genesis Forge repo, it also lists the [wheeled robot navigation](../guide/examples.md) example.
-- **A copy** of a spec you already have.
+- **A copy** of an experiment you already have.
+
+### Rename or delete an experiment
+
+To change an experiment's name, choose **More**, then **Rename**, and save. Its file keeps the same name, so its past runs stay with it.
+
+To delete it, choose **More**, then **Delete**. It goes to your computer's trash. If the experiment is training, stop the run first.
+
+Its past runs are kept, but the studio doesn't show them without the experiment. To delete their policies, videos and logs too, check **Also delete its past runs**. Your robot files and Python code are always kept, since other experiments can use them.
+
+To delete a code experiment, delete its folder yourself.
 
 ### Train your own code
 
@@ -85,7 +95,7 @@ The **Build** view has the parts of your environment down the left. Click a part
 | Scene        | The [terrain](../guide/managers/terrain.md) and objects, the camera that records videos, and the simulation settings                                            |
 | Training     | The training settings, and [monitors](../guide/managers/monitor.md), which log values like the power your motors draw                                           |
 
-Each row has its name in the spec, and what it does. Click it to see its settings. A setting you haven't changed shows its default, and you click it to change it.
+Each row has its name, and what it does. Click it to see its settings. A setting you haven't changed shows its default, and you click it to change it.
 
 Observations, rewards, terminations and events are each held by a manager, which has settings of its own, like how many past steps the policy sees. The manager's name is above its list, and **Settings** next to it opens them.
 
@@ -93,9 +103,9 @@ The parts you set up on the robot itself, like its sensors, open next to it in 3
 
 If you know what a setting is called, but not where it is, type its name into **Find any setting** at the top.
 
-In a new spec, an orange dot marks a part that your robot can't train without. Open the part, and click the dashed box to add what's missing.
+In a new experiment, an orange dot marks a part that your robot can't train without. Open the part, and click the dashed box to add what's missing.
 
-Your edits aren't saved until you save them, with **Save** or ⌘S (Ctrl+S on Linux and Windows). Undo and redo are next to it. The status beside them shows any problems the studio finds in the spec, such as a reward that's missing a required setting.
+Your edits aren't saved until you save them, with **Save** or ⌘S (Ctrl+S on Linux and Windows). Undo and redo are next to it. The status beside them shows any problems the studio finds in the experiment, such as a reward that's missing a required setting.
 
 ### Pick a robot
 
@@ -148,7 +158,7 @@ The studio counts the training iterations for you, so there's nothing to set for
 
 ![Writing a reward in the studio](../media/studio/code_editor.jpg)
 
-When none of the built-in functions fit, search for "write" and choose **Write your own reward…**. The studio opens a Python file next to your spec, `my_rewards.py`, with a new reward ready to fill in:
+When none of the built-in functions fit, search for "write" and choose **Write your own reward…**. The studio opens a Python file next to your experiment's file, `my_rewards.py`, with a new reward ready to fill in:
 
 ```python
 @dataclass(kw_only=True, eq=False)
@@ -182,9 +192,7 @@ Some problems only show up when Genesis builds the environment, like a link name
 
 ### The spec file
 
-To change a spec's name, choose **More**, then **Rename**, and save. Its file keeps the same name, so its past runs stay with it.
-
-A spec is plain JSON, so you can read it, keep it in git, and see what changed between two versions. To see it in the studio, choose **More**, then **Show the JSON**. Here's part of the reward manager from [examples/basic/spec.json](https://github.com/jgillick/genesis-forge/blob/main/examples/basic/spec.json):
+The studio saves each experiment you build in a JSON file, called a spec. It's plain text, so you can read it, keep it in git, and see what changed between two versions. To see it in the studio, choose **More**, then **Show the JSON**. Here's part of the reward manager from [examples/basic/spec.json](https://github.com/jgillick/genesis-forge/blob/main/examples/basic/spec.json):
 
 ```json
 {
@@ -209,9 +217,9 @@ A spec is plain JSON, so you can read it, keep it in git, and see what changed b
 
 Choose **Train** at the top right. Set the number of environments, the number of iterations, and whether to train on the GPU or the CPU, then choose **Start run**. The defaults come from the training settings under **Training** in the Build view, where you can also choose how often to record a video.
 
-A run trains the spec as it's saved, so save your edits first. Runs share one GPU, so the studio runs one at a time and queues the rest.
+A run trains the experiment as it's saved, so save your edits first. Runs share one GPU, so the studio runs one at a time and queues the rest.
 
-If the spec is missing actions, observations or rewards, you can't train yet, and the button shows how many parts are left to fill in.
+If the experiment is missing actions, observations or rewards, you can't train yet, and the button shows how many parts are left to fill in.
 
 ### Get an alert when a run ends
 
@@ -231,11 +239,11 @@ The **Runs** view shows each run of the experiment, newest first. For the one yo
 - **Charts:** the mean reward and episode length, updating as it trains. **Show all metrics** adds a chart for every value training logs, including each of your rewards and terminations on their own.
 - **Latest video:** the newest recording, which switches to the next one when it's ready. Earlier videos are in the menu above it.
 - **Output:** everything the training script printed.
-- **Trained with:** what the run trained, so you can come back to it later. That's the random seed, the git commit and any uncommitted changes, the spec as it was when the run started, and where its checkpoints and logs are. **View as trained** opens that version of the spec.
+- **Trained with:** what the run trained, so you can come back to it later. That's the random seed, the git commit and any uncommitted changes, the experiment as it was when the run started, and where its checkpoints and logs are. **View as trained** opens that version of it.
 
 ### Compare runs
 
-**Open TensorBoard** puts the charts of all your runs on the same axes. To see what you changed between two runs, open **Trained with** on the older one. It lists what's different in the spec since that run.
+**Open TensorBoard** puts the charts of all your runs on the same axes. To see what you changed between two runs, open **Trained with** on the older one. It lists what's different in the experiment since that run.
 
 ### Play back a policy
 
@@ -243,7 +251,7 @@ The studio shows the videos recorded during training. To watch a trained policy 
 
 ### Log to Weights & Biases
 
-The studio can also send a spec's runs to [Weights & Biases](https://wandb.ai), with their metrics, videos and checkpoints. Quit the studio, add wandb to it, and log in once:
+The studio can also send an experiment's runs to [Weights & Biases](https://wandb.ai), with their metrics, videos and checkpoints. Quit the studio, add wandb to it, and log in once:
 
 ```bash
 uv tool install --upgrade --python 3.12 --torch-backend auto "genesis-forge-studio[wandb]"
@@ -252,7 +260,7 @@ uvx wandb login
 
 This command removes any other packages you've added to the studio, so [include them in it](#add-packages) too. If you installed the studio with pip, run `pip install "genesis-forge-studio[wandb]"` and `wandb login` instead.
 
-Then enter a project name under **wandb_project** in the spec's training settings, under **Training**. The studio's own charts and TensorBoard work the same as before.
+Then enter a project name under **wandb_project** in the experiment's training settings, under **Training**. The studio's own charts and TensorBoard work the same as before.
 
 !!! note
 
@@ -273,18 +281,18 @@ It also warns you about anything to sort out before you run it on the robot. For
 
 ## Export to code
 
-When your environment needs something the studio can't do, or you'd just rather work in code, choose **More**, then **Export to code**. The studio writes your spec out as a project folder, like the [examples](../guide/examples.md):
+When your environment needs something the studio can't do, or you'd just rather work in code, choose **More**, then **Export to code**. The studio writes your experiment out as a project folder, like the [examples](../guide/examples.md):
 
 | File             | What it is                                                                |
 | ---------------- | ------------------------------------------------------------------------- |
 | `environment.py` | Your environment, as a `ManagedEnvironment` with its managers written out |
-| `train.py`       | Trains it, with the same settings as the spec                             |
+| `train.py`       | Trains it, with the same settings as in the studio                        |
 | `eval.py`        | Plays back a trained policy                                               |
 | `pyproject.toml` | The project's dependencies                                                |
 
-The exported code doesn't read the spec, so from then on, the code is what you change. The studio lists the folder as a code experiment, so you can still train it and watch it there.
+The exported code doesn't read the original experiment, so from then on, the code is what you change. The studio lists the folder as a code experiment, so you can still train it and watch it there.
 
-The policies you've already trained stay with the spec, so train the project once before you run `eval.py`. If you train it in the studio, give `eval.py` the run's name, which is `studio-` and the ID at the top of the run's page:
+The policies you've already trained stay with the original, so train the project once before you run `eval.py`. If you train it in the studio, give `eval.py` the run's name, which is `studio-` and the ID at the top of the run's page:
 
 ```bash
 uv run ./eval.py -e studio-20261205-202925-9022
@@ -292,7 +300,7 @@ uv run ./eval.py -e studio-20261205-202925-9022
 
 ## Work with an AI assistant
 
-The studio has an [MCP](https://modelcontextprotocol.io) server built in, so an AI assistant like Claude Code can help with your environment. It works on the same experiments you see in the studio: it can read and change your specs, look up the built-in functions, write your own, check the build, start and watch training runs, deploy a run to a robot, and export a spec to code.
+The studio has an [MCP](https://modelcontextprotocol.io) server built in, so an AI assistant like Claude Code can help with your environment. It works on the same experiments you see in the studio: it can read, change and delete the ones you built, look up the built-in functions, write your own, check the build, start and watch training runs, deploy a run to a robot, and export an experiment to code.
 
 To add it to Claude Code on a Mac or Linux:
 
@@ -316,11 +324,11 @@ claude mcp add --transport http genesis-forge-studio http://127.0.0.1:8765/mcp
 
 Then ask for what you need, like:
 
-- "My Go2 spec falls over in the first second. What would you change?"
+- "My Go2 falls over in the first second. What would you change?"
 - "Write a reward that penalizes the base tilting, try it on the robot, and add it with a weight of -1."
 - "Train it for 200 iterations on the GPU and tell me how the reward looks."
 
-When the assistant saves a spec you have open, the studio loads the change. If you have edits of your own that aren't saved, it asks you first. **Load it** takes the assistant's version, and Undo takes you back to yours. **Keep mine** keeps your edits, which replace the file when you save.
+When the assistant saves an experiment you have open, the studio loads the change. If you have edits of your own that aren't saved, it asks you first. **Load it** takes the assistant's version, and Undo takes you back to yours. **Keep mine** keeps your edits, which replace the file when you save.
 
 ## Running the studio
 
@@ -433,6 +441,6 @@ The studio stopped while the run was training or waiting. Its checkpoints are ke
 ## Next steps
 
 - [Designing Rewards](../guide/rewards.md): what makes a reward work, and how to write your own.
-- [Spec Files](specs.md): the spec format, and using a spec in your own Python.
+- [Spec Files](specs.md): the file format the studio saves experiments in, and how to use one in your own Python.
 - [Training and Evaluating](../guide/training.md): training from the command line, once you've exported to code.
 - [Deploy to Robot](../guide/deployment.md): run your trained policy on a real robot.

@@ -89,6 +89,12 @@ export function App() {
     page.openExperiment(id);
   };
 
+  /** Leave an experiment that was just deleted, along with any unsaved edits to it. */
+  const leaveDeleted = async () => {
+    setHasEdits(false);
+    await loadExperiments();
+  };
+
   if (lifetime.stopped) return <StoppedPage />;
   if (!workspaceInfo) {
     return error ? <div className="banner error">{error}</div> : null;
@@ -158,6 +164,7 @@ export function App() {
                   onDirtyChange={setHasEdits}
                   onMissingChange={setMissingParts}
                   onSaved={loadExperiments}
+                  onDeleted={leaveDeleted}
                   toolbar={shownView === "build" ? toolbar : null}
                   onOpen={showNewExperiment}
                 />

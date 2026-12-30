@@ -16,6 +16,8 @@
   --ok: #1c7443;
   --ok-soft: #dcf2e5;
   --bad: #b8253a;
+  /* Behind white text, in light and dark */
+  --danger: #b8253a;
   --bad-soft: #fbe2e5;
   --warn: #855500;
   --warn-soft: #f9edcf;

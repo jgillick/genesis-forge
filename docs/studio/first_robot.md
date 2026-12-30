@@ -28,7 +28,7 @@ The studio keeps your environments and training runs in a folder called the work
 
 ## Start from the example
 
-The studio then asks you to start your first spec. A spec is the description of your environment: the robot, what it can sense and control, and what it's rewarded for.
+The studio then asks you to start your first experiment. An experiment is the environment you train: the robot, what it can sense and control, and what it's rewarded for.
 
 1. Name it `go2-walk`.
 2. Under **Start from**, choose **Go2 Walking**.
@@ -77,7 +77,7 @@ Next, let's see what happens when you ask the robot to keep its body lower. Go b
 
 Train it again, and compare the new video to the one from your first run. The robot now walks in a crouch.
 
-Both runs are at the top of the **Runs** view. Open the first one and expand **Trained with** to see what you've changed in the spec since.
+Both runs are at the top of the **Runs** view. Open the first one and expand **Trained with** to see what you've changed in the experiment since.
 
 ## Next steps
 

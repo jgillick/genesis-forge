@@ -29,7 +29,7 @@ def prepare_wandb(log_dir: Path) -> None:
         import wandb
     except ModuleNotFoundError:
         raise SystemExit(
-            "This spec logs to Weights & Biases, but wandb isn't installed. To install it, "
+            "This experiment logs to Weights & Biases, but wandb isn't installed. To install it, "
             f"see {WANDB_GUIDE}, or clear the wandb project in the Training settings."
         ) from None
 
@@ -41,7 +41,7 @@ def prepare_wandb(log_dir: Path) -> None:
         wandb.Api()
     except wandb.errors.UsageError:
         raise SystemExit(
-            "This spec logs to Weights & Biases, but you aren't logged in. Run "
+            "This experiment logs to Weights & Biases, but you aren't logged in. Run "
             "`uvx wandb login` in a terminal (or `wandb login`, if you installed the studio with "
             "pip), then train again."
         ) from None

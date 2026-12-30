@@ -20,11 +20,10 @@ It runs on your own computer, on a Mac with Apple silicon, Linux or Windows (Win
 
 ## How it works
 
-The studio is built on Genesis Forge, so it uses the same [managers](../guide/managers/index.md) and training as the Python framework. There are four words you'll see a lot:
+The studio is built on Genesis Forge, so it uses the same [managers](../guide/managers/index.md) and training as the Python framework. There are three words you'll see a lot:
 
 - **Workspace:** the folder on your computer where your environments and training runs are kept.
-- **Experiment:** one environment that you train. It's either a spec or a Python project.
-- **Spec:** a JSON file that describes an environment, and how to train it. The studio writes it for you.
+- **Experiment:** one environment that you train. You can build it in the studio, or write it as a Python project.
 - **Run:** one training session of an experiment, with its charts, videos and trained policies.
 
 ## Should I use the Studio or Python?
@@ -33,10 +32,10 @@ The studio is built on Genesis Forge, so it uses the same [managers](../guide/ma
 
 **Start in Python** if you want to train with a library other than RSL-RL, or your environment needs its own code in each step, beyond rewards, observations and terminations. The [Quick Start](../guide/quick_start.md) shows you how.
 
-You can also move from one to the other. [Export to code](guide.md#export-to-code) turns a spec into a regular Python project, but there's no way to turn Python back into a spec. The Studio can also train and chart the Python projects you already have.
+You can also move from one to the other. [Export to code](guide.md#export-to-code) turns an experiment into a regular Python project, but there's no way to turn Python back into one you can edit in the studio. The Studio can also train and chart the Python projects you already have.
 
 ## Next steps
 
 - [Your First Robot in the Studio](first_robot.md): go from installing the studio to a walking robot.
 - [Studio Guide](guide.md): everything the studio can do, its options, and troubleshooting.
-- [Spec Files](specs.md): the spec format, and using a spec in your own Python.
+- [Spec Files](specs.md): the file format the studio saves experiments in, and how to use one in your own Python.

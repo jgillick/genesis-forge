@@ -10,7 +10,7 @@ import { OwnModules } from "./OwnModules";
 export function YourCode() {
   return (
     <InspectorSection doc="Rewards, observations and other functions of your own, and managers. Once a module is imported, what's in it can be picked like the built-in ones.">
-      <h4>Next to the spec</h4>
+      <h4>Next to this experiment</h4>
       <OwnModules />
 
       <h4>From elsewhere</h4>

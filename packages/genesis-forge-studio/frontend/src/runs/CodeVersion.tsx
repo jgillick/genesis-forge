@@ -1,4 +1,5 @@
-import { branchName, countText, shortCommit } from "./trainedWithText";
+import { countText } from "../shared/words";
+import { branchName, shortCommit } from "./trainedWithText";
 import type { Repository } from "./trainedWithText";
 
 /** The branch and commit a repository was at when a run trained, and whether it had uncommitted changes. */

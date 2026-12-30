@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import shutil
 import sys
 from pathlib import Path
 from urllib.parse import quote
@@ -10,9 +11,11 @@ from urllib.parse import quote
 import pytest
 from fastapi.testclient import TestClient
 
+from genesis_forge_studio import files
 from genesis_forge_studio.preview import Previewer
 from genesis_forge_studio.preview.default_pose import default_pose
 from genesis_forge_studio.robots import model_files
+from genesis_forge_studio.runs import Run
 from genesis_forge_studio.server import create_app
 from genesis_forge_studio.workspace import Workspace
 
@@ -163,6 +166,122 @@ def test_new_specs_are_listed(client: TestClient):
         "/api/specs", json={"name": "x", "start_from": "example:nope"}
     )
     assert missing.status_code == 404
+
+
+def delete_spec(client: TestClient, experiment: str = SPEC_ID, **params):
+    return client.delete("/api/spec", params={"experiment": experiment, **params})
+
+
+def test_a_deleted_spec_goes_to_the_trash(
+    client: TestClient, workspace: Workspace, trash: Path
+):
+    module = workspace.root / "specs" / "my_rewards.py"
+    module.write_text("")
+    file = workspace.root / "specs" / "go2.json"
+    text = file.read_text()
+
+    assert delete_spec(client).json() == {"path": str(file)}
+    assert (trash / "go2.json").read_text() == text
+    assert module.exists()
+    listed = client.get("/api/experiments").json()["experiments"]
+    assert [experiment["id"] for experiment in listed] == ["code:walker"]
+    assert delete_spec(client).status_code == 404
+
+
+def test_a_spec_that_is_training_isnt_deleted(workspace: Workspace, trash: Path):
+    # The app isn't started here, so the run waits in the queue
+    client = TestClient(create_app(workspace), base_url="http://localhost")
+    run = {
+        "experiment_id": SPEC_ID,
+        "num_envs": 1,
+        "max_iterations": 1,
+        "device": "cpu",
+    }
+    assert client.post("/api/runs", json=run).status_code == 200
+
+    response = delete_spec(client)
+    assert response.status_code == 409
+    assert "Stop its run" in response.json()["detail"]
+    assert not list(trash.iterdir())
+
+
+def add_ended_run(workspace: Workspace, log_dir: Path) -> None:
+    """Save a run of the spec, as if it had trained the last time the studio was open."""
+    log_dir.mkdir(parents=True)
+    (log_dir / "model_0.pt").write_text("")
+    console_logs = workspace.state_dir / "logs"
+    console_logs.mkdir(parents=True, exist_ok=True)
+    (console_logs / "a-run.log").write_text("")
+    run = Run(
+        id="a-run",
+        experiment_id=SPEC_ID,
+        experiment_kind="spec",
+        name="go2",
+        log_dir=str(log_dir),
+        num_envs=1,
+        max_iterations=1,
+        device="cpu",
+        status="completed",
+    )
+    (workspace.state_dir / "runs.json").write_text(json.dumps([run.to_dict()]))
+
+
+@pytest.mark.parametrize("with_runs", [False, True])
+def test_a_specs_runs_are_only_deleted_when_asked(
+    workspace: Workspace, trash: Path, with_runs: bool
+):
+    log_dir = workspace.state_dir / "runs" / "go2" / "a-run"
+    add_ended_run(workspace, log_dir)
+    client = TestClient(create_app(workspace), base_url="http://localhost")
+
+    assert delete_spec(client, with_runs=with_runs).status_code == 200
+    trashed = {"go2.json", "a-run", "a-run.log"} if with_runs else {"go2.json"}
+    assert {file.name for file in trash.iterdir()} == trashed
+    assert log_dir.exists() is not with_runs
+    assert len(client.get("/api/runs").json()) == (0 if with_runs else 1)
+    saved = json.loads((workspace.state_dir / "runs.json").read_text())
+    assert len(saved) == (0 if with_runs else 1)
+
+
+def test_a_run_that_names_another_folder_isnt_deleted(
+    workspace: Workspace, trash: Path, tmp_path_factory
+):
+    """A workspace from someone else could list a run whose folder is one of yours."""
+    other = tmp_path_factory.mktemp("documents") / "go2" / "a-run"
+    add_ended_run(workspace, other)
+    client = TestClient(create_app(workspace), base_url="http://localhost")
+
+    assert delete_spec(client, with_runs=True).status_code == 409
+    assert (other / "model_0.pt").exists()
+    assert (workspace.root / "specs" / "go2.json").exists()
+    assert not list(trash.iterdir())
+
+
+def test_only_specs_in_the_workspace_are_deleted(
+    client: TestClient, workspace: Workspace, trash: Path, tmp_path_factory
+):
+    assert delete_spec(client, "code:walker").status_code == 400
+
+    examples = tmp_path_factory.mktemp("examples")
+    shutil.copy(workspace.root / "specs" / "go2.json", examples / "spec.json")
+    workspace.search_roots.append(examples)
+    listed = client.get("/api/experiments").json()["experiments"]
+    example = next(e for e in listed if e["path"] == str(examples / "spec.json"))
+    assert delete_spec(client, example["id"]).status_code == 409
+    assert not list(trash.iterdir())
+
+
+def test_a_file_that_cant_be_trashed_is_kept(
+    client: TestClient, workspace: Workspace, monkeypatch
+):
+    def fail(path):
+        raise PermissionError("no trash here")
+
+    monkeypatch.setattr(files, "send2trash", fail)
+    response = delete_spec(client)
+    assert response.status_code == 409
+    assert "no trash here" in response.json()["detail"]
+    assert (workspace.root / "specs" / "go2.json").exists()
 
 
 def test_a_new_spec_can_start_from_an_example(client: TestClient):

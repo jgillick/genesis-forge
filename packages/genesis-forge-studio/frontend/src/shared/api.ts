@@ -189,6 +189,10 @@ export const api = {
       json("PUT", spec),
     ),
 
+  /** Move a spec's file to the trash, and what its runs saved if asked. Fails with a 409 while it's training. */
+  deleteSpec: (experimentId: string, withRuns: boolean) =>
+    request<{ path: string }>(`/api/spec${specQuery(experimentId)}&with_runs=${withRuns}`, { method: "DELETE" }),
+
   validateSpec: (experimentId: string, spec: SpecData) =>
     request<{ errors: SpecProblem[] }>(`/api/spec/validate${specQuery(experimentId)}`, json("POST", spec)),
 

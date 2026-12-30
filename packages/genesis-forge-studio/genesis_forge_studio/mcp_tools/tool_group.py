@@ -21,7 +21,7 @@ from ..studio import Studio
 READ_ONLY = ToolAnnotations(readOnlyHint=True)
 #: The tool adds something, or runs the workspace's own code, which can do anything
 EDITS = ToolAnnotations(readOnlyHint=False, destructiveHint=False)
-#: The tool replaces what's in a file, or ends a run
+#: The tool replaces what's in a file, deletes one, or ends a run
 DESTRUCTIVE = ToolAnnotations(readOnlyHint=False, destructiveHint=True)
 
 # How the studio reports what went wrong

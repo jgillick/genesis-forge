@@ -41,7 +41,7 @@ export function OwnModules() {
                 <p className="muted small">
                   {isImported
                     ? functionsLabel(module, registry)
-                    : "Not in the spec's imports, so what's in it can't be picked."}
+                    : "Not in this experiment's imports, so what's in it can't be picked."}
                 </p>
               </li>
             );

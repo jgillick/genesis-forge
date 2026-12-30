@@ -216,7 +216,7 @@ export const functionKindOf = (category: string): FunctionKind => FUNCTION_KINDS
 
 /** What a new module starts with. */
 const MODULE_HEADER = `"""
-Your own MDP functions for this spec. Every class here can be picked in the studio, and its
+Your own MDP functions for this experiment. Every class here can be picked in the studio, and its
 fields are the settings shown there.
 """
 

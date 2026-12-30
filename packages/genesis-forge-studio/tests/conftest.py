@@ -1,11 +1,12 @@
 """Fixtures for the studio tests, which never train anything: runs are fake commands."""
 
+import shutil
 import sys
 from pathlib import Path
 
 import pytest
 
-from genesis_forge_studio import alerts
+from genesis_forge_studio import alerts, files
 from genesis_forge_studio.code import forget_modules
 from genesis_forge_studio.settings import Settings
 from genesis_forge_studio.workspace import Workspace
@@ -33,6 +34,14 @@ def notified(monkeypatch) -> list[tuple[str, ...]]:
     monkeypatch.setattr(alerts, "ask_to_notify", lambda: shown.append(("ask",)))
     monkeypatch.setattr(alerts, "notify", lambda *text: shown.append(text))
     return shown
+
+
+@pytest.fixture(autouse=True)
+def trash(tmp_path_factory, monkeypatch) -> Path:
+    """A folder that stands in for the computer's trash, so no test puts files in the real one."""
+    folder = tmp_path_factory.mktemp("trash")
+    monkeypatch.setattr(files, "send2trash", lambda path: shutil.move(path, folder))
+    return folder
 
 
 @pytest.fixture(autouse=True)

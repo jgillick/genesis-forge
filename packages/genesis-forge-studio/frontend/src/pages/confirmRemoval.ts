@@ -7,5 +7,7 @@ export function confirmRemoval(managers: ManagerData[], registry: Registry | nul
   const uses = countItemUses(managers, registry, item);
   if (uses === 0) return true;
   const places = uses > 1 ? `${uses} other places` : "another place";
-  return confirm(`'${item.name}' is used in ${places} in this spec, which won't work without it. Remove it anyway?`);
+  return confirm(
+    `'${item.name}' is used in ${places} in this experiment, which won't work without it. Remove it anyway?`,
+  );
 }

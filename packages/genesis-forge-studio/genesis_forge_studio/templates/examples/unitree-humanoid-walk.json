@@ -33,7 +33,7 @@
     },
     "robot": {
       "morph": "MJCF",
-      "file": "../../models/unitree_g1/g1_mjlab.xml",
+      "file": "../../models/unitree_g1/g1.xml",
       "pos": [0, 0, -0.035],
       "quat": [1, 0, 0, 0]
     },

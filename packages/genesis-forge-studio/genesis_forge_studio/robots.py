@@ -30,7 +30,7 @@ BUILT_IN = [
 # example also uses is a link to the example's folder, and a built wheel holds a copy of it. Only
 # add a model whose license or author allows that, with its LICENSE or NOTICE file in the folder.
 BUNDLED = [
-    {"id": "unitree_g1", "label": "Unitree G1", "kind": "Humanoid", "file": "g1_mjlab.xml"},
+    {"id": "unitree_g1", "label": "Unitree G1", "kind": "Humanoid", "file": "g1.xml"},
     {"id": "puck", "label": "Puck", "kind": "Two-wheeled balancer", "file": "puck.xml"},
 ]  # fmt: skip
 

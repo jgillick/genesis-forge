@@ -111,7 +111,7 @@ def test_a_copy_of_an_example_in_the_checkout_has_what_it_needs(workspace: Works
 @pytest.mark.parametrize(
     ("example", "robot"),
     [
-        ("unitree-humanoid-walk", "../robots/unitree_g1/g1_mjlab.xml"),
+        ("unitree-humanoid-walk", "../robots/unitree_g1/g1.xml"),
         ("puck", "../robots/puck/puck.xml"),
     ],
 )

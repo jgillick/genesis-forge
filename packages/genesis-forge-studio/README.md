@@ -64,28 +64,28 @@ left. The list is saved in `~/.config/genesis-forge-studio/settings.json` (or un
 It finds two kinds of experiment in the workspace, and in the repo's `examples/` when the
 workspace is in a Genesis Forge checkout:
 
-- **Code**: a folder with an `environment.py` and a `train.py`, like the examples. It runs as
+- **From your code**: a folder with an `environment.py` and a `train.py`, like the examples. It runs as
   `train.py --num_envs <envs> --max_iterations <iterations> --device <device> --exp_name <name>`, so
   the script has to accept those four options, and save its logs to `logs/<name>`.
-- **Spec**: a `spec.json`, or any JSON file in a `specs/` folder, describing the environment as
-  JSON (see `genesis_forge.spec`).
+- **Built in the studio**: a `spec.json`, or any JSON file in a `specs/` folder, describing the
+  environment as JSON (see `genesis_forge.spec`).
 
 Each run shows its progress, reward and episode length charts (or every metric), the latest
-training video, and TensorBoard. When a policy from a spec is ready for a real robot, **Deploy**
+training video, and TensorBoard. When a policy you built in the studio is ready for a real robot, **Deploy**
 downloads it, with a script to run it. Runs can also log to
 [Weights & Biases](https://docs.genesisforge.io/en/latest/studio/guide.html#log-to-weights-biases).
 
 A workspace can hold Python code, which the studio runs when it opens, checks or trains an
 experiment. It asks if you trust the workspace first, and runs none of its code until you do.
 
-The studio keeps its run history, and the logs and checkpoints of your specs, in the workspace's
+The studio keeps its run history, and the logs and checkpoints of what you build in the studio, in the workspace's
 `.studio/` folder.
 
 ## AI assistants (MCP)
 
 The studio serves an MCP server at `/mcp`, so an assistant like Claude Code can work on the
-same experiments: read and save specs, search the function catalog, write and try your own
-functions, check the build, start and watch runs, deploy a run to a robot, and export a spec to code.
+same experiments: read, save and delete the ones you built, search the function catalog, write and try your own
+functions, check the build, start and watch runs, deploy a run to a robot, and export one to code.
 To add it to Claude Code on a Mac or Linux:
 
 ```bash
@@ -101,7 +101,7 @@ claude mcp add genesis-forge-studio -- "$((Get-Command gf-studio).Source)" mcp
 `gf-studio mcp` passes tool calls on to the studio that's running, and starts one in the background
 if there isn't one. For a studio on another computer, connect to its `/mcp` address over HTTP.
 
-Only you can trust a workspace, so an assistant can't do that for you. When it changes a spec you have
+Only you can trust a workspace, so an assistant can't do that for you. When it changes an experiment you have
 open, the studio loads the change, and asks first if you have unsaved edits.
 
 ## Security

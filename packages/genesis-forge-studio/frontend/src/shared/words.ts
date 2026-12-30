@@ -89,3 +89,6 @@ export function humanize(name: string): string {
   const label = capitalize(spelledOut.join(" "));
   return unit ? `${label} (${unit})` : label;
 }
+
+/** A count with its noun, like "1 change" or "3 changes". */
+export const countText = (count: number, noun: string) => `${count} ${noun}${count > 1 ? "s" : ""}`;

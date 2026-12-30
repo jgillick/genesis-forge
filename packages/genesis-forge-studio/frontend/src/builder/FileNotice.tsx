@@ -7,8 +7,8 @@ export function FileNotice({ file }: { file: SpecFile }) {
     return (
       <div className="popover check-banner disk-change" role="alert">
         <div>
-          <strong>The spec's file is gone.</strong> It was moved or deleted, or isn't a spec anymore. To keep your
-          edits, put the file back and save, or copy them from {"{ }"} JSON.
+          <strong>This experiment's file is gone.</strong> It was moved or deleted, or the studio can't read it anymore.
+          To keep your edits, put the file back and save, or copy them from {"{ }"} JSON.
         </div>
       </div>
     );
@@ -17,7 +17,7 @@ export function FileNotice({ file }: { file: SpecFile }) {
   return (
     <div className="popover check-banner disk-change" role="alert">
       <div>
-        <strong>The spec's file changed</strong> while you had edits that aren't saved, maybe by an AI assistant.
+        <strong>This experiment's file changed</strong> while you had edits that aren't saved, maybe by an AI assistant.
       </div>
       <div className="disk-change-actions">
         <button

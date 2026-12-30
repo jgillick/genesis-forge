@@ -28,11 +28,7 @@ export function PosePanel() {
       )}
       {posing.error && <p className="bad small">Genesis couldn't pose it: {posing.error}</p>}
       <div className="row-actions">
-        <button
-          className="button secondary"
-          onClick={posing.loadDefaults}
-          title="Every joint back to the spec's default_pos"
-        >
+        <button className="button secondary" onClick={posing.loadDefaults} title="Every joint back to its default_pos">
           Load default_pos
         </button>
         {managers.map((actuators) => (

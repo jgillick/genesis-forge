@@ -88,6 +88,23 @@ class ExperimentTools(ToolGroup):
         """
         return self.studio.save_spec(experiment, spec, revision)
 
+    @tool(DESTRUCTIVE)
+    async def delete_experiment(self, experiment: str, with_runs: bool = False) -> dict:
+        """
+        Delete a spec experiment by moving its file to the computer's trash, where the person
+        can get it back. with_runs moves its runs there too: their checkpoints, videos, logs and
+        exports. Ask the person first, about the runs as well. Without with_runs they stay on
+        disk, but the studio only lists runs of experiments it finds. Robot files and Python
+        modules are always kept, since other experiments can use them. Refused while the
+        experiment is training, or while the person has unsaved edits. Returns the "path" the
+        file was at. A code experiment can't be deleted.
+        """
+        if self.studio.lifetime.has_unsaved_edits():
+            raise ToolError(
+                "The person has unsaved edits in the studio. Ask them to save or undo them first."
+            )
+        return await self.studio.delete_spec(experiment, with_runs)
+
     @tool(EDITS)
     async def check_build(self, experiment: str) -> dict:
         """

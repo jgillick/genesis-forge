@@ -20,7 +20,7 @@ from typing import Literal, TypedDict
 from genesis_forge.spec import SpecError
 
 from .alerts import STUDIO_ERROR_LINE, STUDIO_LINE, Alerts
-from .files import write_text
+from .files import move_to_trash, write_text
 from .processes import ProcessTree, python_env
 from .workspace import Experiment, ExperimentKind, Workspace, complete_spec
 
@@ -406,6 +406,27 @@ class RunManager:
             except asyncio.TimeoutError:
                 training.kill()
         return run
+
+    async def delete(self, run: Run) -> None:
+        """
+        Move everything a spec's run saved to the computer's trash, and take it off the list. The
+        run must have ended.
+
+        Raises:
+            PermissionError: If the run's folder isn't one that the studio made for it.
+            OSError: If its files can't be moved.
+        """
+        # The index can come from someone else, and could name any folder on the computer
+        log_dir = Path(run.log_dir).resolve()
+        runs_dir = (self.workspace.state_dir / "runs").resolve()
+        is_own_folder = log_dir.parent.parent == runs_dir and log_dir.name == run.id
+        if not is_own_folder:
+            raise PermissionError(f"{log_dir} isn't a folder the studio made for a run")
+        await asyncio.to_thread(move_to_trash, log_dir)
+        await asyncio.to_thread(move_to_trash, self.console_log_dir / f"{run.id}.log")
+        self.logs.pop(run.id, None)
+        self.runs.pop(run.id, None)
+        self._save()
 
     """
     Running

@@ -21,9 +21,9 @@ export function RenameSpec({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <Dialog label="Rename the spec" className="rename-spec" onClose={onClose}>
+    <Dialog label="Rename this experiment" className="rename-spec" onClose={onClose}>
       <header className="modal-head">
-        <h3>Rename the spec</h3>
+        <h3>Rename this experiment</h3>
       </header>
       <form className="new-spec-form" onSubmit={rename}>
         <label>
@@ -37,7 +37,7 @@ export function RenameSpec({ onClose }: { onClose: () => void }) {
             {...NO_AUTOFILL}
           />
         </label>
-        <p className="muted small">The file name stays the same, so past runs stay with the spec.</p>
+        <p className="muted small">The file name stays the same, so past runs stay with the experiment.</p>
         <div className="row-actions">
           <button className="button primary" type="submit" disabled={!newName}>
             Rename

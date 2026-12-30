@@ -10,9 +10,10 @@ interface WelcomeProps {
 export function Welcome({ examples, onCreated }: WelcomeProps) {
   return (
     <div className="empty welcome">
-      <h2>Start your first spec</h2>
+      <h2>Start your first experiment</h2>
       <p className="muted">
-        A spec describes a robot's environment: its scene, what it controls and senses, and what it's rewarded for.
+        An experiment is an environment for your robot to learn in: its scene, what it controls and senses, and what
+        it's rewarded for.
       </p>
       <div className="welcome-form">
         <NewSpecForm specs={[]} examples={examples} onCreated={onCreated} />

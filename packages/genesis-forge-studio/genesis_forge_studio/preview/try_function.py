@@ -148,8 +148,8 @@ def _call(fn: dict, spec: dict, env: SpecEnvironment) -> dict:
         target, _ = split_method(ref, functions)
         if target not in targets:
             raise SpecError(
-                f"there's nothing in the spec called '{ref}' that one function can use. Add "
-                "it to the spec before you try this",
+                f"there's nothing in the experiment called '{ref}' that one function can use. "
+                "Add it before you try this",
                 "fn",
             )
     resolver = Resolver(registry, targets, env.num_envs, functions)

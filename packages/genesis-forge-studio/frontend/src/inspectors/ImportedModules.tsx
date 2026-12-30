@@ -29,7 +29,7 @@ export function ImportedModules() {
   return (
     <>
       <p className="muted small">
-        For code outside the spec's folder. Install its package in the Python environment the studio runs in, for
+        For code outside this experiment's folder. Install its package in the Python environment the studio runs in, for
         example with <span className="mono">pip install -e path/to/your/package</span>, then add it here by its import
         name, like <span className="mono">my_robots.rewards</span>. Any custom managers in it then show up in Add a
         manager.

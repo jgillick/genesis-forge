@@ -1,13 +1,11 @@
 // How the Trained with panel words a run's spec, code and command
 import type { TrainedWith } from "../shared/api";
 import type { SpecChange } from "./specChanges";
+import { countText } from "../shared/words";
 
 const SHORT_COMMIT_LENGTH = 7;
 
 export type Repository = TrainedWith["git"][number];
-
-/** A count with its noun, like "1 change" or "3 changes". */
-export const countText = (count: number, noun: string) => `${count} ${noun}${count > 1 ? "s" : ""}`;
 
 export const branchName = (repository: Repository) => repository.branch ?? "detached";
 
@@ -38,7 +36,7 @@ export function summaryText(data: TrainedWith, changes: SpecChange[] | null): st
   const commit = commitSummary(data.git[0]);
   if (commit) parts.push(commit);
   if (changes) {
-    parts.push(changes.length ? `${countText(changes.length, "spec change")} since` : "the spec as it is now");
+    parts.push(changes.length ? `${countText(changes.length, "change")} since` : "the experiment as it is now");
   }
   return parts.join(" · ");
 }
@@ -46,6 +44,6 @@ export function summaryText(data: TrainedWith, changes: SpecChange[] | null): st
 /** How the spec the run trained compares with the saved one. `changes` is null if it can't be compared. */
 export function specComparison(changes: SpecChange[] | null): string {
   if (changes === null) return "Copied into the run";
-  if (!changes.length) return "The same as the spec as it's saved now";
-  return `${countText(changes.length, "change")} since, in the spec as it's saved now:`;
+  if (!changes.length) return "The same as the experiment as it's saved now";
+  return `${countText(changes.length, "change")} since, in the experiment as it's saved now:`;
 }

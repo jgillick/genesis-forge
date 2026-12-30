@@ -4,7 +4,9 @@ INSTRUCTIONS = """
 Genesis Forge Studio builds and trains reinforcement learning environments for robots,
 with the Genesis Forge framework. An experiment is either a spec (a JSON file that
 describes the whole environment, which these tools can edit) or a code project (a folder
-with environment.py and train.py, which they can only train).
+with environment.py and train.py, which they can only train). The studio shows the person
+both as experiments, so call a spec "your experiment" when you talk to them, and keep "spec"
+for its JSON.
 
 A spec has a `scene` (the robot, terrain, sensors, objects and camera), a list of
 `managers`, and the `training` settings. Each manager is {"id", "class", "args"}. In args:

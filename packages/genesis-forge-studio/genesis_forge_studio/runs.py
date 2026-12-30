@@ -58,6 +58,7 @@ ANSI_CODE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 # rsl_rl prints this at the top of every iteration's summary, counting from 0
 ITERATION_LINE = re.compile(r"Learning iteration (\d+)/(\d+)")
 ETA_LINE = re.compile(r"ETA:\s*([0-9:.]+)")
+ITERATION_TIME_LINE = re.compile(r"Iteration time:\s*([0-9.]+)s")
 # rsl_rl's checkpoints, by the iteration they were saved at
 CHECKPOINT_FILE = re.compile(r"model_(\d+)\.pt")
 # The lines that start each stage. The examples' train.py and the studio's both print where
@@ -80,6 +81,7 @@ class Progress(TypedDict, total=False):
 
     iteration: int
     total_iterations: int
+    iteration_sec: float
     eta: str
     stage: RunStage
 
@@ -105,6 +107,8 @@ class Run:
     exit_code: int | None = None
     iteration: int = 0
     total_iterations: int | None = None
+    #: How long the latest iteration took
+    iteration_sec: float | None = None
     eta: str | None = None
     #: What the run is doing before its first iteration, and None after that
     stage: RunStage | None = None
@@ -544,8 +548,8 @@ class RunManager:
     @staticmethod
     def parse_progress(line: str) -> Progress:
         """
-        The progress a line of training output reports, if any: the iteration, its total, the ETA,
-        or the stage it's reached before the first iteration.
+        The progress a line of training output reports, if any: the iteration, its total, how
+        long it took, the ETA, or the stage it's reached before the first iteration.
         """
         line = ANSI_CODE.sub("", line)
         iteration = ITERATION_LINE.search(line)
@@ -554,6 +558,9 @@ class RunManager:
                 "iteration": int(iteration.group(1)) + 1,
                 "total_iterations": int(iteration.group(2)),
             }
+        iteration_time = ITERATION_TIME_LINE.search(line)
+        if iteration_time:
+            return {"iteration_sec": float(iteration_time.group(1))}
         eta = ETA_LINE.search(line)
         if eta:
             return {"eta": eta.group(1)}
@@ -567,6 +574,8 @@ class RunManager:
         """Update a run with what a line of its output said."""
         if "eta" in progress:
             run.eta = progress["eta"]
+        elif "iteration_sec" in progress:
+            run.iteration_sec = progress["iteration_sec"]
         elif "iteration" in progress:
             run.iteration = progress["iteration"]
             run.total_iterations = progress["total_iterations"]

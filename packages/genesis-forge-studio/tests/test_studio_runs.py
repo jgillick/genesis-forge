@@ -24,6 +24,7 @@ print("Logging to: logs/walker")
 print("Actor Model: MLPModel(")
 for i in range(3):
     print(f"\x1b[1m Learning iteration {i}/3 \x1b[0m")
+    print(f"                         Iteration time: 1.2{i}s")
     print(f"                                    ETA: 0:00:0{3 - i}")
     time.sleep(0.05)
 """
@@ -35,6 +36,9 @@ def test_parse_progress():
         "total_iterations": 155,
     }
     assert RunManager.parse_progress("        ETA: 0:12:07") == {"eta": "0:12:07"}
+    assert RunManager.parse_progress("     Iteration time: 2.31s") == {
+        "iteration_sec": 2.31
+    }
     assert RunManager.parse_progress("Mean reward: 3.2") == {}
     # The stages before the first iteration
     assert RunManager.parse_progress("Logging to: logs/go2") == {"stage": "building"}
@@ -78,6 +82,7 @@ def test_a_run_reports_progress_and_output(workspace: Workspace):
     assert run.status == "completed"
     assert run.exit_code == 0
     assert (run.iteration, run.total_iterations, run.eta) == (3, 3, "0:00:01")
+    assert run.iteration_sec == 1.22
     # Its stages ended with the first iteration
     assert (run.stage, run.stage_at) == (None, None)
     assert Path(run.log_dir) == workspace.root / "walker" / "logs" / f"studio-{run.id}"
@@ -93,7 +98,7 @@ def test_a_run_reports_progress_and_output(workspace: Workspace):
     lines, count = manager.log(run.id).since(0)
     # Colors are stripped, and the studio notes the command and how it ended
     assert lines[0].startswith("[studio] $ ")
-    assert "Learning iteration 2/3" in lines[-3]
+    assert "Learning iteration 2/3" in lines[-4]
     assert lines[-1] == "[studio] exited with code 0"
     assert count == len(lines)
     new, _ = manager.log(run.id).since(count - 1)

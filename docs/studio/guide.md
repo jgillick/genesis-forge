@@ -241,7 +241,7 @@ The alerts show on the computer that's training, so you won't see them for a stu
 
 The **Runs** view shows each run of the experiment, newest first. For the one you pick, it shows:
 
-- **Progress:** the iteration it's on, and about how long it has left. **Stop** ends it early, and the checkpoints saved so far are kept.
+- **Progress:** the iteration it's on, how long each one takes, and about how long the run has left. **Stop** ends it early, and the checkpoints saved so far are kept.
 - **Charts:** the mean reward and episode length, updating as it trains. **Show all metrics** adds a chart for every value training logs, including each of your rewards and terminations on their own.
 - **Latest video:** the newest recording, which switches to the next one when it's ready. Earlier videos are in the menu above it.
 - **Output:** everything the training script printed.

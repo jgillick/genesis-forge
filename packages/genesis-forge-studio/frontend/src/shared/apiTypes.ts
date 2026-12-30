@@ -99,6 +99,8 @@ export interface Run {
   exit_code: number | null;
   iteration: number;
   total_iterations: number | null;
+  /** How long the latest iteration took, in seconds */
+  iteration_sec: number | null;
   eta: string | null;
   /** What the run is doing before its first iteration, and since when */
   stage: "loading" | "building" | "first_iteration" | null;

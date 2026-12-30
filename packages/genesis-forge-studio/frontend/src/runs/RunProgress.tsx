@@ -41,6 +41,11 @@ export function RunProgress({ run }: { run: Run }) {
       <div className="progress-text">
         <span>
           Iteration <strong>{run.iteration.toLocaleString()}</strong> of {total.toLocaleString()}
+          {run.iteration_sec != null && (
+            <span className="muted" title="How long the latest iteration took">
+              {` · ${run.iteration_sec.toFixed(2)}s per iteration`}
+            </span>
+          )}
         </span>
         <span className="muted">{progressNote(run)}</span>
       </div>

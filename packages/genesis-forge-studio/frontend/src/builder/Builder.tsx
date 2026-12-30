@@ -6,7 +6,10 @@ import { FormContext } from "../forms/formContext";
 import { usePosing } from "../robot/usePosing";
 import type { ViewHandle } from "../robot/view";
 import { missingParts } from "../parts/missingParts";
-import { partOf, rowKeyOf, specRows } from "../parts/specRows";
+import { useIsNarrow } from "../parts/useIsNarrow";
+import { useOpenPart } from "../parts/useOpenPart";
+import { partNamed } from "../parts/parts";
+import { rowKeyOf, specRows } from "../parts/specRows";
 import type { Experiment, SpecProblem } from "../shared/api";
 import { BuilderBody } from "./BuilderBody";
 import { BuilderContext } from "./BuilderContext";
@@ -70,7 +73,9 @@ export function Builder({
   // Everything in the spec, and which part is open
   const { modules } = catalog;
   const rows = useMemo(() => (spec ? specRows(spec, registry) : []), [spec, registry]);
-  const part = spec && partOf(page, rows, spec, registry);
+  const part = useOpenPart(page, rows, spec, registry);
+  const isNarrow = useIsNarrow();
+  const isWide = part !== null && !partNamed(part).showsRobot && !isNarrow;
   const missing = useMemo(() => missingParts(rows, registry), [rows, registry]);
   // Join the list into one string, so the parent is only told when what's missing changes
   const missingText = missing.map(({ todo }) => todo).join("\n");
@@ -111,12 +116,13 @@ export function Builder({
     if (selection?.kind === "link" || selection?.kind === "site") select(null);
     else if (selection?.kind === "manager" && selection.item && openRow === `manager:${selection.id}`)
       select({ kind: "manager", id: selection.id });
-    else if (openRow) close();
+    // A wide part always has a row open, so there's only the panel to close
+    else if (openRow && !isWide) close();
     else if (part) select(null);
   };
   const problemsOpen = problemList.isOpen && problems.length > 0;
-  useEscapeKey(problemsOpen ? problemList.closeToButton : goBack);
   const root = useRef<HTMLDivElement>(null);
+  useEscapeKey(root, problemsOpen ? problemList.closeToButton : goBack);
   useSaveAndUndoKeys({ root, save, undo, redo });
 
   const formContext = useFormContextValue({
@@ -145,7 +151,6 @@ export function Builder({
         select,
         close,
         rows,
-        buildCheck,
         addSensor,
         addManager,
         addObjects,
@@ -161,7 +166,6 @@ export function Builder({
       select,
       close,
       rows,
-      buildCheck,
       addSensor,
       addManager,
       addObjects,
@@ -202,6 +206,7 @@ export function Builder({
           <BuilderBody
             panels={panels}
             part={part}
+            isWide={isWide}
             missing={missing}
             robot={robot}
             pointed={pointed}

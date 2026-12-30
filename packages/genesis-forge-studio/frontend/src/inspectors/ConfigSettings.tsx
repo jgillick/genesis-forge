@@ -33,6 +33,8 @@ export function ConfigSettings({ doc, sections }: ConfigSettingsProps) {
               params={configParams(config)}
               args={config}
               path={`training.cfg.${key}`}
+              // Taking a setting out would take its row away too, because the rows come from the config
+              canUnset={false}
               onChange={(changed) =>
                 edit((draft) => {
                   draft.training = { ...draft.training, cfg: { ...cfg, [key]: changed } };

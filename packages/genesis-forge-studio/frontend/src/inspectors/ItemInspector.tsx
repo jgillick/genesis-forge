@@ -1,7 +1,7 @@
 import { useBuilder } from "../builder/BuilderContext";
 import { ItemEditor } from "../forms/ItemEditor";
 import { confirmRemoval } from "../pages/confirmRemoval";
-import { itemGroupOf, itemWord } from "../pages/items";
+import { getItemNames, itemGroupOf, itemWord } from "../pages/items";
 import { isPlainObject } from "../shared/json";
 import { managerPath } from "../shared/managers";
 import { itemNameProblem } from "../shared/names";
@@ -35,7 +35,7 @@ export function ItemInspector({ id, itemName }: ItemInspectorProps) {
       draft.managers[index].args[group.param] = next;
     });
   const rename = (to: string) => {
-    const problem = itemNameProblem(to, Object.keys(items));
+    const problem = itemNameProblem(to, getItemNames(manager, registry));
     if (problem) return problem;
     edit((draft) => {
       draft.managers = renameItem(draft.managers, registry, place, to);

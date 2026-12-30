@@ -51,6 +51,13 @@ export function itemsIn(manager: ManagerData, param: string): Record<string, unk
   return isPlainObject(items) ? items : {};
 }
 
+/**
+ * The names of all of a manager's items. A new item needs a name that none of them has, because an
+ * event manager refuses the same name in two of its arguments.
+ */
+export const getItemNames = (manager: ManagerData, registry: Registry | null): string[] =>
+  itemGroupsOf(manager, registry).flatMap(({ param }) => Object.keys(itemsIn(manager, param)));
+
 /** The group that has the item with this name. */
 export function itemGroupOf(
   manager: ManagerData | undefined,
@@ -95,10 +102,10 @@ const argumentText = (value: unknown) =>
   String(typeof value === "number" ? Number(value.toPrecision(SUMMARY_DIGITS)) : value);
 
 /**
- * The function an item holds: its full name, its name without the module, and a line with its
+ * The function an item holds: its name without the module, and a line with its
  * number, text and yes/no arguments, like "target_height 0.3 · sigma 0.25".
  */
-export function itemFunction(value: unknown): { fn: string; short: string; summary: string } {
+export function itemFunction(value: unknown): { short: string; summary: string } {
   const item = isPlainObject(value) ? value : {};
   const call = isPlainObject(item.fn) ? item.fn : {};
   const fn = String(call.$fn ?? call.$code ?? "");
@@ -110,7 +117,7 @@ export function itemFunction(value: unknown): { fn: string; short: string; summa
   const hasIterations = isPlainObject(iterations);
   if (hasIterations) parts.push(`iterations ${Object.keys(iterations).join(", ")}`);
   const summary = parts.join(" · ");
-  return { fn, short: functionName(fn), summary };
+  return { short: functionName(fn), summary };
 }
 
 /** The word for an item, from the name of its class, like "reward" for "RewardConfig". */

@@ -1,5 +1,6 @@
 // What's open in the builder: a part of the spec, one of its rows, or something on the robot
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { ShownSetting } from "../forms/formContext";
 import { hashParams, navigate, setHash } from "../app/nav";
 import { onlyLookedAt, parseSelection, selectionFromHash, selectionHashItem } from "./selection";
 import type { Selection } from "./selection";
@@ -8,16 +9,17 @@ interface OpenState {
   selection: Selection;
   /** What the panel shows while the selection is a quick look at a link or site */
   page: Selection;
-  /** The path of a setting to show, which its form may have left out because it isn't set */
-  setting: string | null;
+  /** A setting to show, which its form may have left out because it isn't set */
+  setting: ShownSetting | null;
 }
 
 // Where a spec starts, with the robot to pick
 const FIRST_OPEN: Selection = { kind: "part", part: "robot" };
 
-const opened = (selection: Selection): OpenState => ({
+/** Opens a selection. A quick look keeps the page that's open. */
+const opened = (selection: Selection, page: Selection): OpenState => ({
   selection,
-  page: onlyLookedAt(selection) ? null : selection,
+  page: onlyLookedAt(selection) ? page : selection,
   setting: null,
 });
 
@@ -27,7 +29,7 @@ export function useBuilderPanels(experimentId: string) {
   const [open, setOpen] = useState<OpenState>(() => {
     const remembered = localStorage.getItem(rememberedKey);
     const first = remembered === null ? FIRST_OPEN : (parseSelection(remembered) ?? null);
-    return opened(selectionFromHash(experimentId) ?? first);
+    return opened(selectionFromHash(experimentId) ?? first, first);
   });
   const { selection, page, setting } = open;
 
@@ -45,7 +47,7 @@ export function useBuilderPanels(experimentId: string) {
     const onPop = () => {
       const urlExperiment = hashParams().get("experiment");
       if (urlExperiment !== experimentId) return;
-      setOpen(opened(selectionFromHash(experimentId) ?? null));
+      setOpen((current) => opened(selectionFromHash(experimentId) ?? null, current.page));
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
@@ -59,13 +61,13 @@ export function useBuilderPanels(experimentId: string) {
    * Open something. Clicking a link or site is a quick look, which leaves the panel as it is. Null
    * closes a quick look, or else the panel.
    */
-  const select = useCallback((requested: Selection, settingToShow: string | null = null) => {
+  const select = useCallback((requested: Selection, settingPath?: string) => {
     navigate();
     const current = openRef.current;
     const closesQuickLook = !requested && onlyLookedAt(current.selection);
     const next = closesQuickLook ? current.page : requested;
     const nextPage = onlyLookedAt(next) ? current.page : next;
-    setOpen({ selection: next, page: nextPage, setting: settingToShow });
+    setOpen({ selection: next, page: nextPage, setting: settingPath === undefined ? null : { path: settingPath } });
   }, []);
 
   return { selection, page, setting, select };

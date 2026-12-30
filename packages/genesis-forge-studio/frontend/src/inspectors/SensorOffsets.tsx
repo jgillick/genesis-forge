@@ -15,7 +15,7 @@ export function SensorOffsets({ name, sensor }: SensorOffsetsProps) {
   const editSensor = useEditSensor(name);
   return (
     <>
-      <Row label="pos_offset" hint="Metres, in the link's frame">
+      <Row label="pos_offset" path={`scene.sensors.${name}.pos_offset`} hint="Metres, in the link's frame">
         <ValueField
           schema={vector(3)}
           value={sensor.pos_offset ?? NO_OFFSET}
@@ -27,7 +27,7 @@ export function SensorOffsets({ name, sensor }: SensorOffsetsProps) {
           path={`scene.sensors.${name}.pos_offset`}
         />
       </Row>
-      <Row label="euler_offset" hint="Degrees: roll, pitch, yaw">
+      <Row label="euler_offset" path={`scene.sensors.${name}.euler_offset`} hint="Degrees: roll, pitch, yaw">
         <ValueField
           schema={vector(3)}
           value={sensor.euler_offset ?? NO_OFFSET}

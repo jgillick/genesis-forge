@@ -6,12 +6,14 @@ import type { BuilderContextValue } from "../builder/BuilderContext";
 import { SettingSearch } from "../builder/SettingSearch";
 import type { Selection } from "../builder/selection";
 import { FormContext } from "../forms/formContext";
+import type { ShownSetting } from "../forms/formContext";
 import type { ManagerInfo, Registry, Schema, SpecData } from "../shared/api";
 import { testRegistry, testSpec } from "../shared/testSpec";
 import { missingParts } from "./missingParts";
 import { PartPage } from "./PartPage";
 import { PartRail } from "./PartRail";
-import { partOf, rowKeyOf, specRows } from "./specRows";
+import { rowKeyOf, specRows } from "./specRows";
+import { useOpenPart } from "./useOpenPart";
 
 const items = (kind: string): Schema => ({
   type: "object",
@@ -35,6 +37,13 @@ const registry: Registry = {
     PositionActionManager: manager("action"),
     RewardManager: manager("reward", "reward"),
     ObservationManager: manager("observation", "observation"),
+    EventManager: {
+      ...manager("event"),
+      params: {
+        on_reset: { required: false, schema: items("event") },
+        on_interval: { required: false, schema: items("event") },
+      },
+    },
   }),
   functions: {
     "rewards.base_height": fn(
@@ -43,6 +52,7 @@ const registry: Registry = {
       "Penalize being far from a height.",
     ),
     "observations.base_height": fn("observation"),
+    "events.push": fn("event"),
   },
 };
 
@@ -51,18 +61,19 @@ function openBuilder(spec: SpecData, first: Selection = null, isWide = false) {
   let current = spec;
   function Builder() {
     const [shown, setShown] = useState(spec);
-    const [open, setOpen] = useState<{ selection: Selection; setting?: string }>({ selection: first });
+    const [open, setOpen] = useState<{ selection: Selection; setting?: ShownSetting }>({ selection: first });
     current = shown;
     const { selection } = open;
     const rows = specRows(shown, registry);
     const missing = missingParts(rows, registry);
-    const part = partOf(selection, rows, shown, registry);
+    const part = useOpenPart(selection, rows, shown, registry);
     const edit = (change: (draft: SpecData) => void) => {
       const draft = structuredClone(shown);
       change(draft);
       setShown(draft);
     };
-    const select = (next: Selection, setting?: string) => setOpen({ selection: next, setting });
+    const select = (next: Selection, setting?: string) =>
+      setOpen({ selection: next, setting: setting === undefined ? undefined : { path: setting } });
     const close = () => select(part && { kind: "part", part });
     const builder = {
       spec: shown,
@@ -174,11 +185,42 @@ it("trains with the first privileged observation", () => {
   expect(specNow().training?.cfg).toEqual({ obs_groups: { actor: ["policy"], critic: ["policy", "privileged"] } });
 });
 
+it("stops training with the privileged observations when their manager is removed", () => {
+  const spec = testSpec();
+  const cfg = { height: { fn: { $fn: "observations.base_height" } } };
+  spec.managers.push(
+    { id: "seen", class: "ObservationManager", args: { cfg } },
+    { id: "extra", class: "ObservationManager", args: { name: "privileged", cfg } },
+  );
+  spec.training = { cfg: { obs_groups: { actor: ["policy"], critic: ["policy", "privileged"] } } };
+  const { specNow } = openBuilder(spec, { kind: "manager", id: "extra" });
+  fireEvent.click(screen.getByRole("button", { name: "Remove extra" }));
+  expect(specNow().training?.cfg).toEqual({ obs_groups: { actor: ["policy"], critic: ["policy"] } });
+  expect(screen.getByRole("heading", { level: 1, name: "Observations" })).toBeTruthy();
+});
+
 it("adds a penalty with a negative weight", () => {
   const { specNow } = openBuilder(testSpec(), { kind: "part", part: "rewards" });
   fireEvent.click(screen.getByRole("button", { name: "Add a reward" }));
   fireEvent.click(screen.getByRole("option", { name: /base_height/ }));
   expect(specNow().managers[2].args.cfg).toHaveProperty("base_height.weight", -1);
+});
+
+it("gives an event a name that no other event has, whenever it happens", () => {
+  const spec = testSpec();
+  const push = { fn: { $fn: "events.push" } };
+  spec.managers.push({ id: "events", class: "EventManager", args: { on_reset: { push } } });
+  const { specNow } = openBuilder(spec, { kind: "part", part: "events" });
+  fireEvent.click(
+    within(screen.getByRole("region", { name: "On interval" })).getByRole("button", { name: "Add an event" }),
+  );
+  fireEvent.click(screen.getByRole("option", { name: /push/ }));
+  expect(specNow().managers[3].args).toEqual({ on_reset: { push }, on_interval: { push_2: push } });
+
+  const name = screen.getByDisplayValue("push_2");
+  fireEvent.change(name, { target: { value: "push" } });
+  fireEvent.blur(name);
+  expect(screen.getByText("'push' is already taken.")).toBeTruthy();
 });
 
 it("stays on the part when a row is removed", () => {
@@ -197,6 +239,29 @@ it("finds a setting that isn't set, and shows it", () => {
   fireEvent.keyDown(search, { key: "Enter" });
   expect(screen.getByRole("button", { name: /Set Target height, default 0.3/ })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Hide the setting you haven't changed" })).toBeTruthy();
+});
+
+it("shows a setting again when you search for it again", () => {
+  openBuilder(testSpec());
+  const goToHeight = () => {
+    const search = screen.getByRole("combobox", { name: "Find any setting" });
+    fireEvent.change(search, { target: { value: "target height" } });
+    fireEvent.keyDown(search, { key: "Enter" });
+  };
+  goToHeight();
+  fireEvent.click(screen.getByRole("button", { name: "Hide the setting you haven't changed" }));
+  expect(screen.queryByRole("button", { name: /Set Target height/ })).toBeNull();
+  goToHeight();
+  expect(screen.getByRole("button", { name: /Set Target height/ })).toBeTruthy();
+});
+
+it("edits the networks' settings without a way to lose one", () => {
+  const spec = testSpec();
+  spec.training = { cfg: { actor: { activation: "elu", hidden_dims: [256, 128] } } };
+  const { specNow } = openBuilder(spec, { kind: "scene", part: "network" });
+  expect(screen.queryByRole("button", { name: /back to the default/ })).toBeNull();
+  fireEvent.change(screen.getByLabelText("Hidden dims 2"), { target: { value: "64" } });
+  expect(specNow().training?.cfg).toHaveProperty("actor.hidden_dims", [256, 64]);
 });
 
 it("goes to a search result as soon as you press on it, and marks its setting", () => {

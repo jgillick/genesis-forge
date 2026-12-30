@@ -204,9 +204,6 @@
   padding-top: 14px;
   border-top: 1px solid var(--border);
 }
-.inspector h4 {
-  margin: 16px 0 6px;
-}
 .doc {
   margin: 0;
   font-size: 12px;

@@ -20,6 +20,7 @@ const registry: Registry = {
     RewardManager: manager("reward", { cfg: itemsOf("reward") }),
     ObservationManager: manager("observation", { cfg: itemsOf("observation") }),
     TerrainManager: manager("terrain"),
+    EventManager: manager("event", { on_reset: itemsOf("event"), cfg: { ...itemsOf("event"), deprecated: true } }),
     MyManager: { ...manager("thing"), doc: "Does a thing. And more." },
   }),
   functions: {
@@ -86,6 +87,13 @@ describe("the rows", () => {
     expect(rowNamed(spec, "privileged")?.detail?.text).toBe("history of 3 steps · noise of 0.1");
   });
 
+  it("lists events under the old cfg argument as interval events", () => {
+    const spec = testSpec();
+    const shove = { interval_range_s: [3, 8], fn: { $fn: "events.push_force" } };
+    spec.managers.push({ id: "events", class: "EventManager", args: { cfg: { shove } } });
+    expect(rowNamed(spec, "shove")).toMatchObject({ section: "on_interval", detail: { text: "every 3 to 8 s" } });
+  });
+
   it("has a place for a manager of an unknown type", () => {
     const spec = testSpec();
     spec.managers.push({ id: "thing", class: "MyManager", args: {} });
@@ -145,6 +153,26 @@ describe("the search", () => {
   it("finds a setting that isn't set, by its name or default", () => {
     const setting = "managers[2] (rewards).cfg.height.fn.args.target_height";
     expect(search("target height")).toMatchObject([{ label: "Target height: 0.3", setting }]);
+  });
+
+  it("shows the wandb project that's kept in the runner's config", () => {
+    const spec = { ...testSpec(), training: { cfg: { logger: "wandb", wandb_project: "puck" } } };
+    expect(searchSpec("wandb project", rowsOf(spec), spec, registry)[0].label).toMatch(/: puck$/);
+  });
+
+  it("finds a sensor's place, an object's colors, and the runner's own settings", () => {
+    const spec = { ...testSpec(), training: { cfg: { num_steps_per_env: 24 } } };
+    const labelsFor = (query: string) => searchSpec(query, rowsOf(spec), spec, registry).map(({ label }) => label);
+    expect(labelsFor("euler offset")).toEqual(["Euler offset: not set"]);
+    expect(labelsFor("colors")).toEqual(["Colors: not set"]);
+    expect(labelsFor("num_steps_per_env")).toEqual([expect.stringMatching(/: 24$/)]);
+  });
+
+  it("leaves out the camera's settings while it's off", () => {
+    const spec = testSpec();
+    expect(searchSpec("lookat", rowsOf(spec), spec, registry)).toHaveLength(1);
+    spec.scene.camera = null;
+    expect(searchSpec("lookat", rowsOf(spec), spec, registry)).toEqual([]);
   });
 
   it("finds nothing for nothing", () => {

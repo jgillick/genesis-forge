@@ -6,11 +6,13 @@ import { aboutOf } from "../shared/words";
 import { sectionsForType } from "./parts";
 import type { SectionId } from "./parts";
 
-/** The managers that go in a section. */
+/** The managers to offer in a section. The section for your own code has all of your own managers. */
 export function managerChoices(section: SectionId, registry: Registry | null): Choice[] {
-  const offered = Object.entries(registry?.managers ?? {}).filter(
-    ([, info]) => !info.deprecated && sectionsForType(info.type).items === section,
-  );
+  const offered = Object.entries(registry?.managers ?? {}).filter(([name, info]) => {
+    // Your own class is named with its module, like "gait.GaitCommandManager"
+    const isInYourCode = section === "code" && name.includes(".");
+    return !info.deprecated && (isInYourCode || sectionsForType(info.type).items === section);
+  });
   const choices = offered.map(([name, info]) => {
     const about = aboutOf(info.doc);
     return { name, short: name, group: "", about, tags: [], text: `${name} ${about} ${info.doc}`.toLowerCase() };

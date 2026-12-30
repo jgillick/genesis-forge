@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { useRef } from "react";
-import { beforeEach, expect, it } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import { PanelResizer } from "./PanelResizer";
 import { usePanelWidth } from "./usePanelWidth";
 
@@ -53,4 +53,15 @@ it("moves with the arrow keys, and resets with a double click", () => {
   expect(shownWidth()).toBe("480");
   fireEvent.doubleClick(edge);
   expect(shownWidth()).toBe("default");
+});
+
+it("keeps a width that fits when you drag past the widest", () => {
+  const onResize = vi.fn();
+  const atItsWidest = { getBoundingClientRect: () => new DOMRect(0, 0, 700, 100) } as HTMLElement;
+  render(<PanelResizer panel={{ current: atItsWidest }} onResize={onResize} />);
+  const edge = screen.getByRole("separator");
+  fireEvent(edge, new MouseEvent("pointerdown", { bubbles: true, clientX: 700 }));
+  fireEvent(edge, new MouseEvent("pointermove", { bubbles: true, clientX: 900 }));
+  fireEvent(edge, new MouseEvent("lostpointercapture", { bubbles: true }));
+  expect(onResize).toHaveBeenLastCalledWith(700);
 });

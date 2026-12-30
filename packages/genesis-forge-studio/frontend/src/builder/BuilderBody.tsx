@@ -19,6 +19,8 @@ interface BuilderBodyProps {
   panels: BuilderPanels;
   /** The part in the panel, or null while the panel is closed */
   part: PartId | null;
+  /** Whether the part takes the whole width, with settings beside its list */
+  isWide: boolean;
   missing: NeededPart[];
   robot: RobotPreviewState;
   /** The joints or links to show on the robot in place of the selection's */
@@ -27,7 +29,7 @@ interface BuilderBodyProps {
 }
 
 /** The builder under the top bar: the rail of parts, the open one's panel, and the robot in 3D if there's a use for it. */
-export function BuilderBody({ panels, part, missing, robot, pointed, onMoveSensor }: BuilderBodyProps) {
+export function BuilderBody({ panels, part, isWide, missing, robot, pointed, onMoveSensor }: BuilderBodyProps) {
   const { spec, registry } = useBuilder();
   const isNarrow = useIsNarrow();
   const panel = useRef<HTMLElement>(null);
@@ -35,7 +37,6 @@ export function BuilderBody({ panels, part, missing, robot, pointed, onMoveSenso
   const widthStyle = panelWidth === null ? undefined : ({ "--panel-width": `${panelWidth}px` } as CSSProperties);
   // The robot stays loaded while it's out of view, so it's there as soon as you go back to it
   const hidesRobot = part !== null && !partNamed(part).showsRobot;
-  const isWide = hidesRobot && !isNarrow;
   return (
     <div className={`builder-body${hidesRobot ? " robot-hidden" : ""}`} style={widthStyle}>
       <PartRail current={part} missing={missing} />

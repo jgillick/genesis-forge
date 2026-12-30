@@ -40,3 +40,14 @@ it("keeps the page while you look at a link", () => {
   act(() => result.current.select(null));
   expect(result.current.page).toBeNull();
 });
+
+it("keeps the page when Back or a reload returns to a link", () => {
+  const { result, unmount } = renderHook(() => useBuilderPanels(EXPERIMENT));
+  act(() => result.current.select(HEIGHT));
+  window.history.replaceState(null, "", `#experiment=${encodeURIComponent(EXPERIMENT)}&item=link:base`);
+  act(() => void window.dispatchEvent(new PopStateEvent("popstate")));
+  expect(result.current.selection).toEqual({ kind: "link", name: "base" });
+  expect(result.current.page).toEqual(HEIGHT);
+  unmount();
+  expect(renderHook(() => useBuilderPanels(EXPERIMENT)).result.current.page).toEqual(HEIGHT);
+});

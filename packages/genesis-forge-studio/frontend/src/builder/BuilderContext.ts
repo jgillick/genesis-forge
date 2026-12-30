@@ -6,7 +6,6 @@ import type { Posing } from "../robot/usePosing";
 import type { ViewHandle } from "../robot/view";
 import type { SpecRow } from "../parts/specRows";
 import type { Mount, Selection } from "./selection";
-import type { BuildCheck } from "./useBuildCheck";
 import type { SpecEdit } from "./useSpecHistory";
 
 export interface BuilderContextValue {
@@ -28,7 +27,6 @@ export interface BuilderContextValue {
   close: () => void;
   /** Everything in the spec you can open */
   rows: SpecRow[];
-  buildCheck: BuildCheck;
   addSensor: (mount: Mount, type: string) => void;
   /** Adds a manager of this class, and opens it */
   addManager: (className: string) => void;

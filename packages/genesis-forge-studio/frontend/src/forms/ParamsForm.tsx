@@ -23,11 +23,14 @@ export function ParamsForm({
   args,
   onChange,
   path,
+  canUnset = true,
 }: {
   params: Record<string, ParamInfo>;
   args: Record<string, unknown>;
   onChange: (args: Record<string, unknown>) => void;
   path: string;
+  /** Whether you can go back to the defaults. Turn it off for settings whose defaults the studio doesn't know. */
+  canUnset?: boolean;
 }) {
   const { problems, shownSetting } = useContext(FormContext);
   const hasRoom = useContext(ShowAllSettingsContext);
@@ -43,7 +46,7 @@ export function ParamsForm({
   const visible = showAll ? names : alwaysShown;
 
   // The search can go to a setting that isn't set
-  const isSettingHidden = names.some((name) => !alwaysShown.includes(name) && `${path}.${name}` === shownSetting);
+  const isSettingHidden = names.some((name) => !alwaysShown.includes(name) && `${path}.${name}` === shownSetting?.path);
   useEffect(() => {
     if (isSettingHidden) setIsExpanded(true);
   }, [isSettingHidden, shownSetting]);
@@ -61,6 +64,7 @@ export function ParamsForm({
             args={args}
             onChange={onChange}
             path={`${path}.${name}`}
+            canUnset={canUnset}
           />
         ))}
       </ShowAllSettingsContext.Provider>

@@ -44,6 +44,7 @@ export function ParamRow({
   args,
   onChange,
   path,
+  canUnset,
 }: {
   name: string;
   param: ParamInfo;
@@ -52,6 +53,8 @@ export function ParamRow({
   onChange: (args: Record<string, unknown>) => void;
   /** Where the server reports this argument's problems */
   path: string;
+  /** Whether it has a button to go back to its default */
+  canUnset: boolean;
 }) {
   const { ref, isSearchedFor } = useSearchedFor(path);
   const label = humanize(name);
@@ -91,7 +94,7 @@ export function ParamRow({
                 />
               </FieldLabelContext.Provider>
             </div>
-            {param.required ? (
+            {param.required || !canUnset ? (
               // Takes the button's place, so this field is as wide as the others
               <span className="icon-slot" />
             ) : (

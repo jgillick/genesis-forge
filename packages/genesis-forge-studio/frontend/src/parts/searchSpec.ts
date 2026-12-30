@@ -1,6 +1,5 @@
 import type { Registry, SpecData } from "../shared/api";
 import type { Selection } from "../builder/selection";
-import { isPlainObject } from "../shared/json";
 import { humanize } from "../shared/words";
 import { partNamed, SECTIONS } from "./parts";
 import { rowFields } from "./rowFields";
@@ -25,13 +24,6 @@ function valueText(value: unknown): string {
   if (value === undefined || value === null) return "not set";
   const text = typeof value === "string" ? value : JSON.stringify(value);
   return text.length > MAX_VALUE_LENGTH ? `${text.slice(0, MAX_VALUE_LENGTH)}…` : text;
-}
-
-/** The names of the functions and classes in a row, which code and the docs call it by. */
-function codeNames(value: unknown): string {
-  const settings = isPlainObject(value) ? value : {};
-  const call = isPlainObject(settings.fn) ? settings.fn : {};
-  return [call.$fn, settings.type].filter(Boolean).join(" ");
 }
 
 function rowHit(row: SpecRow): SearchHit {
@@ -70,9 +62,7 @@ export function searchSpec(query: string, rows: SpecRow[], spec: SpecData, regis
     if (selection.kind !== "manager" || selection.item) return "";
     return spec.managers.find(({ id }) => id === selection.id)?.class ?? "";
   };
-  const foundRows = rows.filter((row) =>
-    matches(row.name, row.about, humanize(row.name), codeNames(row.value), classOf(row)),
-  );
+  const foundRows = rows.filter((row) => matches(row.name, row.about, humanize(row.name), row.codeName, classOf(row)));
   const foundFields = rows.flatMap((row) =>
     rowFields(row, spec, registry)
       .filter((field) => matches(field.name, humanize(field.name), valueText(field.value)))

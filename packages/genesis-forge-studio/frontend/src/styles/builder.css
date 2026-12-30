@@ -128,10 +128,6 @@
   overflow: auto;
 }
 
-.viewer-host > .viewer {
-  flex: 1;
-  min-width: 0;
-}
 /* Posing the joints, over the 3D view where the robot moves */
 .pose-float {
   position: absolute;

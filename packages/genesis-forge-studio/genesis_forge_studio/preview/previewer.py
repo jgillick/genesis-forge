@@ -206,7 +206,7 @@ class Previewer:
         """
         Build the spec's environment with one env on the CPU, in its own process.
 
-        Returns ``{"ok": True, "observations": …, "observation_items": …, "actions": …}``,
+        Returns ``{"ok": True, "observations": …, "actions": …}``,
         or ``{"ok": False, "error": …}`` with the error and the end of the output.
         """
         return await run_module(

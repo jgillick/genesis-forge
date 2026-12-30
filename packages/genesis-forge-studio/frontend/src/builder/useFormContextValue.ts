@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import type { Registry, RobotPreview, SpecData, SpecProblem } from "../shared/api";
 import type { CodeRequest } from "../code/templates";
-import type { FormContextValue } from "../forms/formContext";
+import type { FormContextValue, ShownSetting } from "../forms/formContext";
 import { movableJoints } from "../robot/pose";
 import { refTargets } from "../shared/refs";
 import { selectionForRef } from "./selection";
@@ -17,7 +17,7 @@ interface FormContextOptions {
   preview: RobotPreview | null;
   pointAt: NonNullable<FormContextValue["pointAt"]>;
   select: (selection: Selection) => void;
-  shownSetting: string | null;
+  shownSetting: ShownSetting | null;
 }
 
 /** What the forms in the builder share. */

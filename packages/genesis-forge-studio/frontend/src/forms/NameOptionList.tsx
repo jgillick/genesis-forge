@@ -1,4 +1,4 @@
-import { useContext } from "react";
+import { useContext, useEffect, useRef } from "react";
 import { FormContext } from "./formContext";
 import type { NameTarget } from "./formContext";
 import type { NameOption } from "./nameOptions";
@@ -22,11 +22,15 @@ export function NameOptionList({
   onPick: (pattern: string) => void;
 }) {
   const { pointAt } = useContext(FormContext);
+  // The arrow keys can highlight an option that's scrolled out of view
+  const active = useRef<HTMLLIElement>(null);
+  useEffect(() => active.current?.scrollIntoView?.({ block: "nearest" }), [activeIndex]);
   return (
     <ul className="typeahead" role="listbox" id={id} aria-label={title}>
       {options.map((option, index) => (
         <li
           key={option.pattern}
+          ref={index === activeIndex ? active : undefined}
           id={`${id}-${index}`}
           role="option"
           aria-selected={index === activeIndex}

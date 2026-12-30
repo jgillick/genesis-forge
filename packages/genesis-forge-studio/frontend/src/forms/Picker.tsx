@@ -1,6 +1,6 @@
 // Pick from a long list by typing, or by browsing one tag, like "posture". Typing also searches
 // each choice's description, so "tilt" finds the reward "flat_orientation_l2".
-import { CSSProperties, KeyboardEvent, useEffect, useRef, useState } from "react";
+import { KeyboardEvent, useEffect, useRef, useState } from "react";
 import { PickerSearch } from "./PickerSearch";
 import type { Choice } from "./pickerChoices";
 
@@ -14,28 +14,6 @@ export interface PickerProps {
   className?: string;
   /** The placeholder of the empty search field */
   searchHint?: string;
-  /**
-   * Position the list against the window instead of the picker. Use it inside something that
-   * scrolls, like the outline, which would cut the list off. The list opens upward when there's
-   * no room below.
-   */
-  floating?: boolean;
-}
-
-/** The room a floating list needs below the picker to open downward */
-const FLOATING_ROOM_PX = 380;
-
-/** The space between the picker and a floating list */
-const FLOATING_GAP_PX = 4;
-
-/** Where to put a floating list: below the picker if there's room, or above it. */
-function floatingPlace(picker: DOMRect): CSSProperties {
-  const roomBelow = window.innerHeight - picker.bottom;
-  const vertical =
-    roomBelow >= FLOATING_ROOM_PX
-      ? { top: picker.bottom + FLOATING_GAP_PX }
-      : { top: "auto", bottom: window.innerHeight - picker.top + FLOATING_GAP_PX };
-  return { position: "fixed", left: picker.left, ...vertical };
 }
 
 /** A button that opens into a search over the choices, with their tags to browse by. */
@@ -46,10 +24,8 @@ export function Picker({
   onPick,
   className = "",
   searchHint = "Type to find one, by name or by what it does",
-  floating = false,
 }: PickerProps) {
   const [open, setOpen] = useState(false);
-  const [place, setPlace] = useState<CSSProperties | undefined>(undefined);
   // Escape puts the focus back on the button. Clicking elsewhere leaves it where you clicked.
   const [focusButton, setFocusButton] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -66,8 +42,6 @@ export function Picker({
   }, [open]);
 
   const start = () => {
-    const pickerBox = root.current?.getBoundingClientRect();
-    if (floating && pickerBox) setPlace(floatingPlace(pickerBox));
     setFocusButton(false);
     setOpen(true);
   };
@@ -87,7 +61,6 @@ export function Picker({
           choices={choices}
           value={value}
           searchHint={searchHint}
-          place={place}
           onPick={(name) => {
             setOpen(false);
             onPick(name);

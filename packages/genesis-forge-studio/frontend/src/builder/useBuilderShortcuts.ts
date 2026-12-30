@@ -9,18 +9,21 @@ const TEXT_FIELDS = "input:not([type=range]):not([type=checkbox]), textarea";
 const cameFromInside = (event: Event, cssSelector: string) =>
   event.target instanceof Element && event.target.closest(cssSelector) !== null;
 
-/** Calls onEscape when you press Esc, unless Esc is for something in a field or a dialog. */
-export function useEscapeKey(onEscape: () => void) {
+/** Calls onEscape when you press Esc, unless Esc is for something in a field or a dialog. `root` is the builder's outermost element. */
+export function useEscapeKey(root: RefObject<HTMLDivElement>, onEscape: () => void) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
       const inFieldOrDialog = cameFromInside(event, "input, select, textarea, .modal");
       if (inFieldOrDialog) return;
+      // The builder stays on the page, hidden, while the runs are shown
+      const isHidden = Boolean(root.current?.closest("[hidden]"));
+      if (isHidden) return;
       onEscape();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onEscape]);
+  }, [root, onEscape]);
 }
 
 interface SaveAndUndoKeys {

@@ -55,7 +55,7 @@ export function useSceneActions(
         if (isForTerrain) draft.scene.terrain = layoutOfTerrain(draft.scene);
         draft.managers.push(manager);
       });
-      // A terrain manager's settings are on the terrain's page
+      // A terrain manager's settings are with the terrain's
       select(isForTerrain ? { kind: "scene", part: "terrain" } : { kind: "manager", id: manager.id });
     },
     [spec, registry, edit, select],

@@ -6,6 +6,7 @@ import { Problems } from "../forms/Problems";
 import { RenameInput } from "../forms/RenameInput";
 import { Row } from "../forms/Row";
 import { itemGroupsOf } from "../pages/items";
+import { getObservationGroup, removeUnfilledGroup } from "../parts/observationGroups";
 import { filterKeys } from "../shared/json";
 import { managerPath } from "../shared/managers";
 import { managerIdProblem } from "../shared/names";
@@ -30,7 +31,7 @@ export function ManagerSettings({ id, hidden, onRenamed, onRemoved, children }: 
   if (!manager) return null;
   const info = registry?.managers[manager.class];
   const path = managerPath(index, manager.id);
-  // The page in the middle edits the manager's items
+  // Its items have rows of their own
   const leftOut = new Set([...itemGroupsOf(manager, registry).map((group) => group.param), ...hidden]);
   const params = filterKeys(info?.params ?? {}, (name) => !leftOut.has(name));
   const args = filterKeys(manager.args, (name) => !leftOut.has(name));
@@ -59,6 +60,8 @@ export function ManagerSettings({ id, hidden, onRenamed, onRemoved, children }: 
     if (!agreed) return;
     edit((draft) => {
       draft.managers.splice(index, 1);
+      const hasObservations = info?.type === "observation";
+      if (hasObservations) removeUnfilledGroup(draft, registry, getObservationGroup(manager));
     });
     onRemoved();
   };

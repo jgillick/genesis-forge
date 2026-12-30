@@ -251,8 +251,6 @@ export interface CheckResult {
   output?: string;
   actions?: number;
   observations?: Record<string, number>;
-  /** Each observation item's size, by manager id and then item */
-  observation_items?: Record<string, Record<string, number>>;
 }
 
 export interface RobotLink {

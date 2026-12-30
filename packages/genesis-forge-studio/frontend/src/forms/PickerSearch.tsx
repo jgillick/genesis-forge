@@ -1,4 +1,4 @@
-import { CSSProperties, KeyboardEvent, useMemo, useState } from "react";
+import { KeyboardEvent, useMemo, useState } from "react";
 import type { PickerProps } from "./Picker";
 import { PickerOptions } from "./PickerOptions";
 import { PickerTags } from "./PickerTags";
@@ -10,14 +10,11 @@ export function PickerSearch({
   choices,
   value,
   searchHint,
-  place,
   onPick,
   onClose,
   onEscape,
 }: Pick<PickerProps, "choices" | "value" | "onPick"> & {
   searchHint: string;
-  /** Where to put a floating list */
-  place?: CSSProperties;
   onClose: () => void;
   /** Close with the Escape key, which gives the focus back to the button */
   onEscape: () => void;
@@ -88,7 +85,7 @@ export function PickerSearch({
         onKeyDown={onSearchKeyDown}
         autoComplete="off"
       />
-      <div className="fn-picker-pop" style={place}>
+      <div className="fn-picker-pop">
         <PickerTags choices={choices} tag={tag} onToggle={toggleTag} />
         <PickerOptions
           options={shown}

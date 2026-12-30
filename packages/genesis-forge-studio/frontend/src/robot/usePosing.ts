@@ -37,7 +37,7 @@ function lowestNow(robot: RobotSection, measuredRobot: string, lowest: number | 
 
 /**
  * State for posing the robot. `posing` holds the joint positions and what changes them. `posed` is
- * the preview with each link where Genesis posed it, for the 3D view and the inspector.
+ * the preview with each link where Genesis posed it, for the 3D view and the settings.
  */
 export function usePosing(
   experimentId: string,

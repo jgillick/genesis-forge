@@ -22,7 +22,7 @@ function matchingJoints(setting: unknown, joints: RobotJoint[]): RobotJoint[] {
 }
 
 /**
- * The joints a manager's page lists. For an actuator manager, that's the joints it drives. For an
+ * The joints a manager's table lists. For an actuator manager, that's the joints it drives. For an
  * action manager, it's the ones it picks from its actuator manager's joints.
  */
 export function jointsOf(

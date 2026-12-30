@@ -15,21 +15,23 @@ export function PanelResizer({ panel, onResize }: PanelResizerProps) {
   // Measured, because the panel can be narrower than the width it was given
   const measure = () => Math.round(panel.current?.getBoundingClientRect().width ?? 0);
   const [shownWidth, setShownWidth] = useState(0);
-  const drag = useRef<{ fromX: number; fromWidth: number } | null>(null);
+  const drag = useRef<{ fromX: number; fromWidth: number; hasMoved: boolean } | null>(null);
 
   const start = (event: PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
     // Keeps the drag going over the 3D view, which would turn the robot instead
     event.currentTarget.setPointerCapture(event.pointerId);
-    drag.current = { fromX: event.clientX, fromWidth: measure() };
+    drag.current = { fromX: event.clientX, fromWidth: measure(), hasMoved: false };
   };
   const move = (event: PointerEvent) => {
-    if (drag.current) onResize(drag.current.fromWidth + event.clientX - drag.current.fromX);
+    if (!drag.current) return;
+    drag.current.hasMoved = true;
+    onResize(drag.current.fromWidth + event.clientX - drag.current.fromX);
   };
   const end = () => {
     const width = measure();
     // A drag can go past what fits, so keep the width it stopped at. A click changes nothing.
-    if (drag.current && drag.current.fromWidth !== width) onResize(width);
+    if (drag.current?.hasMoved) onResize(width);
     drag.current = null;
     setShownWidth(width);
   };

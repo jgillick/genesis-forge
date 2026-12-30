@@ -6,9 +6,10 @@ import { hasJointPage } from "../inspectors/hasJointPage";
 import { layoutOfTerrain } from "../inspectors/terrain";
 import { itemGroupsOf, itemsIn } from "../pages/items";
 import type { ManagerData, Registry, SpecData } from "../shared/api";
-import { filterKeys, isPlainObject } from "../shared/json";
+import { isPlainObject } from "../shared/json";
 import { managerType } from "../shared/managers";
 import { aboutOf, capitalize, fileName, objectsLabel } from "../shared/words";
+import { getObservationGroup, getPolicyGroups } from "./observationGroups";
 import { partOfSection, sectionsForType } from "./parts";
 import type { PartId, SectionId } from "./parts";
 import { keySetting, listDetail, rewardDetail } from "./rowDetails";
@@ -25,30 +26,19 @@ export interface SpecRow {
   about: string;
   /** Its most telling setting, shown at the end of the row */
   detail: RowDetail | null;
-  /** The part of the spec it shows */
-  value: unknown;
+  /** The function or class it uses, which code and the docs call it by. Empty if it has none. */
+  codeName: string;
   /** Whether it's a manager with a list of items, which have rows of their own */
   isList: boolean;
 }
 
-/** The group of observations a spec's policy sees, unless its training settings name others. */
-const POLICY_GROUP = "policy";
-
-/** The names of the observation groups that the policy sees. The others are only used in training. */
-export function policyGroups(spec: SpecData): string[] {
-  const cfg = spec.training?.cfg;
-  const groups = isPlainObject(cfg) && isPlainObject(cfg.obs_groups) ? cfg.obs_groups.actor : undefined;
-  return Array.isArray(groups) ? groups.map(String) : [POLICY_GROUP];
-}
-
-const observationGroup = (manager: ManagerData): string => String(manager.args.name ?? POLICY_GROUP);
-
-type RowParts = Pick<SpecRow, "selection" | "section" | "name" | "value"> & Partial<SpecRow>;
+type RowParts = Pick<SpecRow, "selection" | "section" | "name"> & Partial<SpecRow>;
 
 const makeRow = (parts: RowParts): SpecRow => ({
   key: selectionHashItem(parts.selection) ?? "",
   about: "",
   detail: null,
+  codeName: "",
   isList: false,
   ...parts,
 });
@@ -64,13 +54,10 @@ function itemAbout(item: Record<string, unknown>, registry: Registry | null): st
 /** The section that a manager's items go in. Observations that the policy doesn't see are apart from the ones it does. */
 export function managerSection(manager: ManagerData, spec: SpecData, registry: Registry | null): SectionId {
   const type = managerType(registry, manager);
-  const isForTraining = type === "observation" && !policyGroups(spec).includes(observationGroup(manager));
+  const isForTraining =
+    type === "observation" && !getPolicyGroups(spec, registry).includes(getObservationGroup(manager));
   return isForTraining ? "privileged" : sectionsForType(type).items;
 }
-
-/** The section an event goes in, by the event manager's argument it's in. A deprecated one runs on reset too. */
-const eventSection = (param: string): SectionId =>
-  param === "on_startup" || param === "on_interval" ? param : "on_reset";
 
 function managerRows(manager: ManagerData, spec: SpecData, registry: Registry | null): SpecRow[] {
   const type = managerType(registry, manager);
@@ -78,30 +65,31 @@ function managerRows(manager: ManagerData, spec: SpecData, registry: Registry | 
   if (type === "terrain") return [];
   const section = managerSection(manager, spec, registry);
   const groups = itemGroupsOf(manager, registry);
-  const items = groups.flatMap(({ param }) =>
-    Object.entries(itemsIn(manager, param)).map(([name, value]) => {
+  const items = groups.flatMap(({ param }) => {
+    // An event manager's argument says when its events happen. "cfg" is the old name for on_interval.
+    const eventSection = param === "on_startup" || param === "on_reset" ? param : "on_interval";
+    const itemSection = type === "event" ? eventSection : section;
+    return Object.entries(itemsIn(manager, param)).map(([name, value]) => {
       const item = isPlainObject(value) ? value : {};
+      const call = isPlainObject(item.fn) ? item.fn : {};
       return makeRow({
         selection: { kind: "manager", id: manager.id, item: name },
-        section: type === "event" ? eventSection(param) : section,
+        section: itemSection,
         name,
         about: itemAbout(item, registry),
-        detail: type === "reward" ? rewardDetail(item.weight) : keySetting(param, item),
-        value,
+        detail: type === "reward" ? rewardDetail(item.weight) : keySetting(itemSection, item),
+        codeName: String(call.$fn ?? ""),
       });
-    }),
-  );
+    });
+  });
   // A monitor has something to chart without any items of its own
   const isList = groups.length > 0 && type !== "monitor";
-  const itemParams = groups.map(({ param }) => param);
-  const ownArgs = filterKeys(manager.args, (name) => !itemParams.includes(name));
   const own = makeRow({
     selection: { kind: "manager", id: manager.id },
     section: sectionsForType(type).manager ?? section,
     name: manager.id,
     about: aboutOf(registry?.managers[manager.class]?.doc) || manager.class,
-    detail: isList ? listDetail(type, manager.args) : keySetting("", manager.args),
-    value: ownArgs,
+    detail: isList ? listDetail(type, manager.args) : keySetting(section, manager.args),
     isList,
   });
   return isList ? [...items, own] : [own, ...items];
@@ -111,7 +99,7 @@ const part = (name: ScenePart) => ({ kind: "scene", part: name }) as const;
 
 /** The rows for the training library's config. A spec can leave the first two to the library. */
 function learningRows(cfg: Record<string, unknown>): SpecRow[] {
-  const { actor, critic, algorithm } = cfg;
+  const { actor, algorithm } = cfg;
   const rows: SpecRow[] = [];
   const hasNetwork = isPlainObject(actor);
   if (hasNetwork) {
@@ -123,7 +111,6 @@ function learningRows(cfg: Record<string, unknown>): SpecRow[] {
         name: "actor, critic",
         about: "The neural networks",
         detail: layers === null ? null : { text: layers },
-        value: { actor, critic },
       }),
     );
   }
@@ -135,7 +122,6 @@ function learningRows(cfg: Record<string, unknown>): SpecRow[] {
         section: "learning",
         name: "algorithm",
         about: "The settings of the algorithm that trains the policy",
-        value: algorithm,
       }),
     );
   }
@@ -145,7 +131,6 @@ function learningRows(cfg: Record<string, unknown>): SpecRow[] {
       section: "learning",
       name: "cfg",
       about: "The whole rsl_rl config, as JSON",
-      value: cfg,
     }),
   );
   return rows;
@@ -158,14 +143,12 @@ function sceneRows(spec: SpecData, registry: Registry | null): SpecRow[] {
   const env = { ...registry?.defaults.env, ...spec.env };
   const settings = { ...registry?.defaults.training, ...training };
   const subterrains = layoutOfTerrain(scene).grid.flat();
-  const terrainManagers = spec.managers.filter((manager) => managerType(registry, manager) === "terrain");
 
   return [
     makeRow({
       selection: part("robot"),
       section: "robot",
       name: fileName(scene.robot.file),
-      value: scene.robot,
     }),
     ...Object.entries(scene.sensors ?? {}).map(([name, sensor]) =>
       makeRow({
@@ -174,7 +157,7 @@ function sceneRows(spec: SpecData, registry: Registry | null): SpecRow[] {
         name,
         about: aboutOf(registry?.sensors?.[sensor.type]?.doc),
         detail: { text: sensor.type },
-        value: sensor,
+        codeName: sensor.type,
       }),
     ),
     makeRow({
@@ -182,7 +165,6 @@ function sceneRows(spec: SpecData, registry: Registry | null): SpecRow[] {
       section: "terrain",
       name: "terrain",
       detail: { text: subterrains.length === 1 ? String(subterrains[0].type) : `${subterrains.length} subterrains` },
-      value: [scene.terrain, terrainManagers.map((manager) => manager.args)],
     }),
     ...Object.entries(scene.objects ?? {}).map(([name, objects]) =>
       makeRow({
@@ -190,7 +172,6 @@ function sceneRows(spec: SpecData, registry: Registry | null): SpecRow[] {
         section: "terrain",
         name,
         detail: { text: capitalize(objectsLabel(objects)) },
-        value: objects,
       }),
     ),
     makeRow({
@@ -199,7 +180,6 @@ function sceneRows(spec: SpecData, registry: Registry | null): SpecRow[] {
       name: "training",
       about: "The number of environments and iterations, and how often to record a video",
       detail: { text: `${Number(settings.num_envs).toLocaleString("en-US")} envs` },
-      value: training,
     }),
     makeRow({
       selection: part("env"),
@@ -207,14 +187,12 @@ function sceneRows(spec: SpecData, registry: Registry | null): SpecRow[] {
       name: "env",
       about: "The episode length and time step",
       detail: env.max_episode_length_sec == null ? null : { text: `${env.max_episode_length_sec} s` },
-      value: spec.env,
     }),
     makeRow({
       selection: part("simulation"),
       section: "simulation",
       name: "sim",
       about: "Genesis's simulator and rigid solver options",
-      value: scene.sim,
     }),
     makeRow({
       selection: part("camera"),
@@ -222,7 +200,6 @@ function sceneRows(spec: SpecData, registry: Registry | null): SpecRow[] {
       name: "camera",
       about: "Records the training videos",
       detail: scene.camera === null ? { text: "off" } : null,
-      value: scene.camera,
     }),
     makeRow({
       selection: part("imports"),
@@ -230,7 +207,6 @@ function sceneRows(spec: SpecData, registry: Registry | null): SpecRow[] {
       name: "imports",
       about: "Your own Python modules",
       detail: spec.imports?.length ? { text: spec.imports.join(", ") } : null,
-      value: spec.imports,
     }),
     ...learningRows(cfg),
   ];

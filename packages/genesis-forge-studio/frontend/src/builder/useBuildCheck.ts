@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useState } from "react";
 import { api, errorMessage } from "../shared/api";
 import type { CheckResult } from "../shared/api";
 
@@ -14,7 +14,7 @@ export function useBuildCheck({ experimentId, dirty, save }: BuildCheckOptions) 
   // The result of the last check, until it's dismissed
   const [result, setResult] = useState<CheckResult | null>(null);
 
-  const run = useCallback(async () => {
+  const run = async () => {
     // The server builds the saved spec
     if (dirty) {
       const didSave = await save();
@@ -28,10 +28,10 @@ export function useBuildCheck({ experimentId, dirty, save }: BuildCheckOptions) 
       setResult({ ok: false, error: errorMessage(error) });
     }
     setRunning(false);
-  }, [experimentId, dirty, save]);
-  const dismiss = useCallback(() => setResult(null), []);
+  };
+  const dismiss = () => setResult(null);
 
-  return useMemo(() => ({ running, result, run, dismiss }), [running, result, run, dismiss]);
+  return { running, result, run, dismiss };
 }
 
 export type BuildCheck = ReturnType<typeof useBuildCheck>;

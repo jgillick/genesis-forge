@@ -63,16 +63,16 @@ export function SettingSearch() {
       {isListOpen && (
         <ul className="popover setting-hits" id="setting-search-hits" role="listbox" aria-label="Settings found">
           {hits.map((hit, index) => (
-            // The keys are handled by the field above, which keeps the focus
-            // eslint-disable-next-line jsx-a11y/click-events-have-key-events
             <li
               key={hit.key}
               id={`setting-hit-${index}`}
               role="option"
               aria-selected={index === activeIndex}
-              // Stops the field from losing the focus, which would close the list before the click
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => goTo(hit)}
+              // Go on mouse down, because losing the focus closes the list before a click
+              onMouseDown={(event) => {
+                event.preventDefault();
+                goTo(hit);
+              }}
             >
               <span>{hit.label}</span>
               <span className="muted small">{hit.place}</span>

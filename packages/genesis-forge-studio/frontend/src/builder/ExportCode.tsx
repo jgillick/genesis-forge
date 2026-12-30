@@ -115,7 +115,6 @@ export function ExportCode({ experimentId, dirty, problems, onOpen, onClose }: E
                 setError(null);
               }}
               onKeyDown={onFolderKeyDown}
-              spellCheck={false}
               autoFocus
               {...NO_AUTOFILL}
             />

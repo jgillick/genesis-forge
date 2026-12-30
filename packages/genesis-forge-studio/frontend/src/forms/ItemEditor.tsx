@@ -45,7 +45,7 @@ export function ItemEditor({
         <RenameInput value={name} onRename={onRename} />
       </Row>
       {withWeight && properties.weight && (
-        <Row label="weight" hint="Positive to reward it, negative to penalise it">
+        <Row label="weight" path={`${path}.weight`} hint="Positive to reward it, negative to penalise it">
           <NumberInput value={term.weight} onChange={(weight) => onChange({ ...term, weight })} />
         </Row>
       )}

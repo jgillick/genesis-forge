@@ -137,6 +137,7 @@
   flex-direction: column;
   gap: 12px;
   max-width: 620px;
+  margin-bottom: 14px;
 }
 .range-inputs {
   display: grid;

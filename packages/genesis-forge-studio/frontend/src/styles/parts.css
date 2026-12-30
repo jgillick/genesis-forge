@@ -131,7 +131,7 @@
   padding: 0;
 }
 /* What a manager is, above its settings */
-.part-panel .inspector-body > .doc {
+.part-panel .inspector-body > .mono + .doc {
   margin: 2px 0 14px;
 }
 .part-panel > .inspector-body {
@@ -407,7 +407,8 @@ h2 + .list-manager {
   padding: 8px 0;
 }
 /* The setting the search went to */
-.param.found {
+.param.found,
+.command-ranges.found {
   border-radius: 6px;
   background: var(--accent-soft);
 }

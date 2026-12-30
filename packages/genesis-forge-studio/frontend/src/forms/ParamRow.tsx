@@ -1,7 +1,8 @@
-import { useContext, useEffect, useRef } from "react";
+import { useContext } from "react";
 import { Problems } from "./Problems";
 import { ValueField } from "./ValueField";
 import { FieldLabelContext, FormContext } from "./formContext";
+import { useSearchedFor } from "./useSearchedFor";
 import type { ParamInfo } from "../shared/api";
 import { filterKeys } from "../shared/json";
 import { defaultFor } from "../shared/schemas";
@@ -52,19 +53,14 @@ export function ParamRow({
   /** Where the server reports this argument's problems */
   path: string;
 }) {
-  const { shownSetting } = useContext(FormContext);
-  const isSearchedFor = shownSetting === path;
-  const row = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (isSearchedFor) row.current?.scrollIntoView({ block: "center" });
-  }, [isSearchedFor]);
+  const { ref, isSearchedFor } = useSearchedFor(path);
   const label = humanize(name);
   const isSet = name in args;
   const setArg = (value: unknown) => onChange({ ...args, [name]: value });
   const unsetArg = () => onChange(filterKeys(args, (key) => key !== name));
 
   return (
-    <div ref={row} className={`param${isSet ? "" : " unset"}${isSearchedFor ? " found" : ""}`}>
+    <div ref={ref} className={`param${isSet ? "" : " unset"}${isSearchedFor ? " found" : ""}`}>
       <div
         className={`param-name${param.doc ? " documented" : ""}`}
         title={param.doc ? `${name}: ${param.doc.replace(/`/g, "")}` : name}

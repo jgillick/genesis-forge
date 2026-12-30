@@ -198,3 +198,12 @@ it("finds a setting that isn't set, and shows it", () => {
   expect(screen.getByRole("button", { name: /Set Target height, default 0.3/ })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Hide the setting you haven't changed" })).toBeTruthy();
 });
+
+it("goes to a search result as soon as you press on it, and marks its setting", () => {
+  openBuilder(testSpec());
+  fireEvent.change(screen.getByRole("combobox", { name: "Find any setting" }), { target: { value: "weight" } });
+  fireEvent.mouseDown(screen.getAllByRole("option", { name: /^Weight: .*height/ })[0]);
+  expect(screen.queryByRole("option")).toBeNull();
+  expect(screen.getByRole("heading", { level: 1, name: "Rewards" })).toBeTruthy();
+  expect(document.querySelector(".param.found")?.textContent).toContain("Weight");
+});

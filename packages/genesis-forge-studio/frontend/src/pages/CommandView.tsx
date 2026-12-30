@@ -2,7 +2,9 @@
 import { useBuilder } from "../builder/BuilderContext";
 import { commandRangeSchema } from "../builder/openManager";
 import type { OpenManager } from "../builder/openManager";
+import { useSearchedFor } from "../forms/useSearchedFor";
 import { isPlainObject } from "../shared/json";
+import { managerPath } from "../shared/managers";
 import { humanize } from "../shared/words";
 import { RangeInputs } from "./RangeInputs";
 import type { Range } from "./RangeInputs";
@@ -25,6 +27,7 @@ interface CommandViewProps {
 export function CommandView({ open }: CommandViewProps) {
   const { edit } = useBuilder();
   const { index, manager } = open;
+  const { ref, isSearchedFor } = useSearchedFor(`${managerPath(index, manager.id)}.range`);
   const setRanges = (ranges: unknown) =>
     edit((draft) => {
       draft.managers[index].args.range = ranges;
@@ -77,7 +80,7 @@ export function CommandView({ open }: CommandViewProps) {
           </button>
         </p>
       )}
-      <div className="command-ranges">
+      <div ref={ref} className={`command-ranges${isSearchedFor ? " found" : ""}`}>
         {names.map((name) => (
           <RangeInputs
             key={name}

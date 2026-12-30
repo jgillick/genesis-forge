@@ -1,3 +1,4 @@
+import { CrossIcon } from "../shared/CrossIcon";
 import { NumberInput } from "./NumberInput";
 import { partLabel, useFieldLabel } from "./formContext";
 import type { InputProps } from "./inputProps";
@@ -36,7 +37,7 @@ export function NoisyNumber({ value, onChange, label }: InputProps) {
             aria-label="Remove the noise"
             onClick={() => onChange(baseNumber)}
           >
-            ×
+            <CrossIcon />
           </button>
         </span>
       ) : (

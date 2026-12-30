@@ -19,7 +19,9 @@ export function nameProblem(name: string, taken: string[]): string | null {
   return isIdentifier ? null : "Use letters, digits and _, and don't start with a digit.";
 }
 
-/** The reason an item of a manager, like a reward, can't have this name, or null if it can. The server refuses the same. */
+/**
+ * The reason an item of a manager, like a reward, can't have this name, or null if it can. The server refuses the same.
+ */
 export function itemNameProblem(name: string, taken: string[]): string | null {
   const isTaken = taken.includes(name);
   if (isTaken) return `'${name}' is already taken.`;

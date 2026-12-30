@@ -1,5 +1,5 @@
 import { useBuilder } from "../builder/BuilderContext";
-import type { SpecData } from "../shared/api";
+import type { ManagerData, SpecData } from "../shared/api";
 
 /** One cell of the terrain's grid: a subterrain's type and its settings. */
 export type TerrainCell = Record<string, unknown>;
@@ -26,6 +26,15 @@ const flatLayout = (): TerrainLayout => ({
 /** The spec's terrain as a layout. A spec written by hand can have a plane, which is shown as flat ground. */
 export function layoutOfTerrain({ terrain }: SpecData["scene"]): TerrainLayout {
   return terrain.type === "layout" ? { ...terrain, type: "layout", grid: terrain.grid ?? [] } : flatLayout();
+}
+
+/** The arguments of a terrain manager that the terrain's layout already sets, so there's no need to show them. */
+export function paramsFromLayout(manager: ManagerData, spec: SpecData): string[] {
+  const { layout, terrain } = manager.args as { layout?: { $ref?: string }; terrain?: unknown };
+  // A plane isn't a layout yet, so a manager that points to one has a problem to show
+  const hasLayout = spec.scene.terrain.type === "layout";
+  const usesLayout = hasLayout && layout?.$ref === "terrain_layout" && terrain === undefined;
+  return usesLayout ? ["layout", "terrain"] : [];
 }
 
 /** Returns a function that changes the terrain's layout. A plane becomes a layout first. */

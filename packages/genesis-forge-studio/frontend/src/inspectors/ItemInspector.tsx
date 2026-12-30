@@ -1,9 +1,7 @@
 import { useBuilder } from "../builder/BuilderContext";
-import { managerTitle } from "../builder/purposes";
 import { ItemEditor } from "../forms/ItemEditor";
 import { confirmRemoval } from "../pages/confirmRemoval";
-import { itemWord } from "../pages/itemRows";
-import { itemGroupOf } from "../pages/items";
+import { getItemNames, itemGroupOf, itemWord } from "../pages/items";
 import { isPlainObject } from "../shared/json";
 import { managerPath } from "../shared/managers";
 import { itemNameProblem } from "../shared/names";
@@ -15,9 +13,9 @@ interface ItemInspectorProps {
   itemName: string;
 }
 
-/** One item of a manager, like a reward, picked in the table beside the inspector. */
+/** One item of a manager, like a reward, with a button to remove it. */
 export function ItemInspector({ id, itemName }: ItemInspectorProps) {
-  const { spec, registry, edit, select } = useBuilder();
+  const { spec, registry, edit, select, close } = useBuilder();
   const index = spec.managers.findIndex((candidate) => candidate.id === id);
   const manager = spec.managers[index];
   const group = itemGroupOf(manager, registry, itemName);
@@ -37,7 +35,7 @@ export function ItemInspector({ id, itemName }: ItemInspectorProps) {
       draft.managers[index].args[group.param] = next;
     });
   const rename = (to: string) => {
-    const problem = itemNameProblem(to, Object.keys(items));
+    const problem = itemNameProblem(to, getItemNames(manager, registry));
     if (problem) return problem;
     edit((draft) => {
       draft.managers = renameItem(draft.managers, registry, place, to);
@@ -50,17 +48,11 @@ export function ItemInspector({ id, itemName }: ItemInspectorProps) {
     if (!agreed) return;
     const { [itemName]: _, ...otherItems } = items;
     setItems(otherItems);
-    select({ kind: "manager", id });
+    close();
   };
 
   return (
     <div className="inspector-body">
-      <header className="inspector-head">
-        <button className="link-button crumb" onClick={() => select({ kind: "manager", id })}>
-          {managerTitle(spec, registry, manager).title} ›
-        </button>
-        <h2>{itemName}</h2>
-      </header>
       <ItemEditor
         name={itemName}
         item={group.item}

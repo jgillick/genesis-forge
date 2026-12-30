@@ -69,39 +69,45 @@ The script also has to save its logs to `logs/<exp_name>`, where the studio look
 
 ## Build an environment
 
-The **Build** view has three parts:
+The **Build** view has the parts of your environment down the left. Click a part to open it:
 
-- **On the left:** the parts of your environment, grouped by what they do.
-- **In the middle:** your robot, in 3D.
-- **On the right:** the settings of whatever you've picked on the left.
+| Part         | What's in it                                                                                                                                                    |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Robot        | The robot, and where it starts                                                                                                                                  |
+| Actuators    | The [actuators](../guide/managers/actuator.md), and the [actions](../guide/managers/action.md) that control them                                                |
+| Sensors      | The sensors on your robot, and the [contacts](../guide/managers/contact.md) to track                                                                            |
+| Observations | The [observations](../guide/managers/observation.md) that the policy sees, and the privileged ones that are only used in training                               |
+| Commands     | The [commands](../guide/managers/command.md) it's told to follow, like a target velocity                                                                        |
+| Rewards      | The [rewards](../guide/managers/reward.md), with a negative weight for anything to discourage                                                                   |
+| Terminations | What [ends an episode](../guide/managers/termination.md), like falling over                                                                                     |
+| Events       | The [events](../guide/managers/event.md) that happen on startup, on reset, and at intervals                                                                     |
+| Curriculum   | What [changes as training goes on](../guide/curriculum.md), usually to make the task harder                                                                     |
+| Scene        | The [terrain](../guide/managers/terrain.md) and objects, the camera that records videos, and the simulation settings                                            |
+| Training     | The training settings, and [monitors](../guide/managers/monitor.md), which log values like the power your motors draw                                           |
 
-| Group                 | What's in it                                                                                                                            |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Robot and world       | The robot, the [terrain](../guide/managers/terrain.md), the camera that records videos, and the simulation settings                     |
-| How it moves          | The [actuators](../guide/managers/actuator.md) and [actions](../guide/managers/action.md)                                               |
-| What it senses        | The [observations](../guide/managers/observation.md) and [contacts](../guide/managers/contact.md)                                       |
-| What it's asked to do | The [commands](../guide/managers/command.md), like a target velocity                                                                    |
-| What it learns from   | The [rewards](../guide/managers/reward.md) and [terminations](../guide/managers/termination.md)                                         |
-| During episodes       | [Events](../guide/managers/event.md): randomizing each robot at startup, placing it at the start of each episode, and pushes during one |
-| As training goes on   | The [curriculum](../guide/curriculum.md), which makes the task harder as your robot improves                                            |
-| Watching              | [Monitors](../guide/managers/monitor.md), which log values like the power your motors draw                                              |
-| Training              | The training settings, and your own Python modules                                                                                      |
+Each row has its name in the spec, and what it does. Click it to see its settings. A setting you haven't changed shows its default, and you click it to change it.
 
-A group only shows once it has something in it. The managers from Genesis Forge are in **+ Add a manager…**, at the top of the list, with a line about what each one does.
+Observations, rewards, terminations and events are each held by a manager, which has settings of its own, like how many past steps the policy sees. The manager's name is above its list, and **Settings** next to it opens them.
+
+The parts you set up on the robot itself, like its sensors, open next to it in 3D. Drag the edge between them to give either one more room. There, the settings you haven't changed are behind a link, like **2 more settings, at their defaults**. The other parts use the whole window, with the settings beside the list. To get back to the robot, close the part with **×**, or click it again on the left.
+
+If you know what a setting is called, but not where it is, type its name into **Find any setting** at the top.
+
+In a new spec, an orange dot marks a part that your robot can't train without. Open the part, and click the dashed box to add what's missing.
 
 Your edits aren't saved until you save them, with **Save** or ⌘S (Ctrl+S on Linux and Windows). Undo and redo are next to it. The status beside them shows any problems the studio finds in the spec, such as a reward that's missing a required setting.
 
 ### Pick a robot
 
-Choose **Robot** in the list on the left. You can start from one of the robots in the list, like the Unitree Go2 or ANYmal C, or choose **Browse…** to use your own URDF or MJCF file.
+Open **Robot**. You can start from one of the robots in the list, like the Unitree Go2 or ANYmal C, or choose **Browse…** to use your own URDF or MJCF file.
 
 The 3D view shows your robot as Genesis loads it. To see its links and joints, choose **Show** at the bottom right. **X-ray** lets you see through the robot, which helps when you're picking out a link.
 
-To add a sensor, choose **+ Add a sensor…** under the robot in the list on the left, or click a link and choose **IMU**, **Raycaster** or **Contact**. Then drag it into place, or pick where it goes in **Mounted on**. If your MJCF model marks where a sensor goes with a `<site>`, the site shows as a small purple diamond, and under its link in **Show**. Pick it in **Mounted on**, or click it, to put a sensor exactly there (see [MJCF Sites](../api/other/mjcf.md)).
+To add a sensor, open **Sensors** and choose **Add a sensor**, or click a link and choose **IMU**, **Raycaster** or **Contact**. Then drag it into place, or pick where it goes in **Mounted on**. If your MJCF model marks where a sensor goes with a `<site>`, the site shows as a small purple diamond, and under its link in **Show**. Pick it in **Mounted on**, or click it, to put a sensor exactly there (see [MJCF Sites](../api/other/mjcf.md)).
 
 ### Add obstacles
 
-To put obstacles, a goal or anything else in the scene, choose **+ Add objects…** under **Terrain**, and pick a box, sphere or cylinder. Set **Count** for a group of them, and add colors, which the objects take in turn. They start in a row in front of the robot.
+To put obstacles, a goal or anything else in the scene, open **Scene**, choose **Add an object**, and pick a box, sphere or cylinder. Set **Count** for a group of them, and add colors, which the objects take in turn. They start in a row in front of the robot.
 
 To move them around for each episode, add a reset event, like `randomize_annulus_position`, and choose the group as its **Entity**. The event runs once for each object in the group. Wherever a manager takes a list of entities, like the contact manager's `with_entity` or the `keep_clear` reward, the group fits there too.
 
@@ -117,13 +123,13 @@ A new pose can leave your robot floating above the ground, or sunk into it. Clic
 
 ![Searching the built-in rewards](../media/studio/add_reward.jpg)
 
-Open **Rewards**, choose **+ Add a reward…**, and search by name or tag. The tags group the functions by what they're about, like `posture`, `motion` or `contact`, so you can find what's there without knowing the names. Each function shows the first line of its documentation, so you can see what it does before you add it.
+Open **Rewards**, choose **Add a reward**, and search by name or tag. The tags group the functions by what they're about, like `posture`, `motion` or `contact`, so you can find what's there without knowing the names. Each function shows the first line of its documentation, so you can see what it does before you add it.
 
-Once it's added, set its weight and its settings in the panel on the right. Observations and terminations work the same way.
+Once it's added, its weight and settings open beside the list. A function that penalizes something starts with a weight of -1, so it counts against your robot. Observations, terminations and events work the same way.
 
 ### Make it harder as it learns
 
-If your robot can't learn the full task from scratch, a [curriculum](../guide/curriculum.md) starts it on an easy version, and makes it harder as training goes on. Choose **+ Add a manager…** and add a **CurriculumManager**, then choose **+ Add a curriculum step…** and pick what changes:
+If your robot can't learn the full task from scratch, a [curriculum](../guide/curriculum.md) starts it on an easy version, and makes it harder as training goes on. Open **Curriculum**, choose **Add a curriculum**, and pick what changes:
 
 - **`reward_weight`:** how much one of your rewards counts.
 - **`command_range`:** what your robot is asked to do, like how fast it walks.
@@ -132,7 +138,7 @@ If your robot can't learn the full task from scratch, a [curriculum](../guide/cu
 
 The first three can change in two ways. To change at fixed points in training, set **Iterations**, and add a row for each iteration with the value it starts using. To change a little at a time, set **Increment**, and a **Limit** to stop at. Set **When** as well, and it only changes while that's true. For example, `reward_at_least` waits until one of your rewards is high enough.
 
-For `terrain_level`, open **Terrain**, give each subterrain a **Level**, and choose **+ Add a terrain manager**. Then set **Promote** to what your robot has to do to move up a level, like a `reward_at_least`. It's required, or no robot would ever leave the first level. A robot that falls goes back down a level, and you can set **Demote** to move it down for other reasons too.
+For `terrain_level`, open **Scene** and click the terrain. Give each subterrain a **Level**, and choose **+ Add a terrain manager**. Then set **Promote** to what your robot has to do to move up a level, like a `reward_at_least`. It's required, or no robot would ever leave the first level. A robot that falls goes back down a level, and you can set **Demote** to move it down for other reasons too.
 
 To start each robot on its own level, add a `subterrain_center` reset event. Set its **Subterrain** to **from a function**, and pick your curriculum step's `subterrain`.
 
@@ -172,11 +178,13 @@ These are ordinary Genesis Forge [MDP functions](../guide/rewards.md), so anythi
 
 ### Check the build
 
-Some problems only show up when Genesis builds the environment, like a link name your robot doesn't have. **Check build** builds your environment once, on the CPU, and shows anything that went wrong. It's much quicker than finding out from a failed training run.
+Some problems only show up when Genesis builds the environment, like a link name your robot doesn't have. **Check build**, in the **More** menu, builds your environment once, on the CPU, and shows anything that went wrong. It's much quicker than finding out from a failed training run.
 
 ### The spec file
 
-A spec is plain JSON, so you can read it, keep it in git, and see what changed between two versions. **{} JSON** shows it in the studio. Here's part of the reward manager from [examples/basic/spec.json](https://github.com/jgillick/genesis-forge/blob/main/examples/basic/spec.json):
+To change a spec's name, choose **More**, then **Rename**, and save. Its file keeps the same name, so its past runs stay with it.
+
+A spec is plain JSON, so you can read it, keep it in git, and see what changed between two versions. To see it in the studio, choose **More**, then **Show the JSON**. Here's part of the reward manager from [examples/basic/spec.json](https://github.com/jgillick/genesis-forge/blob/main/examples/basic/spec.json):
 
 ```json
 {
@@ -199,11 +207,11 @@ A spec is plain JSON, so you can read it, keep it in git, and see what changed b
 
 ![Starting a training run](../media/studio/train.jpg)
 
-Choose **Train** at the top right. Set the number of environments, the number of iterations, and whether to train on the GPU or the CPU, then choose **Start run**. The defaults come from the **Training** settings in the Build view, where you can also choose how often to record a video.
+Choose **Train** at the top right. Set the number of environments, the number of iterations, and whether to train on the GPU or the CPU, then choose **Start run**. The defaults come from the training settings under **Training** in the Build view, where you can also choose how often to record a video.
 
 A run trains the spec as it's saved, so save your edits first. Runs share one GPU, so the studio runs one at a time and queues the rest.
 
-If the spec is missing actions, observations or rewards, the form tells you which to add first.
+If the spec is missing actions, observations or rewards, you can't train yet, and the button shows how many parts are left to fill in.
 
 ### Get an alert when a run ends
 
@@ -244,7 +252,7 @@ uvx wandb login
 
 This command removes any other packages you've added to the studio, so [include them in it](#add-packages) too. If you installed the studio with pip, run `pip install "genesis-forge-studio[wandb]"` and `wandb login` instead.
 
-Then enter a project name under **wandb_project** in the spec's **Training** settings. The studio's own charts and TensorBoard work the same as before.
+Then enter a project name under **wandb_project** in the spec's training settings, under **Training**. The studio's own charts and TensorBoard work the same as before.
 
 !!! note
 
@@ -265,7 +273,7 @@ It also warns you about anything to sort out before you run it on the robot. For
 
 ## Export to code
 
-When your environment needs something the studio can't do, or you'd just rather work in code, choose **Export to code**. The studio writes your spec out as a project folder, like the [examples](../guide/examples.md):
+When your environment needs something the studio can't do, or you'd just rather work in code, choose **More**, then **Export to code**. The studio writes your spec out as a project folder, like the [examples](../guide/examples.md):
 
 | File             | What it is                                                                |
 | ---------------- | ------------------------------------------------------------------------- |
@@ -416,7 +424,7 @@ Check that it's in the workspace, no more than three folders deep, and that it's
 
 ### There's no video
 
-The first one shows up once training reaches its first recording. If it never does, check that **Camera** is on in the Build view, and that **video** is set in the **Training** settings.
+The first one shows up once training reaches its first recording. If it never does, check in the Build view that the camera is on, under **Scene**, and that **video** is set in the training settings, under **Training**.
 
 ### A run says "interrupted"
 

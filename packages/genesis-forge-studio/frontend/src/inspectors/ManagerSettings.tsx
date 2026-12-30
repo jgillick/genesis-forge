@@ -1,10 +1,12 @@
 import { Fragment } from "react";
+import type { ReactNode } from "react";
 import { useBuilder } from "../builder/BuilderContext";
 import { ParamsForm } from "../forms/ParamsForm";
 import { Problems } from "../forms/Problems";
 import { RenameInput } from "../forms/RenameInput";
 import { Row } from "../forms/Row";
 import { itemGroupsOf } from "../pages/items";
+import { getObservationGroup, removeUnfilledGroup } from "../parts/observationGroups";
 import { filterKeys } from "../shared/json";
 import { managerPath } from "../shared/managers";
 import { managerIdProblem } from "../shared/names";
@@ -17,17 +19,19 @@ interface ManagerSettingsProps {
   hidden: string[];
   onRenamed: (id: string) => void;
   onRemoved: () => void;
+  /** Shown under the settings */
+  children?: ReactNode;
 }
 
 /** A manager's id and arguments, and a button to remove it. */
-export function ManagerSettings({ id, hidden, onRenamed, onRemoved }: ManagerSettingsProps) {
+export function ManagerSettings({ id, hidden, onRenamed, onRemoved, children }: ManagerSettingsProps) {
   const { spec, registry, edit } = useBuilder();
   const index = spec.managers.findIndex((candidate) => candidate.id === id);
   const manager = spec.managers[index];
   if (!manager) return null;
   const info = registry?.managers[manager.class];
   const path = managerPath(index, manager.id);
-  // The page in the middle edits the manager's items
+  // Its items have rows of their own
   const leftOut = new Set([...itemGroupsOf(manager, registry).map((group) => group.param), ...hidden]);
   const params = filterKeys(info?.params ?? {}, (name) => !leftOut.has(name));
   const args = filterKeys(manager.args, (name) => !leftOut.has(name));
@@ -56,6 +60,8 @@ export function ManagerSettings({ id, hidden, onRenamed, onRemoved }: ManagerSet
     if (!agreed) return;
     edit((draft) => {
       draft.managers.splice(index, 1);
+      const hasObservations = info?.type === "observation";
+      if (hasObservations) removeUnfilledGroup(draft, registry, getObservationGroup(manager));
     });
     onRemoved();
   };
@@ -87,6 +93,7 @@ export function ManagerSettings({ id, hidden, onRenamed, onRemoved }: ManagerSet
         <p className="bad">'{manager.class}' isn't a manager the catalog knows. Add its module under Your code.</p>
       )}
       {!registry && <p className="muted">Reading the catalog…</p>}
+      {children}
       <div className="inspector-foot">
         <button className="button danger" onClick={remove}>
           Remove {manager.id}

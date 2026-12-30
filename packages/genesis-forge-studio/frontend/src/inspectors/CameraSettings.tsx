@@ -26,7 +26,7 @@ export function CameraSettings() {
     });
   };
   return (
-    <InspectorSection title="Camera" doc="Records the training videos. With it off, no videos are recorded.">
+    <InspectorSection doc="Records the training videos. With it off, no videos are recorded.">
       <label className="toggle">
         <input
           type="checkbox"

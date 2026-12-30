@@ -3,7 +3,7 @@ import { useBuilder } from "../builder/BuilderContext";
 import { ParamsForm } from "../forms/ParamsForm";
 import { ValueField } from "../forms/ValueField";
 import { InspectorSection } from "./InspectorSection";
-import { ANY_OBJECT_SCHEMA, ENV_PARAMS, withDefaults } from "./sceneParams";
+import { ANY_OBJECT_SCHEMA } from "./sceneParams";
 
 /** Genesis's own options, by the scene key that holds them, with the class each comes from. */
 const GENESIS_OPTIONS = [
@@ -21,25 +21,11 @@ const GENESIS_OPTIONS = [
   },
 ] as const;
 
-/** The environment's timing, and Genesis's own options. */
+/** Genesis's own simulator and rigid solver options. */
 export function SimulationSettings() {
   const { spec, registry, edit } = useBuilder();
   return (
-    <InspectorSection
-      title="Simulation"
-      doc="The environment's timing, and Genesis's own simulator and rigid solver options."
-    >
-      <h4>Environment</h4>
-      <ParamsForm
-        params={withDefaults(ENV_PARAMS, registry?.defaults.env)}
-        args={spec.env ?? {}}
-        path="env"
-        onChange={(env) =>
-          edit((draft) => {
-            draft.env = env;
-          })
-        }
-      />
+    <InspectorSection doc="Genesis's own simulator and rigid solver options.">
       {GENESIS_OPTIONS.map(({ key, className, title, doc }) => {
         const options = registry?.options?.[key];
         const setOptions = (value: Record<string, unknown>) =>

@@ -14,8 +14,10 @@ describe("the selection in the URL", () => {
     { kind: "manager", id: "rewards", item: "height" },
     { kind: "link", name: "base" },
     { kind: "scene", part: "terrain" },
+    { kind: "part", part: "rewards" },
+    null,
   ])("opens again as it was: %o", (selection) => {
-    openHash(selectionHashItem(selection) ?? "");
+    openHash(selectionHashItem(selection));
     expect(selectionFromHash("spec:a")).toEqual(selection);
   });
 
@@ -33,7 +35,9 @@ it("opens what a problem is about", () => {
   expect(selectionFor("managers[2] (rewards).cfg.height.fn", spec)).toEqual(height);
   expect(selectionFor("managers[0] (actuators).kp", spec)).toEqual({ kind: "manager", id: "actuators" });
   expect(selectionFor("scene.sensors.imu.link", spec)).toEqual({ kind: "sensor", name: "imu" });
-  expect(selectionFor("training.cfg", spec)).toEqual({ kind: "scene", part: "training" });
+  expect(selectionFor("training.cfg", spec)).toEqual({ kind: "scene", part: "runner" });
+  expect(selectionFor("env.dt", spec)).toEqual({ kind: "scene", part: "env" });
+  expect(selectionFor("scene.sim.substeps", spec)).toEqual({ kind: "scene", part: "simulation" });
 });
 
 it("opens what a $ref points to", () => {

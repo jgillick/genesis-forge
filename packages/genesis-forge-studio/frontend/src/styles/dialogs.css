@@ -118,6 +118,10 @@
   margin: 0;
 }
 
+.modal.rename-spec {
+  width: min(420px, calc(100vw - 32px));
+}
+
 /* Exporting a policy for a robot */
 .modal.deploy {
   width: min(480px, calc(100vw - 32px));

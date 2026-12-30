@@ -47,18 +47,10 @@ def _build(spec_path: Path) -> Any:
 
 def _sizes(env: Any) -> dict:
     """How many actions a built environment takes, and how many observations it returns."""
-    observation_managers = env.managers["observation"]
     return {
         "actions": int(env.action_space.shape[-1]),
         "observations": {
             manager.name: int(manager.observation_space.shape[-1])
-            for manager in observation_managers
-        },
-        # Each item's size, by manager id, for the builder's observation tables. A function's
-        # output size can depend on the robot, so only a built environment has them.
-        "observation_items": {
-            manager_id: manager.item_sizes
-            for manager_id, manager in env.managers_by_id.items()
-            if manager in observation_managers
+            for manager in env.managers["observation"]
         },
     }

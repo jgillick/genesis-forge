@@ -6,134 +6,6 @@
 .inspector-body > .params > button {
   justify-self: start;
 }
-
-/*
- * A manager with items, like rewards: the items as a table in the middle, the selected one or
- * the manager's own settings in the inspector, and the robot in the table's corner.
- */
-.builder-body.items {
-  grid-template-columns: var(--outline-w) minmax(0, 1fr) var(--inspector-w);
-}
-.builder-body.items.no-inspector {
-  grid-template-columns: var(--outline-w) minmax(0, 1fr);
-}
-.builder-body.items .inspector {
-  grid-column: 3;
-}
-.item-host {
-  grid-column: 2;
-  overflow: auto;
-  /* Clear of the robot in the corner */
-  padding: 22px 28px 230px;
-}
-.builder-body.items .viewer-host {
-  top: calc(100% - 156px);
-  left: calc(100% - var(--inspector-w) - 260px);
-  right: calc(var(--inspector-w) + 20px);
-  bottom: 20px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
-  transition: none;
-}
-.builder-body.items.no-inspector .viewer-host {
-  left: calc(100% - 260px);
-  right: 20px;
-}
-.builder-body.items .viewer-toolbar,
-.builder-body.items .link-panel,
-.builder-body.items .pose-float,
-.builder-body.items .viewer-overlay span,
-.builder-body.items .viewer-overlay .stage-list {
-  display: none;
-}
-.builder-body.items .viewer-actions {
-  top: auto;
-  left: auto;
-  right: calc(var(--inspector-w) + 20px);
-  bottom: 184px;
-}
-/* Too narrow for three columns: the inspector slides over the table's right */
-@media (max-width: 1100px) {
-  .builder-body.items {
-    grid-template-columns: var(--outline-w) minmax(0, 1fr);
-  }
-  .builder-body.items .inspector {
-    /* Placed against the whole body, not a third column that's gone */
-    grid-column: auto;
-    position: absolute;
-    z-index: 5;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    width: min(400px, 70%);
-    background: var(--surface);
-    box-shadow: -8px 0 24px rgb(0 0 0 / 0.25);
-  }
-  .builder-body.items .viewer-host,
-  .builder-body.items .viewer-actions {
-    display: none;
-  }
-}
-
-.item-page {
-  max-width: 980px;
-}
-.item-page-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px 16px;
-  margin-bottom: 14px;
-}
-/* The page's title is also how to get back to the manager's own settings */
-.item-page-title {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  padding: 2px 6px 2px 0;
-  cursor: pointer;
-  text-align: left;
-}
-.item-page-name {
-  font-size: 20px;
-  font-weight: 600;
-}
-.item-page-title:hover .item-page-name {
-  color: var(--accent);
-}
-.item-page-title .muted {
-  font-size: 12px;
-}
-.item-adds {
-  display: flex;
-  gap: 8px;
-}
-/* One of a manager's sections, like an event manager's "On reset" */
-.item-section-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px 16px;
-  margin: 22px 0 8px;
-}
-.item-section-title {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-}
-.add-item .fn-picker-button {
-  width: auto;
-  font-size: 12.5px;
-  color: var(--accent);
-  border-style: dashed;
-  background: none;
-}
 .item-table {
   width: 100%;
   border-collapse: collapse;
@@ -160,88 +32,15 @@
   border-bottom: 1px solid var(--border);
   vertical-align: top;
 }
-.item-table tbody tr:not(.item-group) {
+.item-table tbody tr {
   cursor: pointer;
 }
-.item-table tbody tr:not(.item-group):hover td {
-  background: var(--surface-2);
-}
+.item-table tbody tr:hover td,
 .item-table tr.selected td {
   background: var(--surface-2);
 }
 .item-table tr.selected td:first-child {
   box-shadow: inset 2px 0 0 var(--accent);
-}
-.item-group td {
-  padding: 16px 10px 6px;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-}
-.item-name {
-  width: 30%;
-}
-.item-key {
-  display: block;
-  font-weight: 500;
-  overflow-wrap: anywhere;
-}
-.item-fn,
-.item-args {
-  display: block;
-  font: 11px var(--font-mono);
-  color: var(--text-muted);
-  overflow-wrap: anywhere;
-}
-.item-about {
-  color: var(--text-muted);
-}
-.item-about .item-args {
-  margin-top: 2px;
-}
-.item-setting {
-  font: 12px var(--font-mono);
-  white-space: nowrap;
-}
-.item-setting.long {
-  min-width: 140px;
-  white-space: normal;
-}
-.item-weight {
-  text-align: right !important;
-  font-family: var(--font-mono);
-  white-space: nowrap;
-}
-.item-weight.reward {
-  color: var(--ok);
-}
-.item-weight.penalty {
-  color: var(--bad);
-}
-.item-remove {
-  width: 28px;
-  padding: 4px 2px !important;
-  vertical-align: middle !important;
-}
-.item-remove .icon-button {
-  /* Not display or visibility, which would keep the keyboard from reaching it */
-  opacity: 0;
-}
-.item-remove .icon-button:focus-visible,
-.item-table tr:hover .item-remove .icon-button,
-.item-table tr.selected .item-remove .icon-button {
-  opacity: 1;
-}
-.badge.yours {
-  display: inline-block;
-  margin-top: 3px;
-  font: 600 10px var(--font-mono);
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: var(--accent-soft);
-  color: var(--accent);
 }
 .item-empty {
   padding: 20px 0;
@@ -261,6 +60,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 4px 14px;
+  margin-bottom: 10px;
   font-size: 12px;
   color: var(--text-muted);
 }
@@ -304,80 +104,6 @@
 .joint-source .mono {
   font-size: 11px;
 }
-.inspector-head .crumb {
-  align-self: flex-start;
-  font-size: 12px;
-}
-
-/*
- * Narrower than a laptop at full screen, the outline is a rail of its groups' icons, so the
- * middle keeps its room. Pointing at it opens it in full, over the page.
- */
-.outline-icon {
-  display: none;
-}
-@media (max-width: 1280px) and (min-width: 721px) {
-  .builder-body {
-    --outline-w: 52px;
-  }
-  .outline {
-    position: relative;
-    z-index: 7;
-    width: var(--outline-w);
-    overflow-x: hidden;
-    background: var(--surface);
-  }
-  /* Open while pointed at, reached by the keyboard, or picking a manager to add */
-  .outline:is(:hover, :has(:focus-visible), :has(.fn-picker-search)) {
-    width: 236px;
-    box-shadow: 8px 0 24px rgb(0 0 0 / 0.25);
-  }
-  .outline:not(:hover, :has(:focus-visible), :has(.fn-picker-search))
-    :is(.outline-item, .outline-heading-text, .fn-picker) {
-    display: none;
-  }
-  .outline:not(:hover, :has(:focus-visible), :has(.fn-picker-search)) .outline-group {
-    padding-top: 8px;
-    margin-top: 0;
-    border-top: 0;
-  }
-  .outline:not(:hover, :has(:focus-visible), :has(.fn-picker-search)) :is(.outline-heading, .outline-adds) {
-    display: flex;
-    justify-content: center;
-    padding: 0;
-  }
-  .outline:not(:hover, :has(:focus-visible), :has(.fn-picker-search)) .outline-icon {
-    position: relative;
-    display: grid;
-    place-items: center;
-    width: 34px;
-    height: 34px;
-    border-radius: 8px;
-    font-size: 15px;
-    color: var(--text-muted);
-  }
-  /* The group of what's open */
-  .outline:not(:hover, :has(:focus-visible), :has(.fn-picker-search))
-    .outline-group:has(.outline-item.selected)
-    .outline-icon {
-    background: var(--surface-2);
-    color: var(--text);
-    box-shadow: inset 2px 0 0 var(--accent);
-  }
-  /* A group with problems in it */
-  .outline:not(:hover, :has(:focus-visible), :has(.fn-picker-search))
-    .outline-group:has(.status-failed)
-    .outline-icon::after {
-    content: "";
-    position: absolute;
-    top: 5px;
-    right: 5px;
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--bad);
-  }
-}
 
 /* A contact manager's links, said over the robot they're lit up on */
 .contact-links {
@@ -404,6 +130,7 @@
   flex-direction: column;
   gap: 12px;
   max-width: 620px;
+  margin-bottom: 14px;
 }
 .range-inputs {
   display: grid;
@@ -427,69 +154,6 @@
   gap: 10px;
   margin: 0 0 16px;
   font-size: 13px;
-}
-
-/* Observations: where each item sits in what the policy is given */
-.item-table .item-size {
-  text-align: right;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  width: 48px;
-}
-.item-when {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  white-space: nowrap;
-}
-.size-bar-wrap {
-  margin: -4px 0 14px;
-}
-.size-bar {
-  display: flex;
-  gap: 2px;
-  height: 22px;
-}
-.size-seg {
-  flex-basis: 0;
-  min-width: 6px;
-  padding: 0 4px;
-  border: 0;
-  border-radius: 3px;
-  background: var(--surface-2);
-  color: var(--text-muted);
-  font-size: 10.5px;
-  overflow: hidden;
-  cursor: pointer;
-}
-.size-seg span {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.size-seg:hover {
-  background: color-mix(in srgb, var(--accent) 25%, var(--surface-2));
-  color: var(--text);
-}
-.size-seg.selected {
-  background: var(--accent);
-  color: var(--accent-contrast);
-}
-.size-seg.unknown {
-  background: transparent;
-  outline: 1px dashed var(--border);
-  outline-offset: -1px;
-}
-/* It has no fill, so the text on it can't be the color for text on the accent */
-.size-seg.selected.unknown {
-  color: var(--accent);
-  outline-color: var(--accent);
-}
-.size-note {
-  margin: 6px 0 0;
-}
-.size-note:empty {
-  display: none;
 }
 
 /* Events: one example episode */
@@ -524,10 +188,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.timeline-lane.selected .timeline-name {
-  color: var(--accent);
-  font-weight: 600;
-}
 .timeline-track {
   position: relative;
   height: 14px;
@@ -546,7 +206,6 @@
   margin-left: 0;
   border-radius: 2px;
 }
-.timeline-lane.selected .timeline-mark,
 .timeline-lane:hover .timeline-mark {
   background: var(--accent);
 }
@@ -569,152 +228,4 @@
 .joint-table td.derived {
   border-left: 1px solid var(--border);
   color: var(--text);
-}
-
-/* Narrow pages: what an item does folds under its name, and the settings have a button */
-.item-about-folded,
-.settings-button {
-  display: none;
-}
-@media (max-width: 1100px) {
-  .item-table .item-about {
-    display: none;
-  }
-  .item-about-folded {
-    display: block;
-    margin-top: 2px;
-    font-size: 11.5px;
-    color: var(--text-muted);
-    white-space: normal;
-  }
-  .settings-button {
-    display: inline-flex;
-  }
-  .item-table .item-name {
-    width: auto;
-  }
-  .builder-body.items.unasked .inspector {
-    display: none;
-  }
-}
-
-/* A page's title, with its settings button and, on the rail, the switcher in its place */
-.item-page-lead {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-}
-.page-switcher {
-  display: none;
-}
-@media (max-width: 1280px) {
-  .page-switcher {
-    display: block;
-    /* As wide as the manager it names, as a title would be */
-    field-sizing: content;
-    max-width: 260px;
-    padding: 2px 22px 2px 6px;
-    margin-left: -6px;
-    border: 1px solid transparent;
-    border-radius: var(--radius);
-    background: transparent
-      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%23888'/%3E%3C/svg%3E")
-      no-repeat right 6px center;
-    appearance: none;
-    color: var(--text);
-    font: inherit;
-    font-size: 18px;
-    font-weight: 600;
-    cursor: pointer;
-  }
-  .page-switcher:hover,
-  .page-switcher:focus-visible {
-    border-color: var(--border);
-  }
-  .page-switcher option,
-  .page-switcher optgroup {
-    font-size: 13px;
-    font-weight: 400;
-  }
-  .item-page-lead .item-page-name {
-    display: none;
-  }
-}
-
-/* A phone: one column at a time, the outline, then the page, then what's picked on it, each with
-   the way back to the one before */
-.phone-back {
-  display: none;
-}
-@media (max-width: 720px) {
-  .builder-body {
-    display: block;
-    overflow-y: auto;
-  }
-  .phone-back {
-    display: block;
-    position: sticky;
-    z-index: 8;
-    top: 0;
-    padding: 8px 14px;
-    border-bottom: 1px solid var(--border);
-    background: var(--surface);
-    font-size: 13px;
-  }
-  .builder-body:not(.phone-outline) .outline {
-    display: none;
-  }
-  .builder-body.phone-outline > :not(.outline) {
-    display: none !important;
-  }
-  .builder-body.phone-outline .outline {
-    width: auto;
-    border-right: 0;
-  }
-  .builder-body .inspector,
-  .builder-body.items .inspector,
-  .builder-body.scene .inspector {
-    position: static;
-    width: auto;
-    box-shadow: none;
-    border-left: 0;
-  }
-  .inspector-close {
-    display: none;
-  }
-  /* A page's table, or what's picked on it, never both */
-  .builder-body.items .viewer-host,
-  .builder-body.items:not(.unasked) .item-host {
-    display: none;
-  }
-  .item-host {
-    padding-bottom: 40px;
-  }
-  /* Elsewhere the robot sits above the settings */
-  .builder-body:is(.scene, .editor) .viewer-host {
-    position: relative;
-    inset: auto;
-    height: 45vh;
-    border: 0;
-    border-bottom: 1px solid var(--border);
-    border-radius: 0;
-    box-shadow: none;
-  }
-  .builder-body.editor .viewer-toolbar,
-  .builder-body.editor .viewer-overlay span {
-    display: revert;
-  }
-  .mini-expand {
-    display: none;
-  }
-  /* The bar above says the way back, so the inspector's own crumb would say it twice */
-  .inspector-head .crumb {
-    display: none;
-  }
-  /* The tools wrap onto lines of their own rather than run off the left of the screen */
-  .builder-tools {
-    flex-wrap: wrap;
-    row-gap: 2px;
-  }
 }

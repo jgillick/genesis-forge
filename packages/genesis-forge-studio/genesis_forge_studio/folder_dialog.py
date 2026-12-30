@@ -20,12 +20,33 @@ from .processes import python_env
 
 # The exit code zenity and kdialog use when the person cancels
 CANCELLED_EXIT_CODE = 1
-# The error number AppleScript prints when the person cancels
-APPLESCRIPT_CANCELLED = "(-128)"
 
 
 class NoFolderDialog(Exception):
     """There's no dialog to open here, like on a machine with no display."""
+
+
+def _mac_command(title: str, start: Path) -> list[str]:
+    # In a process of its own, since the dialog needs the main thread.
+    script = (
+        "import sys, AppKit\n"
+        "title, start = sys.argv[1:]\n"
+        "app = AppKit.NSApplication.sharedApplication()\n"
+        # No icon in the Dock
+        "app.setActivationPolicy_(AppKit.NSApplicationActivationPolicyAccessory)\n"
+        "panel = AppKit.NSOpenPanel.openPanel()\n"
+        "panel.setMessage_(title)\n"
+        "panel.setCanChooseFiles_(False)\n"
+        "panel.setCanChooseDirectories_(True)\n"
+        "panel.setCanCreateDirectories_(True)\n"
+        "panel.setDirectoryURL_(AppKit.NSURL.fileURLWithPath_(start))\n"
+        # Over the studio's window, even if macOS keeps that one active
+        "panel.setLevel_(AppKit.NSModalPanelWindowLevel)\n"
+        "app.activateIgnoringOtherApps_(True)\n"
+        "picked = panel.runModal() == AppKit.NSModalResponseOK\n"
+        "print(panel.URL().path() if picked else '')\n"
+    )
+    return [sys.executable, "-c", script, title, str(start)]
 
 
 def _tk_command(title: str, start: Path) -> list[str]:
@@ -51,18 +72,7 @@ def _command(title: str, start: Path) -> tuple[list[str], set[int]]:
         NoFolderDialog: If there's no display, or no program that can show a dialog.
     """
     if sys.platform == "darwin":
-        # Ask the front app, which has the studio's page, to show the dialog, so it opens over it
-        script = (
-            "on run argv\n"
-            "tell application (path to frontmost application as text)\n"
-            "return POSIX path of (choose folder with prompt (item 1 of argv)"
-            " default location (POSIX file (item 2 of argv)))\n"
-            "end tell\n"
-            "end run"
-        )
-        # AppleScript reports Cancel as an error, with the same exit code as any other error.
-        # choose_folder tells them apart by APPLESCRIPT_CANCELLED.
-        return ["osascript", "-e", script, title, str(start)], set()
+        return _mac_command(title, start), set()
     is_linux = sys.platform.startswith("linux")
     if is_linux:
         display = os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")
@@ -120,7 +130,7 @@ async def choose_folder(title: str, start: Path) -> Path | None:
         if process.returncode is None:
             process.kill()
     problem = errors.decode(errors="replace").strip()
-    if process.returncode in cancelled_codes or APPLESCRIPT_CANCELLED in problem:
+    if process.returncode in cancelled_codes:
         return None
     if process.returncode != 0:
         reason = problem or process.returncode

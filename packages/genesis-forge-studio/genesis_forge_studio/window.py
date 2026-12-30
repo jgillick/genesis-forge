@@ -59,7 +59,8 @@ def open_studio(url: str, in_tab: bool = False) -> bool:
 
 def _open_native_window(url: str) -> bool:
     """Open a window that needs no browser. Returns False if this system can't."""
-    # It isn't installed on Linux, where it would need system packages that pip can't install
+    # It isn't installed on Linux, which has no web view of its own. It would need the system's
+    # WebKitGTK, or Qt's copy of Chromium, which is over 100 MB.
     is_installed = importlib.util.find_spec("webview") is not None
     if not is_installed:
         return False

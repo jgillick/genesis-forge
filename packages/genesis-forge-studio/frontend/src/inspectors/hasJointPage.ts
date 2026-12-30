@@ -2,7 +2,7 @@ import { perJointParams } from "../pages/joints";
 import type { ManagerData, Registry } from "../shared/api";
 
 /**
- * Whether a manager's page is a table of joints: one that drives them, or an action manager with
+ * Whether a manager's settings have a table of joints: one that drives them, or an action manager with
  * settings per joint.
  */
 export function hasJointPage(manager: ManagerData | undefined, registry: Registry | null) {

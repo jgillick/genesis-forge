@@ -1,5 +1,5 @@
 // The robot for the 3D view, which Genesis builds on the server
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, errorMessage } from "../shared/api";
 import type { PreviewStage, RobotPreview, SpecData } from "../shared/api";
 
@@ -37,6 +37,7 @@ export function useRobotPreview(experimentId: string, robot: SpecData["scene"]["
   const [preview, setPreview] = useState<RobotPreview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const isFirstBuild = useRef(true);
   // Compare the robot's section as JSON, because every spec edit makes a new object. Building the
   // robot is slow, so only do it when the section has really changed.
   const robotJson = JSON.stringify(robot ?? null);
@@ -48,7 +49,10 @@ export function useRobotPreview(experimentId: string, robot: SpecData["scene"]["
     setLoading(true);
     // Clear the last robot's error, which would hide this robot's progress
     setError(null);
+    // Only edits need the wait, since more of them may follow
+    const delay = isFirstBuild.current ? 0 : PREVIEW_DELAY_MS;
     const timer = setTimeout(() => {
+      isFirstBuild.current = false;
       api.robotPreview(experimentId, robotSection).then(
         (newPreview) => {
           if (!current) return;
@@ -62,7 +66,7 @@ export function useRobotPreview(experimentId: string, robot: SpecData["scene"]["
           setLoading(false);
         },
       );
-    }, PREVIEW_DELAY_MS);
+    }, delay);
     return () => {
       current = false;
       clearTimeout(timer);

@@ -1,79 +1,55 @@
+import { useRef } from "react";
+import type { CSSProperties } from "react";
 import type { NameTarget } from "../forms/formContext";
+import type { NeededPart } from "../parts/missingParts";
+import { PartPage } from "../parts/PartPage";
+import { PartRail } from "../parts/PartRail";
+import { partNamed } from "../parts/parts";
+import type { PartId } from "../parts/parts";
+import { rowKeyOf } from "../parts/specRows";
+import { useIsNarrow } from "../parts/useIsNarrow";
 import { useBuilder } from "./BuilderContext";
-import { InspectorPane } from "./InspectorPane";
-import { commandRangeSchema, layoutOf, openManagerOf } from "./layout";
-import { ManagerPage } from "./ManagerPage";
-import { Outline } from "./Outline";
-import { PhoneBack } from "./PhoneBack";
-import type { BuildCheck } from "./useBuildCheck";
+import { PanelResizer } from "./PanelResizer";
 import type { BuilderPanels } from "./useBuilderPanels";
+import { usePanelWidth } from "./usePanelWidth";
 import type { RobotPreviewState } from "./useRobotPreview";
-import type { SceneActions } from "./useSceneActions";
 import { ViewerPane } from "./ViewerPane";
 
 interface BuilderBodyProps {
   panels: BuilderPanels;
-  actions: SceneActions;
+  /** The part in the panel, or null while the panel is closed */
+  part: PartId | null;
+  /** Whether the part takes the whole width, with settings beside its list */
+  isWide: boolean;
+  missing: NeededPart[];
   robot: RobotPreviewState;
-  buildCheck: BuildCheck;
   /** The joints or links to show on the robot in place of the selection's */
   pointed: NameTarget | null;
+  onMoveSensor: (name: string, pos: number[], euler: number[]) => void;
 }
 
-/** The builder under the top bar: the outline, the open manager's page, the 3D view and the inspector. */
-export function BuilderBody({ panels, actions, robot, buildCheck, pointed }: BuilderBodyProps) {
-  const { spec, registry, selection } = useBuilder();
-  const { pinned, inspectorOpen, settingsAsked, showOutline } = panels;
-  const open = openManagerOf(spec, registry, selection);
-  const layout = layoutOf({ open, registry, selection, pinned, inspectorOpen });
-
-  // The manager whose page is in the middle
-  const pageManager = layout === "items" ? open : null;
-  // The page is open but no settings were asked for, so a narrow screen keeps the inspector hidden
-  const unasked = pageManager !== null && !pageManager.item && !settingsAsked;
-  const pageEditsRange = pageManager !== null && commandRangeSchema(pageManager) !== undefined;
-
-  const classes = [
-    "builder-body",
-    layout,
-    !inspectorOpen && "no-inspector",
-    unasked && "unasked",
-    showOutline && "phone-outline",
-  ];
+/**
+ * The builder under the top bar: the rail of parts, the open one's panel, and the robot in 3D if there's a use for it.
+ */
+export function BuilderBody({ panels, part, isWide, missing, robot, pointed, onMoveSensor }: BuilderBodyProps) {
+  const { spec, registry } = useBuilder();
+  const isNarrow = useIsNarrow();
+  const panel = useRef<HTMLElement>(null);
+  const [panelWidth, setPanelWidth] = usePanelWidth();
+  const widthStyle = panelWidth === null ? undefined : ({ "--panel-width": `${panelWidth}px` } as CSSProperties);
+  // The robot stays loaded while it's out of view, so it's there as soon as you go back to it
+  const hidesRobot = part !== null && !partNamed(part).showsRobot;
   return (
-    <div className={classes.filter(Boolean).join(" ")}>
-      {!showOutline && (
-        <PhoneBack
-          managerOverTable={unasked ? null : pageManager}
-          onBackToTable={panels.backToTable}
-          onShowOutline={() => panels.setShowOutline(true)}
-        />
+    <div className={`builder-body${hidesRobot ? " robot-hidden" : ""}`} style={widthStyle}>
+      <PartRail current={part} missing={missing} />
+      {part && (
+        // Keyed, so each part starts at its top. A row that opens then scrolls itself into view.
+        <main key={part} ref={panel} className={`part-panel${isWide ? " wide" : ""}`}>
+          <PartPage part={part} openRow={rowKeyOf(panels.page, spec, registry)} missing={missing} isWide={isWide} />
+        </main>
       )}
-      <Outline onAddObjects={actions.addObjects} />
-      {pageManager && (
-        <ManagerPage
-          open={pageManager}
-          buildCheck={buildCheck}
-          onSelectItem={panels.selectItem}
-          onShowSettings={panels.showSettings}
-        />
-      )}
-      <ViewerPane
-        robot={robot}
-        open={open}
-        pointed={pointed}
-        isLarge={layout === "scene"}
-        pinned={pinned}
-        onPin={panels.setPinned}
-        onMoveSensor={actions.moveSensor}
-      />
-      {inspectorOpen && (
-        <InspectorPane
-          isWide={layout === "editor"}
-          drawn={pageEditsRange ? "range" : undefined}
-          onClose={panels.closeInspector}
-        />
-      )}
+      {part && !hidesRobot && !isNarrow && <PanelResizer panel={panel} onResize={setPanelWidth} />}
+      <ViewerPane robot={robot} pointed={pointed} onMoveSensor={onMoveSensor} />
     </div>
   );
 }

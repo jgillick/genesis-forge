@@ -45,7 +45,11 @@ export function TupleField({ items, value, onChange, path }: PartFieldProps & { 
         );
         if (!axes) return input;
         return (
-          <label key={index} className="tuple-cell" title={axes[index]}>
+          <label
+            key={index}
+            className={axes[index].length > 1 ? "tuple-cell worded" : "tuple-cell"}
+            title={axes[index]}
+          >
             <span className="axis">{axes[index]}</span>
             {input}
           </label>

@@ -2,6 +2,7 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import type { Run } from "../shared/api";
+import { CrossIcon } from "../shared/CrossIcon";
 import { Dialog } from "../shared/Dialog";
 import { CheckpointSelect } from "./CheckpointSelect";
 import { DeployContentsChoice } from "./DeployContentsChoice";
@@ -36,7 +37,7 @@ export function DeployDialog({ run, onClose }: DeployDialogProps) {
       <header className="modal-head">
         <h3>Deploy to a robot</h3>
         <button className="icon-button" aria-label="Close" onClick={onClose}>
-          ×
+          <CrossIcon />
         </button>
       </header>
       <form className="deploy-form" onSubmit={onSubmit}>

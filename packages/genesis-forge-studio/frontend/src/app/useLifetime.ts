@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, CLOSE_TIMEOUT_MS, errorMessage } from "../shared/api";
-import { closeWindow, useNativeClose } from "./nativeWindow";
+import { closeWindow, useNativeClose, useNativeReload } from "./nativeWindow";
 import { usePageCheckIn } from "./usePageCheckIn";
 import { useUnloadWarning } from "./useUnloadWarning";
 import type { UnsavedEdits } from "./useUnsavedEdits";
@@ -37,6 +37,7 @@ export function useLifetime(
     closeWindow();
   }, [closingStopsTraining, stopped, ask, checkIn, confirmLeave, leave]);
   useNativeClose(askToClose);
+  useNativeReload(confirmLeave);
 
   // By the time this runs, React has removed the warnings about closing the page. It closes an app
   // window. The browser ignores it in a tab, which then shows StoppedPage.

@@ -1,3 +1,4 @@
+import { CrossIcon } from "../shared/CrossIcon";
 import { fromHex, toHex } from "./colors";
 
 /** The gray a new color starts as: red, green, blue and alpha, from 0 to 1 */
@@ -25,7 +26,7 @@ export function ObjectColors({ colors, onChange }: { colors: number[][]; onChang
             title="Remove this color"
             onClick={() => onChange(colors.filter((_, otherIndex) => otherIndex !== index))}
           >
-            ×
+            <CrossIcon />
           </button>
         </span>
       ))}

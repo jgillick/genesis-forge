@@ -34,13 +34,16 @@ export function useSceneActions(
       sensor.euler_offset = euler;
     });
 
-  const addObjects = (shape: ObjectShape) => {
-    const name = uniqueName(OBJECT_GROUP_NAMES[shape], Object.keys(spec?.scene.objects ?? {}));
-    edit((draft) => {
-      draft.scene.objects = { ...(draft.scene.objects ?? {}), [name]: { shape } };
-    });
-    select({ kind: "object", name });
-  };
+  const addObjects = useCallback(
+    (shape: ObjectShape) => {
+      const name = uniqueName(OBJECT_GROUP_NAMES[shape], Object.keys(spec?.scene.objects ?? {}));
+      edit((draft) => {
+        draft.scene.objects = { ...(draft.scene.objects ?? {}), [name]: { shape } };
+      });
+      select({ kind: "object", name });
+    },
+    [spec, edit, select],
+  );
 
   const addManager = useCallback(
     (className: string) => {
@@ -52,7 +55,7 @@ export function useSceneActions(
         if (isForTerrain) draft.scene.terrain = layoutOfTerrain(draft.scene);
         draft.managers.push(manager);
       });
-      // A terrain manager's settings are on the terrain's page
+      // A terrain manager's settings are with the terrain's
       select(isForTerrain ? { kind: "scene", part: "terrain" } : { kind: "manager", id: manager.id });
     },
     [spec, registry, edit, select],
@@ -60,5 +63,3 @@ export function useSceneActions(
 
   return { addSensor, moveSensor, addObjects, addManager };
 }
-
-export type SceneActions = Omit<ReturnType<typeof useSceneActions>, "addSensor" | "addManager">;

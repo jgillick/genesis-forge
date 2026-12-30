@@ -27,7 +27,11 @@ export function MountPicker({ name, sensor }: MountPickerProps) {
   const siteIsTurned = site !== undefined && Math.abs(Math.abs(site.quat[0]) - 1) > NO_ROTATION_TOLERANCE;
 
   return (
-    <Row label="mounted on" hint="A link, at an offset you set, or a site the robot's model marks">
+    <Row
+      label="mounted on"
+      path={`scene.sensors.${name}.${sensor.site ? "site" : "link"}`}
+      hint="A link, at an offset you set, or a site the robot's model marks"
+    >
       <select
         className="input"
         aria-label="Mounted on"

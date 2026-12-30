@@ -3,6 +3,7 @@ import type { FormEvent } from "react";
 import { useBuilder } from "../builder/BuilderContext";
 import { NO_AUTOFILL } from "../forms/autofill";
 import { FormContext } from "../forms/formContext";
+import { CrossIcon } from "../shared/CrossIcon";
 
 /** The modules a spec imports from outside its folder, and a field that adds one by name. */
 export function ImportedModules() {
@@ -44,7 +45,7 @@ export function ImportedModules() {
                 title="Stop importing it"
                 onClick={() => setImports(imports.filter((imported) => imported !== module))}
               >
-                ×
+                <CrossIcon />
               </button>
             </li>
           ))}

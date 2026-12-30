@@ -6,8 +6,8 @@ import { useMenu } from "./useMenu";
 
 interface LaunchFormProps {
   experiment: Experiment;
-  /** The managers a spec needs to train and doesn't have, to warn about */
-  missingManagers: string[];
+  /** What to add to a spec before it can train, like "Add a reward" */
+  missingParts: string[];
   onStarted: (run: Run) => void;
   onError: (message: string) => void;
   /** Whether the studio shows an alert when a run finishes or fails */
@@ -16,14 +16,7 @@ interface LaunchFormProps {
 }
 
 /** The Train button. It opens a form that starts a run, with how much to train and on which device. */
-export function LaunchForm({
-  experiment,
-  missingManagers,
-  onStarted,
-  onError,
-  alerts,
-  onAlertsChange,
-}: LaunchFormProps) {
+export function LaunchForm({ experiment, missingParts, onStarted, onError, alerts, onAlertsChange }: LaunchFormProps) {
   const { num_envs: defaultNumEnvs, max_iterations: defaultIterations } = experiment.defaults;
   const [numEnvs, setNumEnvs] = useState(defaultNumEnvs);
   const [iterations, setIterations] = useState(defaultIterations);
@@ -56,15 +49,28 @@ export function LaunchForm({
     }
   };
 
+  const isMissingParts = missingParts.length > 0;
   if (experiment.unsupported) {
     return <span className="launch-warning">The studio can't run this experiment: {experiment.unsupported}.</span>;
   }
   return (
     <div className="launch" ref={container}>
-      <button ref={button} className="button primary" onClick={() => setOpen(!open)} aria-expanded={open}>
-        Train <span aria-hidden>▾</span>
+      {isMissingParts && (
+        <span className="launch-missing" title={missingParts.join("\n")}>
+          {missingParts.length === 1 ? "1 part" : `${missingParts.length} parts`} to fill in
+        </span>
+      )}
+      <button
+        ref={button}
+        className="button primary"
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        disabled={isMissingParts}
+      >
+        Train
+        <span className="menu-caret" aria-hidden />
       </button>
-      {open && (
+      {open && !isMissingParts && (
         <form className="popover launch-form" onSubmit={start}>
           <label>
             Environments
@@ -100,16 +106,6 @@ export function LaunchForm({
             <input type="checkbox" checked={alerts} onChange={(event) => onAlertsChange(event.target.checked)} />
             Alert me when a run ends
           </label>
-          {missingManagers.length > 0 && (
-            <div className="launch-missing" role="alert">
-              Add these managers first, or the run will fail or learn nothing:
-              <ul>
-                {missingManagers.map((manager) => (
-                  <li key={manager}>{manager}</li>
-                ))}
-              </ul>
-            </div>
-          )}
           <button className="button primary" type="submit" disabled={starting}>
             {starting ? "Starting…" : "Start run"}
           </button>

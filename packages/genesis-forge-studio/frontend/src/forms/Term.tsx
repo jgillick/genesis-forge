@@ -1,4 +1,5 @@
 import { useContext } from "react";
+import { CrossIcon } from "../shared/CrossIcon";
 import { ItemEditor } from "./ItemEditor";
 import { NumberInput } from "./NumberInput";
 import { FormContext } from "./formContext";
@@ -24,12 +25,10 @@ export function Term({
   const hasWeight = Boolean(item.properties?.weight);
 
   return (
-    <div className={`term${open ? " open" : ""}`}>
+    <div className="term">
       <div className={`term-row${hasWeight ? "" : " unweighted"}`}>
         <button className="term-toggle" onClick={onToggle} aria-expanded={open}>
-          <span className="term-caret" aria-hidden>
-            ▸
-          </span>
+          <span className="caret" aria-hidden />
           <span className="term-name">{name}</span>
           {fnName && fnName !== name && <span className="term-fn">{fnName}</span>}
           {summary && <span className="term-args">{summary}</span>}
@@ -47,7 +46,7 @@ export function Term({
           </div>
         )}
         <button className="icon-button" title={`Remove ${name}`} aria-label={`Remove ${name}`} onClick={onRemove}>
-          ×
+          <CrossIcon />
         </button>
       </div>
       {open && (

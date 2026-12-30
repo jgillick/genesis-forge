@@ -1,3 +1,4 @@
+import { CrossIcon } from "../shared/CrossIcon";
 import { AnyInput } from "./AnyInput";
 import { Problems } from "./Problems";
 import { filterKeys } from "../shared/json";
@@ -34,7 +35,7 @@ export function UnknownArgRow({
             aria-label={`Remove ${name}`}
             onClick={() => onChange(filterKeys(args, (key) => key !== name))}
           >
-            ×
+            <CrossIcon />
           </button>
         </div>
         <Problems path={path} />

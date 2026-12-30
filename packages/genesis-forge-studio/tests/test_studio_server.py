@@ -146,3 +146,12 @@ def test_only_the_studios_own_files_are_looked_for(path, monkeypatch, tmp_path: 
     # Joined by hand, since the client would tidy up the path
     assert client.get(f"http://localhost/{path}").text == "the page"
     assert all(file.is_relative_to(static) for file in looked_for)
+
+
+def test_the_browser_never_saves_the_page(monkeypatch, tmp_path: Path):
+    static = tmp_path / "static"
+    (static / "assets").mkdir(parents=True)
+    (static / "index.html").write_text("the page")
+    monkeypatch.setattr(server, "STATIC_DIR", static)
+    client = TestClient(create_app(None), base_url="http://localhost")
+    assert client.get("/").headers["cache-control"] == "no-store"

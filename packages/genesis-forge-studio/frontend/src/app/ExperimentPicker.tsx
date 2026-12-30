@@ -48,26 +48,24 @@ export function ExperimentPicker({
       <button ref={button} className="picker-button" onClick={toggle} aria-expanded={open} title={selected?.path}>
         {selected && <span className={`kind kind-${selected.kind}`}>{selected.kind}</span>}
         <span className="picker-name">{selected?.name ?? emptyLabel}</span>
-        <span className="picker-caret" aria-hidden>
-          ▾
-        </span>
+        <span className="menu-caret" aria-hidden />
       </button>
       {open && (
         <div className="picker-menu">
           <div className="picker-workspace">
-            <span className="nav-heading">
-              Workspace
-              <button
-                className="link"
-                onClick={() => {
-                  setOpen(false);
-                  onSwitchWorkspace();
-                }}
-              >
-                Switch…
-              </button>
+            <span className="nav-heading">Workspace</span>
+            <span className="picker-folder" title={workspace}>
+              {workspace.split(/[/\\]/).pop()}
             </span>
-            {workspace}
+            <button
+              className="link"
+              onClick={() => {
+                setOpen(false);
+                onSwitchWorkspace();
+              }}
+            >
+              Switch…
+            </button>
           </div>
           <nav>
             <ExperimentList heading="Spec experiments" experiments={specs} selectedId={selected?.id} onPick={pick} />

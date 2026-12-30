@@ -1,6 +1,7 @@
 // The spec as read-only JSON, the way the builder writes it to the file. You can read it, copy it,
 // and check what a form sets.
 import { useEffect, useMemo, useRef } from "react";
+import { CrossIcon } from "../shared/CrossIcon";
 import { Dialog } from "../shared/Dialog";
 import { useCopy } from "../shared/useCopy";
 import type { SpecData } from "../shared/api";
@@ -66,7 +67,7 @@ export function JsonView({ spec, file, selection, dirty, note, onClose }: JsonVi
             {copyLabel("all", "Copy all")}
           </button>
           <button className="icon-button" aria-label="Close" onClick={onClose}>
-            ×
+            <CrossIcon />
           </button>
         </div>
       </header>

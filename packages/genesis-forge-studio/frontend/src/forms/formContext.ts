@@ -20,8 +20,15 @@ export interface FormContextValue {
   names?: { joint: string[]; link: string[]; merged: string[] };
   /** Highlight joints or links on the robot while a field that names them is hovered or focused */
   pointAt?: (how: "hover" | "focus", target: NameTarget | null) => void;
+  /** A setting to show, even if its form leaves it out because it isn't set */
+  shownSetting?: ShownSetting | null;
   /** Go to what a $ref points to, like a manager by its id */
   open?: (ref: string) => void;
+}
+
+/** A setting the search went to. It's a new object each time, so searching for the same one again shows it again. */
+export interface ShownSetting {
+  path: string;
 }
 
 /** Joints or links, by the patterns a field names them with. */
@@ -44,6 +51,9 @@ export function pointing(pointAt: FormContextValue["pointAt"], target: NameTarge
 }
 
 export const FormContext = createContext<FormContextValue>({ registry: null, targets: [], problems: [], managers: [] });
+
+/** Whether a form has the room to show every setting, rather than put the ones that aren't set behind a button. */
+export const ShowAllSettingsContext = createContext(false);
 
 /** The label of the setting around a field. Screen readers read it as the field's name. */
 export const FieldLabelContext = createContext<string | undefined>(undefined);

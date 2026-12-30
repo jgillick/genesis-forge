@@ -56,7 +56,7 @@ build-runtime: clean check-version lint test
     uv build --package genesis-forge-runtime
 
 # Lint, test, and build the studio, with its frontend, into dist/
-build-studio: clean check-version lint test studio-check studio
+build-studio: clean check-version lint test studio-check studio-build
     uv build --package genesis-forge-studio
 
 # Upload both packages to PyPI
@@ -76,7 +76,7 @@ deploy-studio: check-tag-studio build-studio
     uv run twine upload dist/*
 
 # Build the studio's frontend into the package, where gf-studio serves it from
-studio:
+studio-build:
     cd packages/genesis-forge-studio/frontend && npm ci && npm run build
 
 # Type check, lint, check the formatting of, and test the studio's frontend

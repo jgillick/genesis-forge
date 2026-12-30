@@ -36,7 +36,7 @@ The studio then asks you to start your first spec. A spec is the description of 
 
 ![The studio's builder, with the Go2 robot](../media/studio/builder.jpg)
 
-Your robot is in the middle, and the parts of its environment are on the left. Click **Rewards** to see what the robot will learn from. Much like training a dog with treats, a reward with a positive weight encourages a behavior, and one with a negative weight discourages it:
+Your robot is on the right, and the parts of its environment are down the left. This is how your robot learns: it gets observations, picks its actions, and gets a reward for what happened. Click **Rewards** to see what the robot will learn from. Much like training a dog with treats, a reward with a positive weight encourages a behavior, and one with a negative weight discourages it:
 
 | Reward                       | Weight | What it does                                        |
 | ---------------------------- | ------ | --------------------------------------------------- |
@@ -71,8 +71,8 @@ The robots are told to go in a new direction every few seconds, so don't expect 
 
 Next, let's see what happens when you ask the robot to keep its body lower. Go back to **Build**:
 
-1. Click **Rewards**, then `height_target`.
-2. Change `target_height` from 0.3 to 0.18.
+1. Open **Rewards**, then click `height_target`.
+2. Change **Target height** from 0.3 to 0.18.
 3. Click **Save**.
 
 Train it again, and compare the new video to the one from your first run. The robot now walks in a crouch.

@@ -91,10 +91,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.picker-caret {
-  color: var(--text-muted);
-  font-size: 11px;
-}
 .picker-menu {
   position: absolute;
   z-index: 20;
@@ -115,17 +111,25 @@
   padding-bottom: 6px;
 }
 .picker-workspace {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--text-muted);
-  padding: 10px 16px 0;
-  /* All of it, wrapped anywhere: a path has few spaces, and its end tells workspaces apart */
-  overflow-wrap: anywhere;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 2px 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+  border-radius: var(--radius) var(--radius) 0 0;
+  background: var(--surface-2);
+  font-size: 13px;
 }
 .picker-workspace .nav-heading {
-  display: block;
-  margin-bottom: 2px;
-  font-family: var(--font-sans);
+  grid-column: 1 / -1;
+  padding: 0;
+}
+.picker-folder {
+  overflow: hidden;
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .picker-foot {
   padding: 10px 12px 12px;
@@ -133,7 +137,10 @@
 }
 
 .nav-group {
-  padding: 12px 8px 4px;
+  padding: 12px 8px 8px;
+}
+.nav-group + .nav-group {
+  border-top: 1px solid var(--border);
 }
 .nav-heading {
   font-size: 11px;
@@ -199,6 +206,8 @@
 /* The launch form */
 .launch {
   position: relative;
+  display: flex;
+  align-items: center;
 }
 .launch-form {
   width: 240px;
@@ -221,12 +230,9 @@
   justify-content: center;
 }
 .launch-missing {
-  font-size: 12px;
+  margin-right: 10px;
+  font-size: 13px;
   color: var(--warn);
-}
-.launch-missing ul {
-  margin: 4px 0 0;
-  padding-left: 16px;
 }
 .launch-warning {
   font-size: 13px;

@@ -1,6 +1,7 @@
 import { useBuilder } from "../builder/BuilderContext";
 import { Row } from "../forms/Row";
 import { siteOffsets } from "../robot/transforms";
+import { CrossIcon } from "../shared/CrossIcon";
 import { formatVector } from "./formatVector";
 import { SensorAdds } from "./SensorAdds";
 import { SensorList } from "./SensorList";
@@ -20,6 +21,14 @@ export function SiteInspector({ name }: { name: string }) {
       <header className="inspector-head">
         <span className="kind">site</span>
         <h2>{name}</h2>
+        <button
+          className="icon-button inspector-close"
+          aria-label="Close"
+          title="Close (Esc)"
+          onClick={() => select(null)}
+        >
+          <CrossIcon />
+        </button>
         <p className="doc">A point the robot's model marks on a link. A sensor added here sits exactly where it is.</p>
       </header>
       <Row label="link">

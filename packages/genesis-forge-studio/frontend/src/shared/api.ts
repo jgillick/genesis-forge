@@ -224,8 +224,12 @@ export const api = {
   folder: (experimentId: string, path?: string) =>
     request<Folder>(`/api/files${specQuery(experimentId)}${path ? `&path=${encodeURIComponent(path)}` : ""}`),
 
-  pose: (experimentId: string, robot: unknown, joints: Record<string, number>) =>
-    request<RobotPose>("/api/preview/pose", json("POST", { experiment_id: experimentId, robot, joints })),
+  /** Pose the robot. The server saves the starting pose, to show it right away the next time. */
+  pose: (experimentId: string, robot: unknown, joints: Record<string, number>, isStartingPose: boolean) =>
+    request<RobotPose>(
+      "/api/preview/pose",
+      json("POST", { experiment_id: experimentId, robot, joints, is_starting_pose: isStartingPose }),
+    ),
 
   codeModules: (experimentId: string) => request<{ modules: string[] }>(`/api/code${specQuery(experimentId)}`),
 

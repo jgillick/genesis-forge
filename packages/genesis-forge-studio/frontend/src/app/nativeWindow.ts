@@ -7,6 +7,8 @@ declare global {
     pywebview?: { api: { close: () => Promise<void> } };
     /** Called by the native window when someone closes it, which then waits for `closeWindow` */
     studioAskToClose?: () => void;
+    /** Called by the native window's Reload menu item */
+    studioAskToReload?: () => void;
   }
 }
 
@@ -24,4 +26,17 @@ export function useNativeClose(onClose: () => void) {
       delete window.studioAskToClose;
     };
   }, [onClose]);
+}
+
+/** Has the native window's Reload menu item reload the page, if `confirmLeave` allows it. */
+export function useNativeReload(confirmLeave: () => boolean) {
+  useEffect(() => {
+    window.studioAskToReload = () => {
+      const mayLeave = confirmLeave();
+      if (mayLeave) window.location.reload();
+    };
+    return () => {
+      delete window.studioAskToReload;
+    };
+  }, [confirmLeave]);
 }

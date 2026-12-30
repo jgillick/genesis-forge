@@ -213,6 +213,9 @@ trained_bundle
 .trained_bundle
 *.gfb
 
+# The studio's source for the parts of a spec, which the Python build rule above would ignore
+!packages/genesis-forge-studio/frontend/src/parts/
+
 # Genesis Forge Studio: its run state, and the built frontend
 .studio/
 packages/genesis-forge-studio/genesis_forge_studio/static/

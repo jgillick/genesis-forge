@@ -4,6 +4,7 @@ import { api, errorMessage } from "../shared/api";
 import type { SpecData } from "../shared/api";
 import { FileBrowser } from "./FileBrowser";
 import type { RobotFile } from "./FileBrowser";
+import { fileName } from "../shared/words";
 import { NO_CHOICES, useRobotChoices } from "./useRobotChoices";
 
 type Robot = SpecData["scene"]["robot"];
@@ -74,8 +75,15 @@ export function RobotPicker({ onPick }: { onPick: (robot: Robot) => void }) {
 
   return (
     <div className="robot-picker">
-      <select className="input" aria-label="Robot model" value={robot.file} disabled={adding} onChange={onSelect}>
-        {!isListed && <option value={robot.file}>{robot.file}</option>}
+      <select
+        className="input"
+        aria-label="Robot model"
+        title={robot.file}
+        value={robot.file}
+        disabled={adding}
+        onChange={onSelect}
+      >
+        {!isListed && <option value={robot.file}>{fileName(robot.file)}</option>}
         {choices === null && <option disabled>Looking for robots…</option>}
         {builtIn.length > 0 && (
           <optgroup label="Built into Genesis">

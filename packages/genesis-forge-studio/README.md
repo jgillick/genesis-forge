@@ -117,7 +117,7 @@ Node.js 22.13 or newer for this:
 
 ```bash
 uv sync
-uv run just studio        # build the frontend into genesis_forge_studio/static/
+uv run just studio-build  # build the frontend into genesis_forge_studio/static/
 uv run gf-studio
 ```
 

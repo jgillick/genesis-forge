@@ -1,4 +1,5 @@
 import { useContext, useState } from "react";
+import { CrossIcon } from "../shared/CrossIcon";
 import { RenameInput } from "./RenameInput";
 import { ValueField } from "./ValueField";
 import type { PartFieldProps } from "./fieldProps";
@@ -71,7 +72,7 @@ export function IterationsField({ item, value, onChange, path }: PartFieldProps 
             aria-label={`Remove iteration ${iteration}`}
             onClick={() => remove(iteration)}
           >
-            ×
+            <CrossIcon />
           </button>
         </div>
       ))}

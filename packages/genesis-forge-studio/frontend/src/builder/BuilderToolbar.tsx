@@ -1,11 +1,14 @@
-import { useContext } from "react";
+import { useContext, useState } from "react";
 import { FormContext } from "../forms/formContext";
 import { useBuilder } from "./BuilderContext";
+import { BuilderMenu } from "./BuilderMenu";
 import { CheckBanner } from "./CheckBanner";
 import { ExportCode } from "./ExportCode";
 import { FileNotice } from "./FileNotice";
 import { HistoryIcon } from "./HistoryIcon";
 import { ProblemList } from "./ProblemList";
+import { RenameSpec } from "./RenameSpec";
+import { SettingSearch } from "./SettingSearch";
 import { StatusButton } from "./StatusButton";
 import type { BuildCheck } from "./useBuildCheck";
 import type { Popover } from "./usePopover";
@@ -39,6 +42,7 @@ export function BuilderToolbar({
   const { experimentId } = useBuilder();
   const { problems } = useContext(FormContext);
   const { steps, undo, redo } = history;
+  const [renaming, setRenaming] = useState(false);
   return (
     <div className="builder-tools">
       <button className="icon-button" onClick={undo} disabled={!steps.undo} title="Undo (⌘Z)" aria-label="Undo">
@@ -58,26 +62,14 @@ export function BuilderToolbar({
           Not saved
         </span>
       )}
-      <button className="button ghost" onClick={onShowJson} title="The spec as JSON, read only">
-        {"{ }"} JSON
-      </button>
-      <button
-        className="button ghost"
-        onClick={buildCheck.run}
-        disabled={buildCheck.running}
-        title="Build the environment once, on the CPU, to find what only building it shows"
-      >
-        {buildCheck.running ? "Building…" : "Check build"}
-      </button>
-      <button
-        ref={exportPanel.button}
-        className="button ghost"
-        onClick={exportPanel.toggle}
-        aria-expanded={exportPanel.isOpen}
-        title="Write the spec as a project of plain Python, to go on in code"
-      >
-        Export to code
-      </button>
+      <SettingSearch />
+      <BuilderMenu
+        buildCheck={buildCheck}
+        button={exportPanel.button}
+        onRename={() => setRenaming(true)}
+        onShowJson={onShowJson}
+        onExport={exportPanel.open}
+      />
       {file.dirty && (
         <button className="button secondary" onClick={file.save} disabled={file.saving} title="⌘S">
           Save
@@ -86,6 +78,7 @@ export function BuilderToolbar({
       {problemList.isOpen && problems.length > 0 && <ProblemList onClose={problemList.close} />}
       {buildCheck.result && <CheckBanner result={buildCheck.result} onClose={buildCheck.dismiss} />}
       <FileNotice file={file} />
+      {renaming && <RenameSpec onClose={() => setRenaming(false)} />}
       {exportPanel.isOpen && (
         <ExportCode
           experimentId={experimentId}

@@ -100,6 +100,29 @@
   font-size: 12px;
   cursor: pointer;
 }
+/* Points right when what it opens is closed, and down when it's open */
+.caret,
+.more-settings::before,
+.trained-with > summary::before {
+  content: "";
+  flex: none;
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin: 0 3px 0 1px;
+  border: solid currentColor;
+  border-width: 2px 2px 0 0;
+  transform: rotate(45deg);
+  transition: transform 0.12s;
+}
+[aria-expanded="true"] > .caret,
+.more-settings[aria-expanded="true"]::before,
+.trained-with[open] > summary::before {
+  transform: translateY(-2px) rotate(135deg);
+}
+.more-settings::before {
+  margin-right: 8px;
+}
 .more-settings:hover {
   text-decoration: underline;
 }
@@ -168,6 +191,9 @@
   padding-left: 18px;
   padding-right: 4px;
   -moz-appearance: textfield;
+}
+.tuple-cell.worded .input {
+  padding-left: 36px;
 }
 .tuple-cell .input::-webkit-inner-spin-button,
 .tuple-cell .input::-webkit-outer-spin-button {

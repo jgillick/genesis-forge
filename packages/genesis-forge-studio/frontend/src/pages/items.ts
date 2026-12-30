@@ -1,6 +1,7 @@
 // Reading and making a manager's items, like a reward manager's rewards. A manager keeps them in
 // a dict by name, and each item holds a function.
 import type { ManagerData, Registry, Schema } from "../shared/api";
+import { FUNCTION_KINDS } from "../code/templates";
 import { isPlainObject } from "../shared/json";
 import { RefTarget } from "../shared/refs";
 import { defaultFor } from "../shared/schemas";
@@ -50,6 +51,13 @@ export function itemsIn(manager: ManagerData, param: string): Record<string, unk
   return isPlainObject(items) ? items : {};
 }
 
+/**
+ * The names of all of a manager's items. A new item needs a name that none of them has, because an
+ * event manager refuses the same name in two of its arguments.
+ */
+export const getItemNames = (manager: ManagerData, registry: Registry | null): string[] =>
+  itemGroupsOf(manager, registry).flatMap(({ param }) => Object.keys(itemsIn(manager, param)));
+
 /** The group that has the item with this name. */
 export function itemGroupOf(
   manager: ManagerData | undefined,
@@ -61,17 +69,6 @@ export function itemGroupOf(
     return isPlainObject(items) && key in items;
   });
 }
-
-// The titles of an event manager's groups on its page
-const GROUP_TITLES: Record<string, string> = {
-  on_startup: "At startup",
-  on_reset: "On reset",
-  on_interval: "During an episode",
-  cfg: "During an episode",
-};
-
-/** The title of a group, for a manager with more than one, like "On reset". */
-export const groupTitle = (param: string) => GROUP_TITLES[param] ?? param;
 
 const functionName = (path: string) => path.slice(path.lastIndexOf(".") + 1);
 
@@ -105,10 +102,10 @@ const argumentText = (value: unknown) =>
   String(typeof value === "number" ? Number(value.toPrecision(SUMMARY_DIGITS)) : value);
 
 /**
- * The function an item holds: its full name, its name without the module, and a line with its
+ * The function an item holds: its name without the module, and a line with its
  * number, text and yes/no arguments, like "target_height 0.3 · sigma 0.25".
  */
-export function itemFunction(value: unknown): { fn: string; short: string; summary: string } {
+export function itemFunction(value: unknown): { short: string; summary: string } {
   const item = isPlainObject(value) ? value : {};
   const call = isPlainObject(item.fn) ? item.fn : {};
   const fn = String(call.$fn ?? call.$code ?? "");
@@ -120,7 +117,7 @@ export function itemFunction(value: unknown): { fn: string; short: string; summa
   const hasIterations = isPlainObject(iterations);
   if (hasIterations) parts.push(`iterations ${Object.keys(iterations).join(", ")}`);
   const summary = parts.join(" · ");
-  return { fn, short: functionName(fn), summary };
+  return { short: functionName(fn), summary };
 }
 
 /** The word for an item, from the name of its class, like "reward" for "RewardConfig". */
@@ -129,3 +126,10 @@ export const itemNoun = (title: string) =>
     .replace(/Config$/, "")
     .replace(/([a-z])([A-Z])/g, "$1 $2")
     .toLowerCase();
+
+/** The kind of function an item holds, a key of FUNCTION_KINDS, or "any". */
+export const itemCategory = (item: Schema): string => item.properties?.fn?.["x-fn"] ?? "any";
+
+/** The word for one item, like "reward". */
+export const itemWord = (item: Schema): string =>
+  FUNCTION_KINDS[itemCategory(item)]?.noun ?? itemNoun(item.title ?? "item");

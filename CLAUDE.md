@@ -16,7 +16,7 @@ The studio's frontend lives in `packages/genesis-forge-studio/frontend/` and is
 built into the package (gitignored) before `gf-studio` can serve it:
 
 ```bash
-just studio                  # build the frontend
+just studio-build            # build the frontend
 uv run gf-studio -w .        # serve it for this folder, plus the repo's examples
 just studio-dev              # or develop it: Vite on :5173, the API on :8765
 just studio-check            # its frontend's types, lint, formatting and tests, as CI runs them
@@ -372,6 +372,18 @@ the unwrapped env.
 - **Writing entity state from a reward, termination, observation or monitor function** —
   those run after the step, so a write there reaches the observations the policy acts on
   next without ever being simulated. Writes belong in an `EventManager` event.
+
+## Code style
+
+In the studio's TypeScript, lines are up to 120 characters. A doc comment that needs more than
+one line has `/**` and `*/` on lines of their own:
+
+```ts
+/**
+ * Tells the server every few seconds that this page is open, and when it closes. The server quits a while after the
+ * last page has closed.
+ */
+```
 
 ## Naming and file conventions
 

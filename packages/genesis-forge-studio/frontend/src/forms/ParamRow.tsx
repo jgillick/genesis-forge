@@ -1,7 +1,9 @@
 import { useContext } from "react";
+import { CrossIcon } from "../shared/CrossIcon";
 import { Problems } from "./Problems";
 import { ValueField } from "./ValueField";
 import { FieldLabelContext, FormContext } from "./formContext";
+import { useSearchedFor } from "./useSearchedFor";
 import type { ParamInfo } from "../shared/api";
 import { filterKeys } from "../shared/json";
 import { defaultFor } from "../shared/schemas";
@@ -43,6 +45,7 @@ export function ParamRow({
   args,
   onChange,
   path,
+  canUnset,
 }: {
   name: string;
   param: ParamInfo;
@@ -51,14 +54,17 @@ export function ParamRow({
   onChange: (args: Record<string, unknown>) => void;
   /** Where the server reports this argument's problems */
   path: string;
+  /** Whether it has a button to go back to its default */
+  canUnset: boolean;
 }) {
+  const { ref, isSearchedFor } = useSearchedFor(path);
   const label = humanize(name);
   const isSet = name in args;
   const setArg = (value: unknown) => onChange({ ...args, [name]: value });
   const unsetArg = () => onChange(filterKeys(args, (key) => key !== name));
 
   return (
-    <div className={`param${isSet ? "" : " unset"}`}>
+    <div ref={ref} className={`param${isSet ? "" : " unset"}${isSearchedFor ? " found" : ""}`}>
       <div
         className={`param-name${param.doc ? " documented" : ""}`}
         title={param.doc ? `${name}: ${param.doc.replace(/`/g, "")}` : name}
@@ -89,7 +95,7 @@ export function ParamRow({
                 />
               </FieldLabelContext.Provider>
             </div>
-            {param.required ? (
+            {param.required || !canUnset ? (
               // Takes the button's place, so this field is as wide as the others
               <span className="icon-slot" />
             ) : (
@@ -99,7 +105,7 @@ export function ParamRow({
                 aria-label={`Set ${label} back to the default`}
                 onClick={unsetArg}
               >
-                ×
+                <CrossIcon />
               </button>
             )}
           </div>

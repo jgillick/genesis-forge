@@ -41,8 +41,8 @@ export function App() {
   const [switching, setSwitching] = useState(false);
   // An element in the top bar where the builder draws its buttons
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
-  // The managers the builder's spec needs to train and doesn't have. The Train form warns about them.
-  const [missingManagers, setMissingManagers] = useState<string[]>([]);
+  // What to add to the builder's spec before it can train
+  const [missingParts, setMissingParts] = useState<string[]>([]);
 
   /** Show another workspace. It has none of this one's experiments or runs, so clear them. */
   const openWorkspace = useCallback(
@@ -109,7 +109,7 @@ export function App() {
           examples={examples}
           selected={experiment}
           searching={!loaded && !error}
-          onSelect={(id) => page.openExperiment(id)}
+          onSelect={(id) => page.openExperiment(id, "build")}
           onCreated={showNewSpec}
           onSwitchWorkspace={switchWorkspace}
         />
@@ -118,7 +118,7 @@ export function App() {
         {experiment && (
           <LaunchForm
             experiment={experiment}
-            missingManagers={isSpec ? missingManagers : []}
+            missingParts={isSpec ? missingParts : []}
             onStarted={(run) => {
               addRun(run);
               page.openStartedRun(run.id);
@@ -156,7 +156,7 @@ export function App() {
                   experiment={experiment}
                   codeAllowed={!workspaceInfo.needs_trust}
                   onDirtyChange={setHasEdits}
-                  onMissingChange={setMissingManagers}
+                  onMissingChange={setMissingParts}
                   onSaved={loadExperiments}
                   toolbar={shownView === "build" ? toolbar : null}
                   onOpen={showNewExperiment}

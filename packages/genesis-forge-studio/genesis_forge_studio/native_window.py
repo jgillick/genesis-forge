@@ -29,10 +29,6 @@ SIZE = (1440, 900)
 MIN_SIZE = (800, 500)
 # For the About panel and alerts
 MAC_ICON_SIZE = (64, 64)
-# Returns whether the page is there to ask. It closes the window itself, once it's ready to.
-ASK_PAGE_TO_CLOSE = (
-    "Boolean(window.studioAskToClose && (window.studioAskToClose(), true))"
-)
 
 
 class NativeWindow:
@@ -49,7 +45,7 @@ class NativeWindow:
         self._question: threading.Thread | None = None
         self._window = webview.create_window(
             APP_TITLE,
-            url,
+            self._new_page_url(),
             width=SIZE[0],
             height=SIZE[1],
             min_size=MIN_SIZE,
@@ -82,6 +78,16 @@ class NativeWindow:
         self._may_close = True
         self._window.destroy()
 
+    def _new_page_url(self) -> str:
+        """The page's address, with a part that's never been used, so no saved copy can be shown."""
+        return f"{self._url}/?opened={time.time_ns()}"
+
+    def _reload(self) -> None:
+        """Load the page again. The page asks first if that would lose edits."""
+        # A page that's there reloads itself
+        if not self._ask_page("studioAskToReload"):
+            self._window.load_url(self._new_page_url())
+
     def _on_closing(self) -> bool:
         """
         Have the page ask before it loses edits or stops a run, since a web view doesn't.
@@ -94,18 +100,23 @@ class NativeWindow:
         if self._may_close or is_stuck:
             return True
         # The page can't answer until this returns
-        self._question = threading.Thread(target=self._ask_page, daemon=True)
+        self._question = threading.Thread(target=self._close_page, daemon=True)
         self._question.start()
         return False
 
-    def _ask_page(self) -> None:
+    def _close_page(self) -> None:
+        # A page that's there closes the window itself, once it's ready to
+        if not self._ask_page("studioAskToClose"):
+            self.close()
+
+    def _ask_page(self, function: str) -> bool:
+        """Call one of the page's functions. Returns whether the page was there to ask."""
+        script = f"Boolean(window.{function} && (window.{function}(), true))"
         try:
-            is_asked = self._window.evaluate_js(ASK_PAGE_TO_CLOSE)
+            return bool(self._window.evaluate_js(script))
         except (JavascriptException, WebViewException):
             # The page never loaded, or it's broken
-            is_asked = False
-        if not is_asked:
-            self.close()
+            return False
 
     def _watch_alerts(self) -> None:
         """
@@ -179,6 +190,15 @@ class NativeWindow:
         app_icon = AppKit.NSRunningApplication.currentApplication().icon()
         app_icon.setSize_(MAC_ICON_SIZE)
 
+        # Or macOS adds menu items for these
+        AppKit.NSWindow.setAllowsAutomaticWindowTabbing_(False)
+        AppKit.NSUserDefaults.standardUserDefaults().registerDefaults_(
+            {
+                "NSDisabledDictationMenuItem": True,
+                "NSDisabledCharacterPaletteMenuItem": True,
+            }
+        )
+
         # Remembers the window's size and place
         self._window.native.setFrameAutosaveName_("studio")
 
@@ -198,17 +218,42 @@ class NativeWindow:
                     {AppKit.NSAboutPanelOptionApplicationIcon: app_icon}
                 )
 
+        reload = self._reload
+
+        class Reloader(AppKit.NSObject):
+            def reload_(self, sender) -> None:
+                # The page can't answer until this returns
+                threading.Thread(target=reload, daemon=True).start()
+
         # Menu items don't keep their target
         self._about_panel = AboutPanel.alloc().init()
+        self._reloader = Reloader.alloc().init()
 
         def finish_menus() -> None:
             about = AppKit.NSApp.mainMenu().itemAtIndex_(0).submenu().itemAtIndex_(0)
             about.setTarget_(self._about_panel)
             about.setAction_("show:")
+            # The app, Edit and View menus are pywebview's
+            edit_item, view_item = AppKit.NSApp.mainMenu().itemArray()[1:3]
+            edit = edit_item.submenu()
+            # macOS adds its own items to a menu for editing text, like AutoFill
+            for item in edit.itemArray():
+                if item.action() not in ("cut:", "copy:", "paste:", "selectAll:"):
+                    edit.removeItem_(item)
+            # Too little is left for a View menu
+            full_screen = view_item.submenu().itemAtIndex_(0)
+            view_item.submenu().removeItem_(full_screen)
+            AppKit.NSApp.mainMenu().removeItem_(view_item)
+
             menu = AppKit.NSMenu.alloc().initWithTitle_("Window")
+            menu.addItemWithTitle_action_keyEquivalent_(
+                "Reload", "reload:", "r"
+            ).setTarget_(self._reloader)
+            menu.addItem_(AppKit.NSMenuItem.separatorItem())
             menu.addItemWithTitle_action_keyEquivalent_(
                 "Minimize", "performMiniaturize:", "m"
             )
+            menu.addItem_(full_screen)
             menu.addItemWithTitle_action_keyEquivalent_("Close", "performClose:", "w")
             item = AppKit.NSMenuItem.alloc().init()
             item.setSubmenu_(menu)

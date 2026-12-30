@@ -11,8 +11,12 @@ const SCENE_PART_PATHS: Record<ScenePart, Path> = {
   robot: ["scene", "robot"],
   terrain: ["scene", "terrain"],
   camera: ["scene", "camera"],
-  simulation: ["env"],
+  env: ["env"],
+  simulation: ["scene", "sim"],
   training: ["training"],
+  network: ["training", "cfg", "actor"],
+  algorithm: ["training", "cfg", "algorithm"],
+  runner: ["training", "cfg"],
   imports: ["imports"],
 };
 

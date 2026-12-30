@@ -1,9 +1,10 @@
-// The page of a command manager: the ranges it picks its commands from, each a low and a high end
+// The ranges a command manager picks its commands from, each a low and a high end
 import { useBuilder } from "../builder/BuilderContext";
-import { commandRangeSchema } from "../builder/layout";
-import type { OpenManager } from "../builder/layout";
-import { PageTitle } from "../builder/PageTitle";
+import { commandRangeSchema } from "../builder/openManager";
+import type { OpenManager } from "../builder/openManager";
+import { useSearchedFor } from "../forms/useSearchedFor";
 import { isPlainObject } from "../shared/json";
+import { managerPath } from "../shared/managers";
 import { humanize } from "../shared/words";
 import { RangeInputs } from "./RangeInputs";
 import type { Range } from "./RangeInputs";
@@ -21,12 +22,12 @@ const isRange = (value: unknown): value is Range =>
 
 interface CommandViewProps {
   open: OpenManager;
-  onShowSettings: () => void;
 }
 
-export function CommandView({ open, onShowSettings }: CommandViewProps) {
+export function CommandView({ open }: CommandViewProps) {
   const { edit } = useBuilder();
   const { index, manager } = open;
+  const { ref, isSearchedFor } = useSearchedFor(`${managerPath(index, manager.id)}.range`);
   const setRanges = (ranges: unknown) =>
     edit((draft) => {
       draft.managers[index].args.range = ranges;
@@ -66,10 +67,7 @@ export function CommandView({ open, onShowSettings }: CommandViewProps) {
   if (nothingSet) unsetPronoun = "them";
 
   return (
-    <div className="item-page command-view">
-      <header className="item-page-head">
-        <PageTitle manager={manager} selected={false} onSettings={onShowSettings} />
-      </header>
+    <div className="command-view">
       <p className="muted command-about">
         Each episode, and every so often within one, it picks a command at random from these ranges for the robot to
         follow. For a velocity in the plane, x is forward and y is to the left, as the robot sees it.
@@ -82,7 +80,7 @@ export function CommandView({ open, onShowSettings }: CommandViewProps) {
           </button>
         </p>
       )}
-      <div className="command-ranges">
+      <div ref={ref} className={`command-ranges${isSearchedFor ? " found" : ""}`}>
         {names.map((name) => (
           <RangeInputs
             key={name}

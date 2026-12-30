@@ -65,6 +65,39 @@
   font-size: 12px;
   max-width: 420px;
 }
+/* Over the robot while it isn't in its pose yet */
+.posing-note {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  font-size: 13px;
+  white-space: nowrap;
+  pointer-events: none;
+  /* Most poses take a moment, so don't flash it for those */
+  animation: posing-note-appear 0.15s 0.3s backwards;
+}
+@keyframes posing-note-appear {
+  from {
+    opacity: 0;
+  }
+}
+.posing-spinner {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1.5px solid var(--accent);
+  border-top-color: transparent;
+  animation: spin 0.9s linear infinite;
+}
+
 .viewer-overlay.error {
   color: var(--bad);
   pointer-events: auto;
@@ -174,20 +207,6 @@
   white-space: nowrap;
   pointer-events: none;
 }
-
-.inspector {
-  position: relative;
-  border-left: 1px solid var(--border);
-  overflow-y: auto;
-}
-.inspector-close {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-}
-.inspector-empty {
-  padding: 20px 16px;
-}
 .inspector-body {
   padding: 18px 20px 24px;
   display: flex;
@@ -217,9 +236,6 @@
   margin-top: 20px;
   padding-top: 14px;
   border-top: 1px solid var(--border);
-}
-.inspector h4 {
-  margin: 16px 0 6px;
 }
 .doc {
   margin: 0;

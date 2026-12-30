@@ -34,6 +34,18 @@ select.input {
   padding: 3px 6px;
   font: 12px var(--font-mono);
 }
+/* The arrow of a button that opens a menu */
+.menu-caret {
+  flex: none;
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin: 0 2px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  /* Moved up to look centred, since only the bottom half of the box is drawn */
+  transform: translateY(-2px) rotate(45deg);
+}
 .icon-button {
   flex: none;
   width: 26px;

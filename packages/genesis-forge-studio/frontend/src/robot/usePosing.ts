@@ -16,6 +16,8 @@ export interface Posing {
    */
   lowest: number | null | undefined;
   error: string | null;
+  /** Whether Genesis is still working out the pose, which takes seconds while it starts */
+  isPosing: boolean;
   /** Stand a robot that was just picked on the ground, once Genesis has measured it */
   placeOnGround: () => void;
 }
@@ -37,7 +39,7 @@ function lowestNow(robot: RobotSection, measuredRobot: string, lowest: number | 
 
 /**
  * State for posing the robot. `posing` holds the joint positions and what changes them. `posed` is
- * the preview with each link where Genesis posed it, for the 3D view and the inspector.
+ * the preview with each link where Genesis posed it, for the 3D view and the settings.
  */
 export function usePosing(
   experimentId: string,
@@ -58,7 +60,7 @@ export function usePosing(
     if (defaultPoseJson) setJoints(JSON.parse(defaultPoseJson));
   }, [defaultPoseJson]);
 
-  const { pose, measured, error } = usePose(experimentId, spec?.scene.robot, joints, ready);
+  const { pose, measured, error, isPosing } = usePose(experimentId, spec?.scene.robot, joints, defaultPoseJson, ready);
 
   // Set when a robot is picked, to put it on the ground once Genesis has measured it. `oldPreview`
   // is the preview of the robot before, which tells when the new robot's preview has arrived.
@@ -96,6 +98,7 @@ export function usePosing(
     },
     lowest: spec && pose && measured ? lowestNow(spec.scene.robot, measured.robot, pose.lowest) : undefined,
     error,
+    isPosing,
     placeOnGround: () => {
       pendingPlacement.current = { oldPreview: preview };
     },

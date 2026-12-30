@@ -16,7 +16,7 @@ import { useEditSensor } from "./useEditSensor";
 
 /** A sensor's type, mount, ray pattern and options. */
 export function SensorInspector({ name }: { name: string }) {
-  const { spec, registry, edit, select } = useBuilder();
+  const { spec, registry, edit, select, close } = useBuilder();
   const editSensor = useEditSensor(name);
   const sensor = spec.scene.sensors?.[name];
   if (!sensor) return <p className="muted inspector-empty">There's no sensor '{name}' any more.</p>;
@@ -51,14 +51,12 @@ export function SensorInspector({ name }: { name: string }) {
     edit((draft) => {
       delete draft.scene.sensors![name];
     });
-    select(null);
+    close();
   };
 
   return (
     <div className="inspector-body">
       <header className="inspector-head">
-        <span className="kind">sensor</span>
-        <h2>{name}</h2>
         {info?.doc && <DocText text={info.doc} />}
         <p className="doc">
           {sensor.site

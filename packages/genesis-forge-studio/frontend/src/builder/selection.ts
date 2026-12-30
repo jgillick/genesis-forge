@@ -1,6 +1,8 @@
 // What the builder has selected: how it's found from a problem or a $ref, and kept in the URL
 import type { SpecData } from "../shared/api";
 import { hashParams } from "../app/nav";
+import { PART_IDS } from "../parts/parts";
+import type { PartId } from "../parts/parts";
 import { isPlainObject } from "../shared/json";
 import { itemEntries } from "../shared/managers";
 
@@ -14,16 +16,30 @@ export type Selection =
   /** A manager, and maybe one of its items, like a reward, by name */
   | { kind: "manager"; id: string; item?: string }
   | { kind: "scene"; part: ScenePart }
+  /** A part of the spec, with none of its rows open */
+  | { kind: "part"; part: PartId }
+  /** Nothing, with the panel closed */
   | null;
 
 /** Where to add a sensor: on a link (null means the first link), or on an MJCF site. */
 export type Mount = { link: string | null } | { site: string };
 
-const SCENE_PARTS = ["robot", "terrain", "camera", "simulation", "training", "imports"] as const;
+const SCENE_PARTS = [
+  "robot",
+  "terrain",
+  "camera",
+  "env",
+  "simulation",
+  "training",
+  "network",
+  "algorithm",
+  "runner",
+  "imports",
+] as const;
 export type ScenePart = (typeof SCENE_PARTS)[number];
 
-// The scene parts that have a place in the 3D view
-const PARTS_IN_3D_VIEW: ScenePart[] = ["robot", "terrain", "camera"];
+// The URL's "item" while the panel is closed. Without an item, a spec opens on its first part.
+const CLOSED = "none";
 
 // Matches "managers[4] (rewards)", and an item after it, like ".cfg.height". The groups are the
 // manager's index, the argument that holds the item, and the item's name.
@@ -36,6 +52,11 @@ const PART_BY_PATH_START: [string, ScenePart][] = [
   ["scene.terrain", "terrain"],
   ["scene.camera", "camera"],
   ["scene.robot", "robot"],
+  ["env", "env"],
+  ["training.cfg.actor", "network"],
+  ["training.cfg.critic", "network"],
+  ["training.cfg.algorithm", "algorithm"],
+  ["training.cfg", "runner"],
   ["training", "training"],
 ];
 
@@ -85,15 +106,6 @@ export function selectionForRef(ref: string, spec: SpecData): Selection {
  */
 export const onlyLookedAt = (selection: Selection) => selection?.kind === "link" || selection?.kind === "site";
 
-/** Whether the selection is on or around the robot, so the 3D view should be large. */
-export const onTheRobot = (selection: Selection) =>
-  !selection ||
-  selection.kind === "link" ||
-  selection.kind === "site" ||
-  selection.kind === "sensor" ||
-  selection.kind === "object" ||
-  (selection.kind === "scene" && PARTS_IN_3D_VIEW.includes(selection.part));
-
 /** The text before and after the first separator. The second is undefined without a separator. */
 function splitAtFirst(text: string, separator: string): [string, string | undefined] {
   const position = text.indexOf(separator);
@@ -101,16 +113,10 @@ function splitAtFirst(text: string, separator: string): [string, string | undefi
   return [text.slice(0, position), text.slice(position + separator.length)];
 }
 
-/**
- * The selection that the URL's "item" names, like "manager:rewards" or "link:base". Undefined if
- * the URL is for another experiment, which it still is for a moment after you open this one.
- */
-export function selectionFromHash(experimentId: string): Selection | undefined {
-  const params = hashParams();
-  const urlExperiment = params.get("experiment");
-  if (urlExperiment !== experimentId) return undefined;
-
-  const [kind, name] = splitAtFirst(params.get("item") ?? "", ":");
+/** The selection that this text names, like "manager:rewards" or "link:base". selectionHashItem writes it. */
+function parseSelection(text: string): Selection | undefined {
+  if (text === CLOSED) return null;
+  const [kind, name] = splitAtFirst(text, ":");
   if (name === undefined) return undefined;
   switch (kind) {
     case "manager": {
@@ -122,9 +128,13 @@ export function selectionFromHash(experimentId: string): Selection | undefined {
     case "sensor":
     case "object":
       return { kind, name };
+    // The URL can hold any text, so only accept a part that exists
     case "scene": {
-      // The URL can hold any text, so only accept a part that exists
       const part = SCENE_PARTS.find((known) => known === name);
+      return part && { kind, part };
+    }
+    case "part": {
+      const part = PART_IDS.find((known) => known === name);
       return part && { kind, part };
     }
     default:
@@ -132,10 +142,20 @@ export function selectionFromHash(experimentId: string): Selection | undefined {
   }
 }
 
-/** The URL's "item" for a selection, so a reload opens it again. selectionFromHash reads it back. */
-export function selectionHashItem(selection: Selection): string | null {
-  if (!selection) return null;
-  if (selection.kind === "scene") return `scene:${selection.part}`;
+/**
+ * The selection in the URL, which is null if the panel was closed. Undefined if the URL has no item, or
+ * is for another experiment, which it still is for a moment after you open this one.
+ */
+export function selectionFromHash(experimentId: string): Selection | undefined {
+  const params = hashParams();
+  const urlExperiment = params.get("experiment");
+  return urlExperiment === experimentId ? parseSelection(params.get("item") ?? "") : undefined;
+}
+
+/** The URL's "item" for a selection, so a reload opens it again. parseSelection reads it back. */
+export function selectionHashItem(selection: Selection): string {
+  if (!selection) return CLOSED;
+  if (selection.kind === "scene" || selection.kind === "part") return `${selection.kind}:${selection.part}`;
   if (selection.kind !== "manager") return `${selection.kind}:${selection.name}`;
   const manager = `manager:${selection.id}`;
   return selection.item ? `${manager}/${selection.item}` : manager;

@@ -46,12 +46,6 @@ export const ENV_PARAMS: Record<string, ParamInfo> = {
   max_episode_random_scaling: { required: false, schema: { type: "number" } },
 };
 export const TRAINING_PARAMS: Record<string, ParamInfo> = {
-  // rsl_rl is the only runner. List it so the form shows it as a known setting.
-  runner: {
-    required: false,
-    schema: { enum: ["rsl_rl"] },
-    doc: "The RL library that trains it. Only rsl_rl, for now.",
-  },
   num_envs: { required: false, schema: { type: "integer" } },
   max_iterations: { required: false, schema: { type: "integer" } },
   video: {
@@ -72,6 +66,6 @@ export const TRAINING_PARAMS: Record<string, ParamInfo> = {
   wandb_project: {
     required: false,
     schema: { type: "string" },
-    doc: "Also log runs to this Weights & Biases project. Leave it empty to not use wandb. It needs the wandb package, and `wandb login` run once in a terminal.",
+    doc: "A Weights & Biases project to log runs to, or empty to turn wandb off. First install the wandb package, and run `wandb login` in a terminal.",
   },
 };

@@ -117,8 +117,15 @@ class FakeActuatorManager:
     """One fake for every DOF accessor the reward functions read."""
 
     def __init__(
-        self, pos=None, default_pos=None, vel=None, control_force=None, bias=None
+        self,
+        pos=None,
+        default_pos=None,
+        vel=None,
+        control_force=None,
+        bias=None,
+        dofs_names=None,
     ):
+        self.dofs_names = dofs_names
         self._pos = pos
         self.default_dofs_pos = default_pos
         self.vel = vel
@@ -166,6 +173,43 @@ def test_dof_similar_to_default_ignores_the_encoder_bias(env):
     fn = built(rewards.dof_similar_to_default(actuator_manager=actuator), env)
 
     assert torch.allclose(fn(env), torch.zeros(1))
+
+
+@pytest.mark.parametrize(
+    ("joint_names", "expected"),
+    [
+        ("waist_.*", 0.3),
+        (["knee", "waist_yaw"], 0.5),
+        (None, 0.7),
+    ],
+)
+def test_dof_similar_to_default_can_be_limited_to_some_joints(
+    env, joint_names, expected
+):
+    actuator = FakeActuatorManager(
+        pos=torch.tensor([[1.1, 0.4, -0.2]]),
+        default_pos=torch.tensor([[1.0, 0.0, 0.0]]),
+        dofs_names=["waist_yaw", "knee", "waist_roll"],
+    )
+    fn = built(
+        rewards.dof_similar_to_default(
+            actuator_manager=actuator, joint_names=joint_names
+        ),
+        env,
+    )
+
+    assert torch.allclose(fn(env), torch.tensor([expected]))
+
+
+def test_dof_similar_to_default_needs_a_joint_that_matches(env):
+    actuator = FakeActuatorManager(dofs_names=["knee"])
+    with pytest.raises(ValueError, match="waist"):
+        built(
+            rewards.dof_similar_to_default(
+                actuator_manager=actuator, joint_names=["waist_.*"]
+            ),
+            env,
+        )
 
 
 def test_dof_similar_to_default_requires_a_manager(env):

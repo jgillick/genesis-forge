@@ -85,7 +85,7 @@ def test_every_example_trains_as_it_is(
     # in it
     assert {
         "example:go2-walking",
-        "example:g1-walking",
+        "example:unitree-humanoid-walk",
         "example:puck",
         "example:wheeled_robot_navigation",
     } <= set(examples)
@@ -111,7 +111,7 @@ def test_a_copy_of_an_example_in_the_checkout_has_what_it_needs(workspace: Works
 @pytest.mark.parametrize(
     ("example", "robot"),
     [
-        ("g1-walking", "../robots/unitree_g1/g1_mjlab.xml"),
+        ("unitree-humanoid-walk", "../robots/unitree_g1/g1_mjlab.xml"),
         ("puck", "../robots/puck/puck.xml"),
     ],
 )

@@ -56,7 +56,7 @@ To start a new spec, choose **+ New spec** from the same menu. It's saved in the
 
 - **Go2 Walking:** a finished environment that's ready to train. Start here if you're new to this.
 - **Blank template:** a Go2 on flat ground, with no actions, observations or rewards. You'll need to add all three before it can learn anything.
-- **G1 Walking:** the Unitree G1, a humanoid robot, learning to walk.
+- **Unitree Humanoid Walk:** the Unitree G1, a humanoid robot, learning to walk.
 - **Puck:** a robot that learns to balance on two wheels, on flat and wavy ground.
 - **Another example:** if you run the studio from a clone of the Genesis Forge repo, it also lists the [wheeled robot navigation](../guide/examples.md) example.
 - **A copy** of a spec you already have.

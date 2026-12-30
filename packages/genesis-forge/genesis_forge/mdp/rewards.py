@@ -35,6 +35,7 @@ from genesis_forge.utils import (
     entity_ang_vel,
     entity_lin_vel,
     entity_projected_gravity,
+    name_matches,
 )
 
 if TYPE_CHECKING:
@@ -178,21 +179,57 @@ class base_height_exp(base_height):
 class dof_similar_to_default(MdpFn):
     """
     Penalize joint poses far away from the default pose.
-    The penalty is summed over the actuator manager's DOFs.
+    The penalty is summed over the actuator manager's DOFs, or over the ones in `joint_names`.
+
+    Example::
+
+        "waist_posture": {
+            "weight": -1.0,
+            "fn": rewards.dof_similar_to_default(
+                actuator_manager=self.actuator_manager,
+                joint_names=["waist_.*"],
+            ),
+        },
 
     Args:
         actuator_manager: The actuator manager to read joint positions and the
                           default pose from.
+        joint_names: Only penalize these joints, by name or name pattern. Use it to hold some
+                     joints closer to the default pose than others. Defaults to all of the
+                     actuator manager's joints.
 
     Tags: posture, joints
     """
 
     actuator_manager: ActuatorManager
+    joint_names: list[str] | str | None = None
+
+    def build(self):
+        self._columns = slice(None)
+        if self.joint_names is not None:
+            self._columns = self._find_columns(self.joint_names)
+
+    def _find_columns(self, joint_names: list[str] | str) -> torch.Tensor:
+        """Where the joints are in the actuator manager's position tensors."""
+        patterns = [joint_names] if isinstance(joint_names, str) else joint_names
+        names = self.actuator_manager.dofs_names
+        columns = [
+            column
+            for column, name in enumerate(names)
+            if any(name_matches(name, pattern) for pattern in patterns)
+        ]
+        if not columns:
+            raise ValueError(
+                f"dof_similar_to_default's joint_names {patterns} matched none of the "
+                f"actuator manager's joints: {names}"
+            )
+        return torch.tensor(columns, device=gs.device)
 
     def __call__(self, env: GenesisEnv) -> torch.Tensor:
         dof_pos = self.actuator_manager.get_dofs_position(biased=False)
         default_pos = self.actuator_manager.default_dofs_pos
-        return torch.sum(torch.abs(dof_pos - default_pos), dim=1)
+        offset = torch.abs(dof_pos - default_pos)
+        return torch.sum(offset[:, self._columns], dim=1)
 
 
 @dataclass(kw_only=True, eq=False)

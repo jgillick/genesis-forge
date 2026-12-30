@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "name": "G1 Walking",
+  "name": "Unitree Humanoid Walk",
   "imports": [],
   "env": {
     "dt": 0.02,
@@ -156,8 +156,8 @@
       "class": "PositionActionManager",
       "args": {
         "scale": {
-          "waist_yaw_joint": 0.55,
-          "(waist_(roll|pitch)|.*_shoulder_.*|.*_elbow|.*_wrist_roll)_joint": 0.44,
+          "waist_.*": 0.2,
+          ".*_(shoulder_.*|elbow|wrist_roll)_joint": 0.44,
           ".*_wrist_(pitch|yaw)_joint": 0.07
         },
         "use_default_offset": true,
@@ -306,25 +306,39 @@
               "args": {}
             }
           },
-          "leg_posture": {
-            "weight": -0.05,
+          "hip_posture": {
+            "weight": -0.1,
             "fn": {
               "$fn": "rewards.dof_similar_to_default",
               "args": {
                 "actuator_manager": {
                   "$ref": "leg_actuators"
-                }
+                },
+                "joint_names": [".*_hip_(roll|yaw)_joint"]
               }
             }
           },
-          "upper_body_posture": {
+          "waist_posture": {
+            "weight": -1,
+            "fn": {
+              "$fn": "rewards.dof_similar_to_default",
+              "args": {
+                "actuator_manager": {
+                  "$ref": "upper_body_actuators"
+                },
+                "joint_names": ["waist_.*"]
+              }
+            }
+          },
+          "arm_posture": {
             "weight": -0.1,
             "fn": {
               "$fn": "rewards.dof_similar_to_default",
               "args": {
                 "actuator_manager": {
                   "$ref": "upper_body_actuators"
-                }
+                },
+                "joint_names": [".*_shoulder_.*", ".*_elbow_.*", ".*_wrist_.*"]
               }
             }
           },

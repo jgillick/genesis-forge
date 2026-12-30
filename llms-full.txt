@@ -884,7 +884,7 @@ To start a new spec, choose **+ New spec** from the same menu. It's saved in the
 
 - **Go2 Walking:** a finished environment that's ready to train. Start here if you're new to this.
 - **Blank template:** a Go2 on flat ground, with no actions, observations or rewards. You'll need to add all three before it can learn anything.
-- **G1 Walking:** the Unitree G1, a humanoid robot, learning to walk.
+- **Unitree Humanoid Walk:** the Unitree G1, a humanoid robot, learning to walk.
 - **Puck:** a robot that learns to balance on two wheels, on flat and wavy ground.
 - **Another example:** if you run the studio from a clone of the Genesis Forge repo, it also lists the [wheeled robot navigation](https://docs.genesisforge.io/en/latest/guide/examples.html) example.
 - **A copy** of a spec you already have.
@@ -899,18 +899,19 @@ The script also has to save its logs to `logs/<exp_name>`, where the studio look
 
 The **Build** view has the parts of your environment down the left. Click a part to open it:
 
-| Part         | What's in it                                                                                                                                                                                                                                |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Robot        | The robot, and where it starts                                                                                                                                                                                                              |
-| Actuators    | The [actuators](https://docs.genesisforge.io/en/latest/guide/managers/actuator.html), and the [actions](https://docs.genesisforge.io/en/latest/guide/managers/action.html) that control them                                                |
-| Sensors      | The sensors on your robot, and the [contacts](https://docs.genesisforge.io/en/latest/guide/managers/contact.html) to track                                                                                                                  |
-| Observations | The [observations](https://docs.genesisforge.io/en/latest/guide/managers/observation.html) that the policy sees, and the privileged ones that are only used in training                                                                     |
-| Commands     | The [commands](https://docs.genesisforge.io/en/latest/guide/managers/command.html) it's told to follow, like a target velocity                                                                                                              |
-| Rewards      | The [rewards](https://docs.genesisforge.io/en/latest/guide/managers/reward.html), with a negative weight for anything to discourage                                                                                                         |
-| Terminations | What [ends an episode](https://docs.genesisforge.io/en/latest/guide/managers/termination.html), like falling over                                                                                                                           |
-| Events       | The [events](https://docs.genesisforge.io/en/latest/guide/managers/event.html) that happen on startup, on reset, and at intervals                                                                                                           |
-| Scene        | The [terrain](https://docs.genesisforge.io/en/latest/guide/managers/terrain.html) and objects, the camera that records videos, and the simulation settings                                                                                  |
-| Training     | The training settings, the [curriculum](https://docs.genesisforge.io/en/latest/guide/curriculum.html), and [monitors](https://docs.genesisforge.io/en/latest/guide/managers/monitor.html), which log values like the power your motors draw |
+| Part         | What's in it                                                                                                                                                                                 |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Robot        | The robot, and where it starts                                                                                                                                                               |
+| Actuators    | The [actuators](https://docs.genesisforge.io/en/latest/guide/managers/actuator.html), and the [actions](https://docs.genesisforge.io/en/latest/guide/managers/action.html) that control them |
+| Sensors      | The sensors on your robot, and the [contacts](https://docs.genesisforge.io/en/latest/guide/managers/contact.html) to track                                                                   |
+| Observations | The [observations](https://docs.genesisforge.io/en/latest/guide/managers/observation.html) that the policy sees, and the privileged ones that are only used in training                      |
+| Commands     | The [commands](https://docs.genesisforge.io/en/latest/guide/managers/command.html) it's told to follow, like a target velocity                                                               |
+| Rewards      | The [rewards](https://docs.genesisforge.io/en/latest/guide/managers/reward.html), with a negative weight for anything to discourage                                                          |
+| Terminations | What [ends an episode](https://docs.genesisforge.io/en/latest/guide/managers/termination.html), like falling over                                                                            |
+| Events       | The [events](https://docs.genesisforge.io/en/latest/guide/managers/event.html) that happen on startup, on reset, and at intervals                                                            |
+| Curriculum   | What [changes as training goes on](https://docs.genesisforge.io/en/latest/guide/curriculum.html), usually to make the task harder                                                            |
+| Scene        | The [terrain](https://docs.genesisforge.io/en/latest/guide/managers/terrain.html) and objects, the camera that records videos, and the simulation settings                                   |
+| Training     | The training settings, and [monitors](https://docs.genesisforge.io/en/latest/guide/managers/monitor.html), which log values like the power your motors draw                                  |
 
 Each row has its name in the spec, and what it does. Click it to see its settings. A setting you haven't changed shows its default, and you click it to change it.
 
@@ -952,7 +953,7 @@ Once it's added, its weight and settings open beside the list. A function that p
 
 ### Make it harder as it learns
 
-If your robot can't learn the full task from scratch, a [curriculum](https://docs.genesisforge.io/en/latest/guide/curriculum.html) starts it on an easy version, and makes it harder as training goes on. Open **Training**, choose **Add a curriculum**, and pick what changes:
+If your robot can't learn the full task from scratch, a [curriculum](https://docs.genesisforge.io/en/latest/guide/curriculum.html) starts it on an easy version, and makes it harder as training goes on. Open **Curriculum**, choose **Add a curriculum**, and pick what changes:
 
 - **`reward_weight`:** how much one of your rewards counts.
 - **`command_range`:** what your robot is asked to do, like how fast it walks.
@@ -1002,6 +1003,8 @@ These are ordinary Genesis Forge [MDP functions](https://docs.genesisforge.io/en
 Some problems only show up when Genesis builds the environment, like a link name your robot doesn't have. **Check build**, in the **More** menu, builds your environment once, on the CPU, and shows anything that went wrong. It's much quicker than finding out from a failed training run.
 
 ### The spec file
+
+To change a spec's name, choose **More**, then **Rename**, and save. Its file keeps the same name, so its past runs stay with it.
 
 A spec is plain JSON, so you can read it, keep it in git, and see what changed between two versions. To see it in the studio, choose **More**, then **Show the JSON**. Here's part of the reward manager from [examples/basic/spec.json](https://github.com/jgillick/genesis-forge/blob/main/examples/basic/spec.json):
 
@@ -2050,6 +2053,18 @@ The [contacts example](https://github.com/jgillick/genesis-forge/tree/main/examp
 This doesn't say which foot to lift, or when. It only says that longer steps are better than shorter ones.
 
 A pose penalty can be a fair nudge too, when it's small. The [rough terrain example](https://github.com/jgillick/genesis-forge/tree/main/examples/rough_terrain) penalizes the legs for being away from the standing pose (`rewards.dof_similar_to_default`), at a weight of -0.1. At that size it pulls the legs back toward a natural stance without getting in the way of walking.
+
+Some joints need to stay closer to that pose than others. A humanoid should keep its waist straight, but its knees have to bend. Set `joint_names` to only penalize the joints you list:
+
+```
+"waist_posture": {
+    "weight": -1.0,
+    "fn": rewards.dof_similar_to_default(
+        actuator_manager=self.actuator_manager,
+        joint_names=["waist_.*"],
+    ),
+},
+```
 
 ## Keep the penalties small
 

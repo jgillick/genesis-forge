@@ -13,7 +13,7 @@ import numpy as np
 import torch
 import trimesh
 from genesis.ext import urdfpy
-from genesis.utils.geom import quat_to_R
+from genesis.utils.geom import quat_to_R, transform_pos_quat_by_trans_quat
 from genesis.utils.misc import get_assets_dir
 
 from genesis_forge.mjcf import mjcf_sites
@@ -29,6 +29,8 @@ NO_PARENT = -1
 # The robot the worker built last, by its preview key. Only one is kept: Genesis can't free a
 # scene, and the builder shows one robot at a time.
 _built: dict[str, Any] = {}
+# The pose the file of that robot gives its base, by the same key
+_file_poses: dict[str, tuple[np.ndarray, np.ndarray]] = {}
 
 
 def robot_entity(key: str, robot: dict, cwd: str) -> Any:
@@ -47,6 +49,8 @@ def robot_entity(key: str, robot: dict, cwd: str) -> Any:
     scene.build()
     _built.clear()
     _built[key] = entity
+    _file_poses.clear()
+    _file_poses[key] = _link_pose(entity.base_link)
     return entity
 
 
@@ -207,10 +211,19 @@ def pose_robot(
     pos: list[float],
     quat: list[float],
 ) -> dict:
-    """Place the robot's base and set its one-dof joints, then report its links and lowest point."""
+    """
+    Place the robot where a scene with this ``pos`` and ``quat`` starts it, and set its one-dof
+    joints, then report its links and lowest point.
+    """
     entity = robot_entity(key, robot, cwd)
-    entity.set_pos(pos)
-    entity.set_quat(quat)
+    # A scene adds the spec's pose to the one in the robot's file, and an MJCF often has its base
+    # at standing height. set_pos replaces both, so without the file's pose, the robot would be
+    # measured lower than it starts.
+    base_pos, base_quat = transform_pos_quat_by_trans_quat(
+        *_file_poses[key], np.asarray(pos), np.asarray(quat)
+    )
+    entity.set_pos(base_pos)
+    entity.set_quat(base_quat)
     posed_joints = one_dof_joints(entity, joints)
     if posed_joints:
         entity.set_dofs_position(

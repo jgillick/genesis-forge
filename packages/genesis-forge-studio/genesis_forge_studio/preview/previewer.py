@@ -26,7 +26,7 @@ REQUEST_TIMEOUT_SEC = 600
 FUNCTION_TIMEOUT_SEC = 30
 # The version of the cached previews' format. Raise it when the GLB, its metadata or a pose
 # change, so previews cached in the old format aren't used.
-PREVIEW_FORMAT = 4
+PREVIEW_FORMAT = 5
 # The parts of scene.robot that say where the robot is. The preview is built without them, and
 # posed with them afterwards, so moving the robot doesn't rebuild it.
 PLACEMENT_KEYS = ("pos", "quat")

@@ -21,6 +21,9 @@ class FakeEntity:
 
     def __init__(self):
         self.links = [SimpleNamespace(name="pelvis", idx_local=0)]
+        self.base_link = SimpleNamespace(
+            get_pos=lambda: self.pos, get_quat=lambda: self.quat
+        )
 
     def set_pos(self, pos):
         self.pos = torch.tensor(np.asarray(pos))
@@ -52,6 +55,26 @@ def pose(monkeypatch):
         return preview_robot.pose_robot("g1", {}, ".", {}, list(pos), list(quat))
 
     return pose
+
+
+def test_the_pose_in_the_robots_file_is_read_before_the_robot_moves(monkeypatch):
+    entity = FakeEntity()
+    entity.set_pos([0.0, 0.0, BASE_HEIGHT_IN_FILE])
+    entity.set_quat([1.0, 0.0, 0.0, 0.0])
+    scene = SimpleNamespace(add_entity=lambda morph: entity, build=lambda: None)
+    monkeypatch.setattr(gs, "EPS", float(np.finfo(np.float32).eps), raising=False)
+    monkeypatch.setattr(gs, "Scene", lambda **options: scene)
+    monkeypatch.setattr(gs.morphs, "MJCF", lambda **options: None)
+    monkeypatch.setattr(preview_robot, "report_stage", lambda stage: None)
+    monkeypatch.setattr(preview_robot, "_built", {})
+    monkeypatch.setattr(preview_robot, "_file_poses", {})
+    robot = {"file": "g1.xml", "morph": "MJCF"}
+    for z in (0.1, -0.035):
+        posed = preview_robot.pose_robot(
+            "g1", robot, ".", {}, [0.0, 0.0, z], [1.0, 0.0, 0.0, 0.0]
+        )
+        [link] = posed["links"]
+        assert link["pos"][2] == pytest.approx(BASE_HEIGHT_IN_FILE + z)
 
 
 def test_the_height_in_the_robots_file_is_added_to_the_specs(pose):

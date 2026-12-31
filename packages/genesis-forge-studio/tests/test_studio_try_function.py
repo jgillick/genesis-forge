@@ -102,3 +102,69 @@ def test_a_curriculum_function_that_runs_as_episodes_end(env, monkeypatch):
     resolve_to(monkeypatch, harder())
     described = tried._call({"$fn": "my_curriculum.harder"}, {}, env)
     assert described == {"changed": {"count": 1.0}}
+
+
+def test_the_robot_is_tried_where_it_was_built(monkeypatch, tmp_path):
+    """Genesis adds the spec's placement to the base pose in an MJCF file."""
+    built_pos = torch.tensor([[0.0, 0.0, 0.758]])
+    built_quat = torch.tensor([[0.0, 0.0, 0.0, 1.0]])
+
+    class FakeRobot:
+        joints = ()
+
+        def __init__(self):
+            self.pos = built_pos.clone()
+            self.quat = built_quat.clone()
+
+        def get_pos(self):
+            return self.pos
+
+        def get_quat(self):
+            return self.quat
+
+        def set_pos(self, pos):
+            self.pos[:] = torch.as_tensor(pos)
+
+        def set_quat(self, quat):
+            self.quat[:] = torch.as_tensor(quat)
+
+        def zero_all_dofs_velocity(self):
+            pass
+
+    class FakeEnvironment:
+        def __init__(self, spec, num_envs):
+            self.spec = Spec.from_dict(spec)
+            self.robot = FakeRobot()
+
+        def build(self):
+            pass
+
+        def reset(self):
+            self.robot.pos += 1.0
+            self.robot.quat[:] = torch.tensor([1.0, 0.0, 0.0, 0.0])
+
+    seen = []
+
+    def call(fn, spec, env):
+        seen.append((env.robot.pos.clone(), env.robot.quat.clone()))
+        return {}
+
+    monkeypatch.setattr(tried, "SpecEnvironment", FakeEnvironment)
+    monkeypatch.setattr(tried, "_import_only_from", lambda folder: None)
+    monkeypatch.setattr(tried, "report_stage", lambda stage: None)
+    monkeypatch.setattr(tried, "_call", call)
+    monkeypatch.setattr(tried, "_tried", {})
+    spec = {
+        "schema_version": 1,
+        "name": "g1",
+        "scene": {"robot": {"file": "g1.xml", "pos": [0.0, 0.0, -0.035]}},
+        "managers": [],
+    }
+    # The second try reuses the environment, after the first has moved its robot
+    for _ in range(2):
+        result = tried.try_function(spec, "key", str(tmp_path), HEIGHT_FN, {})
+        assert result["ok"], result
+    assert len(seen) == 2
+    for pos, quat in seen:
+        assert torch.equal(pos, built_pos)
+        assert torch.equal(quat, built_quat)

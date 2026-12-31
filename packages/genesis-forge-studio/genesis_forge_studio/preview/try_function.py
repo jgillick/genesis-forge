@@ -34,7 +34,8 @@ MAX_REPR_CHARS = 200
 
 # The environment built last for trying functions on, by a hash of its spec. Building one
 # takes seconds, and trying a function again after changing its code doesn't change the spec.
-_tried: dict[str, Any] = {}
+# With it is the position and rotation its robot was built with.
+_tried: dict[str, tuple[SpecEnvironment, torch.Tensor, torch.Tensor]] = {}
 
 # The spec folder that the functions tried last were imported from
 _code_folder: str | None = None
@@ -67,12 +68,12 @@ def try_function(
     _import_only_from(cwd)
     file = Path(cwd) / f"{function_module(fn)}.py"
     try:
-        env = _environment(spec, robot_key, cwd)
+        env, built_pos, built_quat = _environment(spec, robot_key, cwd)
     except (Exception, SystemExit) as error:
         return {"ok": False, "stage": "build", "error": error_report(error, file)}
     # The last function tried may have moved the robot
     env.reset()
-    _pose(env, joints)
+    _pose(env.robot, built_pos, built_quat, joints)
 
     printed = io.StringIO()
     try:
@@ -108,8 +109,13 @@ def _import_only_from(folder: str) -> None:
     forget_modules(Path(folder))
 
 
-def _environment(spec: dict, robot_key: str, cwd: str) -> SpecEnvironment:
-    """The spec's environment with one env: the one built last, if the spec is still the same."""
+def _environment(
+    spec: dict, robot_key: str, cwd: str
+) -> tuple[SpecEnvironment, torch.Tensor, torch.Tensor]:
+    """
+    The spec's environment with one env, and the position and rotation its robot was built with.
+    It's the one built last, if the spec is still the same.
+    """
     # Leave the imports out of the key. Importing another module doesn't change the environment,
     # so it can be reused.
     source = json.dumps([robot_key, cwd, {**spec, "imports": None}], sort_keys=True)
@@ -119,16 +125,19 @@ def _environment(spec: dict, robot_key: str, cwd: str) -> SpecEnvironment:
         report_stage("building")
         env = SpecEnvironment(spec, num_envs=1)
         env.build()
-        _tried[key] = env
+        # Read these before a reset or a function moves the robot. The spec's own placement isn't
+        # enough, since Genesis adds it to the base pose in an MJCF file.
+        robot = env.robot
+        _tried[key] = (env, robot.get_pos().clone(), robot.get_quat().clone())
     return _tried[key]
 
 
-def _pose(env: SpecEnvironment, joints: dict[str, float]) -> None:
-    """Put the robot where the spec places it, at rest, with these joints at these positions."""
-    robot = env.robot
-    placement = env.spec.scene.robot
-    robot.set_pos([list(placement.pos)])
-    robot.set_quat([list(placement.quat)])
+def _pose(
+    robot: Any, pos: torch.Tensor, quat: torch.Tensor, joints: dict[str, float]
+) -> None:
+    """Put the robot's base here, at rest, with these joints at these positions."""
+    robot.set_pos(pos)
+    robot.set_quat(quat)
     robot.zero_all_dofs_velocity()
     posed_joints = one_dof_joints(robot, joints)
     if posed_joints:

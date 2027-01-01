@@ -1,15 +1,15 @@
 """
 The sites Genesis's MJCF importer throws away.
 
-Genesis has no site abstraction: its importer resolves every `<site>` against its parent
-body, then discards it. Mounting a sensor on one otherwise means hand-copying its numbers
-out of the XML.
+Genesis doesn't keep sites. Its importer works out where each `<site>` is on its parent body,
+then drops it. Without this module, mounting a sensor on a site means copying the site's
+numbers out of the XML by hand.
 
 `mjcf_sites` recompiles the model with MuJoCo instead of parsing its XML, so its numbers are
 the ones Genesis built the entity from: `<default>` classes applied, `childclass` resolved,
 `euler="0 30 0"` already a quaternion.
 
-MJCF only -- anything else raises. See `mjcf_sites`.
+Only MJCF models work. Anything else raises an error. See `mjcf_sites`.
 """
 
 from __future__ import annotations
@@ -127,7 +127,7 @@ class Site:
                 f"Site '{self.name}' is attached to '{self.link_name}', which is not a "
                 f"link of the entity. Its links are: {names}."
             )
-            # A worldbody site is a common way to land here.
+            # This is the usual result for a site declared in <worldbody>
             if self.link_name == "world":
                 message += (
                     " The site is declared in the model's worldbody, and Genesis keeps a "
@@ -160,8 +160,8 @@ class Site:
         compensating in the geoms. A site has no geom, so its offset would be left
         describing the frame the body had before the build.
 
-        `aligned` alone is not enough -- Genesis skips a root that drives an articulated
-        chain -- so this repeats the test from `RigidEntity._align_free_roots`.
+        Checking `aligned` isn't enough, because Genesis skips a root that drives a chain of
+        joints. This repeats the test in `RigidEntity._align_free_roots`.
         """
         # Links come in build order, so one pass resolves every link's root.
         roots: dict[int, RigidLink] = {}

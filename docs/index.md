@@ -13,12 +13,14 @@ Today, modern robots learn to balance, walk, and manipulate objects using [Reinf
 ## Where to start
 
 - 👋 **New to this?** Run the [Quick Start](guide/quick_start.md), then work through the [Examples](guide/examples.md) one at a time. [How It Works](guide/index.md) explains the terms along the way.
+- 🖥️ **Rather not write code?** Train [your first robot in the studio](studio/first_robot.md), an app for building and training environments.
 - 📦 **Building an environment?** Start with [Building an Environment](guide/environment.md) and [Training and Evaluating](guide/training.md), then look up each [manager](guide/managers/index.md).
 - 🤖 **Have a robot?** Read [Sim to Real](guide/sim_to_real.md), then [Deploy to Robot](guide/deployment.md).
 - 🔁 **Used Isaac Lab?** [Coming from Isaac Lab](guide/isaac_lab.md) shows where everything moved.
 
 ## Key features
 
+- 🖥️ [Studio](studio/index.md) - An app to build, train and watch your environments, without writing code
 - 🦿 [Action managers](guide/managers/action.md) - Control your joints and actuators, within limits and with domain randomization
 - 🏆 [Reward](guide/managers/reward.md)/[Termination](guide/managers/termination.md) managers - Simple and extensible reward/termination handling with automatic logging
 - ↪️ [Command managers](guide/managers/command.md) - Command your robot, with debug visualization

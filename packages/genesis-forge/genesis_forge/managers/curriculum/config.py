@@ -14,9 +14,7 @@ from genesis_forge.managers.config.mdp_fn import CurriculumMdpFn
 class CurriculumConfig(ConfigItemDict):
     """Defines a curriculum item."""
 
-    fn: (
-        Callable[..., None] | CurriculumMdpFn
-    )  # pyright: ignore[reportIncompatibleVariableOverride]
+    fn: Callable[..., None] | CurriculumMdpFn  # pyright: ignore[reportIncompatibleVariableOverride]
     """
     The curriculum function to execute, either a constructed `CurriculumMdpFn` or a plain
     function. Its arguments decide when it runs:
@@ -105,6 +103,17 @@ class CurriculumConfigItem(ConfigItem):
         if isinstance(self._fn, CurriculumMdpFn):
             return self._fn.logging_values()
         return {}
+
+    def state_dict(self) -> dict[str, Any]:
+        """What the item's function needs to resume training, if anything."""
+        if isinstance(self._fn, CurriculumMdpFn):
+            return self._fn.state_dict()
+        return {}
+
+    def load_state_dict(self, state: dict[str, Any]) -> None:
+        """Give the item's function what `state_dict()` returned."""
+        if isinstance(self._fn, CurriculumMdpFn):
+            self._fn.load_state_dict(state)
 
     def _when_allows(self) -> bool:
         """Whether the ``when`` condition is true, or there isn't one."""

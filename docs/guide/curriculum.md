@@ -85,7 +85,33 @@ When you resume from a checkpoint, set `env.iteration` too. Otherwise the curric
 
 ```python
 runner.load(checkpoint_path)
-env.iteration = runner.current_learning_iteration
+env.iteration = runner.current_learning_iteration + 1  # <~ the next iteration to train
+```
+
+RSL-RL 5 trains the checkpoint's own iteration again, so leave out the `+ 1` if that's the version you have.
+
+That's enough for values set at fixed iterations. Increments and terrain levels depend on how training went, so save how far they've got in the checkpoint. RSL-RL saves the checkpoints itself while it trains, and it doesn't know about your curriculum. To add it, make your own runner and use that in place of `OnPolicyRunner`:
+
+```python
+from rsl_rl.runners import OnPolicyRunner
+
+
+class CurriculumRunner(OnPolicyRunner):
+    def save(self, path, infos=None):
+        curriculum = self.env.unwrapped.curriculum_manager
+        super().save(path, {**(infos or {}), "curriculum": curriculum.state_dict()})
+```
+
+Then load it when you resume, and reset the environment so every episode starts with it:
+
+```python
+infos = runner.load(checkpoint_path) or {}
+env.iteration = runner.current_learning_iteration + 1
+
+# A checkpoint from before you added your own runner doesn't have the curriculum
+if "curriculum" in infos:
+    env.unwrapped.curriculum_manager.load_state_dict(infos["curriculum"])
+env.reset()
 ```
 
 ## What you can change

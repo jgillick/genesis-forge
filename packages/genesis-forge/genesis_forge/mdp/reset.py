@@ -42,6 +42,8 @@ class zero_all_dofs_velocity(EventMdpFn):
 
     Args:
         entity: The entity to act on. Defaults to ``env.robot``.
+
+    Tags: joints
     """
 
     entity: RigidEntity | None = None
@@ -64,6 +66,8 @@ class set_rotation(EventMdpFn):
         y: The y angle or range to set the rotation to.
         z: The z angle or range to set the rotation to.
         entity: The entity to act on. Defaults to ``env.robot``.
+
+    Tags: randomization, posture
     """
 
     x: float | tuple[float, float] = 0
@@ -100,6 +104,8 @@ class position(EventMdpFn):
         zero_velocity: Whether to zero the velocity of all the entity's dofs.
                        Defaults to True. This is a safety measure after a sudden change in entity pose.
         entity: The entity to act on. Defaults to ``env.robot``.
+
+    Tags: navigation
     """
 
     position: tuple[float, float, float] | None = None
@@ -271,6 +277,8 @@ class randomize_terrain_position(TerrainPlacementEventMdpFn):
         zero_velocity: Whether to zero the velocity of all the entity's dofs.
                        Defaults to True. This is a safety measure after a sudden change in entity pose.
         entity: The entity to act on. Defaults to ``env.robot``.
+
+    Tags: randomization, navigation, terrain
     """
 
     usable_ratio: float = 0.5
@@ -331,6 +339,8 @@ class subterrain_center(TerrainPlacementEventMdpFn):
                 },
             },
         )
+
+    Tags: navigation, terrain
     """
 
     def generate_positions(
@@ -360,6 +370,9 @@ class randomize_annulus_position(EventMdpFn):
                   Set to None to not set a rotation.
         zero_velocity: Whether to zero the velocity of all the entity's dofs.
                        Defaults to True. This is a safety measure after a sudden change in entity pose.
+        entity: The entity to place. Defaults to ``env.robot``.
+
+    Tags: randomization, navigation
     """
 
     radius_range: tuple[float, float]
@@ -467,6 +480,8 @@ class relative_position(EventMdpFn):
                 },
             },
         )
+
+    Tags: randomization, navigation
     """
 
     relative_to: RigidEntity
@@ -517,6 +532,11 @@ class randomize_link_mass_shift(_link_mass_shift):
     """
     Deprecated: moved to `genesis_forge.mdp.randomize.link_mass_shift`, where
     ``link_name`` is ``link_names``. This takes either.
+
+    Args:
+        link_name: Deprecated. The old name for ``link_names``.
+
+    Tags: randomization
     """
 
     link_name: str | list[str] | None = None

@@ -293,7 +293,9 @@ class Go2MasqLocomotionEnv(ManagedEnvironment):
             self,
             name=OBS_SHARED_KEY,
             cfg={
-                "velocity_cmd": {"fn": self.velocity_command.observation},
+                "velocity_cmd": {
+                    "fn": observations.command(command_manager=self.velocity_command)
+                },
                 "angle_velocity": {
                     "fn": observations.entity_angular_velocity(),
                 },

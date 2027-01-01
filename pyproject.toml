@@ -3,6 +3,7 @@
 #
 #   packages/genesis-forge/          the training framework
 #   packages/genesis-forge-runtime/  the simulation-free robot runtime
+#   packages/genesis-forge-studio/   the local web app (versioned on its own for now)
 #
 # They are released together at the same version by default, and always share a
 # major.minor version; either can ship a patch release on its own. See the
@@ -14,11 +15,13 @@ members = ["packages/*"]
 [tool.uv.sources]
 genesis-forge = { workspace = true }
 genesis-forge-runtime = { workspace = true }
+genesis-forge-studio = { workspace = true }
 
 [dependency-groups]
 dev = [
     "genesis-forge",
     "genesis-forge-runtime",
+    "genesis-forge-studio",
     "pytest>=9.1.1",
     "ruff>=0.16.4",
     "rust-just>=1.59.0",
@@ -26,9 +29,11 @@ dev = [
 ]
 
 [tool.ruff]
+# The oldest Python the packages support
+target-version = "py310"
 # Where first-party code lives, so import sorting keeps knowing which packages
 # are ours rather than treating them as third-party.
-src = ["packages/genesis-forge", "packages/genesis-forge-runtime"]
+src = ["packages/genesis-forge", "packages/genesis-forge-runtime", "packages/genesis-forge-studio"]
 
 [tool.ruff.format]
 # Machine-written pose data, one long line per pose, which its generator rewrites
@@ -36,7 +41,11 @@ src = ["packages/genesis-forge", "packages/genesis-forge-runtime"]
 exclude = ["examples/stand_up/ground_positions.py"]
 
 [tool.pytest.ini_options]
-testpaths = ["packages/genesis-forge/tests", "packages/genesis-forge-runtime/tests"]
+testpaths = [
+    "packages/genesis-forge/tests",
+    "packages/genesis-forge-runtime/tests",
+    "packages/genesis-forge-studio/tests",
+]
 filterwarnings = [
     # Raised by the `genesis` package's own imports, not by genesis-forge code.
     "ignore:`torch.jit.script` is deprecated.*:DeprecationWarning",

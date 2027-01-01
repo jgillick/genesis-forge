@@ -1,0 +1,731 @@
+{
+  "about": "What the studio's forms offer, and what the server's checks accept. test_spec_rules.py checks this against the server, and specRules.test.ts against the forms.",
+  "managers": [
+    {
+      "id": "velocity",
+      "class": "VelocityCommandManager",
+      "args": {
+        "range": {
+          "lin_vel_x": [
+            -1.0,
+            1.0
+          ],
+          "ang_vel_z": [
+            -0.5,
+            0.5
+          ]
+        }
+      }
+    },
+    {
+      "id": "rewards",
+      "class": "RewardManager",
+      "args": {
+        "cfg": {
+          "height": {
+            "weight": -1.0,
+            "fn": {
+              "$fn": "rewards.base_height",
+              "args": {
+                "target_height": 0.3
+              }
+            }
+          },
+          "alive": {
+            "weight": 1.0,
+            "fn": {
+              "$fn": "rewards.is_alive"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "item_refs": [
+    "rewards.cfg.height",
+    "rewards.cfg.alive"
+  ],
+  "choices": [
+    {
+      "fn": "curriculum.reward_weight",
+      "args": {},
+      "param": "reward",
+      "choices": [
+        "alive",
+        "height"
+      ]
+    },
+    {
+      "fn": "curriculum.reward_at_least",
+      "args": {},
+      "param": "reward",
+      "choices": [
+        "alive",
+        "height"
+      ]
+    },
+    {
+      "fn": "curriculum.reward_below",
+      "args": {},
+      "param": "reward",
+      "choices": [
+        "alive",
+        "height"
+      ]
+    },
+    {
+      "fn": "curriculum.fn_param",
+      "args": {
+        "target": {
+          "$ref": "rewards.cfg.height"
+        }
+      },
+      "param": "param",
+      "choices": [
+        "entity",
+        "height_command",
+        "target_height",
+        "terrain_manager"
+      ]
+    }
+  ],
+  "range_names": {
+    "fn": "curriculum.command_range",
+    "args": {
+      "command": {
+        "$ref": "velocity"
+      }
+    },
+    "names": [
+      "ang_vel_z",
+      "lin_vel_x"
+    ]
+  },
+  "left_out": [
+    {
+      "set": "iterations",
+      "value": {
+        "0": 1.0
+      },
+      "left_out": [
+        "increment",
+        "limit"
+      ]
+    },
+    {
+      "set": "increment",
+      "value": 0.1,
+      "left_out": [
+        "iterations"
+      ]
+    }
+  ],
+  "wandb": [
+    {
+      "cfg": {
+        "logger": "wandb",
+        "wandb_project": "go2"
+      },
+      "logs": true
+    },
+    {
+      "cfg": {
+        "logger": "WandbLogWriter",
+        "wandb_project": "go2"
+      },
+      "logs": true
+    },
+    {
+      "cfg": {
+        "logger": {
+          "class_name": "WandbLogWriter",
+          "project_name": "go2"
+        }
+      },
+      "logs": true
+    },
+    {
+      "cfg": {
+        "logger": "tensorboard",
+        "wandb_project": "go2"
+      },
+      "logs": false
+    },
+    {
+      "cfg": {
+        "wandb_project": "go2"
+      },
+      "logs": false
+    }
+  ],
+  "functions": {
+    "curriculum.reward_at_least": {
+      "category": "condition",
+      "doc": "A condition that's true when a reward's mean per second is at least a threshold.",
+      "params": {
+        "reward": {
+          "required": true,
+          "schema": {
+            "type": "string"
+          },
+          "doc": "The name of the reward in the `RewardManager`."
+        },
+        "threshold": {
+          "required": true,
+          "schema": {
+            "type": "number"
+          },
+          "doc": "The mean reward per second it must reach."
+        },
+        "before_weight": {
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          },
+          "default": true,
+          "doc": "Compare the reward before its weight is applied."
+        }
+      },
+      "tags": [
+        "rewards"
+      ]
+    },
+    "curriculum.reward_below": {
+      "category": "condition",
+      "doc": "A condition that's true when a reward's mean per second is below a threshold.",
+      "params": {
+        "reward": {
+          "required": true,
+          "schema": {
+            "type": "string"
+          },
+          "doc": "The name of the reward in the `RewardManager`."
+        },
+        "threshold": {
+          "required": true,
+          "schema": {
+            "type": "number"
+          },
+          "doc": "The mean reward per second it must stay under."
+        },
+        "before_weight": {
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          },
+          "default": true,
+          "doc": "Compare the reward before its weight is applied."
+        }
+      },
+      "tags": [
+        "rewards"
+      ]
+    },
+    "curriculum.terrain_level": {
+      "category": "curriculum",
+      "doc": "Move each environment up or down a list of terrain levels when its episode ends,\nbased on how well it did.",
+      "params": {
+        "terrain_manager": {
+          "required": true,
+          "schema": {
+            "x-ref": [
+              "TerrainManager"
+            ]
+          },
+          "doc": "The terrain manager, for a terrain from a `TerrainLayout`."
+        },
+        "promote": {
+          "required": true,
+          "schema": {
+            "anyOf": [
+              {
+                "x-fn": "condition"
+              }
+            ]
+          },
+          "doc": "A condition of ``(env, envs_idx)`` that is true where an environment should move up."
+        },
+        "demote": {
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "x-fn": "condition"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "default": null,
+          "doc": "A condition of ``(env, envs_idx)`` that is true where an environment should move down."
+        },
+        "demote_terminated": {
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          },
+          "default": true,
+          "doc": "Move an environment down when its episode was terminated, like when the robot falls. Any termination without ``time_out: True`` counts, so if you also end an episode when the robot reaches a goal, set this to False and use ``demote`` instead."
+        },
+        "start_level": {
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "default": null,
+          "doc": "The level every environment starts on. Defaults to the lowest."
+        }
+      },
+      "tags": [
+        "terrain"
+      ],
+      "methods": [
+        "subterrain"
+      ]
+    },
+    "curriculum.command_range": {
+      "category": "curriculum",
+      "doc": "Change a command manager's range.",
+      "params": {
+        "iterations": {
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "minItems": 2,
+                      "maxItems": 2
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          }
+                        ],
+                        "minItems": 2,
+                        "maxItems": 2
+                      }
+                    }
+                  ]
+                },
+                "propertyNames": {
+                  "pattern": "^\\d+$"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "default": null,
+          "doc": "The ranges to set, keyed on the training iteration to set each one at."
+        },
+        "increment": {
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "minItems": 2,
+                "maxItems": 2
+              },
+              {
+                "type": "object",
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  ]
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "default": null,
+          "doc": "How much to widen the range by. A single number moves the min down and the max up by that much. A ``(min, max)`` tuple adds each to its own end."
+        },
+        "limit": {
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "minItems": 2,
+                "maxItems": 2
+              },
+              {
+                "type": "object",
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  ]
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "default": null,
+          "doc": "The range an increment stops at. A single number stops at ``(-limit, limit)``, or pass a ``(min, max)`` tuple."
+        },
+        "command": {
+          "required": true,
+          "schema": {
+            "x-ref": [
+              "CommandManager"
+            ]
+          },
+          "doc": "The command manager."
+        }
+      },
+      "tags": [
+        "commands",
+        "schedule"
+      ]
+    },
+    "curriculum.fn_param": {
+      "category": "curriculum",
+      "doc": "Change a param of an MDP function, like a reward's target height.",
+      "params": {
+        "iterations": {
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": {},
+                "propertyNames": {
+                  "pattern": "^\\d+$"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "default": null,
+          "doc": "The values to set, keyed on the training iteration to set each one at."
+        },
+        "increment": {
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "minItems": 2,
+                "maxItems": 2
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "default": null,
+          "doc": "The amount to add (+/-). For a range, a single number moves the min down and the max up by that much, and a ``(min, max)`` tuple adds each to its own end."
+        },
+        "limit": {
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "minItems": 2,
+                "maxItems": 2
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "default": null,
+          "doc": "The value an increment stops at, in whichever direction it is moving. For a range, a single number stops at ``(-limit, limit)``, or pass a ``(min, max)`` tuple."
+        },
+        "target": {
+          "required": true,
+          "schema": {
+            "x-ref": [
+              "MdpFn"
+            ]
+          },
+          "doc": "The MDP function to change."
+        },
+        "param": {
+          "required": true,
+          "schema": {
+            "type": "string"
+          },
+          "doc": "The name of the param."
+        }
+      },
+      "tags": [
+        "schedule"
+      ]
+    },
+    "curriculum.reward_weight": {
+      "category": "curriculum",
+      "doc": "Change a reward's weight.",
+      "params": {
+        "iterations": {
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "propertyNames": {
+                  "pattern": "^\\d+$"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "default": null,
+          "doc": "The weights to set, keyed on the training iteration to set each one at."
+        },
+        "increment": {
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "default": null,
+          "doc": "The amount to add to the weight (+/-)."
+        },
+        "limit": {
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "default": null,
+          "doc": "The weight an increment stops at, in whichever direction it is moving."
+        },
+        "reward": {
+          "required": true,
+          "schema": {
+            "type": "string"
+          },
+          "doc": "The name of the reward in the `RewardManager`."
+        }
+      },
+      "tags": [
+        "rewards",
+        "schedule"
+      ]
+    },
+    "rewards.base_height": {
+      "category": "reward",
+      "doc": "Penalize base height away from target, using the L2 squared kernel.",
+      "params": {
+        "target_height": {
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "x-tensor": true
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "default": null,
+          "doc": "The target height to penalize the base height away from"
+        },
+        "height_command": {
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "x-ref": [
+                  "CommandManager"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "default": null,
+          "doc": "Get the target height from a height command manager. This expects the command to have a single range value."
+        },
+        "terrain_manager": {
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "x-ref": [
+                  "TerrainManager"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "default": null,
+          "doc": "The terrain manager will adjust the height based on the terrain height."
+        },
+        "entity": {
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "x-ref": [
+                  "RigidEntity"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "default": null,
+          "doc": "The entity to compute the reward for. Defaults to `env.robot`."
+        },
+        "entity_manager": {
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "x-ref": [
+                  "EntityManager"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "default": null,
+          "doc": "Deprecated. Pass ``entity`` instead.",
+          "deprecated": true
+        }
+      },
+      "tags": [
+        "posture"
+      ]
+    }
+  }
+}

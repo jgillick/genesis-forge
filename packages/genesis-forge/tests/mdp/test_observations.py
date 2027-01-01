@@ -123,6 +123,20 @@ def test_entity_wins_over_the_deprecated_entity_manager(env):
 
 
 """
+command
+"""
+
+
+def test_command_is_the_command_managers_observation(env):
+    class FakeCommandManager:
+        def observation(self, env):
+            return torch.tensor([[0.5, 0.0, 0.1]])
+
+    fn = built(observations.command(command_manager=FakeCommandManager()), env)
+    assert torch.equal(fn(env), torch.tensor([[0.5, 0.0, 0.1]]))
+
+
+"""
 entity_dofs_position / velocity / force -- actuator_manager (or action_manager, for
 velocity) takes priority over the raw entity path
 """

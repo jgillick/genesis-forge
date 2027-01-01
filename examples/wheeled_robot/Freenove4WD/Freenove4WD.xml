@@ -36,7 +36,7 @@
         <mesh name="servo2_holder_visual" file="meshes/servo2_holder/visual.stl" />
         <mesh name="headplate_spacer_visual" file="meshes/headplate_spacer/visual.stl" />
         <mesh name="PLATE_RASPBERRY_PI_5_visual" file="meshes/PLATE_RASPBERRY_PI_5/visual.stl" />
-        <mesh name="METAL_PLATE._visual" file="meshes/METAL_PLATE./visual.stl" />
+        <mesh name="METAL_PLATE._visual" file="meshes/METAL_PLATE/visual.stl" />
         <mesh name="USB_Ethernet_visual" file="meshes/USB_Ethernet/visual.stl" />
         <mesh name="FEMALE_MICRO_HDMI_CONNECTOR_visual" file="meshes/FEMALE_MICRO_HDMI_CONNECTOR/visual.stl" />
         <mesh name="FEMALE_USB_CONNECTOR_visual" file="meshes/FEMALE_USB_CONNECTOR/visual.stl" />

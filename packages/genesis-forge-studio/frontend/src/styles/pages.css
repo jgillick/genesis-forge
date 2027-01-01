@@ -1,0 +1,231 @@
+/* A list of items takes the whole width, its name above it */
+.inspector-body > .params > .param:has(> .param-value .terms) > :is(.param-name, .param-value) {
+  grid-column: 1 / -1;
+}
+.inspector-body > button,
+.inspector-body > .params > button {
+  justify-self: start;
+}
+.item-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.item-table:focus {
+  outline: none;
+}
+.item-table:focus-visible {
+  outline: 2px solid var(--accent-soft);
+  outline-offset: 4px;
+}
+.item-table th {
+  text-align: left;
+  font-weight: 500;
+  font-size: 11px;
+  color: var(--text-muted);
+  padding: 0 10px 6px;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+.item-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+.item-table tbody tr {
+  cursor: pointer;
+}
+.item-table tbody tr:hover td,
+.item-table tr.selected td {
+  background: var(--surface-2);
+}
+.item-table tr.selected td:first-child {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.item-empty {
+  padding: 20px 0;
+}
+/* An actuator manager's joints */
+.joint-table .num {
+  text-align: right;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.joint-table th.num {
+  font-family: var(--font-sans);
+  font-size: 11px;
+}
+.pattern-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-bottom: 10px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.pattern-mark {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  margin-right: 6px;
+  vertical-align: 1px;
+}
+.pattern-mark.p0 {
+  background: #b48cf0;
+}
+.pattern-mark.p1 {
+  background: #3fa9c4;
+}
+.pattern-mark.p2 {
+  background: #d9b24a;
+}
+.pattern-mark.p3 {
+  background: #5cc37d;
+}
+.pattern-mark.p4 {
+  background: #e7799b;
+}
+.pattern-mark.p5 {
+  background: #8c9bb3;
+}
+.pattern-mark.p6 {
+  background: #e0873a;
+}
+.pattern-mark.p7 {
+  background: #c9c3b4;
+}
+.joint-param .param-value {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.joint-source .mono {
+  font-size: 11px;
+}
+
+/* A contact manager's links, said over the robot they're lit up on */
+.contact-links {
+  padding: 6px 10px;
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  max-width: 560px;
+}
+.contact-links .mono {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+/* A command manager's ranges */
+.command-about {
+  max-width: 620px;
+  margin: -4px 0 18px;
+  font-size: 12.5px;
+}
+.command-ranges {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 620px;
+  margin-bottom: 14px;
+}
+.range-inputs {
+  display: grid;
+  grid-template-columns: 150px 84px auto 84px;
+  justify-content: start;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.range-label .muted {
+  font-size: 11px;
+}
+.range-backward {
+  grid-column: 2 / -1;
+  font-size: 12px;
+  color: var(--warn);
+}
+.command-unset {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 16px;
+  font-size: 13px;
+}
+
+/* Events: one example episode */
+.timeline {
+  margin-top: 22px;
+  max-width: 760px;
+}
+.timeline-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12.5px;
+  margin-bottom: 8px;
+}
+.timeline-lane {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr) 36px;
+  align-items: center;
+  gap: 10px;
+  height: 24px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.timeline-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.timeline-track {
+  position: relative;
+  height: 14px;
+  border-radius: 3px;
+  background: var(--surface-2);
+}
+.timeline-mark {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--text-muted);
+}
+.timeline-mark.lasting {
+  margin-left: 0;
+  border-radius: 2px;
+}
+.timeline-lane:hover .timeline-mark {
+  background: var(--accent);
+}
+.timeline-count {
+  text-align: right;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+.timeline-axis {
+  display: flex;
+  justify-content: space-between;
+  margin-left: 130px;
+  margin-right: 46px;
+  font: 10px var(--font-mono);
+  color: var(--text-muted);
+}
+
+/* What an action manager works out for each joint, set apart from what's written */
+.joint-table th.derived,
+.joint-table td.derived {
+  border-left: 1px solid var(--border);
+  color: var(--text);
+}

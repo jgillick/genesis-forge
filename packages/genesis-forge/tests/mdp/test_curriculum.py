@@ -771,3 +771,124 @@ def test_a_reward_condition_can_compare_after_the_weight(make_managed_env):
     condition.safe_build()
     end_episodes(env, 0.0)
     assert condition(env)
+
+
+"""
+Resuming from a checkpoint
+"""
+
+
+def saved_and_loaded(env, tmp_path):
+    """The curriculum's state, as it comes back from a checkpoint."""
+    path = tmp_path / "model.pt"
+    torch.save(env.curriculum_manager.state_dict(), path)
+    # The studio's export reads checkpoints this way, which only allows plain values
+    return torch.load(path, weights_only=True)
+
+
+def test_an_increment_carries_on_from_where_it_was(make_managed_env, tmp_path):
+    def cfg(env):
+        fn = curriculum.reward_weight(reward="tracking", increment=0.5)
+        return {"weight": {"fn": fn}}
+
+    env = build_env(make_managed_env, cfg)
+    step(env, 4)
+    weight = env.reward_manager.cfg["tracking"].weight
+
+    resumed = build_env(make_managed_env, cfg)
+    resumed.iteration = env.iteration + 1
+    resumed.curriculum_manager.load_state_dict(saved_and_loaded(env, tmp_path))
+    assert resumed.reward_manager.cfg["tracking"].weight == weight
+    step(resumed)
+    step(env)
+    assert (
+        resumed.reward_manager.cfg["tracking"].weight
+        == env.reward_manager.cfg["tracking"].weight
+    )
+
+
+def test_a_fixed_value_isnt_set_again_after_a_resume(make_managed_env, tmp_path):
+    def cfg(env):
+        return {
+            "fixed": {
+                "fn": curriculum.reward_weight(reward="penalty", iterations={1: -1.0})
+            }
+        }
+
+    env = build_env(make_managed_env, cfg)
+    step(env, 3)
+    # Something else has changed it since
+    env.reward_manager.cfg["penalty"].weight = -2.0
+
+    resumed = build_env(make_managed_env, cfg)
+    resumed.iteration = env.iteration + 1
+    resumed.curriculum_manager.load_state_dict(saved_and_loaded(env, tmp_path))
+    step(resumed, 2)
+    assert resumed.reward_manager.cfg["penalty"].weight == -2.0
+
+
+def test_a_range_carries_on_from_where_it_was(make_managed_env, tmp_path):
+    def cfg(env):
+        fn = curriculum.command_range(
+            command=env.command, increment={"x": 0.1}, limit={"x": 1.0}
+        )
+        return {"speed": {"fn": fn}}
+
+    def add_command(env):
+        env.command = CommandManager(env, range={"x": (-0.5, 0.5), "y": (0.0, 1.0)})
+
+    env = build_env(make_managed_env, cfg, before=add_command)
+    step(env, 3)
+    resumed = build_env(make_managed_env, cfg, before=add_command)
+    resumed.curriculum_manager.load_state_dict(saved_and_loaded(env, tmp_path))
+    assert resumed.command.range == env.command.range
+    assert env.command.range["x"] != (-0.5, 0.5)
+
+
+def env_with_param(make_managed_env, start, **change):
+    """An env whose curriculum changes the threshold of a function, and that function."""
+    fn = counting_fn(threshold=start)
+    env = build_env(
+        make_managed_env,
+        lambda env: {
+            "param": {"fn": curriculum.fn_param(target=fn, param="threshold", **change)}
+        },
+        rewards={"counted": {"weight": 1.0, "fn": fn}},
+    )
+    return env, fn
+
+
+@pytest.mark.parametrize("start", [0.3, (0.2, 0.4)])
+def test_a_functions_param_carries_on_from_where_it_was(
+    make_managed_env, tmp_path, start
+):
+    env, fn = env_with_param(make_managed_env, start, increment=0.1)
+    step(env, 3)
+    resumed, resumed_fn = env_with_param(make_managed_env, start, increment=0.1)
+    resumed.curriculum_manager.load_state_dict(saved_and_loaded(env, tmp_path))
+    assert resumed_fn.threshold == fn.threshold
+    assert fn.threshold != start
+
+
+def test_a_param_that_a_checkpoint_cant_hold_isnt_saved(make_managed_env, tmp_path):
+    env, fn = env_with_param(make_managed_env, "low", iterations={1: "high"})
+    step(env, 3)
+    assert fn.threshold == "high"
+    assert saved_and_loaded(env, tmp_path) == {}
+
+
+def test_terrain_levels_carry_on_from_where_they_were(make_managed_env, tmp_path):
+    env, fn = terrain_env(make_managed_env, start_level=1)
+    end_episodes(env, [0.9, 0.6, 0.3, 0.9], envs=[0, 1, 2])
+
+    resumed, resumed_fn = terrain_env(make_managed_env, start_level=1)
+    resumed.curriculum_manager.load_state_dict(saved_and_loaded(env, tmp_path))
+    resumed.reset()
+    assert resumed_fn.level.tolist() == [2, 1, 0, 1]
+    assert resumed_fn.subterrain().tolist() == [2, 1, 0, 1]
+
+
+def test_terrain_levels_for_other_environments_are_left_out(make_managed_env):
+    env, fn = terrain_env(make_managed_env, start_level=1)
+    fn.load_state_dict({"level_idx": torch.tensor([2, 2])})
+    assert fn.level.tolist() == [1, 1, 1, 1]

@@ -38,6 +38,9 @@ class ValueCurriculumMdpFn(CurriculumMdpFn):
                 length = self.get_next_value(env.max_episode_length_sec)
                 env.set_max_episode_length(length)
 
+    To keep the value when training resumes from a checkpoint, also give it ``get_value()``
+    and ``set_value()``.
+
     Then use it like the built-in functions::
 
         "episode_length": {
@@ -76,6 +79,26 @@ class ValueCurriculumMdpFn(CurriculumMdpFn):
         # Which of the `iterations` was last applied. Cleared here so a param change sets
         # the value again.
         self._applied_iteration = None
+
+    def get_value(self) -> Any:
+        """
+        Optional. The value now, which is saved in checkpoints. None, the default, saves
+        nothing.
+        """
+        return None
+
+    def set_value(self, value: Any) -> None:
+        """Optional. Set the value that `get_value()` returned when a checkpoint was saved."""
+
+    def state_dict(self) -> dict[str, Any]:
+        value = self.get_value()
+        if value is None:
+            return {}
+        return {"value": value, "applied_iteration": self._applied_iteration}
+
+    def load_state_dict(self, state: dict[str, Any]) -> None:
+        self.set_value(state["value"])
+        self._applied_iteration = state["applied_iteration"]
 
     def get_next_value(self, current: Any) -> Any:
         """
@@ -168,6 +191,8 @@ class reward_weight(ValueCurriculumMdpFn):
             ),
             "cooldown_iterations": 5,
         },
+
+    Tags: rewards, schedule
     """
 
     reward: str
@@ -181,6 +206,12 @@ class reward_weight(ValueCurriculumMdpFn):
 
     def __call__(self, env: GenesisEnv) -> None:
         self._item.weight = self.get_next_value(self._item.weight)
+
+    def get_value(self) -> float:
+        return self._item.weight
+
+    def set_value(self, value: float) -> None:
+        self._item.weight = value
 
     def logging_values(self) -> dict[str, float | torch.Tensor]:
         return {"weight": self._item.weight}
@@ -235,6 +266,8 @@ class fn_param(ValueCurriculumMdpFn):
             ),
             "cooldown_iterations": 10,
         },
+
+    Tags: schedule
     """
 
     target: MdpFn
@@ -272,6 +305,15 @@ class fn_param(ValueCurriculumMdpFn):
         # Setting a param rebuilds the function, so only set it when there's a change
         if value is not current:
             setattr(self.target, self.param, value)
+
+    def get_value(self) -> Any:
+        # A param can be anything, like an entity, and a checkpoint can't hold every kind
+        current = getattr(self.target, self.param)
+        is_saveable = self._is_number(current) or self._is_range(current)
+        return current if is_saveable else None
+
+    def set_value(self, value: Any) -> None:
+        setattr(self.target, self.param, value)
 
     def logging_values(self) -> dict[str, float | torch.Tensor]:
         current = getattr(self.target, self.param)
@@ -338,6 +380,8 @@ class command_range(ValueCurriculumMdpFn):
             ),
             "cooldown_iterations": 5,
         },
+
+    Tags: commands, schedule
     """
 
     command: CommandManager
@@ -397,6 +441,12 @@ class command_range(ValueCurriculumMdpFn):
         # Keep the current range of any names that aren't changing
         if isinstance(current, Mapping):
             value = {**current, **value}
+        self.command.range = value
+
+    def get_value(self) -> Any:
+        return self.command.range
+
+    def set_value(self, value: Any) -> None:
         self.command.range = value
 
     def logging_values(self) -> dict[str, float | torch.Tensor]:

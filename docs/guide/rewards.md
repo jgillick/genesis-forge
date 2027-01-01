@@ -143,6 +143,18 @@ This doesn't say which foot to lift, or when. It only says that longer steps are
 
 A pose penalty can be a fair nudge too, when it's small. The [rough terrain example](https://github.com/jgillick/genesis-forge/tree/main/examples/rough_terrain) penalizes the legs for being away from the standing pose (`rewards.dof_similar_to_default`), at a weight of -0.1. At that size it pulls the legs back toward a natural stance without getting in the way of walking.
 
+Some joints need to stay closer to that pose than others. A humanoid should keep its waist straight, but its knees have to bend. Set `joint_names` to only penalize the joints you list:
+
+```python
+"waist_posture": {
+    "weight": -1.0,
+    "fn": rewards.dof_similar_to_default(
+        actuator_manager=self.actuator_manager,
+        joint_names=["waist_.*"],
+    ),
+},
+```
+
 ## Keep the penalties small
 
 A penalty should shape how the robot reaches the goal. It should never be worth more than the goal itself.

@@ -64,6 +64,8 @@ class terrain_level(CurriculumMdpFn):
                            counts, so if you also end an episode when the robot reaches a
                            goal, set this to False and use ``demote`` instead.
         start_level: The level every environment starts on. Defaults to the lowest.
+
+    Tags: terrain
     """
 
     terrain_manager: TerrainManager
@@ -162,6 +164,21 @@ class terrain_level(CurriculumMdpFn):
     def logging_values(self) -> dict[str, float | torch.Tensor]:
         level = self.level.float()
         return {"level_mean": level.mean(), "level_max": level.max()}
+
+    def state_dict(self) -> dict[str, torch.Tensor]:
+        return {"level_idx": self._level_idx}
+
+    def load_state_dict(self, state: dict[str, torch.Tensor]) -> None:
+        level_idx = state["level_idx"].to(gs.device)
+        # With another number of environments or levels, the saved ones can't be used
+        fits = level_idx.shape == self._level_idx.shape
+        if not fits:
+            return
+        has_level_for_each = bool(level_idx.max() < len(self._layout_levels))
+        if not has_level_for_each:
+            return
+        self._level_idx = level_idx.clone()
+        self._subterrain = self._sample_subterrains(self._level_idx)
 
     def _sample_subterrains(self, level_idx: torch.Tensor) -> torch.Tensor:
         """Pick a random subterrain on each of these levels."""

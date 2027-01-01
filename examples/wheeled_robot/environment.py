@@ -227,7 +227,9 @@ class WheeledRobotCommandDirectionEnv(ManagedEnvironment):
             self,
             name="policy",
             cfg={
-                "velocity_cmd": {"fn": self.velocity_command.observation},
+                "velocity_cmd": {
+                    "fn": observations.command(command_manager=self.velocity_command)
+                },
                 "actions": {
                     "fn": observations.current_actions(),
                 },

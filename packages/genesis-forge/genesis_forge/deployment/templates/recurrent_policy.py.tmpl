@@ -1,0 +1,33 @@
+class Policy:
+    """
+    The trained policy, which turns an observation into actions.
+
+    This policy has a memory. Each step returns what it remembers, which the next step needs.
+    """
+
+    def __init__(self, bundle: Bundle):
+        with bundle.unpacked() as folder:
+            self.session = onnxruntime.InferenceSession(
+                str(folder / bundle.policy_path), providers=["CPUExecutionProvider"]
+            )
+        # The first input is the observation, and the rest are the memory
+        observation_input, *self.memory_inputs = self.session.get_inputs()
+        self.input_name = observation_input.name
+        self.reset()
+
+    def reset(self) -> None:
+        """Forget everything, as the policy does at the start of an episode."""
+        self.memory = {
+            memory.name: np.zeros(memory.shape, dtype=np.float32)
+            for memory in self.memory_inputs
+        }
+
+    def __call__(self, observation: np.ndarray) -> np.ndarray:
+        # The policy takes a batch of observations, so give it a batch of one
+        batch = observation[None, :].astype(np.float32)
+        inputs = {self.input_name: batch, **self.memory}
+        actions, *new_memory = self.session.run(None, inputs)
+        # The outputs are in the same order as the inputs
+        for memory, value in zip(self.memory_inputs, new_memory):
+            self.memory[memory.name] = value
+        return actions[0]

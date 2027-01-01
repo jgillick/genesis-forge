@@ -1,0 +1,75 @@
+# Run $name on your robot
+
+This folder has your trained policy, and a program that runs it on a real robot. The only parts
+left to write are the ones that read your robot's sensors and move its motors.
+
+- `$bundle_file` is the trained policy, along with how to use it
+- `run.py` is the program that runs the policy
+- `requirements.txt` lists the Python packages it needs
+
+It was made with Genesis Forge (https://github.com/jgillick/genesis-forge), but you don't need
+to install Genesis Forge, Genesis or torch on your robot.
+
+## Set it up
+
+Copy this folder to your robot. Then, in the folder, install the packages:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+Next, check that the policy runs on your robot's computer. This doesn't use the sensors or
+motors, so nothing will move:
+
+```bash
+python run.py --check
+```
+$custom_processors
+## Fill in run.py
+
+There are three functions for you to write, each marked with a `TODO`:
+
+- `read_sensors` returns what the policy observes. Each value has a comment that says what it is.
+- `send_to_motors` moves each joint to its target.
+- `stop_motors` makes the robot safe. It's called before the first step, and when the program
+  stops (there are exceptions, see "When the program can't stop the motors" below).
+
+If you start the program before they're written, it stops with an error that says what's missing.
+
+### Reading the sensors
+
+Your sensor values need the same units, directions and order as in training. Genesis uses
+meters, radians and seconds. A wrong unit or a flipped sign is the most common reason a robot
+misbehaves, and the program can't detect it for you.
+$warnings
+### Moving the motors
+
+$joints
+
+### When the program can't stop the motors
+
+`stop_motors` is called when you press Ctrl-C, when there's an error, when the program is stopped
+with `kill`, and when your SSH session drops. Nothing can call it if the program freezes or is
+killed with `kill -9`, or if the computer crashes or loses power. The motors could then keep
+following the last target they got.
+
+Many motor controllers have a command timeout, which stops the motor when no new command arrives
+for a short time. If yours do, turn it on before the first run.
+
+## The first run
+
+A policy that works in the simulator can still make sudden, strong movements on a real robot, so
+take these steps the first time:
+
+$first_run_steps
+
+The policy was trained to run $control_hz times a second. The program keeps that rate, and prints a
+warning if a step takes too long.
+
+## If the robot misbehaves
+
+Check the units, directions and order of your sensor values first. If they're right, the
+deployment guide has more to try:
+https://docs.genesisforge.io/en/latest/guide/deployment.html#troubleshooting

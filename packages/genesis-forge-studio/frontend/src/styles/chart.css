@@ -1,0 +1,5 @@
+/* uPlot's cursor and selection, in the theme */
+.u-cursor-x,
+.u-cursor-y {
+  border-color: var(--text-muted) !important;
+}
